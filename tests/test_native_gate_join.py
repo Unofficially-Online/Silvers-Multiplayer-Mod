@@ -500,6 +500,26 @@ GOLDEN_SHA_V1 = '667d443761fc4ae49793cc6d5d74b2cc80f8bd1a067b20790a204e76f359aae
 
 
 class Package(unittest.TestCase):
+    def test_docking_records_use_the_undock_section_and_only_one_new_flag(self):
+        sections = join.read_package(golden())['sections']
+        gate = dict(sections['gate'])
+
+        def read(flags, reserved=0, state=bytes(200)):
+            row = (0x2001, 0, flags, reserved, state)
+            raw = {join.SEC_IDS: sections['ids'], join.SEC_UNDK: [row]}
+            return join.read_package(join.write_package(gate, raw))['sections']['undk'][0]
+
+        for flags in (0, 0x1f, 0x20, 0x3f):
+            with self.subTest(flags=flags):
+                self.assertEqual(read(flags)[2], flags)
+        for flags in (0x40, 0x60, 0x80000000):
+            with self.subTest(flags=flags), self.assertRaisesRegex(join.JoinError, 'undk_shape'):
+                read(flags)
+        with self.assertRaisesRegex(join.JoinError, 'undk_shape'):
+            read(0x20, reserved=1)
+        with self.assertRaisesRegex(join.JoinError, 'undk_shape'):
+            read(0x20, state=bytes(8) + b'\x01' + bytes(191))
+
     def test_round_trip_summary_and_golden(self):
         data = golden()
         package = join.read_package(data)
@@ -837,7 +857,17 @@ class Package(unittest.TestCase):
             data = bytearray(record[11])
             data[at] = value
             return record[:11]+(bytes(data),)
-        cases = (([turret, head, waypoint], 'route_shape'),                              # out of AGENT's order
+        def forced(record, extra=0):
+            return record[:4]+(record[4] | join.ROUTE_FORCED | extra,)+record[5:]
+        mounted = with_data(forced(head), 16, 5)
+        stale = forced(turret, join.ROUTE_FORCE_UNMAPPED)
+        cases = (([mounted, waypoint, forced(turret)], None),
+                 ([forced(head), waypoint, stale], None),
+                 ([mounted, waypoint, turret], 'route_shape'),
+                 ([head, waypoint, forced(turret)], 'route_shape'),
+                 ([forced(head), waypoint, with_data(stale, 16, 1)], 'route_shape'),
+                 ([with_data(mounted, 24, 1), waypoint, forced(turret)], 'route_shape'),
+                 ([turret, head, waypoint], 'route_shape'),                              # out of AGENT's order
                  ([head, waypoint], 'route_shape'),                                      # a head missing
                  ([head, turret], 'route_shape'),                                        # the ship's waypoint missing
                  ([head, waypoint, waypoint, turret], 'route_shape'),                    # one point too many
@@ -1414,6 +1444,33 @@ class Relay(unittest.TestCase):
         aborts = [t for t, blobs in net.live[1].applied if blobs[2] and join.blob_record(blobs[2])['op'] == 'abort']
         self.assertEqual(len(aborts), 1)
 
+    def test_a_play_session_stops_a_diverged_join_at_its_first_mismatch(self):
+        """The early stop (rejoin-6): a play session (the barrier observes its own desyncs) no longer counts a joiner's
+        differing catch-up to a lost hand-over: the join ends at the first differing report after T, with one notice that
+        names the step, the session plays on, and nothing restarts."""
+        net = Network(barrier={'observe': True})
+        for _ in range(40):
+            net.round()
+        net.request()
+        while net.relay.join.state == 'queued':
+            net.round()
+        net.boot_joiner()
+        net.joiner.state = b'not the saved world'
+        for _ in range(60):
+            net.round(joiner_steps=2)
+        j = net.relay.join
+        self.assertEqual((j.state, j.failure), ('failed', f'mismatch:digest_tick_{j.save_tick+1}'))
+        notices = [n for n in net.notices if 'out_of_sync_at_join' in n]
+        self.assertEqual(len(notices), 1, net.notices[-4:])
+        self.assertIn(f'first={j.save_tick+1} save_tick={j.save_tick}', notices[0])
+        self.assertIsNone(j.handover)
+        released = net.relay.released
+        for _ in range(30):
+            net.round()
+        self.assertGreater(net.relay.released, released+20)
+        self.assertIsNone(net.relay.failed)
+        self.assertIn(3, net.relay.absent)
+
     def test_a_joiner_that_gives_up_is_aborted_at_once(self):
         """v0.26.5 (10 Dec, live): the joiner's launcher refused the package and exited; the relay waited its joiner timeout
         (900 s) for a first report, and the ID recycling rounds stayed held on every client (from the SAVE_AT's T until
@@ -1544,18 +1601,18 @@ class Relay(unittest.TestCase):
         net = Network(clients=3, absent=(), ticks=600, barrier={'rejoin': (2, 3), 'stall_drop_ms': 1000})
         for _ in range(5):
             net.round()
-        out = net.relay.resync_slot_word(2, '2:-:baf5:0a140005', net.now)
+        out = net.relay.resync_slot_word(2, '2:-:baf5:c0000215', net.now)
         self.assertEqual([a for a, _ in out], [('127.0.0.1', 10002)])
-        self.assertTrue(out[0][1].endswith(relay.SYNC_RESYNC+b':2:-:baf5:0a140005'), out)
-        self.assertFalse(net.relay.sync_text(1).endswith(b':2:-:baf5:0a140005'))
-        self.assertFalse(net.relay.sync_text(3).endswith(b':2:-:baf5:0a140005'))
-        self.assertTrue(net.relay.sync_text(2).endswith(relay.SYNC_RESYNC+b':2:-:baf5:0a140005'))
+        self.assertTrue(out[0][1].endswith(relay.SYNC_RESYNC+b':2:-:baf5:c0000215'), out)
+        self.assertFalse(net.relay.sync_text(1).endswith(b':2:-:baf5:c0000215'))
+        self.assertFalse(net.relay.sync_text(3).endswith(b':2:-:baf5:c0000215'))
+        self.assertTrue(net.relay.sync_text(2).endswith(relay.SYNC_RESYNC+b':2:-:baf5:c0000215'))
         self.assertFalse(net.relay.resync_ending())               # no session end: the relay plays on
         self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_REJOIN slot=2 ') for n in net.relay.notices))
         self.assertEqual(net.relay.resync_slot_word(2, '1', net.now), [])   # only an end word
         self.assertEqual(net.relay.resync_slot_word(9, '2', net.now), [])   # not a slot of the session
         net.relay.drop(2, net.relay.released, net.now, 0.0)
-        self.assertFalse(net.relay.sync_text(2).endswith(b':2:-:baf5:0a140005'))
+        self.assertFalse(net.relay.sync_text(2).endswith(b':2:-:baf5:c0000215'))
         self.assertIsNone(net.relay.failed)
 
     def test_the_stall_drop_waits_for_a_joiner_in_its_handover(self):
@@ -1688,7 +1745,7 @@ class Relay(unittest.TestCase):
         self.assertIn('why=not_gaining', net.notices[-1])
 
     def test_a_joiner_that_does_not_gain_slows_the_session_instead_of_a_pause(self):
-        # Game 748c0d97 (3 Dec): joiner 29.7/s, session 29.2/s, the handover paused everyone 170 s. With the catch-up pace the
+        # On 3 Dec the joiner ran at 29.7/s, session 29.2/s, the handover paused everyone 170 s. With the catch-up pace the
         # relay holds the session's releases below the joiner's rate: the joiner gains, its handover comes at the gap.
         net = Network(ticks=8000, catchup_limit=60.0, max_pause=60.0, handover_gap=5)
         j = self._loaded_late(net, 300)

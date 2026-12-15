@@ -11,7 +11,1224 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 #include "players/slots/pilot_death/types.h"
+
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef PDEATH_ALIVE
+#define PDEATH_ALIVE 0u
+#endif
+#ifndef PDEATH_DEAD
+#define PDEATH_DEAD 1u
+#endif
+#ifndef PDEATH_CREATING
+#define PDEATH_CREATING 2u
+#endif
+#ifndef PVEHK_SCAN_POSTS
+#define PVEHK_SCAN_POSTS 5u
+#endif
+#ifndef PVEHK_WATCH_TICKS
+#define PVEHK_WATCH_TICKS 30u
+#endif
+#ifndef PVEHK_PUSH
+#define PVEHK_PUSH 2.0f
+#endif
+#ifndef PVEHK_LINEAR_SIZE
+#define PVEHK_LINEAR_SIZE 0xb0u
+#endif
+#ifndef PVEHK_ZONE_CLASS
+#define PVEHK_ZONE_CLASS 0x6d
+#endif
+#ifndef PSUIT_LAUNCHER
+#define PSUIT_LAUNCHER X4_WEAPON_CLASS_BOMB_LAUNCHER
+#endif
+#ifndef PVEHK_PLAYER_SOUND_INTERFACE
+#define PVEHK_PLAYER_SOUND_INTERFACE 0x30u
+#endif
+#ifndef PVEHK_HAZARD_CLICK
+#define PVEHK_HAZARD_CLICK HZC_CLICK_CALL
+#endif
+#ifndef PVEHK_HAZARD_SOUND
+#define PVEHK_HAZARD_SOUND X4_RVA_SOUND_START_14E94F0
+#endif
+#ifndef PVEHK_EVENT_POST_NOW
+#define PVEHK_EVENT_POST_NOW X4_RVA_EVENT_SOURCE_POST_EVENT
+#endif
+#ifndef PVEHK_HOLD_RELEASE_FN
+#define PVEHK_HOLD_RELEASE_FN X4_RVA_PLAYER_CONTROLLER_RELEASE_FLIGHT
+#endif
+#ifndef PVEHK_HOLD_TAKE_FN
+#define PVEHK_HOLD_TAKE_FN X4_RVA_PLAYER_CONTROLLER_TAKE_FLIGHT
+#endif
+#ifndef PVEHK_HOLD_AUTHORITY_FN
+#define PVEHK_HOLD_AUTHORITY_FN X4_RVA_PLAYER_CONTROLLER_AGENT_HAS_AUTHORITY
+#endif
+#ifndef PVEHK_FADE_STATE
+#define PVEHK_FADE_STATE X4_RVA_RENDERER_FADE_STATE
+#endif
+#ifndef PVEHK_FADE_RET_EJECT
+#define PVEHK_FADE_RET_EJECT X4_PLAYER_EJECT_FADE_RETURN
+#endif
+#ifndef PVEHK_FADE_RET_ENTER
+#define PVEHK_FADE_RET_ENTER X4_PLAYER_ENTER_SHIP_FADE_RETURN
+#endif
+#ifndef PVEHK_FADE_RET_TELEPORT
+#define PVEHK_FADE_RET_TELEPORT X4_PLAYER_UPDATE_FADE_RETURN
+#endif
+#ifndef CONV_SET
+#define CONV_SET X4_RVA_CONVERSATION_MANAGER_SYSTEM_UP
+#endif
+#ifndef CONV_MANAGER
+#define CONV_MANAGER X4_RVA_CONVERSATION_MANAGER_INSTANCE_38F0A60
+#endif
+#ifndef CONV_CANCEL
+#define CONV_CANCEL X4_RVA_CONVERSATION_MANAGER_CANCEL
+#endif
+#ifndef PVEHK_ZONE_POINTER
+#define PVEHK_ZONE_POINTER X4_RVA_UNIVERSE_PLAYER_CONTROLLER_ENVIRONMENT_ZONE
+#endif
+#ifndef PVEHK_FADE
+#define PVEHK_FADE 0xfa7330u
+#endif
+#ifndef PVEHK_FADE_STUB
+#define PVEHK_FADE_STUB 0x120u
+#endif
+#ifndef PVEHK_FADE_TRAMPOLINE
+#define PVEHK_FADE_TRAMPOLINE 0x140u
+#endif
+#ifndef PVEHK_MENU
+#define PVEHK_MENU 0x8c82f0u
+#endif
+#ifndef PVEHK_MENU_STUB
+#define PVEHK_MENU_STUB 0x940u
+#endif
+#ifndef PVEHK_MENU_TRAMPOLINE
+#define PVEHK_MENU_TRAMPOLINE 0x960u
+#endif
+#ifndef PVEHK_ZONE
+#define PVEHK_ZONE 0xd9b250u
+#endif
+#ifndef PVEHK_ZONE_STUB
+#define PVEHK_ZONE_STUB 0x1c0u
+#endif
+#ifndef PVEHK_ZONE_TRAMPOLINE
+#define PVEHK_ZONE_TRAMPOLINE 0x1e0u
+#endif
+#ifndef PVEHK_SCAN
+#define PVEHK_SCAN 0x71cf10u
+#endif
+#ifndef PVEHK_SCAN_STUB
+#define PVEHK_SCAN_STUB 0x2c0u
+#endif
+#ifndef PVEHK_SCAN_TRAMPOLINE
+#define PVEHK_SCAN_TRAMPOLINE 0x2e0u
+#endif
+#ifndef PVEHK_NOW_KINDS
+#define PVEHK_NOW_KINDS 5u
+#endif
+#ifndef PVEHK_FWD_ANSWER_EVENT
+#define PVEHK_FWD_ANSWER_EVENT 0x2ba90e8u
+#endif
+#ifndef PVEHK_NOW_PIN
+#define PVEHK_NOW_PIN X4_RVA_EVENT_SOURCE_POST_EVENT
+#endif
+#ifndef PVEHK_NOW_SITE
+#define PVEHK_NOW_SITE X4_RVA_EVENT_SOURCE_POST_EVENT_IMMEDIATE_CALL
+#endif
+#ifndef PVEHK_NOW_QUEUE
+#define PVEHK_NOW_QUEUE X4_RVA_EVENT_SYSTEM_RECORD_FOR_OBSERVERS
+#endif
+#ifndef PVEHK_OBJCOND_CHECK
+#define PVEHK_OBJCOND_CHECK X4_RVA_OBJECT_EVENT_CONDITION_CHECK
+#endif
+#ifndef PVEHK_OBJCOND_VT
+#define PVEHK_OBJCOND_VT X4_RVA_OBJECT_EVENT_CONDITION_VTABLE
+#endif
+#ifndef PVEHK_OBJCOND_SLOT
+#define PVEHK_OBJCOND_SLOT 3u
+#endif
+#ifndef PVEHK_VALUE_COMPONENT
+#define PVEHK_VALUE_COMPONENT X4_VALUE_TYPE_COMPONENT
+#endif
+#ifndef PVEHK_EVENT_OBJECT
+#define PVEHK_EVENT_OBJECT X4_RVA_CHANGED_OBJECT_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_ROOM
+#define PVEHK_EVENT_ROOM X4_RVA_CHANGED_ROOM_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_SIZE
+#define PVEHK_EVENT_SIZE X4_CHANGED_OBJECT_EVENT_SIZE
+#endif
+#ifndef PVEHK_EVENT_TELEPORT
+#define PVEHK_EVENT_TELEPORT X4_RVA_TELEPORT_SUCCESSFUL_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_TELEPORT_SIZE
+#define PVEHK_EVENT_TELEPORT_SIZE X4_TELEPORT_SUCCESSFUL_EVENT_SIZE
+#endif
+#ifndef PVEHK_EVENT_CONTROL_ON
+#define PVEHK_EVENT_CONTROL_ON X4_RVA_CONTROL_STARTED_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_CONTROL_OFF
+#define PVEHK_EVENT_CONTROL_OFF X4_RVA_CONTROL_STOPPED_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_CLASS_SLOT
+#define PVEHK_EVENT_CLASS_SLOT (0x11d0u / 8u)
+#endif
+#ifndef PVEHK_EVENT_ALLOCATE
+#define PVEHK_EVENT_ALLOCATE X4_RVA_MEMORY_ALLOCATE
+#endif
+#ifndef PVEHK_EVENT_POST
+#define PVEHK_EVENT_POST X4_RVA_EVENT_SOURCE_POST_EVENT_DEFERRED
+#endif
+#ifndef PVEHK_FWD_LOOKUP
+#define PVEHK_FWD_LOOKUP X4_RVA_EVENT_SOURCE_GET_LISTENERS_FOR_TYPE
+#endif
+#ifndef PVEHK_DUE_SITE
+#define PVEHK_DUE_SITE X4_RVA_EVENT_SYSTEM_PROCESS_DUE_EVENTS_LOOKUP_CALL
+#endif
+#ifndef PDEATH_LIFECYCLE
+#define PDEATH_LIFECYCLE 0xd3u
+#endif
+#ifndef PVEHK_CONNECTIONS
+#define PVEHK_CONNECTIONS 0xc0u
+#endif
+#ifndef PVEHK_CONNECTION_SLOT
+#define PVEHK_CONNECTION_SLOT X4_SPACE_SUIT_SPACESUIT_DOCK_CONNECTION
+#endif
+#ifndef PVEHK_CONNECTION_FIND
+#define PVEHK_CONNECTION_FIND X4_RVA_COMPONENT_CONNECTIONS_FIND
+#endif
+#ifndef PVEHK_CONNECTION_FLAGS
+#define PVEHK_CONNECTION_FLAGS X4_RVA_COMPONENT_CONNECTION_FIND_FLAGS
+#endif
+#ifndef PVEHK_CONNECTION_FILTER
+#define PVEHK_CONNECTION_FILTER X4_RVA_COMPONENT_CONNECTION_FIND_FILTER
+#endif
+#ifndef PVEHK_ENTRY_CLASS
+#define PVEHK_ENTRY_CLASS 0x6f
+#endif
+#ifndef PVEHK_ENTER
+#define PVEHK_ENTER X4_RVA_PLAYER_ENTER_SHIP_FROM_SUIT
+#endif
+#ifndef PVEHK_DOCKED
+#define PVEHK_DOCKED X4_RVA_SHIP_DOCK
+#endif
+#ifndef PVEHK_ARRIVED
+#define PVEHK_ARRIVED X4_RVA_SHIP_DOCK_ARRIVED
+#endif
+#ifndef PVEHK_DOCK_STEP
+#define PVEHK_DOCK_STEP X4_RVA_PLAYER_DOCK_STEP
+#endif
+#ifndef PVEHK_DOCK_STATE
+#define PVEHK_DOCK_STATE 0x368u
+#endif
+#ifndef PVEHK_EVENT_SECTOR
+#define PVEHK_EVENT_SECTOR X4_RVA_CHANGED_SECTOR_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_ZONE
+#define PVEHK_EVENT_ZONE X4_RVA_CHANGED_ZONE_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_CLUSTER
+#define PVEHK_EVENT_CLUSTER X4_RVA_CHANGED_CLUSTER_EVENT_VTABLE
+#endif
+#ifndef PVEHK_PLACE_OBJECT_CLASS
+#define PVEHK_PLACE_OBJECT_CLASS X4_CLASS_ID_OBJECT
+#endif
+#ifndef PVEHK_PLACE_IS_CLASS
+#define PVEHK_PLACE_IS_CLASS (0x11e8u / 8u)
+#endif
+#ifndef PVEHK_PLACE_UP
+#define PVEHK_PLACE_UP 16u
+#endif
+#ifndef PVEHK_PLACE_SITES
+#define PVEHK_PLACE_SITES 8u
+#endif
+#ifndef PVEHK_FWD_LISTENS
+#define PVEHK_FWD_LISTENS X4_RVA_EVENT_SOURCE_IS_LISTENER_REGISTERED
+#endif
+#ifndef PVEHK_FWD_MAX
+#define PVEHK_FWD_MAX 512u
+#endif
+#ifndef PVEHK_FWD_UI_EVENT
+#define PVEHK_FWD_UI_EVENT X4_RVA_UI_TRIGGERED_EVENT_VTABLE
+#endif
+#ifndef PVEHK_FWD_OWNED_ATTACK_EVENT
+#define PVEHK_FWD_OWNED_ATTACK_EVENT X4_RVA_PLAYER_OWNED_OBJECT_ATTACKED_OBJECT_EVENT_VTABLE
+#endif
+#ifndef PVEHK_CUE_EVENT
+#define PVEHK_CUE_EVENT 0x18u
+#endif
+#ifndef PVEHK_DID_KILL
+#define PVEHK_DID_KILL 0u
+#endif
+#ifndef PVEHK_DID_LEAK
+#define PVEHK_DID_LEAK 1u
+#endif
+#ifndef PVEHK_DID_POWERUP
+#define PVEHK_DID_POWERUP 2u
+#endif
+#ifndef PVEHK_DID_AMMO
+#define PVEHK_DID_AMMO 3u
+#endif
+#ifndef PVEHK_DID_DEFUSED
+#define PVEHK_DID_DEFUSED 4u
+#endif
+#ifndef PVEHK_DID_REPAIRED
+#define PVEHK_DID_REPAIRED 5u
+#endif
+#ifndef PVEHK_DID_SITES
+#define PVEHK_DID_SITES 6u
+#endif
+#ifndef PVEHK_REPAIRED_CTOR
+#define PVEHK_REPAIRED_CTOR 0x9cfc70u
+#endif
+#ifndef PVEHK_KILL_ASK
+#define PVEHK_KILL_ASK X4_RVA_PLAYER_CONTROLLED_OBJECT
+#endif
+#ifndef PVEHK_EVENT_KILLED
+#define PVEHK_EVENT_KILLED X4_RVA_KILLED_COMPONENT_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_LEAK
+#define PVEHK_EVENT_LEAK X4_RVA_SIGNAL_LEAK_REPAIRED_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_POWERUP
+#define PVEHK_EVENT_POWERUP X4_RVA_COLLECTED_POWER_UP_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_AMMO
+#define PVEHK_EVENT_AMMO X4_RVA_COLLECTED_AMMO_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_REPAIRED
+#define PVEHK_EVENT_REPAIRED X4_RVA_DESTRUCTIBLE_REPAIRED_EVENT_VTABLE
+#endif
+#ifndef PVEHK_EVENT_DEFUSED
+#define PVEHK_EVENT_DEFUSED X4_RVA_BOMB_DEFUSED_EVENT_VTABLE
+#endif
+#ifndef PDEATH_KILL_SLOT
+#define PDEATH_KILL_SLOT (0x1548u / 8u)
+#endif
+#ifndef PDEATH_KILL_REMOVED
+#define PDEATH_KILL_REMOVED X4_COMPONENT_KILL_METHOD_REMOVED
+#endif
+#ifndef PDEATH_SEAT_LAG
+#define PDEATH_SEAT_LAG 15u
+#endif
+#ifndef PDEATH_SUIT_LAG
+#define PDEATH_SUIT_LAG 5u
+#endif
+#ifndef PVEH_WINDOW
+#define PVEH_WINDOW 1800u
+#endif
+#ifndef PVEH_SUIT_VTABLE
+#define PVEH_SUIT_VTABLE X4_RVA_SPACE_SUIT_SPACESUIT_VTABLE
+#endif
+#ifndef PVEH_SHIP_CLASS
+#define PVEH_SHIP_CLASS 0x70
+#endif
+#ifndef PVEHK_DOCK_WINDOW
+#define PVEHK_DOCK_WINDOW 900u
+#endif
+#ifndef PDEATH_STOP_REASON
+#define PDEATH_STOP_REASON 163u
+#endif
+#ifndef PDEATH_GAME_OVER
+#define PDEATH_GAME_OVER X4_RVA_GAME_OVER
+#endif
+#ifndef PDEATH_GAME_OVER_CALL
+#define PDEATH_GAME_OVER_CALL X4_RVA_PLAYER_KILLED_GAME_OVER_CALL
+#endif
+#ifndef PDEATH_STUB
+#define PDEATH_STUB 0x80u
+#endif
+#ifndef PDEATH_PLAYER_KILLED_SLOT
+#define PDEATH_PLAYER_KILLED_SLOT 9u
+#endif
+#ifndef PVEHK_HOME_RANGE
+#define PVEHK_HOME_RANGE 1000.0
+#endif
+#ifndef PVEHK_BAR_SHOW_FN
+#define PVEHK_BAR_SHOW_FN X4_RVA_HUD_AUTOPILOT_ON
+#endif
+#ifndef PVEHK_BAR_SHOW_FN_SIZE
+#define PVEHK_BAR_SHOW_FN_SIZE 0x175u
+#endif
+#ifndef PVEHK_BAR_HIDE_FN
+#define PVEHK_BAR_HIDE_FN X4_RVA_HUD_AUTOPILOT_OFF
+#endif
+#ifndef PVEHK_BAR_HIDE_FN_SIZE
+#define PVEHK_BAR_HIDE_FN_SIZE 0x181u
+#endif
+#ifndef PVEHK_BAR_SHOW
+#define PVEHK_BAR_SHOW X4_RVA_HUD_AUTOPILOT_ON_BAR_SITE
+#endif
+#ifndef PVEHK_BAR_HIDE
+#define PVEHK_BAR_HIDE X4_RVA_HUD_AUTOPILOT_OFF_BAR_SITE
+#endif
+#ifndef PVEHK_BAR_CALL
+#define PVEHK_BAR_CALL 0xbu
+#endif
+#ifndef PVEHK_BAR_PAST
+#define PVEHK_BAR_PAST X4_HUD_BAR_SITE_PAST_OFFSET
+#endif
+#ifndef PVEHK_BAR_SHOW_STUB
+#define PVEHK_BAR_SHOW_STUB 0xea0u
+#endif
+#ifndef PVEHK_BAR_HIDE_STUB
+#define PVEHK_BAR_HIDE_STUB 0xec0u
+#endif
+#ifndef PVEHK_HOLD_RELEASE
+#define PVEHK_HOLD_RELEASE X4_RVA_HUD_AUTOPILOT_ON_RELEASE_CALL
+#endif
+#ifndef PVEHK_HOLD_STOP
+#define PVEHK_HOLD_STOP X4_RVA_HUD_AUTOPILOT_OFF_TAKE_SEQUENCE
+#endif
+#ifndef PVEHK_HOLD_TAKE_CALL
+#define PVEHK_HOLD_TAKE_CALL X4_HUD_TAKE_CALL_OFFSET
+#endif
+#ifndef PVEHK_HOLD_STOP_PAST
+#define PVEHK_HOLD_STOP_PAST X4_HUD_TAKE_PAST_OFFSET
+#endif
+#ifndef PVEHK_HOLD_RELEASE_STUB
+#define PVEHK_HOLD_RELEASE_STUB 0xcc0u
+#endif
+#ifndef PVEHK_HOLD_TAKE_STUB
+#define PVEHK_HOLD_TAKE_STUB 0xce0u
+#endif
+#ifndef PVEHK_COMPUTER_HAZARD
+#define PVEHK_COMPUTER_HAZARD X4_RVA_PLAYER_MOVE_POST_ENTERING_ATMOSPHERE_SIGNAL_EVENT_LOAD
+#endif
+#ifndef PVEHK_COMPUTER_HAZARD_RESUME
+#define PVEHK_COMPUTER_HAZARD_RESUME X4_PLAYER_HAZARD_SIGNAL_POST_CALL
+#endif
+#ifndef PVEHK_COMPUTER_HAZARD_NAME
+#define PVEHK_COMPUTER_HAZARD_NAME 0x2b4a9f0u
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE
+#define PVEHK_COMPUTER_ATMOSPHERE X4_RVA_PLAYER_ATMOSPHERE_SIGNAL_POST_CALL
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE_PIN
+#define PVEHK_COMPUTER_ATMOSPHERE_PIN X4_RVA_PLAYER_ATMOSPHERE_SIGNAL_BLOCK
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE
+#define PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE 0x94u
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE_NAME
+#define PVEHK_COMPUTER_ATMOSPHERE_NAME 0x2b4aa10u
+#endif
+#ifndef PVEHK_COMPUTER_HAZARD_STUB
+#define PVEHK_COMPUTER_HAZARD_STUB 0xb00u
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE_STUB
+#define PVEHK_COMPUTER_ATMOSPHERE_STUB 0xbc0u
+#endif
+#ifndef PVEHK_HAZARD_SOUND_SIZE
+#define PVEHK_HAZARD_SOUND_SIZE 0x9au
+#endif
+#ifndef PVEHK_HAZARD_CLICK_STUB
+#define PVEHK_HAZARD_CLICK_STUB 0xbe0u
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED
+#define PVEHK_COMPUTER_ENGAGED X4_RVA_AUTOPILOT_START_ENGAGED_SIGNAL_LOAD
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED_RESUME
+#define PVEHK_COMPUTER_ENGAGED_RESUME X4_AUTOPILOT_START_ENGAGED_POST_CALL
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED_PIN
+#define PVEHK_COMPUTER_ENGAGED_PIN X4_RVA_AUTOPILOT_START_BLOCK
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED_PIN_SIZE
+#define PVEHK_COMPUTER_ENGAGED_PIN_SIZE 0x171u
+#endif
+#ifndef PVEHK_COMPUTER_DISENGAGED
+#define PVEHK_COMPUTER_DISENGAGED X4_RVA_AUTOPILOT_STOP_DISENGAGED_POST_CALL
+#endif
+#ifndef PVEHK_COMPUTER_DISENGAGED_PIN
+#define PVEHK_COMPUTER_DISENGAGED_PIN X4_RVA_AUTOPILOT_STOP_BLOCK
+#endif
+#ifndef PVEHK_COMPUTER_DISENGAGED_PIN_SIZE
+#define PVEHK_COMPUTER_DISENGAGED_PIN_SIZE 0x190u
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED_STUB
+#define PVEHK_COMPUTER_ENGAGED_STUB 0xdc0u
+#endif
+#ifndef PVEHK_COMPUTER_DISENGAGED_STUB
+#define PVEHK_COMPUTER_DISENGAGED_STUB 0xe80u
+#endif
+#ifndef PVEHK_DUE_PIN
+#define PVEHK_DUE_PIN 0x99bcdfu
+#endif
+#ifndef PVEHK_DUE_PIN_SIZE
+#define PVEHK_DUE_PIN_SIZE 0x70u
+#endif
+#ifndef PVEHK_DUE_STUB
+#define PVEHK_DUE_STUB 0x500u
+#endif
+#ifndef PVEHK_FADE_SIZE
+#define PVEHK_FADE_SIZE 0x170u
+#endif
+#ifndef CONV_CANCEL_SIZE
+#define CONV_CANCEL_SIZE 0x39u
+#endif
+#ifndef PVEHK_MENU_SIZE
+#define PVEHK_MENU_SIZE 0x25bu
+#endif
+#ifndef PVEHK_ZONE_SIZE
+#define PVEHK_ZONE_SIZE 0x150u
+#endif
+#ifndef PVEHK_NOW_STUB
+#define PVEHK_NOW_STUB 0x560u
+#endif
+#ifndef PVEHK_NOW_PIN_SIZE
+#define PVEHK_NOW_PIN_SIZE X4_EVENT_SOURCE_POST_EVENT_SIZE
+#endif
+#ifndef PVEHK_OBJCOND_CHECK_SIZE
+#define PVEHK_OBJCOND_CHECK_SIZE 0xe7u
+#endif
+#ifndef PVEHK_EVENT_POST_NOW_SIZE
+#define PVEHK_EVENT_POST_NOW_SIZE X4_EVENT_SOURCE_POST_EVENT_SIZE
+#endif
+#ifndef PVEHK_EVENT_BUILD
+#define PVEHK_EVENT_BUILD 0x55411du
+#endif
+#ifndef PVEHK_EVENT_BUILD_SIZE
+#define PVEHK_EVENT_BUILD_SIZE 0x11cu
+#endif
+#ifndef PVEHK_EVENT_POST_SIZE
+#define PVEHK_EVENT_POST_SIZE X4_EVENT_SOURCE_POST_EVENT_DEFERRED_SIZE
+#endif
+#ifndef PVEHK_KILL_ASK_SIZE
+#define PVEHK_KILL_ASK_SIZE 0x100u
+#endif
+#ifndef PVEHK_REPAIRED_CTOR_SIZE
+#define PVEHK_REPAIRED_CTOR_SIZE 0x40u
+#endif
+#ifndef PSUIT_FILTER_VTABLE
+#define PSUIT_FILTER_VTABLE 0x2b9f320u
+#endif
+#ifndef PVEHK_PLACE_PIN
+#define PVEHK_PLACE_PIN X4_RVA_OBJECT_SET_PARENT_POSTS_BLOCK
+#endif
+#ifndef PVEHK_PLACE_PIN_SIZE
+#define PVEHK_PLACE_PIN_SIZE 0x5f4u
+#endif
+#ifndef PVEHK_PLACE_STUB
+#define PVEHK_PLACE_STUB 0xee0u
+#endif
+#ifndef PVEHK_SCAN_SIZE
+#define PVEHK_SCAN_SIZE 0x70u
+#endif
+#ifndef PVEHK_SCAN_BODY
+#define PVEHK_SCAN_BODY 0x71cf80u
+#endif
+#ifndef PVEHK_SCAN_BODY_SIZE
+#define PVEHK_SCAN_BODY_SIZE 0x20b5u
+#endif
+#ifndef PVEHK_SCAN_POST_STUB
+#define PVEHK_SCAN_POST_STUB 0x460u
+#endif
+#ifndef PVEHK_FWD_LOOKUP_SIZE
+#define PVEHK_FWD_LOOKUP_SIZE X4_EVENT_SOURCE_GET_LISTENERS_FOR_TYPE_SIZE
+#endif
+#ifndef PVEHK_FWD_LISTENS_SIZE
+#define PVEHK_FWD_LISTENS_SIZE 0x99u
+#endif
+#ifndef PVEHK_ENTER_SIZE
+#define PVEHK_ENTER_SIZE 0xf7u
+#endif
+#ifndef PVEHK_ENTER_SITE_KEY
+#define PVEHK_ENTER_SITE_KEY X4_RVA_PLAYER_DOCK_CORE_SUIT_ENTER_CALL
+#endif
+#ifndef PVEHK_ENTER_SITE_FRAME
+#define PVEHK_ENTER_SITE_FRAME X4_RVA_PLAYER_DOCK_STEP_SUIT_ENTER_CALL
+#endif
+#ifndef PVEHK_ENTER_STUB
+#define PVEHK_ENTER_STUB 0x100u
+#endif
+#ifndef PVEHK_CONNECTION_FIND_SIZE
+#define PVEHK_CONNECTION_FIND_SIZE 295u
+#endif
+#ifndef PVEHK_DOCKED_SIZE
+#define PVEHK_DOCKED_SIZE 0x6du
+#endif
+#ifndef PVEHK_ARRIVED_SIZE
+#define PVEHK_ARRIVED_SIZE 0x84u
+#endif
+#ifndef PVEHK_DOCK_STEP_HEAD
+#define PVEHK_DOCK_STEP_HEAD 0x75u
+#endif
+#ifndef PVEHK_DOCK_GATE
+#define PVEHK_DOCK_GATE X4_PLAYER_MOVE_FLIGHT_CONTROL_TEST
+#endif
+#ifndef PVEHK_DOCK_GATE_SIZE
+#define PVEHK_DOCK_GATE_SIZE 0x86u
+#endif
+#ifndef PVEHK_WEAPONS_PRIMARY
+#define PVEHK_WEAPONS_PRIMARY 0x6a58u
+#endif
+#ifndef PVEHK_WEAPONS_SECONDARY
+#define PVEHK_WEAPONS_SECONDARY 0x6a70u
+#endif
+#ifndef PVEHK_ACTIVE_PRIMARY
+#define PVEHK_ACTIVE_PRIMARY 0x6a88u
+#endif
+#ifndef PVEHK_ACTIVE_SECONDARY
+#define PVEHK_ACTIVE_SECONDARY 0x6a8cu
+#endif
+#ifndef PVEHK_DESCRIPTION_VTABLE
+#define PVEHK_DESCRIPTION_VTABLE 0x2ac18a0u
+#endif
+#ifndef PVEHK_PLACE
+#define PVEHK_PLACE X4_RVA_SHIP_EJECT_PLACE
+#endif
+#ifndef PVEHK_VELOCITY
+#define PVEHK_VELOCITY X4_RVA_COMPONENT_VELOCITY
+#endif
+#ifndef PVEHK_LINEAR
+#define PVEHK_LINEAR X4_RVA_LINEAR_VELOCITY_CONTROLLER_CONSTRUCT
+#endif
+#ifndef PVEHK_ALLOCATE
+#define PVEHK_ALLOCATE X4_RVA_MEMORY_ALLOCATE
+#endif
+#ifndef PVEHK_SET_MOVEMENT
+#define PVEHK_SET_MOVEMENT 829u
+#endif
+#ifndef PVEHK_MOVEMENT
+#define PVEHK_MOVEMENT 0x200u
+#endif
+#ifndef PSUIT_INVENTORY
+#define PSUIT_INVENTORY 0x398u
+#endif
+#ifndef PSUIT_CHARACTER
+#define PSUIT_CHARACTER 0x60u
+#endif
+#ifndef PSUIT_BOMB_CHOSEN
+#define PSUIT_BOMB_CHOSEN 0x6a38u
+#endif
+#ifndef PSUIT_MACRO_WARE
+#define PSUIT_MACRO_WARE 0x1c8u
+#endif
+#ifndef PSUIT_EMPTY_MACRO
+#define PSUIT_EMPTY_MACRO 0x6f0u
+#endif
+#ifndef PSUIT_COMPONENTS
+#define PSUIT_COMPONENTS 0xa8u
+#endif
+#ifndef PSUIT_WARE_ID
+#define PSUIT_WARE_ID 0x10u
+#endif
+#ifndef PSUIT_MACRO_ID
+#define PSUIT_MACRO_ID 0x20u
+#endif
+#ifndef PSUIT_IS_CLASS
+#define PSUIT_IS_CLASS 572u
+#endif
+#ifndef PSUIT_FILTER_TEST
+#define PSUIT_FILTER_TEST 0x8ee5b0u
+#endif
+#ifndef PVEHK_BAR_SHOW_FN_SHA
+#define PVEHK_BAR_SHOW_FN_SHA "48784e562f75db370e27850022b5a8fb6cd21d724203859f8b408ebcbe60c720"
+#endif
+#ifndef PVEHK_BAR_HIDE_FN_SHA
+#define PVEHK_BAR_HIDE_FN_SHA "384cdc709c6133db87332d426748b07d21b85c655d2c36aa33f415cf25cc286d"
+#endif
+#ifndef PVEHK_COMPUTER_ATMOSPHERE_SHA
+#define PVEHK_COMPUTER_ATMOSPHERE_SHA "95f5ba39f7188e21d174782baa19b1451270fcd3f4d2238011cde5d9e6a96092"
+#endif
+#ifndef PVEHK_HAZARD_SOUND_SHA
+#define PVEHK_HAZARD_SOUND_SHA "c6341a89f5403d65aaacf6aa1cf3f56a5f7b77c4328eef78a0b4f826722565bb"
+#endif
+#ifndef PVEHK_COMPUTER_ENGAGED_SHA
+#define PVEHK_COMPUTER_ENGAGED_SHA "b80da66133fb3a0946916ecba2d8541ba67b340aa2eb7f42c1fef77464652302"
+#endif
+#ifndef PVEHK_COMPUTER_DISENGAGED_SHA
+#define PVEHK_COMPUTER_DISENGAGED_SHA "fdfffadae05bce9a6e09eef0b206bb169860c7c96df7f2b50216d791807c6ec2"
+#endif
+#ifndef PVEHK_DUE_PIN_SHA
+#define PVEHK_DUE_PIN_SHA "845bcac9e15b207c9195c5ed42ddcdedc028d0649d0d18d3ebd2bb8711b66851"
+#endif
+#ifndef PVEHK_FADE_SHA
+#define PVEHK_FADE_SHA "bec27a340681d75915721d0c085fe3975db8516c4ffed84796f9ee9b5bd5125a"
+#endif
+#ifndef CONV_CANCEL_SHA
+#define CONV_CANCEL_SHA "6d038913cf8196f7f29a81d9d48b47383522540c37cf4f13a60a692525a36e62"
+#endif
+#ifndef PVEHK_MENU_SHA
+#define PVEHK_MENU_SHA "7e901a2b3eebe35935bc5f456df7841eb55647ac1656b89ccc70f6a5601610f5"
+#endif
+#ifndef PVEHK_ZONE_SHA
+#define PVEHK_ZONE_SHA "fd0f07686216a79b10edba28734546d7b2d301793798b5003884996c96965679"
+#endif
+#ifndef PVEHK_NOW_PIN_SHA
+#define PVEHK_NOW_PIN_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
+#endif
+#ifndef PVEHK_OBJCOND_CHECK_SHA
+#define PVEHK_OBJCOND_CHECK_SHA "203f0930653cce3ce623b786b99447545954ad2469009318f4ed4826081c7ab2"
+#endif
+#ifndef PVEHK_EVENT_POST_NOW_SHA
+#define PVEHK_EVENT_POST_NOW_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
+#endif
+#ifndef PVEHK_EVENT_BUILD_SHA
+#define PVEHK_EVENT_BUILD_SHA "65487259c1e9d0a804b3ac7d3bac2c09ab3c8f838dcb07c1bc5c33ba76335322"
+#endif
+#ifndef PVEHK_EVENT_POST_SHA
+#define PVEHK_EVENT_POST_SHA "58b80a15cd07746aeb8e15c6b91230adeb30b3355fe80f58dc1b93b5c72925c3"
+#endif
+#ifndef PVEHK_KILL_ASK_SHA
+#define PVEHK_KILL_ASK_SHA "8658e6b8562c4baea792f82004644aa7434e561df2f80333ffa1d611705c38ed"
+#endif
+#ifndef PVEHK_REPAIRED_CTOR_SHA
+#define PVEHK_REPAIRED_CTOR_SHA "eff31ea1abc2056f615b0a8cd5857451db5fde1254bce8359d9deca8db216734"
+#endif
+#ifndef PVEHK_PLACE_PIN_SHA
+#define PVEHK_PLACE_PIN_SHA "12f3cd069729aa08788d49b7cb1eef39e5e05c4e8f5dbeb88b01c8fc7ddb8842"
+#endif
+#ifndef PVEHK_SCAN_SHA
+#define PVEHK_SCAN_SHA "da24aed61fc050968cfa30091a8b21a5ed05adc14eda67d29d518b11757781b7"
+#endif
+#ifndef PVEHK_SCAN_BODY_SHA
+#define PVEHK_SCAN_BODY_SHA "d562229b9cc2af6e4a8cae53299d4ef74c0dabd865c24e878a78657c13d77b53"
+#endif
+#ifndef PVEHK_FWD_LOOKUP_SHA
+#define PVEHK_FWD_LOOKUP_SHA "084258cbc58aec67bc26725e55bf8b8af8e2a3294900f6dda6cda4df102e6954"
+#endif
+#ifndef PVEHK_FWD_LISTENS_SHA
+#define PVEHK_FWD_LISTENS_SHA "a812d3d260bae97bf2547e3e90698adbe20ab0c4f4e486957f45d7708ee03028"
+#endif
+#ifndef PVEHK_ENTER_SHA
+#define PVEHK_ENTER_SHA "09b162991c875b59a604b1f4265d485a37d4eb8783ee1caf469cab801b731843"
+#endif
+#ifndef PVEHK_CONNECTION_FIND_SHA
+#define PVEHK_CONNECTION_FIND_SHA "4d01bfc7c99eaaccf9be672ddaad51a275a940258a37c6cb20033d98910357fa"
+#endif
+#ifndef PVEHK_DOCKED_SHA
+#define PVEHK_DOCKED_SHA "0122c090f3b4047b9ade0772cf0e131d122b02794d89aef09c6d7e4ca5649fa2"
+#endif
+#ifndef PVEHK_ARRIVED_SHA
+#define PVEHK_ARRIVED_SHA "af84c27d9efd9e487504a551eea3e57a3afb102e4c1b431c0f135133472efad5"
+#endif
+#ifndef PVEHK_DOCK_STEP_SHA
+#define PVEHK_DOCK_STEP_SHA "33fcd7d1956a1bc1e9f66c6fc0c0f768a0cbcf4a44c52b28be018a97e3409477"
+#endif
+#ifndef PVEHK_DOCK_GATE_SHA
+#define PVEHK_DOCK_GATE_SHA "b7872ef6dff4fd3fecfe8e0a3e5bc9e0223ad031daa3bef72e7e5f66ccb96641"
+#endif
+
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct pvehk_functions pvehk_functions;
+typedef struct pvehk_launch_fns pvehk_launch_fns;
+typedef struct psuit_functions psuit_functions;
+typedef struct pvehk_watch_slot pvehk_watch_slot;
+typedef struct pdeath_cause_t pdeath_cause_t;
+typedef struct pdeath_slot pdeath_slot;
+typedef struct pvehk_did_site pvehk_did_site;
+typedef struct psuit_map psuit_map;
+typedef struct psuit_ware psuit_ware;
+typedef struct psuit_list psuit_list;
+typedef void *(*pvehk_fade_fn)(double, double, double, double, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+typedef uint8_t (*conv_cancel_fn)(void *, uint8_t);
+typedef void (*pvehk_menu_fn)(void *);
+typedef void (*pvehk_zone_fn)(void *);
+typedef void (*pvehk_enter_fn)(void *, void *, void *, void *, uint8_t);
+typedef void *(*pvehk_find_fn)(uint64_t *, void *, unsigned, uint8_t, void *);
+typedef size_t (*pvehk_sound_fn)(void *, void *, void *, void *, void *, void *, int, float, float, int16_t, double, int, void *, void *);
+typedef void (*pvehk_now_fn)(void *, void *, void *, double, uint8_t);
+typedef uint8_t (*pvehk_objcond_fn)(void *, uint8_t *, void *, void *);
+struct pvehk_functions {
+    void (*install)(void *, void **, void *);
+    void (*group)(void *, void *, unsigned, unsigned char);
+    void (*activate)(void *, unsigned, unsigned char);
+    unsigned char *(*macro_data)(void *);
+    void (*description_end)(void *);
+};
+struct pvehk_launch_fns {
+    void (*place)(void *, float *, float *, float, void *, double);
+    void (*velocity)(void *, float *, double, void *, unsigned char, unsigned char, void *);
+    void *(*linear)(void *, const float *, const float *, double, int);
+    void *(*allocate)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned);
+};
+struct psuit_functions {
+    void *(*character)(void *);
+    void *(*suit_macro)(void *);
+    void **(*built_in)(void *, unsigned char);
+    unsigned char *(*component)(void *);
+    void (*fill)(void *, psuit_map *, void *, unsigned char);
+    void *(*tag_filter)(uint32_t, unsigned char);
+    void *(*ammo)(void *, psuit_map *, void *);
+    void *(*first)(void *, void *, void *, const unsigned char *);
+    void (*next)(void *);
+    void (*release)(void *, size_t, unsigned);
+    void *filter;
+    const uint32_t *bomb_tag;
+    unsigned char **empty;
+    const unsigned char *mask;
+};
+struct pvehk_watch_slot {
+    unsigned char *suit;
+    uint64_t id;
+    uint64_t until;
+    unsigned char *movement;
+};
+struct pdeath_cause_t {
+    uint64_t tick;
+    uint64_t ship;
+    uint64_t killer;
+    unsigned method;
+    unsigned count;
+};
+struct pdeath_slot {
+    unsigned state;
+    unsigned deaths;
+    unsigned respawns;
+    uint64_t dead_tick;
+    uint64_t create_tick;
+    uint64_t seat_tick;
+    uint64_t ship;
+    uint64_t suit_tick;
+    uint64_t suit;
+    int in_suit;
+    int lost;
+    unsigned losses;
+    unsigned out;
+    uint64_t home;
+    unsigned ask;
+    unsigned ranged;
+    double range;
+    uint64_t dock_tick;
+    unsigned arrive;
+    unsigned char *arrive_room;
+};
+struct pvehk_did_site {
+    uint32_t site;
+    uint32_t target;
+    uint32_t block;
+    uint32_t stub;
+    uint32_t vtable;
+    uint32_t size;
+    const char *sha;
+    int installed;
+    uint8_t patched[5];
+    int64_t told;
+    int64_t seen;
+};
+struct psuit_map {
+    uint8_t storage[32];
+    uint64_t capacity;
+    uint64_t count;
+};
+struct psuit_ware {
+    const void *ware;
+    uint32_t count;
+    char id[64ull];
+};
+struct psuit_list {
+    unsigned n;
+    const char *why;
+    char macro[64ull];
+    psuit_ware w[32ull];
+};
 #include "players/slots/pilot_death/c_shared.h"
+
+/* ---- State: the Rust fields under the C names ---- */
+
+pvehk_launch_fns *x4pdeath_state_pvehk_lf(void);
+#define pvehk_lf (*x4pdeath_state_pvehk_lf())
+pvehk_functions *x4pdeath_state_pvehk_fn(void);
+#define pvehk_fn (*x4pdeath_state_pvehk_fn())
+uint64_t *x4pdeath_state_pvehk_weapons(void);
+#define pvehk_weapons (*x4pdeath_state_pvehk_weapons())
+unsigned *x4pdeath_state_pvehk_equip_faults(void);
+#define pvehk_equip_faults (*x4pdeath_state_pvehk_equip_faults())
+psuit_functions *x4pdeath_state_psuit_fn(void);
+#define psuit_fn (*x4pdeath_state_psuit_fn())
+uint64_t *x4pdeath_state_psuit_lists(void);
+#define psuit_lists (*x4pdeath_state_psuit_lists())
+uint64_t *x4pdeath_state_psuit_launchers(void);
+#define psuit_launchers (*x4pdeath_state_psuit_launchers())
+unsigned *x4pdeath_state_psuit_faults(void);
+#define psuit_faults (*x4pdeath_state_psuit_faults())
+uint64_t *x4pdeath_state_pvehk_launches(void);
+#define pvehk_launches (*x4pdeath_state_pvehk_launches())
+uint64_t *x4pdeath_state_pvehk_launch_skips(void);
+#define pvehk_launch_skips (*x4pdeath_state_pvehk_launch_skips())
+float (*x4pdeath_state_pvehk_launch_velocity(void))[3];
+#define pvehk_launch_velocity (*x4pdeath_state_pvehk_launch_velocity())
+const char **x4pdeath_state_pvehk_launch_why(void);
+#define pvehk_launch_why (*x4pdeath_state_pvehk_launch_why())
+pvehk_watch_slot (*x4pdeath_state_pvehk_watch(void))[PILOT_SLOTS];
+#define pvehk_watch (*x4pdeath_state_pvehk_watch())
+pdeath_slot (*x4pdeath_state_pdeath_slots(void))[PILOT_SLOTS];
+#define pdeath_slots (*x4pdeath_state_pdeath_slots())
+pvehk_did_site (*x4pdeath_state_pvehk_did_sites(void))[PVEHK_DID_SITES];
+#define pvehk_did_sites (*x4pdeath_state_pvehk_did_sites())
+const char **x4pdeath_state_psnd_why(void);
+#define psnd_why (*x4pdeath_state_psnd_why())
+unsigned *x4pdeath_state_pdeath_delay(void);
+#define pdeath_delay (*x4pdeath_state_pdeath_delay())
+int *x4pdeath_state_pdeath_suit(void);
+#define pdeath_suit (*x4pdeath_state_pdeath_suit())
+int *x4pdeath_state_pdeath_pins_checked(void);
+#define pdeath_pins_checked (*x4pdeath_state_pdeath_pins_checked())
+int *x4pdeath_state_pdeath_guard_installed(void);
+#define pdeath_guard_installed (*x4pdeath_state_pdeath_guard_installed())
+uint8_t (*x4pdeath_state_pdeath_guard_patched(void))[5];
+#define pdeath_guard_patched (*x4pdeath_state_pdeath_guard_patched())
+const char **x4pdeath_state_pdeath_stage(void);
+#define pdeath_stage (*x4pdeath_state_pdeath_stage())
+const char **x4pdeath_state_pdeath_why(void);
+#define pdeath_why (*x4pdeath_state_pdeath_why())
+const char **x4pdeath_state_pveh_why(void);
+#define pveh_why (*x4pdeath_state_pveh_why())
+char (*x4pdeath_state_pdeath_events(void))[1024];
+#define pdeath_events (*x4pdeath_state_pdeath_events())
+size_t *x4pdeath_state_pdeath_event_length(void);
+#define pdeath_event_length (*x4pdeath_state_pdeath_event_length())
+volatile int64_t *x4pdeath_state_pdeath_game_overs(void);
+#define pdeath_game_overs (*x4pdeath_state_pdeath_game_overs())
+unsigned *x4pdeath_state_pdeath_released(void);
+#define pdeath_released (*x4pdeath_state_pdeath_released())
+unsigned *x4pdeath_state_pdeath_retired(void);
+#define pdeath_retired (*x4pdeath_state_pdeath_retired())
+uint8_t (*x4pdeath_state_pdeath_held(void))[2][512];
+#define pdeath_held (*x4pdeath_state_pdeath_held())
+pdeath_cause_t (*x4pdeath_state_pdeath_causes(void))[PILOT_SLOTS];
+#define pdeath_causes (*x4pdeath_state_pdeath_causes())
+uint64_t (*x4pdeath_state_pdeath_cause_ships(void))[PILOT_SLOTS];
+#define pdeath_cause_ships (*x4pdeath_state_pdeath_cause_ships())
+volatile int64_t *x4pdeath_state_pdeath_causes_noted(void);
+#define pdeath_causes_noted (*x4pdeath_state_pdeath_causes_noted())
+volatile int64_t *x4pdeath_state_pdeath_causes_elsewhere(void);
+#define pdeath_causes_elsewhere (*x4pdeath_state_pdeath_causes_elsewhere())
+uint64_t *x4pdeath_state_pvehk_outs(void);
+#define pvehk_outs (*x4pdeath_state_pvehk_outs())
+uint64_t *x4pdeath_state_pvehk_homes(void);
+#define pvehk_homes (*x4pdeath_state_pvehk_homes())
+uint64_t *x4pdeath_state_pvehk_far(void);
+#define pvehk_far (*x4pdeath_state_pvehk_far())
+uint64_t *x4pdeath_state_pvehk_taken_in(void);
+#define pvehk_taken_in (*x4pdeath_state_pvehk_taken_in())
+uint64_t *x4pdeath_state_pveh_allow_until(void);
+#define pveh_allow_until (*x4pdeath_state_pveh_allow_until())
+uint64_t *x4pdeath_state_pveh_adopts(void);
+#define pveh_adopts (*x4pdeath_state_pveh_adopts())
+uint64_t *x4pdeath_state_pveh_lefts(void);
+#define pveh_lefts (*x4pdeath_state_pveh_lefts())
+const uint8_t **x4pdeath_state_pveh_player_test(void);
+#define pveh_player_test (*x4pdeath_state_pveh_player_test())
+uint64_t *x4pdeath_state_pveh_aboards(void);
+#define pveh_aboards (*x4pdeath_state_pveh_aboards())
+uint64_t *x4pdeath_state_pveh_aboard_until(void);
+#define pveh_aboard_until (*x4pdeath_state_pveh_aboard_until())
+volatile int64_t *x4pdeath_state_pvehk_delivered_scoped(void);
+#define pvehk_delivered_scoped (*x4pdeath_state_pvehk_delivered_scoped())
+volatile int64_t *x4pdeath_state_pvehk_delivered_plain(void);
+#define pvehk_delivered_plain (*x4pdeath_state_pvehk_delivered_plain())
+volatile int64_t *x4pdeath_state_pvehk_delivered_inside(void);
+#define pvehk_delivered_inside (*x4pdeath_state_pvehk_delivered_inside())
+volatile int64_t *x4pdeath_state_pvehk_delivered_unseated(void);
+#define pvehk_delivered_unseated (*x4pdeath_state_pvehk_delivered_unseated())
+uint8_t (*x4pdeath_state_pvehk_due_fake(void))[48];
+#define pvehk_due_fake (*x4pdeath_state_pvehk_due_fake())
+uint8_t (*x4pdeath_state_pvehk_due_patched(void))[5];
+#define pvehk_due_patched (*x4pdeath_state_pvehk_due_patched())
+unsigned (*x4pdeath_state_pvehk_now_kinds(void))[5];
+#define pvehk_now_kinds (*x4pdeath_state_pvehk_now_kinds())
+int *x4pdeath_state_pvehk_due_installed(void);
+#define pvehk_due_installed (*x4pdeath_state_pvehk_due_installed())
+const char **x4pdeath_state_pvehk_due_why(void);
+#define pvehk_due_why (*x4pdeath_state_pvehk_due_why())
+volatile int64_t *x4pdeath_state_pvehk_due_batched(void);
+#define pvehk_due_batched (*x4pdeath_state_pvehk_due_batched())
+uint8_t *x4pdeath_state_pvehk_event_test_flag(void);
+#define pvehk_event_test_flag (*x4pdeath_state_pvehk_event_test_flag())
+int *x4pdeath_state_pvehk_scan_installed(void);
+#define pvehk_scan_installed (*x4pdeath_state_pvehk_scan_installed())
+uint8_t (*x4pdeath_state_pvehk_scan_patched(void))[5];
+#define pvehk_scan_patched (*x4pdeath_state_pvehk_scan_patched())
+volatile int64_t *x4pdeath_state_pvehk_scans_scoped(void);
+#define pvehk_scans_scoped (*x4pdeath_state_pvehk_scans_scoped())
+volatile int64_t *x4pdeath_state_pvehk_scans_plain(void);
+#define pvehk_scans_plain (*x4pdeath_state_pvehk_scans_plain())
+uint8_t (*x4pdeath_state_pvehk_scan_post_patched(void))[PVEHK_SCAN_POSTS][5];
+#define pvehk_scan_post_patched (*x4pdeath_state_pvehk_scan_post_patched())
+int *x4pdeath_state_pvehk_scan_posts_installed(void);
+#define pvehk_scan_posts_installed (*x4pdeath_state_pvehk_scan_posts_installed())
+volatile int64_t *x4pdeath_state_pvehk_scan_posts_forwarded(void);
+#define pvehk_scan_posts_forwarded (*x4pdeath_state_pvehk_scan_posts_forwarded())
+uint8_t (*x4pdeath_state_pvehk_place_patched(void))[PVEHK_PLACE_SITES][5];
+#define pvehk_place_patched (*x4pdeath_state_pvehk_place_patched())
+int *x4pdeath_state_pvehk_place_installed(void);
+#define pvehk_place_installed (*x4pdeath_state_pvehk_place_installed())
+volatile int64_t *x4pdeath_state_pvehk_place_seen(void);
+#define pvehk_place_seen (*x4pdeath_state_pvehk_place_seen())
+volatile int64_t *x4pdeath_state_pvehk_place_own(void);
+#define pvehk_place_own (*x4pdeath_state_pvehk_place_own())
+volatile int64_t *x4pdeath_state_pvehk_place_body(void);
+#define pvehk_place_body (*x4pdeath_state_pvehk_place_body())
+volatile int64_t *x4pdeath_state_pvehk_place_forwarded(void);
+#define pvehk_place_forwarded (*x4pdeath_state_pvehk_place_forwarded())
+volatile int64_t *x4pdeath_state_pvehk_place_unscoped(void);
+#define pvehk_place_unscoped (*x4pdeath_state_pvehk_place_unscoped())
+volatile int64_t *x4pdeath_state_pvehk_place1_posts(void);
+#define pvehk_place1_posts (*x4pdeath_state_pvehk_place1_posts())
+uint8_t (*x4pdeath_state_pvehk_now_patched(void))[5];
+#define pvehk_now_patched (*x4pdeath_state_pvehk_now_patched())
+int *x4pdeath_state_pvehk_now_installed(void);
+#define pvehk_now_installed (*x4pdeath_state_pvehk_now_installed())
+volatile int64_t *x4pdeath_state_pvehk_now_forwarded(void);
+#define pvehk_now_forwarded (*x4pdeath_state_pvehk_now_forwarded())
+volatile int64_t *x4pdeath_state_pvehk_now_unscoped(void);
+#define pvehk_now_unscoped (*x4pdeath_state_pvehk_now_unscoped())
+volatile int64_t *x4pdeath_state_pvehk_object_rewritten(void);
+#define pvehk_object_rewritten (*x4pdeath_state_pvehk_object_rewritten())
+const char **x4pdeath_state_pvehk_kinds_why(void);
+#define pvehk_kinds_why (*x4pdeath_state_pvehk_kinds_why())
+int *x4pdeath_state_ptele_fade_site(void);
+#define ptele_fade_site (*x4pdeath_state_ptele_fade_site())
+int *x4pdeath_state_pvehk_fade_installed(void);
+#define pvehk_fade_installed (*x4pdeath_state_pvehk_fade_installed())
+int *x4pdeath_state_pvehk_fade_site_test(void);
+#define pvehk_fade_site_test (*x4pdeath_state_pvehk_fade_site_test())
+uint8_t (*x4pdeath_state_pvehk_fade_patched(void))[5];
+#define pvehk_fade_patched (*x4pdeath_state_pvehk_fade_patched())
+volatile int64_t *x4pdeath_state_pvehk_fades_shown(void);
+#define pvehk_fades_shown (*x4pdeath_state_pvehk_fades_shown())
+volatile int64_t *x4pdeath_state_pvehk_fades_kept(void);
+#define pvehk_fades_kept (*x4pdeath_state_pvehk_fades_kept())
+int *x4pdeath_state_pvehk_menu_installed(void);
+#define pvehk_menu_installed (*x4pdeath_state_pvehk_menu_installed())
+int *x4pdeath_state_pvehk_menu_site_test(void);
+#define pvehk_menu_site_test (*x4pdeath_state_pvehk_menu_site_test())
+int *x4pdeath_state_pvehk_menu_conv(void);
+#define pvehk_menu_conv (*x4pdeath_state_pvehk_menu_conv())
+uint8_t (*x4pdeath_state_pvehk_menu_patched(void))[5];
+#define pvehk_menu_patched (*x4pdeath_state_pvehk_menu_patched())
+volatile int64_t *x4pdeath_state_pvehk_menus_shown(void);
+#define pvehk_menus_shown (*x4pdeath_state_pvehk_menus_shown())
+volatile int64_t *x4pdeath_state_pvehk_menus_kept(void);
+#define pvehk_menus_kept (*x4pdeath_state_pvehk_menus_kept())
+volatile int64_t *x4pdeath_state_pvehk_menu_conv_kept(void);
+#define pvehk_menu_conv_kept (*x4pdeath_state_pvehk_menu_conv_kept())
+volatile int64_t *x4pdeath_state_pvehk_menu_conv_cancelled(void);
+#define pvehk_menu_conv_cancelled (*x4pdeath_state_pvehk_menu_conv_cancelled())
+int *x4pdeath_state_pvehk_zone_installed(void);
+#define pvehk_zone_installed (*x4pdeath_state_pvehk_zone_installed())
+uint8_t (*x4pdeath_state_pvehk_zone_patched(void))[5];
+#define pvehk_zone_patched (*x4pdeath_state_pvehk_zone_patched())
+volatile int64_t *x4pdeath_state_pvehk_zone_own(void);
+#define pvehk_zone_own (*x4pdeath_state_pvehk_zone_own())
+volatile int64_t *x4pdeath_state_pvehk_zone_none(void);
+#define pvehk_zone_none (*x4pdeath_state_pvehk_zone_none())
+int *x4pdeath_state_pvehk_events_more(void);
+#define pvehk_events_more (*x4pdeath_state_pvehk_events_more())
+volatile int64_t *x4pdeath_state_pvehk_events_unscoped(void);
+#define pvehk_events_unscoped (*x4pdeath_state_pvehk_events_unscoped())
+int *x4pdeath_state_pvehk_events_on(void);
+#define pvehk_events_on (*x4pdeath_state_pvehk_events_on())
+volatile int64_t *x4pdeath_state_pvehk_events_posted(void);
+#define pvehk_events_posted (*x4pdeath_state_pvehk_events_posted())
+int *x4pdeath_state_pvehk_computer_player_pins_ok(void);
+#define pvehk_computer_player_pins_ok (*x4pdeath_state_pvehk_computer_player_pins_ok())
+int *x4pdeath_state_pvehk_computer_hazard_installed(void);
+#define pvehk_computer_hazard_installed (*x4pdeath_state_pvehk_computer_hazard_installed())
+int *x4pdeath_state_pvehk_computer_atmosphere_installed(void);
+#define pvehk_computer_atmosphere_installed (*x4pdeath_state_pvehk_computer_atmosphere_installed())
+int *x4pdeath_state_pvehk_hazard_click_installed(void);
+#define pvehk_hazard_click_installed (*x4pdeath_state_pvehk_hazard_click_installed())
+uint8_t (*x4pdeath_state_pvehk_computer_hazard_patched(void))[6];
+#define pvehk_computer_hazard_patched (*x4pdeath_state_pvehk_computer_hazard_patched())
+uint8_t (*x4pdeath_state_pvehk_computer_atmosphere_patched(void))[5];
+#define pvehk_computer_atmosphere_patched (*x4pdeath_state_pvehk_computer_atmosphere_patched())
+uint8_t (*x4pdeath_state_pvehk_hazard_click_patched(void))[5];
+#define pvehk_hazard_click_patched (*x4pdeath_state_pvehk_hazard_click_patched())
+volatile int64_t *x4pdeath_state_pvehk_clicks_moved(void);
+#define pvehk_clicks_moved (*x4pdeath_state_pvehk_clicks_moved())
+volatile int64_t *x4pdeath_state_pvehk_clicks_kept(void);
+#define pvehk_clicks_kept (*x4pdeath_state_pvehk_clicks_kept())
+volatile int64_t *x4pdeath_state_pvehk_clicks_played(void);
+#define pvehk_clicks_played (*x4pdeath_state_pvehk_clicks_played())
+volatile int64_t *x4pdeath_state_pvehk_clicks_dropped(void);
+#define pvehk_clicks_dropped (*x4pdeath_state_pvehk_clicks_dropped())
+int *x4pdeath_state_pvehk_computer_on(void);
+#define pvehk_computer_on (*x4pdeath_state_pvehk_computer_on())
+int *x4pdeath_state_pvehk_computer_installed(void);
+#define pvehk_computer_installed (*x4pdeath_state_pvehk_computer_installed())
+uint8_t (*x4pdeath_state_pvehk_computer_engaged_patched(void))[6];
+#define pvehk_computer_engaged_patched (*x4pdeath_state_pvehk_computer_engaged_patched())
+uint8_t (*x4pdeath_state_pvehk_computer_disengaged_patched(void))[5];
+#define pvehk_computer_disengaged_patched (*x4pdeath_state_pvehk_computer_disengaged_patched())
+volatile int64_t *x4pdeath_state_pvehk_computer_seen(void);
+#define pvehk_computer_seen (*x4pdeath_state_pvehk_computer_seen())
+volatile int64_t *x4pdeath_state_pvehk_computer_forwarded(void);
+#define pvehk_computer_forwarded (*x4pdeath_state_pvehk_computer_forwarded())
+volatile int64_t *x4pdeath_state_pvehk_computer_unscoped(void);
+#define pvehk_computer_unscoped (*x4pdeath_state_pvehk_computer_unscoped())
+int *x4pdeath_state_pvehk_bar_pins_ok(void);
+#define pvehk_bar_pins_ok (*x4pdeath_state_pvehk_bar_pins_ok())
+int *x4pdeath_state_pvehk_bar_installed(void);
+#define pvehk_bar_installed (*x4pdeath_state_pvehk_bar_installed())
+uint8_t (*x4pdeath_state_pvehk_bar_show_patched(void))[8];
+#define pvehk_bar_show_patched (*x4pdeath_state_pvehk_bar_show_patched())
+uint8_t (*x4pdeath_state_pvehk_bar_hide_patched(void))[8];
+#define pvehk_bar_hide_patched (*x4pdeath_state_pvehk_bar_hide_patched())
+int32_t *x4pdeath_state_pvehk_bar_show_disp(void);
+#define pvehk_bar_show_disp (*x4pdeath_state_pvehk_bar_show_disp())
+int32_t *x4pdeath_state_pvehk_bar_hide_disp(void);
+#define pvehk_bar_hide_disp (*x4pdeath_state_pvehk_bar_hide_disp())
+volatile int64_t *x4pdeath_state_pvehk_bar_shown(void);
+#define pvehk_bar_shown (*x4pdeath_state_pvehk_bar_shown())
+volatile int64_t *x4pdeath_state_pvehk_bar_hidden(void);
+#define pvehk_bar_hidden (*x4pdeath_state_pvehk_bar_hidden())
+volatile int64_t *x4pdeath_state_pvehk_bar_kept(void);
+#define pvehk_bar_kept (*x4pdeath_state_pvehk_bar_kept())
+int *x4pdeath_state_pvehk_hold_installed(void);
+#define pvehk_hold_installed (*x4pdeath_state_pvehk_hold_installed())
+uint8_t (*x4pdeath_state_pvehk_hold_release_patched(void))[5];
+#define pvehk_hold_release_patched (*x4pdeath_state_pvehk_hold_release_patched())
+uint8_t (*x4pdeath_state_pvehk_hold_stop_original(void))[7];
+#define pvehk_hold_stop_original (*x4pdeath_state_pvehk_hold_stop_original())
+uint8_t (*x4pdeath_state_pvehk_hold_stop_patched(void))[7];
+#define pvehk_hold_stop_patched (*x4pdeath_state_pvehk_hold_stop_patched())
+volatile int64_t *x4pdeath_state_pvehk_hold_own(void);
+#define pvehk_hold_own (*x4pdeath_state_pvehk_hold_own())
+volatile int64_t *x4pdeath_state_pvehk_hold_kept(void);
+#define pvehk_hold_kept (*x4pdeath_state_pvehk_hold_kept())
+volatile int64_t *x4pdeath_state_pvehk_hold_steer(void);
+#define pvehk_hold_steer (*x4pdeath_state_pvehk_hold_steer())
+int *x4pdeath_state_pvehk_handover_on(void);
+#define pvehk_handover_on (*x4pdeath_state_pvehk_handover_on())
+volatile int64_t *x4pdeath_state_pvehk_handovers(void);
+#define pvehk_handovers (*x4pdeath_state_pvehk_handovers())
+const uint8_t **x4pdeath_state_pvehk_handover_highway_test(void);
+#define pvehk_handover_highway_test (*x4pdeath_state_pvehk_handover_highway_test())
+int *x4pdeath_state_pvehk_forward_on(void);
+#define pvehk_forward_on (*x4pdeath_state_pvehk_forward_on())
+int *x4pdeath_state_pvehk_chains_on(void);
+#define pvehk_chains_on (*x4pdeath_state_pvehk_chains_on())
+volatile int64_t *x4pdeath_state_pvehk_forward_events(void);
+#define pvehk_forward_events (*x4pdeath_state_pvehk_forward_events())
+volatile int64_t *x4pdeath_state_pvehk_forward_calls(void);
+#define pvehk_forward_calls (*x4pdeath_state_pvehk_forward_calls())
+volatile int64_t *x4pdeath_state_pvehk_forward_owned(void);
+#define pvehk_forward_owned (*x4pdeath_state_pvehk_forward_owned())
+volatile int64_t *x4pdeath_state_pvehk_forward_answers(void);
+#define pvehk_forward_answers (*x4pdeath_state_pvehk_forward_answers())
+volatile int64_t *x4pdeath_state_pvehk_forward_over(void);
+#define pvehk_forward_over (*x4pdeath_state_pvehk_forward_over())
+volatile int64_t *x4pdeath_state_pvehk_chain_calls(void);
+#define pvehk_chain_calls (*x4pdeath_state_pvehk_chain_calls())
+unsigned *x4pdeath_state_pvehk_forward_slot(void);
+#define pvehk_forward_slot (*x4pdeath_state_pvehk_forward_slot())
+unsigned *x4pdeath_state_pvehk_place1_open(void);
+#define pvehk_place1_open (*x4pdeath_state_pvehk_place1_open())
+int *x4pdeath_state_pvehk_place_mode(void);
+#define pvehk_place_mode (*x4pdeath_state_pvehk_place_mode())
+int *x4pdeath_state_pvehk_objcond_installed(void);
+#define pvehk_objcond_installed (*x4pdeath_state_pvehk_objcond_installed())
+unsigned char **x4pdeath_state_pvehk_object_event(void);
+#define pvehk_object_event (*x4pdeath_state_pvehk_object_event())
+uint64_t *x4pdeath_state_pvehk_object_from(void);
+#define pvehk_object_from (*x4pdeath_state_pvehk_object_from())
+uint64_t *x4pdeath_state_pvehk_object_to(void);
+#define pvehk_object_to (*x4pdeath_state_pvehk_object_to())
+volatile int64_t *x4pdeath_state_pvehk_place_denied(void);
+#define pvehk_place_denied (*x4pdeath_state_pvehk_place_denied())
+int *x4pdeath_state_pvehk_enter_installed(void);
+#define pvehk_enter_installed (*x4pdeath_state_pvehk_enter_installed())
+uint8_t (*x4pdeath_state_pvehk_enter_patched(void))[2][5];
+#define pvehk_enter_patched (*x4pdeath_state_pvehk_enter_patched())
+volatile int64_t *x4pdeath_state_pvehk_enters(void);
+#define pvehk_enters (*x4pdeath_state_pvehk_enters())
+volatile int64_t *x4pdeath_state_pvehk_enters_else(void);
+#define pvehk_enters_else (*x4pdeath_state_pvehk_enters_else())
+volatile int64_t *x4pdeath_state_pvehk_enters_x4(void);
+#define pvehk_enters_x4 (*x4pdeath_state_pvehk_enters_x4())
+volatile int64_t *x4pdeath_state_pvehk_board_no_home(void);
+#define pvehk_board_no_home (*x4pdeath_state_pvehk_board_no_home())
+volatile int64_t *x4pdeath_state_pvehk_enters_unscoped(void);
+#define pvehk_enters_unscoped (*x4pdeath_state_pvehk_enters_unscoped())
+volatile int64_t *x4pdeath_state_pvehk_aboards(void);
+#define pvehk_aboards (*x4pdeath_state_pvehk_aboards())
+volatile int64_t *x4pdeath_state_pvehk_board_others(void);
+#define pvehk_board_others (*x4pdeath_state_pvehk_board_others())
+int *x4pdeath_state_pvehk_poll_on(void);
+#define pvehk_poll_on (*x4pdeath_state_pvehk_poll_on())
+volatile int64_t *x4pdeath_state_pvehk_polls(void);
+#define pvehk_polls (*x4pdeath_state_pvehk_polls())
+volatile int64_t *x4pdeath_state_pvehk_poll_entered(void);
+#define pvehk_poll_entered (*x4pdeath_state_pvehk_poll_entered())
+uint8_t (*x4pdeath_state_pvehk_fade_head(void))[9];
+#define pvehk_fade_head (*x4pdeath_state_pvehk_fade_head())
+uint8_t (*x4pdeath_state_pvehk_menu_head(void))[5];
+#define pvehk_menu_head (*x4pdeath_state_pvehk_menu_head())
+uint8_t (*x4pdeath_state_pvehk_zone_head(void))[5];
+#define pvehk_zone_head (*x4pdeath_state_pvehk_zone_head())
+uint8_t (*x4pdeath_state_pvehk_computer_hazard_movs(void))[6];
+#define pvehk_computer_hazard_movs (*x4pdeath_state_pvehk_computer_hazard_movs())
+uint8_t (*x4pdeath_state_pvehk_computer_movs(void))[6];
+#define pvehk_computer_movs (*x4pdeath_state_pvehk_computer_movs())
+uint8_t (*x4pdeath_state_pvehk_bar_original(void))[8];
+#define pvehk_bar_original (*x4pdeath_state_pvehk_bar_original())
+uint16_t (*x4pdeath_state_pvehk_hold_steer_at(void))[5];
+#define pvehk_hold_steer_at (*x4pdeath_state_pvehk_hold_steer_at())
+uint8_t (*x4pdeath_state_pvehk_hold_stop_middle(void))[6];
+#define pvehk_hold_stop_middle (*x4pdeath_state_pvehk_hold_stop_middle())
+unsigned (*x4pdeath_state_pvehk_fwd_once_events(void))[4];
+#define pvehk_fwd_once_events (*x4pdeath_state_pvehk_fwd_once_events())
+unsigned (*x4pdeath_state_pvehk_place_sites(void))[PVEHK_PLACE_SITES];
+#define pvehk_place_sites (*x4pdeath_state_pvehk_place_sites())
+uint8_t (*x4pdeath_state_pvehk_scan_head(void))[6];
+#define pvehk_scan_head (*x4pdeath_state_pvehk_scan_head())
+unsigned (*x4pdeath_state_pvehk_scan_post_sites(void))[PVEHK_SCAN_POSTS];
+#define pvehk_scan_post_sites (*x4pdeath_state_pvehk_scan_post_sites())
+pvehk_fade_fn *x4pdeath_state_pvehk_fade_original(void);
+#define pvehk_fade_original (*x4pdeath_state_pvehk_fade_original())
+conv_cancel_fn *x4pdeath_state_conv_cancel_override(void);
+#define conv_cancel_override (*x4pdeath_state_conv_cancel_override())
+pvehk_menu_fn *x4pdeath_state_pvehk_menu_original(void);
+#define pvehk_menu_original (*x4pdeath_state_pvehk_menu_original())
+pvehk_zone_fn *x4pdeath_state_pvehk_zone_original(void);
+#define pvehk_zone_original (*x4pdeath_state_pvehk_zone_original())
+pvehk_enter_fn *x4pdeath_state_pvehk_enter_original(void);
+#define pvehk_enter_original (*x4pdeath_state_pvehk_enter_original())
+pvehk_find_fn *x4pdeath_state_pvehk_find(void);
+#define pvehk_find (*x4pdeath_state_pvehk_find())
+pvehk_sound_fn *x4pdeath_state_pvehk_sound_test(void);
+#define pvehk_sound_test (*x4pdeath_state_pvehk_sound_test())
+void *(*(*x4pdeath_state_pvehk_computer_fn(void)))(void *, void **);
+#define pvehk_computer_fn (*x4pdeath_state_pvehk_computer_fn())
+size_t (*(*x4pdeath_state_pvehk_computer_post_test(void)))(void *, void *, double, uint8_t);
+#define pvehk_computer_post_test (*x4pdeath_state_pvehk_computer_post_test())
+pvehk_now_fn *x4pdeath_state_pvehk_now_queue_test(void);
+#define pvehk_now_queue_test (*x4pdeath_state_pvehk_now_queue_test())
+pvehk_objcond_fn *x4pdeath_state_pvehk_objcond_check_test(void);
+#define pvehk_objcond_check_test (*x4pdeath_state_pvehk_objcond_check_test())
+uint8_t *(*(*x4pdeath_state_pvehk_forward_lookup_test(void)))(void *, unsigned);
+#define pvehk_forward_lookup_test (*x4pdeath_state_pvehk_forward_lookup_test())
+unsigned (*(*x4pdeath_state_pvehk_forward_owner_test(void)))(const uint8_t *);
+#define pvehk_forward_owner_test (*x4pdeath_state_pvehk_forward_owner_test())
+int (*(*x4pdeath_state_pvehk_owner_test(void)))(uint8_t *);
+#define pvehk_owner_test (*x4pdeath_state_pvehk_owner_test())
+void (*(*x4pdeath_state_pvehk_event_test(void)))(void *, unsigned, uint64_t, uint64_t);
+#define pvehk_event_test (*x4pdeath_state_pvehk_event_test())
+uint8_t *(*(*x4pdeath_state_pvehk_aboard_test(void)))(unsigned, uint8_t *);
+#define pvehk_aboard_test (*x4pdeath_state_pvehk_aboard_test())
+uint64_t (*(*x4pdeath_state_pvehk_hold_release_fn(void)))(void *);
+#define pvehk_hold_release_fn (*x4pdeath_state_pvehk_hold_release_fn())
+uint64_t (*(*x4pdeath_state_pvehk_hold_take_fn(void)))(void *, uint8_t);
+#define pvehk_hold_take_fn (*x4pdeath_state_pvehk_hold_take_fn())
+uint8_t (*(*x4pdeath_state_pvehk_hold_authority_fn(void)))(void *);
+#define pvehk_hold_authority_fn (*x4pdeath_state_pvehk_hold_authority_fn())
+int (*(*x4pdeath_state_pvehk_place_object_test(void)))(const uint8_t *);
+#define pvehk_place_object_test (*x4pdeath_state_pvehk_place_object_test())
+int (*(*x4pdeath_state_pvehk_place_listed_test(void)))(const uint8_t *);
+#define pvehk_place_listed_test (*x4pdeath_state_pvehk_place_listed_test())
+size_t (*(*x4pdeath_state_pvehk_place_post_test(void)))(void *, void *, double, uint8_t);
+#define pvehk_place_post_test (*x4pdeath_state_pvehk_place_post_test())
+void (*(*x4pdeath_state_pvehk_place_tell_test(void)))(uint8_t *, const uint8_t *);
+#define pvehk_place_tell_test (*x4pdeath_state_pvehk_place_tell_test())
+void (*(*x4pdeath_state_pvehk_scan_test(void)))(void *, uint8_t);
+#define pvehk_scan_test (*x4pdeath_state_pvehk_scan_test())
+uint8_t *(*(*x4pdeath_state_pveh_around_test(void)))(const uint8_t *);
+#define pveh_around_test (*x4pdeath_state_pveh_around_test())
 
 /* ---- Functions ---- */
 
@@ -66,6 +1283,10 @@ static inline int psuit_wares(unsigned k, psuit_list *list) {
 size_t x4pdeath_psuit_text(const psuit_list *list, char *out, size_t capacity);
 static inline size_t psuit_text(const psuit_list *list, char *out, size_t capacity) {
     return x4pdeath_psuit_text(list, out, capacity);
+}
+void x4pdeath_psuit_use_image(void);
+static inline void psuit_use_image(void) {
+    x4pdeath_psuit_use_image();
 }
 unsigned x4pdeath_psuit_ammo(unsigned k, unsigned char *suit);
 static inline unsigned psuit_ammo(unsigned k, unsigned char *suit) {
@@ -193,8 +1414,14 @@ uint8_t x4pdeath_conv_cancel(const uint8_t *base, void *manager);
 static inline uint8_t conv_cancel(const uint8_t *base, void *manager) {
     return x4pdeath_conv_cancel(base, manager);
 }
+int x4pdeath_pvehk_menu_site(size_t ret);
+static inline int pvehk_menu_site(size_t ret) {
+    return x4pdeath_pvehk_menu_site(ret);
+}
 void x4pdeath_pvehk_menu(void *name);
 #define pvehk_menu x4pdeath_pvehk_menu
+void *x4pdeath_pvehk_fade(double out, double incoming, double hold, double now, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9);
+#define pvehk_fade x4pdeath_pvehk_fade
 int x4pdeath_pvehk_zone_stored(unsigned k, void **out);
 static inline int pvehk_zone_stored(unsigned k, void **out) {
     return x4pdeath_pvehk_zone_stored(k, out);
@@ -293,6 +1520,350 @@ int x4pdeath_pvehk_kinds_status(char *out, size_t capacity);
 static inline int pvehk_kinds_status(char *out, size_t capacity) {
     return x4pdeath_pvehk_kinds_status(out, capacity);
 }
+void x4pdeath_pvehk_events_pins(void);
+static inline void pvehk_events_pins(void) {
+    x4pdeath_pvehk_events_pins();
+}
+void x4pdeath_pvehk_event_raw(unsigned char *player, unsigned table, unsigned size, uint64_t first, uint64_t second, double now);
+static inline void pvehk_event_raw(unsigned char *player, unsigned table, unsigned size, uint64_t first, uint64_t second, double now) {
+    x4pdeath_pvehk_event_raw(player, table, size, first, second, now);
+}
+int x4pdeath_pvehk_deliver_enter(void *source);
+#define pvehk_deliver_enter x4pdeath_pvehk_deliver_enter
+void x4pdeath_pvehk_deliver_leave(int scope);
+#define pvehk_deliver_leave x4pdeath_pvehk_deliver_leave
+void x4pdeath_pvehk_deliver_forward(int scope, void *event, double time);
+#define pvehk_deliver_forward x4pdeath_pvehk_deliver_forward
+int x4pdeath_pvehk_due_none(unsigned char *entry);
+static inline int pvehk_due_none(unsigned char *entry) {
+    return x4pdeath_pvehk_due_none(entry);
+}
+unsigned char *x4pdeath_pvehk_due_lookup(unsigned char *source, unsigned kind, uint8_t create);
+#define pvehk_due_lookup x4pdeath_pvehk_due_lookup
+void x4pdeath_pvehk_due_install(void);
+static inline void pvehk_due_install(void) {
+    x4pdeath_pvehk_due_install();
+}
+void x4pdeath_pvehk_due_restore(void);
+static inline void pvehk_due_restore(void) {
+    x4pdeath_pvehk_due_restore();
+}
+void x4pdeath_pvehk_event_now_flag(unsigned k, unsigned table, unsigned size, uint64_t first, uint64_t second, uint8_t flag, double now);
+static inline void pvehk_event_now_flag(unsigned k, unsigned table, unsigned size, uint64_t first, uint64_t second, uint8_t flag, double now) {
+    x4pdeath_pvehk_event_now_flag(k, table, size, first, second, flag, now);
+}
+void x4pdeath_pvehk_event_now(unsigned k, unsigned table, unsigned size, uint64_t first, uint64_t second, double now);
+static inline void pvehk_event_now(unsigned k, unsigned table, unsigned size, uint64_t first, uint64_t second, double now) {
+    x4pdeath_pvehk_event_now(k, table, size, first, second, now);
+}
+void x4pdeath_pvehk_event_post(unsigned char *player, unsigned table, uint64_t old, uint64_t new, double now);
+static inline void pvehk_event_post(unsigned char *player, unsigned table, uint64_t old, uint64_t new, double now) {
+    x4pdeath_pvehk_event_post(player, table, old, new, now);
+}
+void x4pdeath_pvehk_control_of(unsigned char *object, uint64_t *id, unsigned *class);
+static inline void pvehk_control_of(unsigned char *object, uint64_t *id, unsigned *class) {
+    x4pdeath_pvehk_control_of(object, id, class);
+}
+void x4pdeath_pvehk_control_id(unsigned k, int started, uint64_t id, unsigned class);
+static inline void pvehk_control_id(unsigned k, int started, uint64_t id, unsigned class) {
+    x4pdeath_pvehk_control_id(k, started, id, class);
+}
+void x4pdeath_pvehk_control(unsigned k, int started);
+static inline void pvehk_control(unsigned k, int started) {
+    x4pdeath_pvehk_control(k, started);
+}
+void x4pdeath_pvehk_where(unsigned k, uint64_t *ship, uint64_t *room);
+static inline void pvehk_where(unsigned k, uint64_t *ship, uint64_t *room) {
+    x4pdeath_pvehk_where(k, ship, room);
+}
+void x4pdeath_pvehk_changed(unsigned k, uint64_t old_object, uint64_t old_room);
+static inline void pvehk_changed(unsigned k, uint64_t old_object, uint64_t old_room) {
+    x4pdeath_pvehk_changed(k, old_object, old_room);
+}
+unsigned char *x4pdeath_pvehk_home_ship(unsigned k);
+static inline unsigned char *pvehk_home_ship(unsigned k) {
+    return x4pdeath_pvehk_home_ship(k);
+}
+unsigned char *x4pdeath_pvehk_entry_target(unsigned char *suit);
+static inline unsigned char *pvehk_entry_target(unsigned char *suit) {
+    return x4pdeath_pvehk_entry_target(suit);
+}
+void x4pdeath_pvehk_enter(void *player, void *suit, void *room, void *fourth, uint8_t fifth);
+#define pvehk_enter x4pdeath_pvehk_enter
+void x4pdeath_pvehk_poll_pins(void);
+static inline void pvehk_poll_pins(void) {
+    x4pdeath_pvehk_poll_pins();
+}
+void x4pdeath_pvehk_dock_poll(unsigned k);
+static inline void pvehk_dock_poll(unsigned k) {
+    x4pdeath_pvehk_dock_poll(k);
+}
+void x4pdeath_pvehk_enter_install(void);
+static inline void pvehk_enter_install(void) {
+    x4pdeath_pvehk_enter_install();
+}
+void x4pdeath_pvehk_enter_restore(void);
+static inline void pvehk_enter_restore(void) {
+    x4pdeath_pvehk_enter_restore();
+}
+unsigned x4pdeath_pvehk_place_kind(const uint8_t *event);
+static inline unsigned pvehk_place_kind(const uint8_t *event) {
+    return x4pdeath_pvehk_place_kind(event);
+}
+int x4pdeath_pvehk_place_is_object(const uint8_t *component);
+static inline int pvehk_place_is_object(const uint8_t *component) {
+    return x4pdeath_pvehk_place_is_object(component);
+}
+unsigned char *x4pdeath_pvehk_place_carrier(const uint8_t *player);
+static inline unsigned char *pvehk_place_carrier(const uint8_t *player) {
+    return x4pdeath_pvehk_place_carrier(player);
+}
+int x4pdeath_pvehk_place_enter(unsigned k);
+static inline int pvehk_place_enter(unsigned k) {
+    return x4pdeath_pvehk_place_enter(k);
+}
+void x4pdeath_pvehk_place_forward(unsigned k, unsigned char *event, double now);
+static inline void pvehk_place_forward(unsigned k, unsigned char *event, double now) {
+    x4pdeath_pvehk_place_forward(k, event, now);
+}
+void x4pdeath_pvehk_place_own_note(unsigned k, unsigned char *event, double now);
+static inline void pvehk_place_own_note(unsigned k, unsigned char *event, double now) {
+    x4pdeath_pvehk_place_own_note(k, event, now);
+}
+void x4pdeath_pvehk_place_tell(unsigned k, const uint8_t *model, double now);
+static inline void pvehk_place_tell(unsigned k, const uint8_t *model, double now) {
+    x4pdeath_pvehk_place_tell(k, model, now);
+}
+unsigned x4pdeath_pvehk_place_note(unsigned char *source, unsigned char *event, double now, unsigned char *copy);
+static inline unsigned pvehk_place_note(unsigned char *source, unsigned char *event, double now, unsigned char *copy) {
+    return x4pdeath_pvehk_place_note(source, event, now, copy);
+}
+int x4pdeath_pvehk_place1(const uint8_t *source, const uint8_t *event);
+static inline int pvehk_place1(const uint8_t *source, const uint8_t *event) {
+    return x4pdeath_pvehk_place1(source, event);
+}
+size_t x4pdeath_pvehk_place_post(unsigned char *source, unsigned char *event, double time, uint8_t immediate);
+#define pvehk_place_post x4pdeath_pvehk_place_post
+void x4pdeath_pvehk_place_install(void);
+static inline void pvehk_place_install(void) {
+    x4pdeath_pvehk_place_install();
+}
+void x4pdeath_pvehk_place_restore(void);
+static inline void pvehk_place_restore(void) {
+    x4pdeath_pvehk_place_restore();
+}
+int x4pdeath_pvehk_place_status(char *out, size_t capacity);
+static inline int pvehk_place_status(char *out, size_t capacity) {
+    return x4pdeath_pvehk_place_status(out, capacity);
+}
+int x4pdeath_pvehk_fwd_once(void **vtable);
+static inline int pvehk_fwd_once(void **vtable) {
+    return x4pdeath_pvehk_fwd_once(vtable);
+}
+void x4pdeath_pvehk_object_aim(unsigned k, unsigned char *cue, unsigned char *first, unsigned char *own);
+static inline void pvehk_object_aim(unsigned k, unsigned char *cue, unsigned char *first, unsigned char *own) {
+    x4pdeath_pvehk_object_aim(k, cue, first, own);
+}
+int x4pdeath_pvehk_forward_arm(void);
+static inline int pvehk_forward_arm(void) {
+    return x4pdeath_pvehk_forward_arm();
+}
+int x4pdeath_pvehk_chains_arm(void);
+static inline int pvehk_chains_arm(void) {
+    return x4pdeath_pvehk_chains_arm();
+}
+void x4pdeath_pvehk_forward_from(unsigned k, unsigned char *first, unsigned char *own, unsigned char *event, double now);
+static inline void pvehk_forward_from(unsigned k, unsigned char *first, unsigned char *own, unsigned char *event, double now) {
+    x4pdeath_pvehk_forward_from(k, first, own, event, now);
+}
+void x4pdeath_pvehk_forward(unsigned k, unsigned char *event, double now);
+static inline void pvehk_forward(unsigned k, unsigned char *event, double now) {
+    x4pdeath_pvehk_forward(k, event, now);
+}
+unsigned x4pdeath_pvehk_did(unsigned which, unsigned char *actor, uint64_t first, uint64_t second);
+static inline unsigned pvehk_did(unsigned which, unsigned char *actor, uint64_t first, uint64_t second) {
+    return x4pdeath_pvehk_did(which, actor, first, second);
+}
+unsigned x4pdeath_pvehk_killed(unsigned char *killer, uint64_t killed_id, unsigned method);
+static inline unsigned pvehk_killed(unsigned char *killer, uint64_t killed_id, unsigned method) {
+    return x4pdeath_pvehk_killed(killer, killed_id, method);
+}
+unsigned x4pdeath_pvehk_leak_repaired(unsigned char *repairer, uint64_t leak_id, uint64_t parent_id);
+static inline unsigned pvehk_leak_repaired(unsigned char *repairer, uint64_t leak_id, uint64_t parent_id) {
+    return x4pdeath_pvehk_leak_repaired(repairer, leak_id, parent_id);
+}
+unsigned x4pdeath_pvehk_did_read(const uint8_t *event, uint64_t *first, uint64_t *second);
+static inline unsigned pvehk_did_read(const uint8_t *event, uint64_t *first, uint64_t *second) {
+    return x4pdeath_pvehk_did_read(event, first, second);
+}
+size_t x4pdeath_pvehk_did_post(unsigned char *actor, unsigned char *event, double time, uint8_t immediate);
+#define pvehk_did_post x4pdeath_pvehk_did_post
+void *x4pdeath_pvehk_did_ctor(unsigned char *event, void *repaired, void *other, unsigned char *actor);
+#define pvehk_did_ctor x4pdeath_pvehk_did_ctor
+void x4pdeath_pvehk_did_install(void);
+static inline void pvehk_did_install(void) {
+    x4pdeath_pvehk_did_install();
+}
+void x4pdeath_pvehk_did_restore(void);
+static inline void pvehk_did_restore(void) {
+    x4pdeath_pvehk_did_restore();
+}
+int x4pdeath_pvehk_did_installed(void);
+static inline int pvehk_did_installed(void) {
+    return x4pdeath_pvehk_did_installed();
+}
+int64_t x4pdeath_pvehk_did_told(void);
+static inline int64_t pvehk_did_told(void) {
+    return x4pdeath_pvehk_did_told();
+}
+int x4pdeath_pvehk_did_seen(char *out, size_t capacity);
+static inline int pvehk_did_seen(char *out, size_t capacity) {
+    return x4pdeath_pvehk_did_seen(out, capacity);
+}
+void x4pdeath_pdeath_note(const pstk_event *x);
+static inline void pdeath_note(const pstk_event *x) {
+    x4pdeath_pdeath_note(x);
+}
+int x4pdeath_pdeath_release_held(void);
+static inline int pdeath_release_held(void) {
+    return x4pdeath_pdeath_release_held();
+}
+int x4pdeath_pdeath_dying(const pilot_slot *s);
+static inline int pdeath_dying(const pilot_slot *s) {
+    return x4pdeath_pdeath_dying(s);
+}
+int x4pdeath_pdeath_die(unsigned k, uint64_t tick);
+static inline int pdeath_die(unsigned k, uint64_t tick) {
+    return x4pdeath_pdeath_die(k, tick);
+}
+int x4pdeath_pdeath_off_seat(unsigned k, const uint8_t *controller);
+static inline int pdeath_off_seat(unsigned k, const uint8_t *controller) {
+    return x4pdeath_pdeath_off_seat(k, controller);
+}
+int x4pdeath_pdeath_lose(unsigned k, uint64_t tick);
+static inline int pdeath_lose(unsigned k, uint64_t tick) {
+    return x4pdeath_pdeath_lose(k, tick);
+}
+int x4pdeath_pdeath_suit_pass(unsigned k, uint64_t tick);
+static inline int pdeath_suit_pass(unsigned k, uint64_t tick) {
+    return x4pdeath_pdeath_suit_pass(k, tick);
+}
+int x4pdeath_pdeath_seat(unsigned k, unsigned char *controller);
+static inline int pdeath_seat(unsigned k, unsigned char *controller) {
+    return x4pdeath_pdeath_seat(k, controller);
+}
+void x4pdeath_pveh_allow(uint64_t tick);
+static inline void pveh_allow(uint64_t tick) {
+    x4pdeath_pveh_allow(tick);
+}
+int x4pdeath_pveh_adopt_ok(uint64_t tick, const uint8_t *ship_now);
+static inline int pveh_adopt_ok(uint64_t tick, const uint8_t *ship_now) {
+    return x4pdeath_pveh_adopt_ok(tick, ship_now);
+}
+int x4pdeath_pveh_adopt(uint64_t tick, unsigned char *controller);
+static inline int pveh_adopt(uint64_t tick, unsigned char *controller) {
+    return x4pdeath_pveh_adopt(tick, controller);
+}
+unsigned char *x4pdeath_pveh_ship_around(const uint8_t *player);
+static inline unsigned char *pveh_ship_around(const uint8_t *player) {
+    return x4pdeath_pveh_ship_around(player);
+}
+unsigned char *x4pdeath_pveh_ship_from(unsigned char *c);
+static inline unsigned char *pveh_ship_from(unsigned char *c) {
+    return x4pdeath_pveh_ship_from(c);
+}
+int x4pdeath_pveh_aboard(pilot_slot *s, pdeath_slot *d);
+static inline int pveh_aboard(pilot_slot *s, pdeath_slot *d) {
+    return x4pdeath_pveh_aboard(s, d);
+}
+int x4pdeath_pveh_left(pilot_slot *s, pdeath_slot *d, uint64_t tick, const uint8_t *controller);
+static inline int pveh_left(pilot_slot *s, pdeath_slot *d, uint64_t tick, const uint8_t *controller) {
+    return x4pdeath_pveh_left(s, d, tick, controller);
+}
+int x4pdeath_pvehk_suited(unsigned k);
+static inline int pvehk_suited(unsigned k) {
+    return x4pdeath_pvehk_suited(k);
+}
+int x4pdeath_pvehk_home_key(unsigned k, unsigned id);
+static inline int pvehk_home_key(unsigned k, unsigned id) {
+    return x4pdeath_pvehk_home_key(k, id);
+}
+uint64_t x4pdeath_pvehk_home(unsigned k);
+static inline uint64_t pvehk_home(unsigned k) {
+    return x4pdeath_pvehk_home(k);
+}
+int x4pdeath_pvehk_range(unsigned k, double meters);
+static inline int pvehk_range(unsigned k, double meters) {
+    return x4pdeath_pvehk_range(k, meters);
+}
+int x4pdeath_pvehk_may(unsigned k);
+static inline int pvehk_may(unsigned k) {
+    return x4pdeath_pvehk_may(k);
+}
+int x4pdeath_pvehk_ask(unsigned k, uint64_t tick);
+static inline int pvehk_ask(unsigned k, uint64_t tick) {
+    return x4pdeath_pvehk_ask(k, tick);
+}
+int x4pdeath_pvehk_seat_as(unsigned k, uint64_t runtime, const char *event, int standing);
+static inline int pvehk_seat_as(unsigned k, uint64_t runtime, const char *event, int standing) {
+    return x4pdeath_pvehk_seat_as(k, runtime, event, standing);
+}
+int x4pdeath_pvehk_seat(unsigned k, uint64_t runtime, const char *event);
+static inline int pvehk_seat(unsigned k, uint64_t runtime, const char *event) {
+    return x4pdeath_pvehk_seat(k, runtime, event);
+}
+int x4pdeath_pvehk_others_ship(unsigned k, unsigned char *ship);
+static inline int pvehk_others_ship(unsigned k, unsigned char *ship) {
+    return x4pdeath_pvehk_others_ship(k, ship);
+}
+unsigned char *x4pdeath_pvehk_aboard_of(unsigned k, unsigned char *ship, const uint8_t *home);
+static inline unsigned char *pvehk_aboard_of(unsigned k, unsigned char *ship, const uint8_t *home) {
+    return x4pdeath_pvehk_aboard_of(k, ship, home);
+}
+unsigned char *x4pdeath_pvehk_aboard(unsigned k, unsigned char *room, const uint8_t *home);
+static inline unsigned char *pvehk_aboard(unsigned k, unsigned char *room, const uint8_t *home) {
+    return x4pdeath_pvehk_aboard(k, room, home);
+}
+int x4pdeath_pvehk_pass(unsigned k, uint64_t tick);
+static inline int pvehk_pass(unsigned k, uint64_t tick) {
+    return x4pdeath_pvehk_pass(k, tick);
+}
+int x4pdeath_pvehk_taken(unsigned k, uint64_t tick);
+static inline int pvehk_taken(unsigned k, uint64_t tick) {
+    return x4pdeath_pvehk_taken(k, tick);
+}
+int x4pdeath_pdeath_pass(uint64_t tick, unsigned char *controller);
+static inline int pdeath_pass(uint64_t tick, unsigned char *controller) {
+    return x4pdeath_pdeath_pass(tick, controller);
+}
+int x4pdeath_pvehk_computer_pins(void);
+static inline int pvehk_computer_pins(void) {
+    return x4pdeath_pvehk_computer_pins();
+}
+int x4pdeath_pvehk_computer_player_pins(void);
+static inline int pvehk_computer_player_pins(void) {
+    return x4pdeath_pvehk_computer_player_pins();
+}
+int x4pdeath_pdeath_arm_using(unsigned delay, int suit);
+static inline int pdeath_arm_using(unsigned delay, int suit) {
+    return x4pdeath_pdeath_arm_using(delay, suit);
+}
+int x4pdeath_pdeath_arm(unsigned delay, int suit);
+static inline int pdeath_arm(unsigned delay, int suit) {
+    return x4pdeath_pdeath_arm(delay, suit);
+}
+const char *x4pdeath_pdeath_take_events(void);
+static inline const char *pdeath_take_events(void) {
+    return x4pdeath_pdeath_take_events();
+}
+int x4pdeath_pdeath_suit_ship(unsigned k, uint64_t runtime);
+static inline int pdeath_suit_ship(unsigned k, uint64_t runtime) {
+    return x4pdeath_pdeath_suit_ship(k, runtime);
+}
+int x4pdeath_pdeath_ship(unsigned k, uint64_t runtime);
+static inline int pdeath_ship(unsigned k, uint64_t runtime) {
+    return x4pdeath_pdeath_ship(k, runtime);
+}
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
@@ -313,5 +1884,4 @@ static inline int pvehk_kinds_status(char *out, size_t capacity) {
 #include "players/slots/pilot_death/c_kept_vehicle1.h"
 #include "players/slots/pilot_death/c_kept_suit_kit_launch.h"
 #include "players/slots/pilot_death/c_kept_airlock.h"
-#include "players/slots/pilot_death/c_kept_pass.h"
 #endif /* X4_RUST_SHELL_PILOT_DEATH_H */

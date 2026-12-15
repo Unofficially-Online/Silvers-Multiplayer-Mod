@@ -23,6 +23,7 @@ fn use_image() {
 fn reset() {
     c_api::set_failed(0);
     STATE.failed_slot.set(0);
+    STATE.picker_slot.set(0);
     STATE.why.set(CText::of(c"-"));
     STATE.digest.set(DIGEST_DOMAIN);
     for slot in &STATE.slots {
@@ -74,7 +75,11 @@ pub fn arm_using() -> bool {
     if c_api::body_armed() == 0 {
         return c_api::arm_refuse(CText::of(c"teleport_without_bodies")) != 0;
     }
-    if !c_api::room_handler_set() || !c_api::set_camera_set() {
+    if !c_api::room_handler_set()
+        || !c_api::set_camera_set()
+        || (STATE.room_entry.get() != 0
+            && (c_api::body_calls_set() == 0 || c_api::body_entry_calls_set() == 0))
+    {
         return c_api::arm_refuse(CText::of(c"teleport_functions")) != 0;
     }
     reset();
@@ -88,9 +93,12 @@ pub fn arm_using() -> bool {
     true
 }
 
-/// gate.pilot_teleport's arming: on the UI thread before the first tick, the pins, X4's functions, then
-/// arm_using (ptele_arm).
-pub fn arm() -> bool {
+/// gate.pilot_teleport's arming: on the UI thread before the first tick, the pins, X4's functions and the room
+/// entry switch, then arm_using; armed with the other room entry: refused (ptele_arm).
+pub fn arm(entry: bool) -> bool {
+    if STATE.armed.get() != 0 && STATE.room_entry.get() != i32::from(entry) {
+        return c_api::arm_refuse(CText::of(c"teleport_settings")) != 0;
+    }
     if STATE.armed.get() == 0 {
         if c_api::issued() != 0 {
             return c_api::arm_refuse(CText::of(c"teleport_after_first_tick")) != 0;
@@ -103,6 +111,7 @@ pub fn arm() -> bool {
             return false;
         }
         use_image();
+        STATE.room_entry.set(i32::from(entry));
     }
     arm_using()
 }

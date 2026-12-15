@@ -24,7 +24,7 @@ pub enum Out {
 }
 
 /// The component's children vector field in view-cache bank `bank` (a byte offset): its begin word.
-fn children_field(object: Address, bank: usize) -> Address {
+pub(super) fn children_field(object: Address, bank: usize) -> Address {
     object.offset(component::proposed::VIEW_CHILDREN + bank)
 }
 
@@ -38,7 +38,7 @@ pub fn ask(filter: Address, object: Address) -> u8 {
 
 /// Put `object` at the end of `out` (C's rwalk_push): X4's vector grows by X4's own growth when full; the own
 /// vector counts entries past its room without storing them.
-fn push(out: &mut Out, object: Address) {
+pub(super) fn push(out: &mut Out, object: Address) {
     match out {
         Out::X4(vector) => {
             let end = vector.offset(VECTOR_END).load_plain::<Address>();
@@ -95,12 +95,12 @@ fn ahead_fetch(at: Address, end: Address, bank: usize) {
 }
 
 /// The descend filter's record (C's rwalk_descend) is read at each use, as C reads it.
-fn descend_filter(descend: Address) -> Address {
+pub(super) fn descend_filter(descend: Address) -> Address {
     descend.load_plain::<Address>()
 }
 
 /// 1 when the descend filter is asked after the accept filter.
-fn descend_after(descend: Address) -> bool {
+pub(super) fn descend_after(descend: Address) -> bool {
     descend.offset(DESCEND_AFTER).load_plain::<u8>() != 0
 }
 

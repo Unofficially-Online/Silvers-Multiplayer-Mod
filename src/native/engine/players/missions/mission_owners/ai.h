@@ -18,10 +18,20 @@ static unsigned mpp_ai_seat_of(uintptr_t ship) {
     }
     return 0;
 }
+/* All three presentation paths check the same context before walking an AI entity's parents. */
+static uintptr_t mpp_ai_entity(uintptr_t context) {
+    uintptr_t vtable = 0, entity = 0;
+    if (!context || !script_rng_read((const void *)context, &vtable, 8) ||
+        vtable != (uintptr_t)(X4P(SCRIPT_RNG_AI_VT)) ||
+        !script_rng_read((const void *)(context + MPP_AI_ENTITY), &entity, 8)) {
+        return 0;
+    }
+    return entity;
+}
 /* The slot (2..N) whose player is this AI script context's entity or that entity's parent, or whose seated ship the
  * entity is aboard; 0 none. */
 static unsigned mpp_ai_slot_of(uintptr_t context) {
-    uintptr_t vtable = 0, entity = 0, parent = 0;
+    uintptr_t parent = 0;
     unsigned k = 2;
     while (k <= PILOT_SLOTS && !pslots[k].player) {
         k++;
@@ -29,8 +39,8 @@ static unsigned mpp_ai_slot_of(uintptr_t context) {
     if (k > PILOT_SLOTS || !context) {
         return 0; /* no slot 2..N has a player: nothing is read */
     }
-    if (!script_rng_read((const void *)context, &vtable, 8) || vtable != (uintptr_t)(X4P(SCRIPT_RNG_AI_VT)) ||
-        !script_rng_read((const void *)(context + MPP_AI_ENTITY), &entity, 8) || !entity) {
+    const uintptr_t entity = mpp_ai_entity(context);
+    if (!entity) {
         return 0;
     }
     for (unsigned i = k; i <= PILOT_SLOTS; i++) {
@@ -79,10 +89,9 @@ static void mpp_ai_show_leave(unsigned code) {
 }
 /* 1: this AI script context's entity is X4's own player or a child of it (its ship computer). */
 static int mpp_ai_slot1_of(uintptr_t context) {
-    uintptr_t vtable = 0, entity = 0, parent = 0;
-    if (!pslot_p1 || !context || !script_rng_read((const void *)context, &vtable, 8) ||
-        vtable != (uintptr_t)(X4P(SCRIPT_RNG_AI_VT)) ||
-        !script_rng_read((const void *)(context + MPP_AI_ENTITY), &entity, 8) || !entity) {
+    uintptr_t parent = 0;
+    const uintptr_t entity = pslot_p1 ? mpp_ai_entity(context) : 0;
+    if (!entity) {
         return 0;
     }
     if (entity == (uintptr_t)pslot_p1) {
@@ -91,7 +100,23 @@ static int mpp_ai_slot1_of(uintptr_t context) {
     return script_rng_read((const void *)(entity + MPP_AI_PARENT), &parent, 8) &&
            parent == (uintptr_t)pslot_p1;
 }
-/* An AI frame begins (script_rng_enter): its code for mpp_frame_leave. */
+/* The AI entity can be a crew member several levels below a fleet ship. */
+static unsigned mpp_ai_cmd_of(uintptr_t context) {
+    uintptr_t entity = mpp_cmd_notes ? mpp_ai_entity(context) : 0;
+    for (unsigned depth = 0; entity && depth <= MPP_AI_ABOARD_DEPTH; depth++) {
+        const unsigned k = mpp_cmd_slot_of_object(entity);
+        if (k) {
+            return k;
+        }
+        uintptr_t up = 0;
+        if (!script_rng_read((const void *)(entity + MPP_AI_PARENT), &up, 8) || up == entity) {
+            break;
+        }
+        entity = up;
+    }
+    return 0;
+}
+/* An AI frame begins (script_rng_enter). Its code is passed to mpp_frame_leave. */
 static unsigned mpp_ai_frame_enter_slot(uintptr_t context);
 static unsigned mpp_ai_frame_enter(uintptr_t context) {
     const unsigned a1 = mpp_a1_enter(0);
@@ -105,7 +130,19 @@ static unsigned mpp_ai_frame_enter_slot(uintptr_t context) {
     const unsigned k = mpp_ai_slot_of(context);
     /* Slot 1's own: only what it shows. */
     if (k < 2) {
-        return !pstk_scope_slot && mpp_ai_slot1_of(context) ? mpp_ai_show_enter(1) : 0u;
+        if (pstk_scope_slot) {
+            return 0;
+        }
+        if (mpp_ai_slot1_of(context)) {
+            return mpp_ai_show_enter(1);
+        }
+        const unsigned c = pslot_frame_thread() ? mpp_ai_cmd_of(context) : 0;
+        if (!c) {
+            return 0;
+        }
+        ++mpp_cmd_show_depth[c];
+        InterlockedIncrement64(&mpp_cmd_frames);
+        return MPP_FRAME_CMD_SHOW | (c << MPP_FRAME_AI_SHOW_SHIFT);
     }
     InterlockedIncrement64(&mpp_ai_frames);
     const unsigned scope = pstk_scope_slot;

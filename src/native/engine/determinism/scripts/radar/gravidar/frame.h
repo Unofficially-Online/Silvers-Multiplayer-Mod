@@ -7,6 +7,9 @@
 static volatile LONG gravidar_key_all, gravidar_time_sync;
 static uint64_t *volatile gravidar_thread_rng;
 static unsigned char *gravidar_thread_slot;
+/* A gate copy after a successful clock reset may still see the prior world's thread slot. */
+static int gravidar_again_reused;
+static uint64_t gravidar_time_again;
 static uint64_t gravidar_time_syncs, gravidar_time_stale;
 static volatile LONG64 gravidar_time_failures;
 #define GRAVIDAR_TIME_LOCK X4_RVA_TIMER_BASE_LOCK
@@ -35,6 +38,11 @@ static int gravidar_thread_prepare(void) {
         now = *(double *)(X4P(GRAVIDAR_TIME_GLOBAL));
         LeaveCriticalSection(lock);
         memcpy(&before, gravidar_thread_slot + 0x300, 8);
+        if (isfinite(now) && now < before && gravidar_again_reused && !gravidar_time_syncs &&
+            !gravidar_time_again) {
+            before = 0.0;
+            ++gravidar_time_again;
+        }
         if (!isfinite(now) || now < before) {
             InterlockedIncrement64(&gravidar_time_failures);
             return 0;

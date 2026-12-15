@@ -21,12 +21,28 @@ int *x4cvo_state_cvo_installed(void);
 #define cvo_installed (*x4cvo_state_cvo_installed())
 unsigned *x4cvo_state_cvo_owner(void);
 #define cvo_owner (*x4cvo_state_cvo_owner())
+unsigned *x4cvo_state_cvo_event_slot(void);
+#define cvo_event_slot (*x4cvo_state_cvo_event_slot())
 uint64_t *x4cvo_state_cvo_owner_tick(void);
 #define cvo_owner_tick (*x4cvo_state_cvo_owner_tick())
 unsigned *x4cvo_state_cvo_owner_grace(void);
 #define cvo_owner_grace (*x4cvo_state_cvo_owner_grace())
 volatile int64_t *x4cvo_state_cvo_again(void);
 #define cvo_again (*x4cvo_state_cvo_again())
+volatile int64_t *x4cvo_state_cvo_md_taken(void);
+#define cvo_md_taken (*x4cvo_state_cvo_md_taken())
+volatile int64_t *x4cvo_state_cvo_md_queued(void);
+#define cvo_md_queued (*x4cvo_state_cvo_md_queued())
+unsigned *x4cvo_state_cvo_md_pending(void);
+#define cvo_md_pending (*x4cvo_state_cvo_md_pending())
+uint64_t *x4cvo_state_cvo_md_pending_tick(void);
+#define cvo_md_pending_tick (*x4cvo_state_cvo_md_pending_tick())
+int *x4cvo_state_cvo_start_installed(void);
+#define cvo_start_installed (*x4cvo_state_cvo_start_installed())
+uint64_t (*(*x4cvo_state_cvo_start_original(void)))(void *, void *, void *);
+#define cvo_start_original (*x4cvo_state_cvo_start_original())
+unsigned char *(*(*x4cvo_state_cvo_manager(void)))(void);
+#define cvo_manager (*x4cvo_state_cvo_manager())
 int *x4cvo_state_cvo_owner_left_idle(void);
 #define cvo_owner_left_idle (*x4cvo_state_cvo_owner_left_idle())
 int *x4cvo_state_cvo_ends_on(void);
@@ -100,6 +116,34 @@ unsigned x4cvo_cvo_owner_now(void);
 static inline unsigned cvo_owner_now(void) {
     return x4cvo_cvo_owner_now();
 }
+int x4cvo_cvo_own_choices(unsigned slot);
+static inline int cvo_own_choices(unsigned slot) {
+    return x4cvo_cvo_own_choices(slot);
+}
+int x4cvo_cvo_other_speaking(unsigned slot);
+static inline int cvo_other_speaking(unsigned slot) {
+    return x4cvo_cvo_other_speaking(slot);
+}
+unsigned x4cvo_cvo_event_slot_now(void);
+static inline unsigned cvo_event_slot_now(void) {
+    return x4cvo_cvo_event_slot_now();
+}
+unsigned x4cvo_cvo_mode_slot(void);
+static inline unsigned cvo_mode_slot(void) {
+    return x4cvo_cvo_mode_slot();
+}
+int x4cvo_cvo_end_scope(unsigned k, unsigned scope, int ui);
+static inline int cvo_end_scope(unsigned k, unsigned scope, int ui) {
+    return x4cvo_cvo_end_scope(k, scope, ui);
+}
+void x4cvo_cvo_look_guard(void);
+static inline void cvo_look_guard(void) {
+    x4cvo_cvo_look_guard();
+}
+unsigned x4cvo_cvo_turn_owner(unsigned k, int entered, unsigned scope);
+static inline unsigned cvo_turn_owner(unsigned k, int entered, unsigned scope) {
+    return x4cvo_cvo_turn_owner(k, entered, scope);
+}
 int x4cvo_cvo_may(unsigned slot);
 static inline int cvo_may(unsigned slot) {
     return x4cvo_cvo_may(slot);
@@ -107,6 +151,20 @@ static inline int cvo_may(unsigned slot) {
 int x4cvo_cvo_foreign(void);
 static inline int cvo_foreign(void) {
     return x4cvo_cvo_foreign();
+}
+uint64_t x4cvo_cvo_start_execute(void *action, void *state, void *frame);
+#define cvo_start_execute x4cvo_cvo_start_execute
+int x4cvo_cvo_start_install_at(uint8_t *at);
+static inline int cvo_start_install_at(uint8_t *at) {
+    return x4cvo_cvo_start_install_at(at);
+}
+int x4cvo_cvo_start_intact_at(const uint8_t *at);
+static inline int cvo_start_intact_at(const uint8_t *at) {
+    return x4cvo_cvo_start_intact_at(at);
+}
+void x4cvo_cvo_start_restore_at(uint8_t *at);
+static inline void cvo_start_restore_at(uint8_t *at) {
+    x4cvo_cvo_start_restore_at(at);
 }
 int x4cvo_cvo_intact_at(const uint8_t *at);
 static inline int cvo_intact_at(const uint8_t *at) {
@@ -154,5 +212,6 @@ uint64_t x4cvo_cvo_dispatch_3(void *e, void *l, void *s, double t);
 #include "presentation/ui/replay/conversation_owner/c_kept_wrappers.h"
 #include "presentation/ui/replay/conversation_owner/c_kept_slots.h"
 #include "presentation/ui/replay/conversation_owner/c_kept_screen.h"
+#include "presentation/ui/replay/conversation_owner/c_kept_mode.h"
 #include "presentation/ui/replay/conversation_owner/c_kept_join.h"
 #endif /* X4_RUST_SHELL_CONVERSATION_OWNER_H */

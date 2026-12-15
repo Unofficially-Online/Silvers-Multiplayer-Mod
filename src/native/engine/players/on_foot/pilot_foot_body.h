@@ -28,6 +28,7 @@
  *   pfbody_walk_home(k, rebase)  pilot_foot_slots.h before a sit-down; the kill guard
  *   pfbody_room_notice(k, o, r)  pilot_foot_transport.h, players/slots/pilot_start.h, pilot_teleport.h
  *   pfbody_unplace(player)       players/slots/pilot_slots.h through pslot_unplace: at a seat's end
+ *   pfbody_guarded, pfbody_park_in   players/slots/pilot_teleport.h: a walking slot's room entry
  *   pfbody_move_enter, _leave, _parked, _drive
  *                                players/player_timer.h hooks around X4's Moves, frame thread
  *   pfbody_kill_entry            called by X4: KillRecursive's first call, any thread X4 kills on
@@ -136,6 +137,7 @@ static const struct {
 #include "players/on_foot/pilot_foot_body/c_kept.h"
 #include "players/on_foot/pilot_foot_body/pass.h"
 #include "players/on_foot/pilot_foot_body/moves.h"
+#include "players/on_foot/pilot_foot_body/c_shared.h" /* the parts' state, declared for the status row */
 #include "players/on_foot/pilot_foot_body/rooms.h"
 #include "players/on_foot/pilot_foot_body/arming.h"
 #include "players/on_foot/pilot_foot_body/status.h"

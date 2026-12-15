@@ -207,7 +207,8 @@ class MirrorTests(unittest.TestCase):
 
     def test_async_window_at_every_session_clients_save_at(self):
         at = PROBE.index('  save_at=function(k,t,mask)')
-        self.assertIn("if cfg.native_gate_nav_mesh=='async' then assert(gate.nav_mesh_window(t)==1", PROBE[at:at+1200])
+        save_at = PROBE[at:PROBE.index('\n  end', at)]   # the function's body, whatever else it holds before the window
+        self.assertIn("if cfg.native_gate_nav_mesh=='async' then assert(gate.nav_mesh_window(t)==1", save_at)
         self.assertIn("if cfg.native_gate_nav_mesh=='sync' or cfg.native_gate_nav_mesh=='async' then data=data..'|'..assert(gate.nav_mesh_frame()",
                       PROBE)
         self.assertIn('"NMESH_A1:%08x:%llu:%016llx"', HEADER)   # the receipt names the model: another model or mode parts at once

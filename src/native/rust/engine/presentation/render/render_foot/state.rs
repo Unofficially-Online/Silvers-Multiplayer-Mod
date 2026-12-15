@@ -23,6 +23,8 @@ pub struct Previous {
     pub room: Address,
     /// Position and heading in the figure's room.
     pub place: Vector,
+    /// Eye height in the same room as the sampled position.
+    pub place_y: f64,
     /// Previously estimated lift.
     pub lift: f64,
 }
@@ -40,6 +42,7 @@ impl Previous {
             place_ok: item.place_ok.get() != 0,
             room: item.place_room.get(),
             place: item.place.get(),
+            place_y: item.place_y.get(),
             lift: item.lift.get(),
         }
     }

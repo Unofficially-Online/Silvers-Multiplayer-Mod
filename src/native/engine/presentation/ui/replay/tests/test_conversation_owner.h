@@ -9,7 +9,7 @@ static int tcvo_state(int *state, int *current) {
     *current = tcvo_current_value;
     return 1;
 }
-static unsigned tcvo_calls, tcvo_generating_seen, tcvo_scope_seen;
+static unsigned tcvo_calls, tcvo_generating_seen, tcvo_scope_seen, tcvo_event_seen;
 static uint64_t tcvo_original(void *e, void *l, void *s, double t) {
     (void)e;
     (void)l;
@@ -17,8 +17,126 @@ static uint64_t tcvo_original(void *e, void *l, void *s, double t) {
     ++tcvo_calls;
     tcvo_generating_seen = mpp_generating;
     tcvo_scope_seen = pstk_scope_slot;
+    tcvo_event_seen = cvo_event_slot_now();
     return (uint64_t)t + 7u;
 }
+/* A manager whose request vector grows only when the stand-in action queues a start. */
+static struct {
+    unsigned char data[512];
+    int queue;
+} tcvo_requests;
+
+static unsigned char *tcvo_manager(void) {
+    return tcvo_requests.data;
+}
+
+static uint64_t tcvo_execute(void *action, void *state, void *frame) {
+    (void)action;
+    (void)state;
+    (void)frame;
+    if (tcvo_requests.queue) {
+        const uintptr_t end = cvo_queue_end(tcvo_manager()) + 64;
+        memcpy(tcvo_manager() + CVO_START_QUEUE + sizeof(end), &end, sizeof(end));
+    }
+    return 99;
+}
+
+static void tcvo_queue_frame(unsigned k, unsigned expected) {
+    pstk_scope_slot = k >= 2 ? k : 0;
+    mpp_depth = k >= 2;
+    mpp_depth1 = k == 1;
+    assert(cvo_start_execute(NULL, NULL, NULL) == 99 && cvo_md_pending == expected);
+    pstk_scope_slot = mpp_depth = mpp_depth1 = 0;
+}
+
+static void tcvo_queued_starts(void) {
+    cvo_execute_fn original = cvo_start_original;
+    unsigned char *(*manager)(void) = cvo_manager;
+    const LONG64 queued = cvo_md_queued, md = cvo_md_taken;
+    char text[1024], want[64];
+    cvo_start_original = tcvo_execute;
+    cvo_manager = tcvo_manager;
+    memset(&tcvo_requests, 0, sizeof(tcvo_requests));
+    cvo_md_pending = 0;
+    tcvo_queue_frame(2, 0);
+    assert(cvo_md_queued == queued);
+    tcvo_requests.queue = 1;
+    tcvo_queue_frame(2, 2);
+    assert(cvo_md_pending_tick == 4242 && cvo_md_queued == queued + 1);
+    stats.issued = 4242 + CVO_MD_PENDING;
+    assert(cvo_wrappers[1](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner && cvo_md_pending == 2);
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && cvo_owner == 2 && !cvo_md_pending);
+    assert(cvo_md_taken == md + 1 && cvo_may(2) && !cvo_may(1));
+    cvo_owner = 0;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner);
+    stats.issued = 5000;
+    tcvo_queue_frame(3, 3);
+    tcvo_queue_frame(1, 0);
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner);
+    tcvo_queue_frame(3, 3);
+    tcvo_queue_frame(0, 0);
+    tcvo_queue_frame(3, 3);
+    stats.issued = 5000 + CVO_MD_PENDING + 1;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner);
+    stats.issued = 5001;
+    cvo_owner = 4;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && cvo_owner == 4);
+    cvo_owner = cvo_armed = cvo_md_pending = 0;
+    tcvo_queue_frame(2, 0);
+    cvo_armed = 1;
+    cvo_manager = NULL;
+    tcvo_queue_frame(2, 0);
+    snprintf(want, sizeof(want), " md=%lld/%lld", (long long)(md + 1), (long long)(queued + 4));
+    cvo_start_installed = 1;
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, want));
+    cvo_start_installed = 0;
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, "/-"));
+    cvo_start_original = original;
+    cvo_manager = manager;
+    cvo_md_pending = tcvo_requests.queue = 0;
+}
+
+#include "x4/conversation_owner/test_start.h"
+
+/* X4 delivers its started event inside the running MD frame. Only an unowned start can take a slot. */
+static void tcvo_md_starts(void) {
+    const unsigned depth = mpp_depth, depth1 = mpp_depth1, calls = tcvo_calls;
+    const LONG64 md = cvo_md_taken;
+    const uint64_t issued = stats.issued;
+    char text[1024];
+    stats.issued = 4242;
+    cvo_owner = pstk_scope_slot = mpp_depth = mpp_depth1 = 0;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner && cvo_md_taken == md);
+    mpp_depth1 = 1;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner && cvo_md_taken == md);
+    mpp_depth1 = 0;
+    pstk_scope_slot = 2;
+    mpp_depth = 1;
+    assert(cvo_wrappers[1](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner && cvo_md_taken == md);
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && cvo_owner == 2 && cvo_owner_tick == 4242);
+    assert(cvo_md_taken == md + 1 && cvo_owner_grace == CVO_GRACE && !cvo_owner_left_idle);
+    assert(cvo_may(2) && !cvo_may(1) && tcvo_scope_seen == 2 && !mpp_generating);
+    cvo_owner = 0;
+    pstk_scope_slot = PILOT_SLOTS;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && cvo_owner == PILOT_SLOTS && cvo_md_taken == md + 2);
+    cvo_owner = 3;
+    pstk_scope_slot = 2;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && cvo_owner == 3 && cvo_md_taken == md + 2);
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " md="));
+    cvo_armed = cvo_owner = 0;
+    assert(cvo_wrappers[0](NULL, NULL, NULL, 1.0) == 8 && !cvo_owner);
+    cvo_armed = 1;
+    tcvo_queued_starts();
+    pstk_scope_slot = 0;
+    mpp_depth = depth;
+    mpp_depth1 = depth1;
+    stats.issued = issued;
+    tcvo_calls = calls;
+    cvo_dispatches = 6;
+    cvo_inside = cvo_unscoped = 2;
+    cvo_scoped = 0;
+}
+
 static unsigned tcvo_dialogs;
 static double tcvo_dialog_time;
 static void tcvo_dialog(void *l, void *s, double t) {
@@ -26,6 +144,152 @@ static void tcvo_dialog(void *l, void *s, double t) {
     (void)s;
     ++tcvo_dialogs;
     tcvo_dialog_time = t;
+}
+/* The stand-in clears the active scope, or player one if no scope is active. */
+static struct {
+    unsigned char controllers[4][640], players[4];
+    unsigned calls, scope;
+    unsigned char *manager;
+} tcvo_look;
+static void tcvo_plant(unsigned k, uint64_t target) {
+    memset(tcvo_look.controllers[k], 0, sizeof(tcvo_look.controllers[k]));
+    memcpy(tcvo_look.controllers[k] + CVO_LOOK_TARGET, &target, 8);
+    tcvo_look.controllers[k][CVO_LOOK_TARGET - 32] = 1;
+}
+static uint64_t tcvo_target(unsigned k) {
+    uint64_t t;
+    memcpy(&t, tcvo_look.controllers[k] + CVO_LOOK_TARGET, 8);
+    return t;
+}
+static void tcvo_end(unsigned char *manager) {
+    const unsigned k = pstk_scope_slot ? pstk_scope_slot : 1;
+    ++tcvo_look.calls;
+    tcvo_look.scope = pstk_scope_slot;
+    tcvo_look.manager = manager;
+    if (k < 4) {
+        memset(tcvo_look.controllers[k] + CVO_LOOK_TARGET, 0, 8);
+        tcvo_look.controllers[k][CVO_LOOK_TARGET + 8] = 0;
+        tcvo_look.controllers[k][CVO_LOOK_TARGET - 32] = 0;
+    }
+}
+static unsigned char *tcvo_fpc_of(unsigned char *player) {
+    for (unsigned k = 1; k < 4; ++k) {
+        if (player == &tcvo_look.players[k]) {
+            return tcvo_look.controllers[k];
+        }
+    }
+    return NULL;
+}
+static void tcvo_clear_at_end(unsigned char *manager) {
+    cvo_mode_owner = 0;
+    pstk_scope_slot = 0;
+    tcvo_look.calls = 0;
+    cvo_end_look(manager);
+    assert(tcvo_look.calls == 1 && tcvo_look.manager == manager && !tcvo_look.scope && !tcvo_target(1) &&
+           tcvo_target(2) == 4098u);
+    assert(cvo_end_calls == 1 && !cvo_end_scoped && !cvo_end_inside && !cvo_end_unscoped);
+    cvo_mode_owner = 2;
+    pstk_scope_slot = 2;
+    cvo_end_look(manager);
+    assert(tcvo_look.calls == 2 && tcvo_look.scope == 2 && !tcvo_target(2) && tcvo_target(3) == 4099u &&
+           cvo_end_inside == 1 && pstk_scope_slot == 2);
+    tcvo_plant(2, 8194u);
+    pstk_scope_slot = 3;
+    cvo_end_look(manager);
+    assert(tcvo_look.calls == 3 && tcvo_look.scope == 3 && cvo_end_unscoped == 1 && tcvo_target(2) == 8194u);
+    pstk_scope_slot = 0;
+    pslots[2].player = NULL;
+    cvo_end_look(manager);
+    assert(tcvo_look.calls == 4 && !tcvo_look.scope && cvo_end_unscoped == 2 && !cvo_end_scoped &&
+           !pstk_scope_slot);
+    pslots[2].player = &tcvo_look.players[2];
+    ui_thread = GetCurrentThreadId() + 1;
+    cvo_end_look(manager);
+    assert(tcvo_look.calls == 5 && cvo_end_unscoped == 2 && cvo_end_calls == 5);
+    ui_thread = GetCurrentThreadId();
+}
+static void tcvo_idle_targets(void) {
+    tcvo_plant(1, 12289u);
+    tcvo_plant(2, 12290u);
+    tcvo_plant(3, 0);
+    tcvo_state_value = CVO_IDLE;
+    tcvo_current_value = 0;
+    cvo_look_guard();
+    assert(cvo_look_stale == 1 && cvo_look_slot == 2 && tcvo_target(2) == 12290u && tcvo_target(1) == 12289u);
+    tcvo_plant(3, 12291u);
+    cvo_look_guard();
+    assert(cvo_look_stale == 3 && cvo_look_slot == 3);
+    tcvo_state_value = 4;
+    tcvo_current_value = 1;
+    cvo_look_guard();
+    assert(cvo_look_stale == 3);
+    tcvo_state_value = CVO_IDLE;
+    tcvo_current_value = 0;
+    cvo_armed = 0;
+    cvo_look_guard();
+    assert(cvo_look_stale == 3);
+    cvo_armed = 1;
+    char text[1024];
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " end=-") && strstr(text, " look=3/3"));
+    assert(!cvo_end_installed[0] && !cvo_end_installed[1] && cvo_end_intact());
+}
+static void test_conversation_end_look(void) {
+    const DWORD ui_was = ui_thread;
+    const unsigned scope_was = pstk_scope_slot, mode_owner_was = cvo_mode_owner;
+    const int armed_was = cvo_armed;
+    int (*const state_was)(int *, int *) = cvo_state;
+    unsigned char *players_was[4];
+    unsigned char manager[512] = {0};
+    for (unsigned k = 1; k < 4; ++k) {
+        players_was[k] = pslots[k].player;
+    }
+    ui_thread = GetCurrentThreadId();
+    cvo_armed = 1;
+    cvo_state = tcvo_state;
+    cvo_end_original = tcvo_end;
+    cvo_fpc_of = tcvo_fpc_of;
+    cvo_end_reset();
+    for (unsigned k = 1; k < 4; ++k) {
+        pslots[k].player = &tcvo_look.players[k];
+        tcvo_plant(k, 4096u + k);
+    }
+    tcvo_clear_at_end(manager);
+    tcvo_idle_targets();
+    tcvo_state_value = 1;
+    tcvo_current_value = 0;
+    for (unsigned k = 1; k < 4; ++k) {
+        pslots[k].player = players_was[k];
+    }
+    cvo_end_original = NULL;
+    cvo_fpc_of = pfslot_fpc_of;
+    cvo_state = state_was;
+    cvo_armed = armed_was;
+    cvo_mode_owner = mode_owner_was;
+    pstk_scope_slot = scope_was;
+    ui_thread = ui_was;
+    cvo_end_reset();
+}
+/* Corrupt either call in the private region. An intact peer cannot excuse a bad call. */
+static void tcvo_check_pair(unsigned char *region, const unsigned sites[2], unsigned target) {
+    unsigned char *saved = image;
+    cvo_call_pair pair = {0};
+    image = region;
+    for (unsigned i = 0; i < 2; ++i) {
+        cvo_rel_call(sites[i], target, pair.patched[i]);
+        pair.installed[i] = 1;
+        memcpy(X4B(region, sites[i]), pair.patched[i], 5);
+    }
+    assert(cvo_pair_pins(sites, target) && cvo_pair_intact(&pair, sites));
+    for (unsigned i = 0; i < 2; ++i) {
+        unsigned char *site = X4B(region, sites[i]);
+        for (unsigned b = 0; b < 5; ++b) {
+            site[b] ^= 1;
+            assert(!cvo_pair_pins(sites, target) && !cvo_pair_intact(&pair, sites));
+            site[b] ^= 1;
+        }
+    }
+    assert(cvo_pair_pins(sites, target) && cvo_pair_intact(&pair, sites));
+    image = saved;
 }
 static void test_conversation_owner(void) {
     const int armed = cvo_armed, installed = cvo_installed, mpp = mpp_armed;
@@ -45,6 +309,33 @@ static void test_conversation_owner(void) {
     cvo_armed = 1;
     tcvo_state_value = 1;
     tcvo_current_value = 0;
+    {
+        const unsigned pending = cvo_md_pending;
+        const uint64_t queued = cvo_md_pending_tick, issued = stats.issued;
+        cvo_owner = 3;
+        cvo_md_pending = 2;
+        cvo_md_pending_tick = issued;
+        assert(cvo_mode_slot() == 3);
+        cvo_owner = 0;
+        stats.issued = issued + CVO_MD_PENDING;
+        assert(cvo_mode_slot() == 2);
+        ++stats.issued;
+        assert(!cvo_mode_slot());
+        stats.issued = issued;
+        cvo_md_pending = 0;
+        assert(!cvo_mode_slot());
+        cvo_armed = 0;
+        cvo_owner = 4;
+        assert(!cvo_mode_slot());
+        cvo_armed = 1;
+        cvo_owner = 0;
+        assert(!cvo_mode_pins() && !cvo_mode_installed[0] && !cvo_mode_installed[1] && cvo_mode_intact());
+        assert(!cvo_turn_owner(2, 0, 3) && cvo_turn_owner(2, 1, 0) == 2 && cvo_turn_owner(2, 0, 2) == 2);
+        char text[768];
+        assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " mode=- turn=-"));
+        cvo_md_pending = pending;
+        cvo_md_pending_tick = queued;
+    }
     /* nobody owns it: slot 1 as before, the others not */
     assert(cvo_may(1) && !cvo_may(2) && cvo_refused == 1);
     /* a take: idle and free only */
@@ -64,6 +355,16 @@ static void test_conversation_owner(void) {
     tcvo_current_value = 1;
     assert(cvo_frame(102) == 2 && cvo_owner_left_idle &&
            cvo_frame(500) == 2); /* a long conversation stays its owner's */
+    assert(!cvo_own_choices(2) && cvo_other_speaking(1) && !cvo_other_speaking(2));
+    tcvo_state_value = 3;
+    assert(cvo_other_speaking(3) && !cvo_other_speaking(2));
+    tcvo_state_value = 1;
+    assert(!cvo_other_speaking(3));
+    tcvo_state_value = 5;
+    assert(cvo_own_choices(2) && !cvo_own_choices(1) && !cvo_own_choices(3));
+    assert(cvo_other_speaking(1));
+    tcvo_current_value = 0;
+    assert(!cvo_own_choices(2) && !cvo_other_speaking(1));
     tcvo_state_value = 1;
     tcvo_current_value = 0;
     assert(cvo_frame(501) == 0 && !cvo_owner && cvo_released == 1);
@@ -130,13 +431,18 @@ static void test_conversation_owner(void) {
     mpp_armed = 1;
     assert(cvo_wrappers[0]((void *)1, (void *)2, (void *)3, 5.0) == 12 && tcvo_calls == 1 &&
            !tcvo_generating_seen && !cvo_scoped && !cvo_inside && !cvo_unscoped); /* nobody's */
+    assert(!tcvo_event_seen);
     cvo_owner = 1;
     assert(cvo_wrappers[1]((void *)1, (void *)2, (void *)3, 6.0) == 13 && tcvo_calls == 2 &&
            !tcvo_generating_seen && !cvo_unscoped); /* slot 1's */
+    assert(tcvo_event_seen == 1 && !cvo_event_slot);
+    cvo_event_slot = 1; /* Nested delivery restores the outer slot. */
     cvo_owner = 2;
     pstk_scope_slot = 2; /* slot 2's, inside its scope: the generation, opened and closed */
     assert(cvo_wrappers[2]((void *)1, (void *)2, (void *)3, 7.0) == 14 && tcvo_calls == 3 &&
            tcvo_generating_seen == 2 && tcvo_scope_seen == 2 && cvo_inside == 1 && !mpp_generating);
+    assert(tcvo_event_seen == 2 && cvo_event_slot == 1);
+    cvo_event_slot = 0;
     mpp_generating = 2;
     assert(cvo_wrappers[3]((void *)1, (void *)2, (void *)3, 8.0) == 15 && tcvo_generating_seen == 2 &&
            mpp_generating == 2 && cvo_inside == 2); /* open already: left open */
@@ -153,13 +459,17 @@ static void test_conversation_owner(void) {
         pslots[2].player = player;
     }
     assert(cvo_dispatches == 6 && !cvo_leave_failed);
+    tcvo_md_starts();
     /* the four slots on a private region */
     {
         static unsigned char *region;
         if (!region) {
-            region = VirtualAlloc(NULL, 0x2bb0000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+            region = VirtualAlloc(NULL, 0x2c10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
         }
         assert(region);
+        tcvo_start_slot(region);
+        tcvo_check_pair(region, cvo_mode_sites, CVO_SETUP);
+        tcvo_check_pair(region, cvo_end_sites, CVO_END_LOOK);
         for (unsigned i = 0; i < CVO_EVENTS; i++) {
             uintptr_t slots[3] = {0, (uintptr_t)region + cvo_events[i].type,
                                   (uintptr_t)region + cvo_events[i].dispatch};
@@ -230,6 +540,7 @@ static void test_conversation_owner(void) {
         stats.issued = 1151;
         assert(cvo_wrappers[CVO_FINISHED]((void *)1, (void *)2, (void *)3, 8.0) == 15 &&
                tcvo_generating_seen == 3 && cvo_ended_dispatches == 1 && !mpp_generating);
+        assert(tcvo_event_seen == 3 && !cvo_event_slot);
         assert(cvo_wrappers[1]((void *)1, (void *)2, (void *)3, 8.0) == 15 && !tcvo_generating_seen &&
                cvo_ended_dispatches == 1); /* next_section: nobody's */
         cvo_owner = 2; /* a new owner already: still the ended one's */
@@ -348,6 +659,7 @@ static void test_conversation_owner(void) {
         memcpy(region + CVO_DIALOG_VTABLE + 8u * CVO_DIALOG_SLOT, &fn, 8);
         assert(cvo_screen_pins(region, (uintptr_t)region));
     }
+    test_conversation_end_look();
     cvo_armed = armed;
     cvo_installed = installed;
     cvo_owner = owner;
@@ -363,6 +675,7 @@ static void test_conversation_owner(void) {
 }
 static void test_conversation_owner_native_image(const char *path) {
     unsigned char *mapped = test_pmath_map(path);
+    assert(cvo_start_pins(mapped, (uintptr_t)mapped));
     assert(cvo_pins(mapped, (uintptr_t)mapped));
     {
         unsigned char copy[8];
@@ -382,6 +695,15 @@ static void test_conversation_owner_native_image(const char *path) {
         assert(!cvo_screen_pins(mapped, (uintptr_t)mapped));
         X4B(mapped, CVO_MENU_CALL)[2] = keep;
     }
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned char *setup = X4B(mapped, cvo_mode_sites[i]);
+        const unsigned char *end = X4B(mapped, cvo_end_sites[i]);
+        int32_t rel;
+        memcpy(&rel, setup + 1, sizeof(rel));
+        assert(setup[0] == CVO_CALL && setup + 5 + rel == X4B(mapped, CVO_SETUP));
+        memcpy(&rel, end + 1, sizeof(rel));
+        assert(end[0] == CVO_CALL && end + 5 + rel == X4B(mapped, CVO_END_LOOK));
+    }
     VirtualFree(mapped, 0, MEM_RELEASE);
     printf("pinned native image conversation owner verified (the four conversation events' vtables: type and dispatch; the owner's screen: the dialog listener's slot, the menu call)\n");
 }
@@ -396,7 +718,71 @@ static unsigned char test_cvc_original(void *manager, unsigned char force) {
     ++test_cvc_calls;
     return 1;
 }
+/* Interact, transporter and hack panel all use the same owner rule.
+ * With capture available the owner sends the zero-argument cancel event. */
+static void test_cvc_owner_menu(unsigned char *manager) {
+    assert(cvc_dispatch(cvc_sites[5], manager, 0) == 0 && cvc_refused == 2 && !test_cvc_calls);
+    stats.slot = 2;
+    assert(cvc_rule(cvc_sites[5]) == 1);
+    stats.slot = 1;
+    assert(cvc_rule(cvc_sites[6]) == 0 && cvc_rule(cvc_sites[7]) == 0);
+
+    stats.slot = 2;
+    assert(cvc_rule(cvc_sites[6]) == 1 && cvc_rule(cvc_sites[7]) == 1);
+    stats.slot = 1;
+    assert(cvc_rule(cvc_sites[6] - 5u) == -1 && cvc_rule(cvc_sites[7] - 5u) == -1);
+
+    {
+        const int rep_was = uirep_armed, capturing_was = pstk_capturing, mis_was = uimis_armed;
+        const unsigned families_was = uirep_families, capture_was = pstk_capture_slot;
+        const uint64_t start_was = pstk_capture_start, stop_was = pilot_stop, issued_was = stats.issued;
+        const unsigned head_was = uirep_queue_head, count_was = uirep_queue_count;
+        const LONG64 conv_was = uimis_conv_captured[UIMIS_C_CANCEL];
+        uirep_queue_head = uirep_queue_count = 0;
+        uirep_armed = 1;
+        pstk_capturing = 1;
+        pstk_capture_start = 10;
+        pilot_stop = 1000;
+        stats.issued = 100;
+        pstk_capture_slot = 1;
+        uirep_families = UIREP_FAMILY_CONVERSATION;
+        uimis_armed = 0;
+        assert(cvc_dispatch(cvc_sites[5], manager, 0) == 0 && cvc_refused == 3 && !uirep_queue_count);
+
+        uimis_armed = 1;
+        assert(cvc_dispatch(cvc_sites[5], manager, 0) == 1 && cvc_sent == 1 && cvc_refused == 3 &&
+               !test_cvc_calls && uirep_queue_count == 1);
+        {
+            unsigned char op = 0, data[UIREP_EVENT_MAX];
+            assert(test_uimis_queued(0, &op, data) == 2 && op == UIMIS_OP_CONVERSATION &&
+                   data[0] == UIMIS_C_CANCEL && !data[1]);
+        }
+        assert(uimis_conv_captured[UIMIS_C_CANCEL] == conv_was + 1);
+        assert(cvc_dispatch(cvc_sites[0], manager, 0) == 1 && cvc_sent == 2 && uirep_queue_count == 2);
+
+        stats.issued = 2000;
+        assert(cvc_dispatch(cvc_sites[0], manager, 0) == 0 && cvc_refused == 4 && uirep_queue_count == 2);
+
+        uirep_families = families_was;
+        uimis_armed = mis_was;
+        uirep_armed = rep_was;
+        pstk_capturing = capturing_was;
+        pstk_capture_slot = capture_was;
+        pstk_capture_start = start_was;
+        pilot_stop = stop_was;
+        stats.issued = issued_was;
+        uirep_queue_head = head_was;
+        uirep_queue_count = count_was;
+        uimis_conv_captured[UIMIS_C_CANCEL] = conv_was;
+        uimis_row_head = uimis_row_tail = 0;
+        cvc_refused = 2;
+        cvc_sent = 0;
+    }
+}
+
 static void test_conversation_cancel(void) {
+    const int mis_was = uimis_armed;
+    uimis_armed = 0;
     const uint32_t active_was = stats.active, slot_was = stats.slot;
     const DWORD ui_was = ui_thread;
     const int armed_was = cvo_armed;
@@ -406,7 +792,7 @@ static void test_conversation_cancel(void) {
     ui_thread = GetCurrentThreadId();
     cvo_armed = 1;
     cvc_original_test = test_cvc_original;
-    cvc_kept = cvc_refused = cvc_passed = 0;
+    cvc_kept = cvc_refused = cvc_passed = cvc_sent = 0;
     /* player 1 talks; player 2's client opens the map (Lua OpenMenu) or a menu by name: the menu opens, nothing cancelled */
     cvo_owner = 1;
     stats.slot = 2;
@@ -416,7 +802,8 @@ static void test_conversation_cancel(void) {
     assert(cvc_kept == CVC_SITES && !test_cvc_calls);
     /* ...player 1's own client: refused, nothing cancelled, the menu not opened */
     stats.slot = 1;
-    assert(cvc_dispatch(0x2d4863u, manager, 0) == 0 && cvc_refused == 1 && !test_cvc_calls);
+    assert(cvc_dispatch(0x2d4863u, manager, 0) == 0 && cvc_refused == 1 && !test_cvc_calls && !cvc_sent);
+    test_cvc_owner_menu(manager);
     /* nobody's conversation (MD's): slot 1's */
     cvo_owner = 0;
     assert(cvc_rule(0x8c8593u) == 0);
@@ -438,20 +825,211 @@ static void test_conversation_cancel(void) {
     assert(!cvc_installed && !cvc_install() && !strcmp(cvc_why, "pins") && cvc_intact());
     {
         char text[768];
-        assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " cancel=0/5/1/1:pins"));
+        assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " cancel=0/8/2/1/0:pins"));
     }
     cvc_original_test = NULL;
-    cvc_kept = cvc_refused = cvc_passed = 0;
+    cvc_kept = cvc_refused = cvc_passed = cvc_sent = 0;
     test_cvc_calls = 0;
     cvc_why = "off";
+    uimis_armed = mis_was;
     stats.active = active_was;
     stats.slot = slot_was;
     ui_thread = ui_was;
     cvo_armed = armed_was;
     cvo_owner = owner_was;
-    printf("conversation cancel: another player's menu keeps the conversation, the owner's own refused, X4's other callers "
-           "pass PASS\n");
+    puts("Conversation cancel preserves other players and replays the owner action PASS");
 }
+/* Each simulated client has its own current line. Back and close end it, skip advances it. */
+static struct {
+    int talking[3], client, first;
+    unsigned calls;
+} test_cvc_input;
+
+static int test_cvc_current(void) {
+    return test_cvc_input.talking[test_cvc_input.client];
+}
+static void test_cvc_handler(int id) {
+    if (!test_cvc_input.calls++) {
+        test_cvc_input.first = id;
+    }
+    test_cvc_input.talking[test_cvc_input.client] = id == CVC_ID_SKIPLINE ? 2 : 0;
+}
+static void test_cvc_other(int id) {
+    (void)id;
+    ++test_cvc_input.calls;
+}
+static unsigned char test_cvc_cancel_ends(void *manager, unsigned char force) {
+    (void)manager;
+    (void)force;
+    test_cvc_input.talking[test_cvc_input.client] = 0;
+    return 1;
+}
+
+static void test_cvc_key(int id) {
+    pstk_call((void *)test_cvc_handler, PSTK_ACTION, id, 0);
+}
+
+static void test_cvc_remote_input(unsigned char *manager) {
+    test_cvc_input.client = stats.slot = pstk_capture_slot = 1;
+    uirep_dispatch_depth = 1;
+    test_cvc_key(CVC_ID_BACK);
+    test_cvc_key(CVC_ID_CLOSE);
+    test_cvc_key(CVC_ID_SKIPLINE);
+    assert(!test_cvc_input.calls && !uirep_queue_count && test_cvc_current() == 1);
+    for (unsigned k = 0; k < CVC_DIALOG_KEYS; k++) {
+        assert(CVC_COUNT(k, CVC_O_KEPT) == 1);
+        assert(!CVC_COUNT(k, CVC_O_SENT) && !CVC_COUNT(k, CVC_O_REFUSED));
+    }
+    pstk_call((void *)test_cvc_other, PSTK_ACTION, CVC_ID_BACK, 0);
+    test_cvc_key(16);
+    assert(test_cvc_input.calls == 2 && !test_cvc_current());
+    test_cvc_input.talking[1] = 1;
+    test_cvc_input.calls = 0;
+    assert(cvc_rule(291) == 1 && cvc_dispatch(291, manager, 0) == 1);
+    assert(cvc_kept == 1 && cvc_phase_hits[0] == 1);
+    uirep_dispatch_depth = 0;
+    uirep_ui_depth = 1;
+    assert(cvc_dispatch(291, manager, 0) == 1 && cvc_phase_hits[1] == 1 && test_cvc_current() == 1);
+    uirep_ui_depth = 0;
+    assert(cvc_dispatch(cvc_sites[0], manager, 0) == 1 && cvc_site_hits[0] == 1);
+    uirep_dispatch_depth = uirep_replaying = 1;
+    assert(cvc_rule(291) == -1);
+    uirep_replaying = 0;
+    rid_probe_frame = 1;
+    assert(cvc_rule(291) == 1);
+    uirep_dispatch_depth = 0;
+    uirep_ui_depth = 1;
+    assert(cvc_rule(291) == -1 && !cvc_dialog_key((void *)test_cvc_handler, CVC_ID_CLOSE));
+    rid_probe_frame = uirep_ui_depth = 0;
+    assert(cvc_rule(291) == -1);
+    assert(test_cvc_input.talking[1] == 1 && test_cvc_input.talking[2] == 1);
+}
+
+static void test_cvc_owner_input(unsigned char *manager) {
+    unsigned char op = 0, data[UIREP_EVENT_MAX];
+    const unsigned char bad[] = {UIMIS_C_SKIPLINE, 0, 0}, arg[] = {UIMIS_C_SKIPLINE, 1};
+    const char *why = NULL;
+    test_cvc_input.client = stats.slot = pstk_capture_slot = 2;
+    uirep_dispatch_depth = 1;
+    test_cvc_key(CVC_ID_SKIPLINE);
+    assert(!test_cvc_input.calls && test_cvc_current() == 1 && uirep_queue_count == 1);
+    assert(CVC_COUNT(CVC_D_SKIP, CVC_O_SENT) == 1);
+    assert(test_uimis_queued(0, &op, data) == 2 && op == UIMIS_OP_CONVERSATION &&
+           data[0] == UIMIS_C_SKIPLINE);
+    assert(!data[1] && uimis_event_ok(2, op, data, 2, &why));
+    assert(!uimis_event_ok(2, op, bad, 3, &why) && !uimis_event_ok(2, op, arg, 2, &why));
+    uirep_dispatch_depth = 0;
+    uirep_replaying = 1;
+    for (int c = 1; c <= 2; c++) {
+        test_cvc_input.client = c;
+        assert(cvc_skipline_apply() == 1 && test_cvc_current() == 2);
+    }
+    assert(test_cvc_input.calls == 2 && test_cvc_input.first == CVC_ID_SKIPLINE && cvc_skip_applied == 2);
+    uirep_replaying = 0;
+    uirep_dispatch_depth = 1;
+    test_cvc_input.calls = 0;
+    test_cvc_key(CVC_ID_BACK);
+    test_cvc_key(CVC_ID_CLOSE);
+    assert(!test_cvc_input.calls && test_cvc_current() == 2 && uirep_queue_count == 3);
+    assert(test_uimis_queued(1, &op, data) == 2 && data[0] == UIMIS_C_BACK);
+    assert(test_uimis_queued(2, &op, data) == 2 && data[0] == UIMIS_C_CANCEL);
+    assert(cvc_dispatch(291, manager, 0) == 1 && cvc_sent == 1);
+    assert(uirep_queue_count == 4 && test_cvc_current() == 2);
+    uirep_dispatch_depth = 0;
+    uirep_replaying = 1;
+    for (int c = 1; c <= 2; c++) {
+        test_cvc_input.client = c;
+        stats.slot = (uint32_t)c;
+        assert(cvc_dispatch(1234, manager, 0) == 1 && !test_cvc_current());
+    }
+    uirep_replaying = 0;
+    uirep_dispatch_depth = 1;
+}
+
+static void test_cvc_expired_input(void) {
+    char text[1024];
+    test_cvc_input.client = stats.slot = 1;
+    test_cvc_key(CVC_ID_CLOSE);
+    assert(test_cvc_input.calls == 1 && CVC_COUNT(CVC_D_CLOSE, CVC_O_PASSED) == 1);
+    assert(!cvc_skipline_apply() && cvc_skip_refused == 1);
+    test_cvc_input.client = stats.slot = 2;
+    test_cvc_input.talking[2] = 1;
+    stats.issued = 200000;
+    test_cvc_key(CVC_ID_SKIPLINE);
+    assert(test_cvc_input.calls == 1 && CVC_COUNT(CVC_D_SKIP, CVC_O_REFUSED) == 1);
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " cancel_by=1/0/0/0/0/0/0/0/"));
+    assert(strstr(text, "/2/1/0/0 dialog=1/1/0/0,1/1/0/1,1/1/1/0 skip=2/1"));
+    cvc_dialog_ptr = NULL;
+    assert(cvo_status(text, sizeof(text)) > 0 && strstr(text, " dialog=- skip="));
+    cvc_dialog_ptr = test_cvc_handler;
+    cvo_armed = 0;
+    assert(!cvc_dialog_key((void *)test_cvc_handler, CVC_ID_CLOSE));
+    cvo_armed = 1;
+    stats.active = 0;
+    assert(!cvc_dialog_key((void *)test_cvc_handler, CVC_ID_CLOSE));
+}
+
+static void test_conversation_cancel_input(void) {
+    const uint32_t active = stats.active, slot = stats.slot;
+    const DWORD thread = ui_thread;
+    const int armed = cvo_armed, stopped = uirep_stopped, rep = uirep_armed;
+    const int capturing = pstk_capturing, mis = uimis_armed;
+    const unsigned owner = cvo_owner, families = uirep_families, capture = pstk_capture_slot;
+    const LONG depth = uirep_dispatch_depth, ui = uirep_ui_depth;
+    const LONG replaying = uirep_replaying, probe = rid_probe_frame;
+    const uint64_t start = pstk_capture_start, stop = pilot_stop, issued = stats.issued;
+    const unsigned head = uirep_queue_head, count = uirep_queue_count;
+    unsigned char manager[512] = {0};
+    stats.active = cvo_armed = 1;
+    ui_thread = GetCurrentThreadId();
+    uirep_stopped = uirep_replaying = rid_probe_frame = uirep_ui_depth = 0;
+    cvc_original_test = test_cvc_cancel_ends;
+    cvc_kept = cvc_refused = cvc_passed = cvc_sent = 0;
+    cvc_counts_reset();
+    cvc_dialog_ptr = test_cvc_handler;
+    cvc_conv_current_test = test_cvc_current;
+    test_cvc_input.calls = uirep_queue_head = uirep_queue_count = 0;
+    uirep_armed = pstk_capturing = uimis_armed = 1;
+    pstk_capture_start = 10;
+    pilot_stop = 100000;
+    stats.issued = 42238;
+    uirep_families = UIREP_FAMILY_CONVERSATION;
+    cvo_owner = 2;
+    test_cvc_input.talking[1] = test_cvc_input.talking[2] = 1;
+    test_cvc_remote_input(manager);
+    test_cvc_owner_input(manager);
+    test_cvc_expired_input();
+    cvc_original_test = NULL;
+    cvc_dialog_ptr = NULL;
+    cvc_conv_current_test = NULL;
+    cvc_kept = cvc_refused = cvc_passed = cvc_sent = 0;
+    cvc_counts_reset();
+    uimis_row_head = uimis_row_tail = 0;
+    uirep_queue_head = head;
+    uirep_queue_count = count;
+    uirep_armed = rep;
+    uirep_families = families;
+    pstk_capturing = capturing;
+    pstk_capture_slot = capture;
+    pstk_capture_start = start;
+    pilot_stop = stop;
+    stats.issued = issued;
+    uimis_armed = mis;
+    uirep_dispatch_depth = depth;
+    uirep_ui_depth = ui;
+    uirep_replaying = replaying;
+    rid_probe_frame = probe;
+    uirep_stopped = stopped;
+    stats.active = active;
+    stats.slot = slot;
+    ui_thread = thread;
+    cvo_armed = armed;
+    cvo_owner = owner;
+    printf("owner queues back, close and skip for replay on both clients PASS\n");
+}
+
+#include "x4/conversation_cancel/test_dialog.h"
+
 /* The real image: the entry's pin, each site a call of the entry; installed on the mapped image, the entry runs through
  * the trampoline (a manager that is not idle, no force, nothing to end: X4 answers 0 at once) and is restored. */
 static void test_conversation_cancel_native_image(const char *path) {
@@ -465,6 +1043,7 @@ static void test_conversation_cancel_native_image(const char *path) {
         X4P(cvc_sites[i] - 5u)[0] ^= 1;
     }
     assert(cvc_pins() && cvc_install() && cvc_installed && cvc_intact() && X4P(CVC_ENTRY)[0] == 0xe9);
+    test_cvc_dialog_image();
     {
         static unsigned char manager[0x200];
         int state = 4;
@@ -480,10 +1059,11 @@ static void test_conversation_cancel_native_image(const char *path) {
     assert(!cvc_intact());
     X4P(CVC_ENTRY + 1)[0] ^= 1;
     cvc_restore();
+    assert(!cvc_dialog_ptr);
     assert(!cvc_installed && !memcmp(X4P(CVC_ENTRY), cvc_head, CVC_HEAD) && cvc_pins());
     cvc_passed = 0;
     cvc_why = "off";
     VirtualFree(image, 0, MEM_RELEASE);
     image = prior;
-    printf("pinned native image conversation cancel verified (the entry, five menu-open sites; hooked, run through the trampoline, restored)\n");
+    puts("Conversation cancel entry, eight menu callers, trampoline and restore PASS");
 }

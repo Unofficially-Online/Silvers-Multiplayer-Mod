@@ -1,2 +1,2 @@
-/* UI lazy, C data in both builds: X4's display sites that ask like the UI (tests change them). */
-static const uint32_t ul_display_sites[] = {0xdd081fu, 0xdd1322u};
+/* The same display ranges for the C query and both builds of the image test. */
+#include "x4/ui_lazy/display.h"

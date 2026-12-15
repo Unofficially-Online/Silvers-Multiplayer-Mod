@@ -15,6 +15,22 @@ static void uimis_note(unsigned op, unsigned kind, uint64_t id) {
     r->kind = (unsigned char)kind;
     ++uimis_row_head;
 }
+/* Dialog keys and the owner's cancel travel as conversation events with no arguments. */
+static int uimis_send_dialog(unsigned kind) {
+    if (!uimis_armed || !(uirep_families & UIREP_FAMILY_CONVERSATION)) {
+        return 0;
+    }
+    const unsigned char data[2] = {(unsigned char)kind, 0};
+    if (!uirep_push(UIMIS_OP_CONVERSATION, data, sizeof(data))) {
+        return 0;
+    }
+    if (kind < UIMIS_CONV_KINDS) {
+        InterlockedIncrement64(&uimis_conv_captured[kind]);
+    }
+    uimis_note(UIMIS_OP_CONVERSATION, kind, 0);
+    return 1;
+}
+
 static unsigned uimis_kind_of(const char *name) {
     for (unsigned k = 1; k < UIMIS_KINDS; k++) {
         if (!strcmp(name, uimis_exports[k].name)) {

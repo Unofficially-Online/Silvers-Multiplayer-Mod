@@ -63,6 +63,8 @@ x4::c_api! {
         lua_crash_note = lua_export::crash_note;
     }
     imports {
+        fn gate_pin_c() -> c_int = "gate_pin_module()";
+        fn guarded_fault_c(code: u32) -> c_int = "crash_note_guarded(code)";
         fn gate_active_c() -> c_int = "(int)InterlockedCompareExchange((volatile LONG *)&stats.active, 0, 0)";
         fn main_thread_c() -> u32 = "main_thread";
         fn world_going_c() -> c_int = "mt_world_going()";
@@ -89,6 +91,16 @@ x4::c_api! {
 }
 
 const _: () = assert!(PATH_UNITS == 260);
+
+/// Keep this gate copy loaded for the life of the process-wide exception handlers.
+pub fn pin_module() -> bool {
+    gate_pin_c() != 0
+}
+
+/// Count a guarded read fault separately on the thread performing the copy.
+pub fn guarded_fault(code: u32) -> bool {
+    guarded_fault_c(code) != 0
+}
 
 /// The image the gate verified (C's `image`).
 pub fn image_base() -> Address {

@@ -52,3 +52,12 @@ static volatile LONG64 pslot_docked_seats;
 #define PSLOT_VIEW_SLOTS 0xe0u
 static int pslot_seat_live_pose;
 static volatile LONG64 pslot_seat_live_seats, pslot_seat_live_cleared;
+
+/* the ship's movement controller (a NavigationController while no player flies it) */
+#define PSLOT_NAV_CONTROLLER X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER
+#define PSLOT_NAV_STAMP X4_OFF_NAVIGATION_CONTROLLER_REFRESH_TIME /* double: the last refresh's thread time */
+/* uint32: the pathing bank it was refreshed from */
+#define PSLOT_NAV_CURSOR X4_OFF_NAVIGATION_CONTROLLER_REFRESHED_BANK
+static int pslot_seat_settle; /* gate.pilot_seat_settle (pilot_slots_lua.h) */
+static volatile LONG64 pslot_settled, pslot_settle_restamped, pslot_settle_left;
+typedef void (*pslot_nav_refresh_fn)(void *controller);

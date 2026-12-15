@@ -295,7 +295,7 @@ static void reset(void) {
 }
 static void check_outer_context(void) {
     assert(weapon_context == &outer_weapon && weapon_context_actor == 17 && weapon_context_slot == 29);
-    assert(interrupt_current == &outer_interrupt && !registry_origin_current);
+    assert(interrupt_current == &outer_interrupt);
 }
 static void catch_in_parent(void) {
     __try {

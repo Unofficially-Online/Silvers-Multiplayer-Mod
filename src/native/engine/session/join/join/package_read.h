@@ -35,14 +35,14 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
     memcpy(&flags, data + 84, 4);
     memcpy(&reserved, data + 88, 8);
     if (memcmp(data, "X4MPJN01", 8) || version < 1 || version > JOIN_PACKAGE_VERSION || reserved ||
-        count > 102) {
+        count > 104) {
         return 0;
     }
     memcpy(t->save_sha, data + 40, 32);
     memcpy(&t->save_bytes, data + 72, 8);
     t->flags = flags;
     t->version = version;
-    const uint32_t last = version >= 13   ? JOIN_SEC_BAYF
+    const uint32_t last = version >= 13   ? JOIN_SEC_VIEWM
                           : version >= 12 ? JOIN_SEC_GRAVQ
                           : version >= 11 ? JOIN_SEC_GRAVS
                           : version >= 10 ? JOIN_SEC_BULLET
@@ -180,7 +180,9 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
                                        sizeof(join_hwcf_rec),
                                        sizeof(join_turt_rec),
                                        sizeof(join_smov_rec),
-                                       sizeof(join_bayf_rec)};
+                                       sizeof(join_bayf_rec),
+                                       sizeof(join_rrcs_rec),
+                                       sizeof(join_viewm_rec)};
         *why = "section_shape";
         if (kind == JOIN_SEC_MODULES || kind == JOIN_SEC_LUA) {
             uint32_t lines = 0;
@@ -522,6 +524,12 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
             } else if (kind == JOIN_SEC_BAYF) {
                 t->bayf = copy;
                 t->nbayf = n;
+            } else if (kind == JOIN_SEC_RRCS) {
+                t->rrcs = copy;
+                t->nrrcs = n;
+            } else if (kind == JOIN_SEC_VIEWM) {
+                t->viewm = copy;
+                t->nviewm = n;
             } else {
                 t->ctx = copy;
                 t->nctx = n;
@@ -567,8 +575,20 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
         return 0; /* v12: SPLM .. GRAVQ */
     }
     if (version >= 13 &&
-        (seen >> JOIN_SEC_JOBE) != (((unsigned __int128)1 << (JOIN_SEC_BAYF - JOIN_SEC_JOBE + 1)) - 1u)) {
-        return 0; /* v13: JOBE .. BAYF, all 67 */
+        ((seen & ~((unsigned __int128)1 << JOIN_SEC_RRCS) & ~((unsigned __int128)1 << JOIN_SEC_VIEWM)) >>
+         JOIN_SEC_JOBE) != (((unsigned __int128)1 << (JOIN_SEC_BAYF - JOIN_SEC_JOBE + 1)) - 1u)) {
+        return 0; /* v13: JOBE .. BAYF, all 67 (RRCS and VIEWM optional) */
+    }
+    size_t rrcs_bytes;
+    if (t->nrrcs && !join_rrcs_bytes(t, &rrcs_bytes)) {
+        *why = "rrcs_shape";
+        return 0;
+    }
+    for (uint32_t i = 0; i < t->nviewm; i++) { /* VIEWM: by portable ID, each once */
+        if (!t->viewm[i].portable || (i && t->viewm[i - 1].portable >= t->viewm[i].portable)) {
+            *why = "viewm_shape";
+            return 0;
+        }
     }
     *why = "world_order"; /* sorted by portable ID, each once: the admission's lookups rely on it */
     for (uint32_t i = 1; i < t->nhealth; i++) {
@@ -1098,7 +1118,7 @@ static int join_package_parse(const unsigned char *data, size_t size, join_table
             const join_undk_rec *a = &t->undk[i];
             uint64_t id;
             memcpy(&id, a->state + 8, 8);
-            if (!a->portable || (a->flags & ~0x1fu) || a->reserved || id ||
+            if (!a->portable || (a->flags & ~0x3fu) || a->reserved || id ||
                 (i && t->undk[i - 1].portable >= a->portable)) {
                 *why = "undk_shape";
                 return 0;

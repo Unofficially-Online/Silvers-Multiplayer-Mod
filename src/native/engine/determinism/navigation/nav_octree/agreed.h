@@ -142,7 +142,8 @@ static int noct_assign(uint64_t tick) {
         }
         noct_record *r = noct_find(list[i].key);
         r->index = noct_next_index + 1;
-        *noct_entry(noct_next_index) = (noct_order_entry){list[i].key, list[i].gen, tick, 0, 0};
+        *noct_entry(noct_next_index) = (noct_order_entry){
+                .key = list[i].key, .gen = list[i].gen, .assigned = tick, .agreed = 0, .shown = 0};
         noct_keys_hash =
                 noct_keys_fold(noct_keys_hash, list[i].klass, list[i].portable, list[i].key & 1, tick);
         ++noct_next_index;

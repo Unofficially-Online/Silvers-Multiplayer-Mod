@@ -114,6 +114,25 @@ pub fn status(row: &mut Row, heads: &HeadsText) {
     row.i64("foreign", STATE.foreign.load(Ordering::Relaxed));
     row.uint("own", own());
     row.ctext("why", STATE.why.get());
+    row.int("judge", STATE.judge_installed.raw())
+        .append_text("/")
+        .append_i64(c_api::judge_skipped())
+        .append_text("/")
+        .append_i64(c_api::judge_kept());
+    row.ctext("judge_why", STATE.judge_why.get());
+    row.int("blur", STATE.blur_installed.raw())
+        .append_text("/")
+        .append_i64(c_api::blur_skipped())
+        .append_text("/")
+        .append_i64(c_api::blur_kept());
+    row.ctext("blur_why", STATE.blur_why.get());
+    let global = c_api::blur_value();
+    let value = if global.is_null() { None } else { global.read::<f32>() };
+    if let Some(value) = value {
+        row.fixed("blur_now", f64::from(value), 3);
+    } else {
+        row.text("blur_now", "-");
+    }
 }
 
 /// The head links for the HEAD_OWN row, a foreign one counted, before the row begins (hown_status's order).

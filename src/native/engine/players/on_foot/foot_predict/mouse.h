@@ -24,6 +24,20 @@ static int fpred_raw_sign(unsigned axis) {
     return yes >= 3 && yes > 4 * (against + none) ? 1 : against >= 3 && against > 4 * (yes + none) ? -1 : 0;
 }
 /* Step n, its record captured: the counters as the last frame before it saw them, against that record. */
+/* Fall back to the fitted scale only when the counters consistently explain the input record. */
+static double fpred_raw_scale(unsigned axis) {
+    const fpred_fit *f = &fpred_raw_fit[axis];
+    const double k = fpred_fit_gain(f);
+    return fpred_raw_scale_on && f->n >= 8.0 && fpred_fit_unexplained(f) <= 0.2 && fabs(k) >= 0.2 &&
+                           fabs(k) <= 1.0
+                   ? k
+                   : 0.0;
+}
+static double fpred_raw_k(unsigned axis) {
+    const int sign = fpred_raw_sign(axis);
+    return sign ? (double)sign : fpred_raw_scale(axis);
+}
+
 static void fpred_raw_judge(unsigned slot, uint64_t n) {
     pstk_record r;
     fpred_bank bank;
@@ -38,6 +52,7 @@ static void fpred_raw_judge(unsigned slot, uint64_t n) {
             continue;
         }
         const double want = (double)fpred_raw[axis] * (double)fpred_sens[axis], got = in.mouse[axis];
+        fpred_fit_add(&fpred_raw_fit[axis], want, got);
         fpred_raw_yes[axis] *= 0.97;
         fpred_raw_against[axis] *= 0.97;
         fpred_raw_none[axis] *= 0.97;

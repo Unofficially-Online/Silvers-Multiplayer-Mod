@@ -41,6 +41,12 @@ static void tp_status_zones(status_row *row) {
     status_append_i64(row, tp_rebuilt);
     status_append_text(row, "/");
     status_append_i64(row, tp_rebuild_networks);
+    status_append_text(row, ",render:");
+    status_append_i64(row, tp_render_state.calls);
+    status_append_text(row, "/");
+    status_append_i64(row, tp_render_state.held);
+    status_append_text(row, "/");
+    status_append_i64(row, tp_render_state.full);
     status_append_text(row, ",quiet:");
     status_append_u64(row, mt_quiet_from);
     status_append_text(row, "-");

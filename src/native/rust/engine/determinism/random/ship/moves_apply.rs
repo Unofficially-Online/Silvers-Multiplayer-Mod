@@ -36,7 +36,6 @@ fn failure_count() {
 
 /// The small and extra-large hook: a fixture ship keyed here; any other in actor_all's scope or as X4's.
 pub fn move_apply(this: Opaque) {
-    c_api::registry_observe_ship(this);
     let original = x4_move();
     let gated = in_frame();
     let slot = if gated { fixture_slot(this) } else { None };

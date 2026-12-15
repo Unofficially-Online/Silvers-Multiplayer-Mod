@@ -34,7 +34,10 @@ x4::hub! {
 x4::hub! {
     /// The gate's pace (main thread; tick_rate rebases it, render peeks at it).
     pub static PACE: Cell<PaceState> =
-        Cell::new(PaceState { origin: 0, count: 0, rebases: 0, slips: 0, slipped: 0 }) => "gate_pace";
+        Cell::new(PaceState {
+            origin: 0, count: 0, rebases: 0, slips: 0, slipped: 0, debt_on: 0, debt: 0, debt_paid: 0,
+            holds: 0, debt_made: 0, debt_steps: 0, debt_dropped: 0,
+        }) => "gate_pace";
 }
 x4::hub! {
     /// The last pace hold, in microseconds.
@@ -67,3 +70,12 @@ pub static WAIT_TIMER: ThreadLocal<Address> = ThreadLocal::new(Address::NULL);
 
 /// 1 once this thread asked for its pause timer (C's _Thread_local gate_wait_timer_tried).
 pub static WAIT_TIMER_TRIED: ThreadLocal<c_int> = ThreadLocal::new(0);
+
+x4::hub! {
+    /// First step on which recovery is enabled.
+    pub static DEBT_FROM: Cell<u64> = Cell::new(0) => "gate_pace_debt_from";
+}
+x4::hub! {
+    /// First step after the recovery window.
+    pub static DEBT_TO: Cell<u64> = Cell::new(0) => "gate_pace_debt_to";
+}

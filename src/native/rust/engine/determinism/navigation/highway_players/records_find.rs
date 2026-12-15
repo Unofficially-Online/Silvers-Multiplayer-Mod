@@ -1,4 +1,4 @@
-//! A highway's player: X4's when that ship is in it, else its recorded player 2..N ship while the record holds,
+//! A highway's player: slot one when its ship is in it, else its recorded player 2..N ship while the record holds,
 //! else the first seated player 2..N ship in it.
 use x4::Address;
 
@@ -23,13 +23,14 @@ pub fn find_record(highway_object: Address) -> Address {
     Address::NULL
 }
 
-/// The highway's player; NULL when X4's answer `native` stands.
-pub fn find_player(highway_object: Address, native: Address) -> Address {
+/// Select a rider using simulation state only.
+pub fn find_player(highway_object: Address) -> Address {
     if highway_object.is_null() {
         return Address::NULL;
     }
-    if !native.is_null() && is_in_highway(native, highway_object) {
-        return native;
+    let first = super::c_api::first_ship();
+    if !first.is_null() && is_in_highway(first, highway_object) {
+        return first;
     }
     let recorded = STATE.lock.with_shared(|| find_record(highway_object));
     if !recorded.is_null() && is_in_highway(recorded, highway_object) {

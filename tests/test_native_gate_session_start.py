@@ -19,6 +19,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 from lupa.luajit21 import LuaRuntime, LuaError
@@ -1444,11 +1445,18 @@ class StartFormTests(unittest.TestCase):
         dock, walk = self.catalog.record('dock_start'), self.catalog.record('walk_start')
         self.assertEqual(gamestarts.base_form(dock), 'docked')
         self.assertIsNone(gamestarts.session_base_refusal(dock))
-        self.assertEqual(gamestarts.base_form(walk), 'seat')
+        self.assertEqual(gamestarts.base_form(walk), 'foot')   # 15 Dec: on foot where X4 put it, the ship slot 1's
+        with mock.patch.dict(os.environ, {'X4LS_START_SEAT': '1'}):
+            self.assertEqual(gamestarts.base_form(walk), 'seat')   # the form before: seated and undocked
         self.assertIsNone(gamestarts.session_base_refusal(walk))
         for table in self.TABLES:
             table.pop('walk_start')
-        self.assertIsNone(gamestarts.base_form(walk))       # on foot without a ship of its start: still refused
+        # on foot without a ship of its start: shipless (15 Dec, Queen's Herald / Stranded / Boso), a place needed
+        self.assertEqual(gamestarts.base_form(walk), 'shipless')
+        self.assertIsNone(gamestarts.session_base_refusal(walk))
+        walk['player']['location'].pop('zone', None)
+        walk['player']['location'].pop('sector', None)
+        self.assertIsNone(gamestarts.base_form(walk))
         self.assertIn('ship of its start to seat it in (on_foot)', gamestarts.session_base_refusal(walk))
         self.assertEqual(gamestarts.base_form(self.catalog.record('war_start')), 'space')
 
@@ -1458,10 +1466,80 @@ class StartFormTests(unittest.TestCase):
         self.assertEqual((spec['base_form'], spec['base_ship']), ('docked', 'ship_tst_s_fighter_02_a_macro'))
         self.assertEqual(spec['base_seat']['macro'], 'ship_tst_s_fighter_02_a_macro')
         spec = session_start.build_spec(self.catalog, 'walk_start', 2, 'coop', {})
-        self.assertEqual((spec['base_form'], spec['base_ship']), ('seat', 'ship_tst_s_seat_01_a_macro'))
+        self.assertEqual((spec['base_form'], spec['base_ship']), ('foot', 'ship_tst_s_seat_01_a_macro'))
         self.assertEqual(spec['base_seat']['macro'], 'ship_tst_s_seat_01_a_macro')
         spec = session_start.build_spec(self.catalog, 'war_start', 2, 'coop', {})
         self.assertEqual(spec['base_form'], 'space')
+
+    def test_the_foot_capture_leaves_the_player_on_foot_and_names_the_start_ship_in_the_save(self):
+        """15 Dec (starts-2): an on-foot start with a ship of its own (trade, scientist, terran2) begins where X4 put the
+        player: the capture only finds that ship and keeps it in a completed cue's variable (slot 1's ship, read by
+        snapshot_header); no seat, no undock, no fixture, the Spawn needs no player ship."""
+        spec = session_start.build_spec(self.catalog, 'walk_start', 2, 'coop', {})
+        self.assertEqual(spec['base_form'], 'foot')
+        out = session_start.build_capture(spec, None, self.root / 'cap-foot')
+        md = (out / 'md/native_gate_battle.xml').read_text(encoding='utf-8')
+        spawn_text = md.split('<cue name="Spawn"')[1].split('<cue name="Engage"')[0]
+        self.assertIn('<do_if value="player.module == \'walk_start\'">', spawn_text)
+        self.assertNotIn('<warp', spawn_text)
+        self.assertIn('<do_all exact="0" counter="$i">', spawn_text)
+        config = (out / 'ui/config.lua.append').read_text(encoding='utf-8')
+        self.assertIn('native_gate_snapshot_seat = "ship_tst_s_seat_01_a_macro"', config)
+        self.assertNotIn('native_gate_snapshot_undock', config)
+        self.assertIn('native_gate_snapshot_no_fixture = true', config)
+        seat = ET.fromstring((out / 'md/x4lan_session_seat.xml').read_text(encoding='utf-8').split('\n', 2)[2])
+        self.assertEqual([c.get('name') for c in seat.iter('cue')], ['Foot', 'Seat'])
+        self.assertEqual(list(seat.iter('teleport_player')), [])
+        self.assertEqual(list(seat.iter('dismiss_pilot')), [])
+        self.assertEqual(next(seat.iter('set_value')).attrib, {'name': 'Foot.$ship', 'exact': '$ships.{1}'})
+        self.assertEqual(next(seat.iter('raise_lua_event')).get('param'), 'if Foot.$ship? and Foot.$ship.exists then 1 else 0')
+        command = session_start.capture_command(spec, out, self.root / 'collect')
+        self.assertIn('NATIVE_SNAPSHOT SEATED', command)
+        self.assertNotIn('UNDOCKED', command)
+
+    def test_the_shipless_capture_moves_and_seats_nothing_and_registers_the_placeholder(self):
+        """15 Dec (starts-3): a shipless start: no seat MD, no undock, no fixture, the Spawn needs no player ship; the
+        session's player ship is the gate's placeholder (late hull of slot 1), never the ship the player stands in."""
+        for table in self.TABLES:
+            table.pop('walk_start')
+        spec = session_start.build_spec(self.catalog, 'walk_start', 2, 'coop', {})
+        self.assertEqual((spec['base_form'], spec.get('base_seat')), ('shipless', None))
+        out = session_start.build_capture(spec, None, self.root / 'cap-shipless')
+        md = (out / 'md/native_gate_battle.xml').read_text(encoding='utf-8')
+        spawn_text = md.split('<cue name="Spawn"')[1].split('<cue name="Engage"')[0]
+        self.assertIn('<do_if value="player.module == \'walk_start\'">', spawn_text)
+        self.assertNotIn('<warp', spawn_text)
+        self.assertFalse((out / 'md/x4lan_session_seat.xml').exists())
+        config = (out / 'ui/config.lua.append').read_text(encoding='utf-8')
+        self.assertNotIn('native_gate_snapshot_seat', config)
+        self.assertNotIn('native_gate_snapshot_undock', config)
+        command = session_start.capture_command(spec, out, self.root / 'collect')
+        self.assertNotIn('NATIVE_SNAPSHOT SEATED', command)
+        header = {'start': 'walk_start', 'seed': '1', 'build': '2',
+                  'player': {'ship': None, 'macro': None, 'sector': 'cluster_1_sector001_macro', 'aboard': False,
+                             'room': '00000000000000e1', 'place': 'room', 'shipless': True}}
+        with mock.patch.object(session_start.scenarios, 'snapshot_header', return_value=header) as read, \
+                mock.patch.object(session_start.scenarios, 'digest', return_value='0' * 64):
+            save = self.root / 'shipless.xml.gz'
+            save.write_bytes(b'x')
+            got = session_start.register(spec, save)
+        read.assert_called_with(save, shipless=True)
+        self.assertEqual((got['player_ship'], got['shipless'], got['player_sector']),
+                         (gamestarts.SHIPLESS_SHIP, True, 'cluster_1_sector001_macro'))
+        self.assertEqual(gamestarts.SHIPLESS_SHIP, f'{0x7f4c415445000000 + 1:016x}')   # milestone.late_hull(1)
+
+    def test_foot_ship_reads_the_capture_ship_from_the_save(self):
+        save = self.root / 'foot.xml.gz'
+        with gzip.open(save, 'wt', encoding='utf-8') as f:
+            f.write('<savegame>\n<md>\n<script name="Other">\n<cue name="Foot" state="complete">\n<vars>\n'
+                    '<value name="$ship" type="component" value="[0x99]"/>\n</vars>\n</cue>\n</script>\n'
+                    '<script name="X4LAN_SessionSeat">\n<cues>\n<cue name="Foot" state="complete" id="7">\n<vars>\n'
+                    '<value name="$ship" type="component" value="[0x7f4c1a2b]"/>\n</vars>\n</cue>\n</cues>\n</script>\n</md>\n</savegame>\n')
+        self.assertEqual(session_start.scenarios.foot_ship(save), '000000007f4c1a2b')
+        empty = self.root / 'none.xml.gz'
+        with gzip.open(empty, 'wt', encoding='utf-8') as f:
+            f.write('<savegame>\n<md>\n<script name="X4LAN_SessionSeat">\n<cue name="Foot" state="complete">\n</cue>\n</script>\n</md>\n</savegame>\n')
+        self.assertIsNone(session_start.scenarios.foot_ship(empty))
 
     def test_the_docked_capture_moves_ship_and_fixture_to_the_free_space_nearest_the_undocked_ship(self):
         """23 Nov 2026, live: the intro start's capture (form docked) waited 900 s after GAMESTART: its location names a
@@ -1471,7 +1549,8 @@ class StartFormTests(unittest.TestCase):
         clear of the whole station. Now the ship is warped there too and the fixture waits beside it in the space form's
         geometry (400 m to each side, 500 m to 1 km ahead), which the space starts show at 'nearby'."""
         for start, macro in (('dock_start', 'ship_tst_s_fighter_02_a_macro'), ('walk_start', 'ship_tst_s_seat_01_a_macro')):
-            spec = session_start.build_spec(self.catalog, start, 2, 'coop', {})
+            with mock.patch.dict(os.environ, {'X4LS_START_SEAT': '1'}):   # walk_start in the seat form (foot: below)
+                spec = session_start.build_spec(self.catalog, start, 2, 'coop', {})
             out = session_start.build_capture(spec, None, self.root / f'cap-{start}')
             md = (out / 'md/native_gate_battle.xml').read_text(encoding='utf-8')
             self.assertNotIn('y="100km"', md.split('<cue name="Respawn"')[0])   # no warp to the space form's fixture place

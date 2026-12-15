@@ -2,7 +2,7 @@
 use x4::{Address, math};
 
 use super::state::Previous;
-use super::types::{CYCLE, FLOOR_SPEED, FOLLOW, Item, LIFT_MAX, OBSERVE, SLOTS, SNAP_ANGLE, SNAP_M};
+use super::types::{CARRY, CYCLE, FLOOR_SPEED, FOLLOW, Item, LIFT_MAX, OBSERVE, SLOTS, SNAP_ANGLE, SNAP_M};
 use super::{c_api, control_arm, players_read, rooms_compute, x4_needs};
 
 /// Take the live identity, parent and full pose in order, retaining partial writes on failure.
@@ -67,7 +67,11 @@ fn place_motion(item: &Item, was: &Previous) {
     item.place_d.set_at(0, item.place.at(0) - was.place[0]);
     item.place_d.set_at(1, item.place.at(1) - was.place[1]);
     item.place_d.set_at(2, rooms_compute::wrap(item.place.at(2) - was.place[2]));
-    if math::hypot(item.place_d.at(0), item.place_d.at(1)) > SNAP_M || item.place_d.at(2).abs() > SNAP_ANGLE {
+    item.place_dy.set(item.place_y.get() - was.place_y);
+    if math::hypot(item.place_d.at(0), item.place_d.at(1)) > SNAP_M
+        || item.place_d.at(2).abs() > SNAP_ANGLE
+        || item.place_dy.get().abs() > SNAP_M
+    {
         c_api::bump_place_snaps();
     } else {
         item.place_motion.set(1);
@@ -82,7 +86,7 @@ fn player(slot: u32, bank: u32, item: &Item, was: &Previous) {
     item.ground.set(-1);
     item.lift_d.set(0.0);
     item.lift.set(0.0);
-    if c_api::mode() != FOLLOW && c_api::mode() != CYCLE {
+    if !matches!(c_api::mode(), FOLLOW | CARRY | CYCLE) {
         return;
     }
     let Some(place) = players_read::place(slot) else {
@@ -91,7 +95,7 @@ fn player(slot: u32, bank: u32, item: &Item, was: &Previous) {
     let room = players_read::room(slot);
     let same = !room.is_null() && room == item.parent.get();
     let there = if same {
-        place
+        rooms_compute::ride(slot, room, bank, place)
     } else if let Some(converted) = rooms_compute::across(room, item.parent.get(), bank, &place) {
         converted
     } else {
@@ -108,6 +112,8 @@ fn player(slot: u32, bank: u32, item: &Item, was: &Previous) {
     item.place.set_at(0, f64::from(there[0]));
     item.place.set_at(1, f64::from(there[2]));
     item.place.set_at(2, f64::from(rooms_compute::yaw(&there)));
+    item.place_y.set(f64::from(there[1]));
+    item.place_dy.set(0.0);
     c_api::bump_places();
     if consecutive {
         place_motion(item, was);
@@ -156,6 +162,7 @@ pub fn sample() {
     }
     c_api::set_window(1);
     c_api::set_offset(if c_api::display_window() != 0 { c_api::world_offset() } else { 0.0 });
+    super::pivot::sample();
     if c_api::mode() == CYCLE {
         c_api::set_walk_on(i32::from(control_arm::now() != OBSERVE));
     }

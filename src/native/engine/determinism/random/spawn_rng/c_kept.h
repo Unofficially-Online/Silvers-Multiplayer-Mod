@@ -23,5 +23,3 @@ static int spawn_rng_swap(uint64_t expected, uint64_t value) {
     FlushInstructionCache(GetCurrentProcess(), X4P(SPAWN_RNG_ENTRY), 8);
     return actual == expected;
 }
-/* diagnostics/traces/creation_trace.h: the other owner of this entry */
-static volatile LONG creation_started;

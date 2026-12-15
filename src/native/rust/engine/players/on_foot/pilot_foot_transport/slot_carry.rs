@@ -69,6 +69,7 @@ fn carry_moves(k: u32, ends: [Address; 4], rooms: [Address; 2], now: f64, time: 
     let mut entity = Matrix::identity();
     let mut placed = Matrix::identity();
     catch(Filter::AccessViolation, || {
+        c_api::departure_rest(c_api::slot_player(k), from, from_connection);
         c_api::connection(from, &mut pad_from, from_connection, now);
         c_api::relative_to(from, &mut pad_from, time, room_from);
         c_api::connection(to, &mut pad_to, to_connection, now);

@@ -3,12 +3,13 @@ use x4::{Address, image};
 
 use super::c_api as c;
 use super::types::{LOOK_ROWS, Lookup, NOCT_LOOK_FRAME};
+use super::x4_needs::LOOK_RETURNS;
 
 /// Match the original return address. Unknown invalidations use the tail jump, other misses use site 9.
 pub fn site_of(address: Address, invalidation: bool) -> u32 {
     let rva = image::rva900_of(address);
     let (mut sites, fallback) = if invalidation { (4..8, 8) } else { (0..4, 9) };
-    sites.find(|&site| c::return_site(site) as usize == rva).unwrap_or(fallback)
+    sites.find(|&site| LOOK_RETURNS.at(site as usize) as usize == rva).unwrap_or(fallback)
 }
 
 /// Compare full-width arguments before truncating the fields of a newly observed row.

@@ -35,6 +35,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_tables_parse), int 
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_stock_unpack), void (void)), "c_api.rs function pjoin_stock_unpack: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_seat_unpack), void (unsigned k)), "c_api.rs function pjoin_seat_unpack: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_pk_unpack), void (unsigned k)), "c_api.rs function pjoin_pk_unpack: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_attn_rebuilt), void (unsigned k)), "c_api.rs function pjoin_attn_rebuilt: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_hex_raw), int (char *out, size_t capacity, int n, const uint8_t *data, size_t size)), "c_api.rs function pjoin_hex_raw: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_hex_put), int (char *out, size_t capacity, int n, const uint8_t *data, size_t size)), "c_api.rs function pjoin_hex_put: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pjoin_hex_get), int (const char *hex, size_t chars, uint8_t *data, size_t size)), "c_api.rs function pjoin_hex_get: not the C prototype");

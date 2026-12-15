@@ -8,13 +8,25 @@ use x4::{AtomicI32, AtomicI64, AtomicU32, CText, Cell};
 use super::c_api;
 use super::sites::{BODY_COUNT, BODY_PINS, SITE_COUNT, SITES};
 use super::types::{
-    AssignFn, BODY_PENDING, BUCKETS, BodyPin, CALLERS, Caller, Counts, LocalList, REMOVE_RING, ROUTE_COUNT,
-    ROW_RING, RemoveFn, RemoveRecord, SiteRow, TickRow,
+    AssignFn, BODY_PENDING, BUCKETS, BodyPin, CALLERS, CALLERS_LATE, Caller, Counts, LocalList, REMOVE_RING,
+    ROUTE_COUNT, ROW_RING, RemoveFn, RemoveRecord, SiteRow, TickRow,
 };
 
 /// The module's state.
 #[repr(C, align(16))]
 pub struct State {
+    /// Reuse of the map in another gate copy was requested.
+    pub again_on: Cell<i32>,
+    /// Skipped low slots returned to the main menu.
+    pub low_given: Cell<u32>,
+    /// Old entries still present when the map was inspected.
+    pub again_used: Cell<u32>,
+    /// Additional blocks detached from the old map.
+    pub again_blocks: Cell<u32>,
+    /// The launcher requested removal of prior session entries.
+    pub again_evict: Cell<i32>,
+    /// Old entries removed during the most recent cleanup.
+    pub again_evicted: Cell<u32>,
     /// MODE_OFF, MODE_OBSERVE or MODE_SET (set by the arm).
     pub mode: Cell<i32>,
     /// 1 while Remove's entry is patched.
@@ -33,6 +45,24 @@ pub struct State {
     pub skipped: Cell<u32>,
     /// Slots below the agreed head the seal found on the list.
     pub below_base: Cell<u32>,
+    /// Highest shared head seen at a boundary, including the hot join snapshot.
+    pub high: Cell<u32>,
+    /// Number of frees in that epoch.
+    pub free_last: Cell<u32>,
+    /// Shared frees in the current epoch.
+    pub free_count: Cell<u32>,
+    /// Most recently finished free-set epoch.
+    pub free_epoch: Cell<u64>,
+    /// Rolling digest of completed free sets.
+    pub free_digest: Cell<u64>,
+    /// Order-independent key sum for that epoch.
+    pub free_sum: Cell<u64>,
+    /// Shared slots freed since arming.
+    pub free_total: Cell<u64>,
+    /// Test allowance after the seal, zero when absent.
+    pub limit_after: Cell<u32>,
+    /// Last permitted shared head.
+    pub limit: Cell<u32>,
     /// The map's counters at the arm.
     pub before: Cell<Counts>,
     /// The map's counters at the last seal or boundary.
@@ -101,6 +131,12 @@ pub struct State {
     pub callers_lock: SrwLock,
     /// Used entries of the caller table.
     pub caller_count: Cell<u32>,
+    /// Most recent new callers in each hash bucket.
+    pub callers_late: [Caller; CALLERS_LATE],
+    /// Occupied late buckets.
+    pub caller_late_count: Cell<u32>,
+    /// Earlier keys displaced from the late buckets.
+    pub caller_late_replaced: Cell<u64>,
     /// The removal rows' ring (writers take one slot each).
     pub remove_ring: [RemoveRecord; REMOVE_RING],
     /// Removal rows written.
@@ -146,7 +182,9 @@ pub struct State {
     /// An observer of every assignment's route and ID (determinism/random/present_rng.h sets it).
     pub assign_observer: Cell<Option<extern "C" fn(u32, u64)>>,
     /// The caller table as the probe's pass lists it.
-    pub caller_snap: [Caller; CALLERS],
+    pub caller_snap: [Caller; CALLERS + CALLERS_LATE],
+    /// Index of the first late entry in the current pass.
+    pub caller_snap_late: Cell<u32>,
     /// Entries in the pass's copy.
     pub caller_snap_count: Cell<u32>,
     /// The row the pass expects next; u32::MAX outside a pass.
@@ -155,6 +193,12 @@ pub struct State {
 
 /// The one instance.
 pub static STATE: State = State {
+    again_on: Cell::new(0),
+    low_given: Cell::new(0),
+    again_used: Cell::new(0),
+    again_blocks: Cell::new(0),
+    again_evict: Cell::new(0),
+    again_evicted: Cell::new(0),
     mode: Cell::new(0),
     installed: Cell::new(0),
     restored: Cell::new(0),
@@ -164,6 +208,15 @@ pub static STATE: State = State {
     cut: Cell::new(0),
     skipped: Cell::new(0),
     below_base: Cell::new(0),
+    high: Cell::new(0),
+    free_last: Cell::new(0),
+    free_count: Cell::new(0),
+    free_epoch: Cell::new(0),
+    free_digest: Cell::new(0),
+    free_sum: Cell::new(0),
+    free_total: Cell::new(0),
+    limit_after: Cell::new(0),
+    limit: Cell::new(super::usage::LIMIT),
     before: Cell::new(Counts { inserts: 0, live: 0, free: 0, head: 0, tail: 0, generation: 0, pad: 0 }),
     now: Cell::new(Counts { inserts: 0, live: 0, free: 0, head: 0, tail: 0, generation: 0, pad: 0 }),
     original_word: Cell::new(0),
@@ -198,6 +251,9 @@ pub static STATE: State = State {
     callers: [const { Caller::new() }; CALLERS],
     callers_lock: SrwLock::new(),
     caller_count: Cell::new(0),
+    callers_late: [const { Caller::new() }; CALLERS_LATE],
+    caller_late_count: Cell::new(0),
+    caller_late_replaced: Cell::new(0),
     remove_ring: [const { RemoveRecord::new() }; REMOVE_RING],
     remove_rows: AtomicI64::new(0),
     removes_on: AtomicI32::new(0),
@@ -220,7 +276,8 @@ pub static STATE: State = State {
     row_ring: [const { TickRow::new() }; ROW_RING],
     rows: AtomicI64::new(0),
     assign_observer: Cell::new(None),
-    caller_snap: [const { Caller::new() }; CALLERS],
+    caller_snap: [const { Caller::new() }; CALLERS + CALLERS_LATE],
+    caller_snap_late: Cell::new(0),
     caller_snap_count: Cell::new(0),
     caller_snap_next: Cell::new(u32::MAX),
 };

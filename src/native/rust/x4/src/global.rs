@@ -18,7 +18,8 @@ use core::cell::UnsafeCell;
 #[repr(C, align(16))]
 pub struct Global<T>(UnsafeCell<T>);
 
-/// A read-only table shared with C (`extern const T name[N];`), 16-byte aligned for the same reason as `Global`.
+/// A static shared with C at offset zero, 16-byte aligned for the same reason as `Global`.
+/// Read-only tables wrap their values directly. Writable hubs wrap cells or atomics.
 #[repr(C, align(16))]
 pub struct Table<T>(pub T);
 

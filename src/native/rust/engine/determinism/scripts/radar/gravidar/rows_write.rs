@@ -25,7 +25,8 @@ pub fn key_status(row: &mut Row<'_>) -> c_int {
         .u64("boot_resets", STATE.boot.resets.get())
         .u64("boot_drains", STATE.boot.drains.get())
         .i64("failures", keys.failures.load(Ordering::Relaxed))
-        .i64("created", keys.created.load(Ordering::Relaxed));
+        .i64("created", keys.created.load(Ordering::Relaxed))
+        .u64("time_again", thread.time_again.get());
     row.end()
 }
 

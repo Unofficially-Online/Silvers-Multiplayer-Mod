@@ -131,6 +131,14 @@ int *x4rf_state_rf_pins_checked(void);
 #define rf_pins_checked (*x4rf_state_rf_pins_checked())
 uint64_t *x4rf_state_rf_pass_live(void);
 #define rf_pass_live (*x4rf_state_rf_pass_live())
+double *x4rf_state_rf_tls_last(void);
+#define rf_tls_last (*x4rf_state_rf_tls_last())
+int *x4rf_state_rf_tls_set(void);
+#define rf_tls_set (*x4rf_state_rf_tls_set())
+uint64_t *x4rf_state_rf_tls_steps(void);
+#define rf_tls_steps (*x4rf_state_rf_tls_steps())
+uint64_t *x4rf_state_rf_tls_fixed(void);
+#define rf_tls_fixed (*x4rf_state_rf_tls_fixed())
 
 /* ---- Functions ---- */
 
@@ -209,6 +217,18 @@ static inline void rf_restore(void) {
 int x4rf_rf_path_release(void *semaphore, long count, long *previous);
 static inline int rf_path_release(void *semaphore, long count, long *previous) {
     return x4rf_rf_path_release(semaphore, count, previous);
+}
+double x4rf_rf_tls_previous(double now, double previous, double last, int set);
+static inline double rf_tls_previous(double now, double previous, double last, int set) {
+    return x4rf_rf_tls_previous(now, previous, last, set);
+}
+void x4rf_rf_tls_step_at(unsigned char *tls);
+static inline void rf_tls_step_at(unsigned char *tls) {
+    x4rf_rf_tls_step_at(tls);
+}
+void x4rf_rf_tls_step(void);
+static inline void rf_tls_step(void) {
+    x4rf_rf_tls_step();
 }
 void x4rf_rf_worker_end(void);
 static inline void rf_worker_end(void) {

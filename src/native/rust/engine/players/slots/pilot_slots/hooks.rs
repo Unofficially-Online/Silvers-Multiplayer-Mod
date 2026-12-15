@@ -8,7 +8,7 @@ use x4::{Address, CText, image};
 
 use super::c_api;
 use super::types::PLAYER_SLOTS;
-use super::{hud_events, scope, scope_store, seat};
+use super::{hud_events, scope, scope_store};
 
 /// The near page's size (C's PVIEW_PAGE).
 const PAGE: usize = 0x1000;
@@ -254,7 +254,7 @@ fn in_mask(k: u32) -> bool {
 /// present ones', then the hooks installed (stage "seated"); false (the slots failed) on any failure.
 pub fn seat_all(take: u64) -> bool {
     for k in 2..=PLAYER_SLOTS {
-        if in_mask(k) && c_api::slot_enrolled(k, take) != 0 && !seat::seat(k) {
+        if in_mask(k) && c_api::slot_enrolled(k, take) != 0 && !super::seat_settle::start(k) {
             return false;
         }
     }

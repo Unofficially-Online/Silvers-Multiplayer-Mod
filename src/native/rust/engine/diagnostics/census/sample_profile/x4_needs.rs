@@ -1,0 +1,52 @@
+//! Named reference functions in the order used by the profiler rows.
+use x4::data;
+
+use super::types::{MARKS, Mark};
+
+/// Inclusive counters with the reference offsets of the named functions.
+pub const fn marks() -> [Mark; MARKS] {
+    [
+        Mark::new(data::move_worker::function::RUN.rva, c"moveworker_run"),
+        Mark::new(
+            data::game_client::proposed::function::FRAME_MOVE_AND_MODULE_SWITCH.rva,
+            c"gameclient_move",
+        ),
+        Mark::new(data::universe::proposed::function::FRAME_UPDATE.rva, c"universe_update"),
+        Mark::new(data::physics_scene::function::STEP.rva, c"physics_step"),
+        Mark::new(data::physics_system::function::UPDATE.rva, c"jolt_update"),
+        Mark::new(data::ai_director::function::MOVE.rva, c"ai_director"),
+        Mark::new(data::md_scheduler::function::UPDATE.rva, c"md_scheduler"),
+        Mark::new(data::zone::function::MOVE.rva, c"zone_move"),
+        Mark::new(data::ship::function::MOVE.rva, c"ship_move"),
+        Mark::new(data::object::function::MOVE.rva, c"object_move"),
+        Mark::new(data::positional::function::MOVE.rva, c"positional_move"),
+        Mark::new(data::component::function::SET_ATTENTION.rva, c"set_attention"),
+        Mark::new(data::weapon::proposed::function::MAKE_SHOT.rva, c"weapon_fire"),
+        Mark::new(data::effect::proposed::function::SPAWN.rva, c"spawn_effect"),
+        Mark::new(data::region::pin::MOVE.rva, c"region_move"),
+        Mark::new(data::navigation_agent::function::UPDATE.rva, c"agent_pathing"),
+        Mark::new(data::zone::proposed::function::PENDING_PHYSICS_PASS.rva, c"body_pass"),
+        Mark::new(data::camera::function::POST_EVENTS.rva, c"camera_context"),
+        Mark::new(data::ui_controller::function::MOVE.rva, c"ui_move"),
+        Mark::new(data::game_client::proposed::function::RENDER.rva, c"render_cameras"),
+        Mark::new(data::job_engine::proposed::function::MOVE.rva, c"job_engine"),
+        Mark::new(data::gravidar::function::PUBLISH_RESULTS.rva, c"gravidar_publish"),
+        Mark::new(data::region_manager::function::RUN.rva, c"region_run"),
+        Mark::new(data::region_manager::proposed::function::REMOVE_FIELDS.rva, c"region_removed"),
+        Mark::new(data::region_manager::proposed::function::RUN_PASS.rva, c"region_store_pass"),
+        Mark::new(data::region::proposed::function::GENERATE_ENTRY.rva, c"region_generate"),
+        Mark::new(data::region_store::proposed::function::EXCLUDE_CELLS.rva, c"region_exclude"),
+        Mark::new(data::region_store::proposed::function::ENTRY_RESET.rva, c"region_entry_reset"),
+        Mark::new(data::region_store::proposed::function::UNLOAD.rva, c"region_store_unload"),
+        Mark::new(data::sector::proposed::function::FIND_OR_CREATE_TEMP_ZONE.rva, c"region_cell_zone"),
+        Mark::new(data::event_system::function::PROCESS_DUE_EVENTS.rva, c"due_events"),
+        Mark::new(data::event_source::function::POST_EVENT.rva, c"post_event"),
+        Mark::new(data::exec_state::function::RUN.rva, c"script_exec"),
+        Mark::new(data::cluster::proposed::function::MOVE.rva, c"cluster_move"),
+        Mark::new(data::sector::function::MOVE.rva, c"sector_move"),
+        Mark::new(data::pathing_manager::function::WAIT_AND_SWAP_BUFFERS.rva, c"wait_swap"),
+        Mark::new(data::component::function::BUILD_CACHE.rva, c"build_cache"),
+        Mark::new(data::component_view_cache::proposed::function::PUBLISH.rva, c"publish_views"),
+        Mark::new(data::release_list::proposed::function::PROCESS.rva, c"release_list"),
+    ]
+}

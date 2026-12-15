@@ -9,7 +9,11 @@ use super::types::MODE_OFF;
 /// Both entries' five bytes back where ours still stand, the drop first; off (hown_restore).
 pub fn restore() {
     let base = c_api::image_base();
+    super::speed_blur::restore(base);
+    super::camera_owner::restore(base);
     if STATE.installed.is_set()
+        && !STATE.judge_installed.is_set()
+        && !STATE.blur_installed.is_set()
         && patch::swap_block(base, DROP_ENTRY, &STATE.drop_patched.get(), &c_api::drop_head())
         && patch::swap_block(base, MAKE_ENTRY, &STATE.make_patched.get(), &c_api::make_head())
     {

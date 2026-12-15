@@ -51,8 +51,6 @@ pub const FIRST: &[Step] = &[
     Step::Stop(c_api::ai_wait_stop_due_c, 88),
     // SPEECH_TIME_STOP_REASON
     Step::Stop(c_api::speech_time_stop_due_c, 120),
-    Step::Stop(c_api::damage_stop_due_c, 66),
-    Step::Stop(c_api::contact_stop_due_c, 70),
     Step::Stop(c_api::ai_stop_due_c, 30),
     Step::Stop(c_api::agent_stop_due_c, 32),
     Step::Stop(c_api::ship_stop_due_c, 34),
@@ -63,7 +61,6 @@ pub const FIRST: &[Step] = &[
     Step::Stop(c_api::shape_stop_due_c, 46),
     Step::Stop(c_api::bullet_stop_due_c, 48),
     Step::Stop(c_api::death_stop_due_c, 50),
-    Step::Stop(c_api::mass_stop_due_c, 52),
     Step::Stop(c_api::attention_stop_due_c, 54),
     Step::Stop(c_api::flight_stop_due_c, 55),
     Step::Stop(c_api::spline_stop_due_c, 58),
@@ -84,8 +81,6 @@ pub const FIRST: &[Step] = &[
     Step::Stop(c_api::sclock_stop_due_c, 196),
     Step::Stop(c_api::nav_cadence_stop_due_c, 95),
     Step::Stop(c_api::nav_player_stop_due_c, 95),
-    // CO_STOP_REASON
-    Step::Stop(c_api::co_stop_due_c, 131),
     // SS_STOP_REASON
     Step::Stop(c_api::ss_stop_due_c, 140),
     // PT_STOP_REASON
@@ -100,6 +95,8 @@ pub const FIRST: &[Step] = &[
     Step::Stop(c_api::wr_stop_due_c, 143),
     // IORDER_STOP_REASON
     Step::Stop(c_api::iorder_stop_due_c, 215),
+    // UHF_STOP_REASON
+    Step::Stop(c_api::uhf_stop_due_c, 277),
     // SINIT_STOP_REASON
     Step::Stop(c_api::sinit_stop_due_c, 254),
     // MSPEC_STOP_REASON
@@ -110,10 +107,14 @@ pub const FIRST: &[Step] = &[
     Step::Call(c_api::laud_frame_c),
     // FPCB_STOP_REASON
     Step::Stop(c_api::fpcb_stop_due_c, 247),
+    // FPCS_STOP_REASON
+    Step::Stop(c_api::fpcs_stop_due_c, 264),
+    Step::When(c_api::fpcs_due_c, c_api::fpcx_cut_guard_c),
     // HOWN_STOP_REASON
+    Step::Stop(c_api::tlook_stop_due_c, 265),
     Step::Stop(c_api::hown_stop_due_c, 263),
     // another slot's head off this client's camera (presentation/render/head_own.h)
-    Step::When(c_api::hown_due_c, c_api::hown_sweep_c),
+    Step::When(c_api::hown_due_c, refresh_and_sweep),
     // CORIENT_STOP_REASON
     Step::Stop(c_api::corient_stop_due_c, 219),
     // PSND_STOP_REASON
@@ -127,8 +128,6 @@ pub const FIRST: &[Step] = &[
     // GWIDE_STOP_REASON
     Step::Stop(c_api::gwide_stop_due_c, 150),
     Step::Stop(c_api::view_stop_due_c, 97),
-    // HYB_STOP_REASON
-    Step::Stop(c_api::hyb_stop_due_c, 187),
     // MT_STOP_REASON
     Step::Stop(c_api::mt_stop_due_c, 100),
     Step::StopBy(c_api::rc_stop_due_c, c_api::rc_stop_reason_c),
@@ -160,8 +159,6 @@ pub const FIRST: &[Step] = &[
     Step::Stop(c_api::animc_stop_due_c, 249),
     // PCOV_STOP_REASON
     Step::Stop(c_api::pcov_stop_due_c, 246),
-    // SPR_STOP_REASON
-    Step::Stop(c_api::spr_stop_due_c, 154),
     // UL_STOP_REASON
     Step::Stop(c_api::ul_stop_due_c, 170),
     // UX_STOP_REASON
@@ -174,12 +171,8 @@ pub const FIRST: &[Step] = &[
 pub const SECOND: &[Step] = &[
     // PMATH_STOP_REASON
     Step::Stop(c_api::pmath_stop_due_c, 156),
-    // SPO_STOP_REASON
-    Step::Stop(c_api::spo_stop_due_c, 197),
     // NRW_STOP_REASON
     Step::Stop(c_api::nrw_stop_due_c, 198),
-    // WAI_STOP_REASON
-    Step::Stop(c_api::wai_stop_due_c, 207),
     // SCW_STOP_REASON
     Step::Stop(c_api::scw_stop_due_c, 199),
     // NAVS_STOP_REASON
@@ -196,18 +189,22 @@ pub const SECOND: &[Step] = &[
     Step::Call(c_api::scf_check_c),
     // determinism/physics/physics_calls.h
     Step::Call(c_api::phyc_check_c),
+    // A changed damage site ends recording without stopping the simulation.
+    Step::Call(c_api::dring_check_c),
     // no stop either: nothing simulated depends on these calls
     Step::Call(c_api::tsig_check_c),
     // nor here: whoever walks, the radar finds the same
     Step::Call(c_api::rwalk_check_c),
     // nor here: the picture alone
     Step::Call(c_api::txf_check_c),
+    Step::Call(c_api::arng_check_c),
+    Step::Stop(c_api::cache_prefetch_stop_due_c, 269),
+    Step::Stop(c_api::holo_steponly_stop_due_c, 270),
+    Step::Stop(c_api::pose_local_stop_due_c, 271),
     // PTF_STOP_REASON
     Step::Stop(c_api::ptf_stop_due_c, 180),
     // BPOSE_STOP_REASON
     Step::Stop(c_api::bpose_stop_due_c, 181),
-    // SW_STOP_REASON
-    Step::Stop(c_api::sw_stop_due_c, 171),
     // LL_STOP_REASON
     Step::Stop(c_api::ll_stop_due_c, 172),
     // OC_STOP_REASON
@@ -218,8 +215,12 @@ pub const SECOND: &[Step] = &[
     Step::Stop(c_api::ma_stop_due_c, 175),
     // ECO_STOP_REASON
     Step::Stop(c_api::eco_stop_due_c, 177),
-    // FR_STOP_REASON
-    Step::Stop(c_api::fr_stop_due_c, 179),
+    // LSTR_STOP_REASON
+    Step::Stop(c_api::lstr_stop_due_c, 127),
+    // LKEY_STOP_REASON
+    Step::Stop(c_api::lkey_stop_due_c, 128),
+    // SLOTW_STOP_REASON
+    Step::Stop(c_api::slotw_stop_due_c, 266),
     // EVENT_RNG_STOP_REASON
     Step::Stop(event_rng_stop_due, 151),
     // PTRACE_STOP_REASON
@@ -260,6 +261,12 @@ pub const SECOND: &[Step] = &[
     // PATK_STOP_REASON
     Step::Stop(c_api::patk_stop_due_c, 240),
 ];
+
+/// Publish the local player before removing foreign heads, under a single frame-thread check.
+extern "C" fn refresh_and_sweep() {
+    c_api::hown_judge_refresh_c();
+    c_api::hown_sweep_c();
+}
 
 /// Runs one block in order: true when a row stopped the gate (or deferred its stop): the frame hook then
 /// runs X4's frame once and returns.

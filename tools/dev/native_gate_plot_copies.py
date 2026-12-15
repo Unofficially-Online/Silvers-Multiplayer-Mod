@@ -150,9 +150,15 @@ WAIT_FAILURE = frozenset({'md.LIB_Generic.ApproachObject_Handler', 'md.LIB_Gener
 # 1's: the continue of the 0.25.2 game from its save "Mars", player 2's "fly to the wreck" began at tick 2 and watched
 # player 1, saved so). 3 (10 Dec): also the copy's own listeners on the player's objects (listen_cues; PLAYER_RELISTEN).
 # An entry keeps the form it was made with (its copies' hashes); a continue makes it again in WATCH.
-WATCH = 3
-WATCH_FORMS = (1, 2, 3)
+# Form 4 woke the periodic watch at its next check. Form 5 listened on a player's
+# UI source. Form 6 listens on the galaxy so a reload cannot change the source.
+# Form 7 keeps the same instance until its slot's named player exists again.
+# Older entries still generate the exact text their recipe hashed.
+WATCH = 7
+WATCH_FORMS = (1, 2, 3, 4, 5, 6, 7)
 WATCH_CUE = 'X4LAN_StepWatch'
+JOIN_WATCH_CUE = 'X4LAN_JoinPlayerWatch'
+JOIN_READY_CUE = 'X4LAN_JoinPlayerReady'
 WATCH_INTERVAL = '3s'
 LOST_CHECKS = 3              # checks in a row a step's other object is gone before the step takes its failure path (~9 s)
 
@@ -356,11 +362,30 @@ def step_watch(steps, slot, script, form=WATCH, root=None, listens=()):
     ET.SubElement(conditions, 'check_value', {'value': f'player.entity.exists and @global.$X4LAN_Players.{{{k}}} == player.entity'})
     wake = ET.SubElement(conditions, 'check_any')
     actions = ET.SubElement(cue, 'actions')
+    # Only the pending join instance can repair a player. Continue counting
+    # other objects on the usual interval, even if they share the same watch.
+    def player_check(condition):
+        if form >= 7:
+            return f'not {root}.$X4LAN_JoinPending? and ({condition})'
+        return condition
+    # A join save omits the other players. Their objects are rebuilt with the same IDs,
+    # but a loaded MD variable can now be null on the joiner alone. The watch instance
+    # itself takes a shared ID. Wake once on both sides at the next scheduled check,
+    # leaving the individual repairs conditional on the actual references as before.
+    if form == 4 and (listens or any(s.player for s in steps)):
+        if not root or not NAME.fullmatch(root):
+            raise PlotError(f'{script}: a join watch needs its root cue')
+        epoch = 'global.$X4LAN_PlotJoin'
+        checked = f'{root}.$X4LAN_PlotChecked'
+        due = f'{epoch}? and @{checked} != {epoch}'
+        ET.SubElement(wake, 'check_value', {'value': due})
+        check = ET.SubElement(actions, 'do_if', {'value': due})
+        ET.SubElement(check, 'set_value', {'name': checked, 'exact': epoch})
     if listens:
         if not (form >= 3 and root and NAME.fullmatch(root)):
             raise PlotError(f'{script}: listeners re-armed in watch form {form!r} under root {root!r}')
         listening = f'{root}.$X4LAN_Listening'
-        stale = f'@{listening} != player.entity'
+        stale = player_check(f'@{listening} != player.entity')
         ET.SubElement(wake, 'check_value', {'value': stale})
         act = ET.SubElement(actions, 'do_if', {'value': stale})
         ET.SubElement(act, 'debug_text', {'text': f"'[X4LAN] PLAYER_RELISTEN slot={k} script={script} cues={len(listens)} "
@@ -373,7 +398,7 @@ def step_watch(steps, slot, script, form=WATCH, root=None, listens=()):
         gone = f'{name}.state == cuestate.complete and not @{name}.${param}.exists'
         row = f"'[X4LAN] %s slot={k} script={script} cue={name} param={param} "
         if s.player:
-            moved = gone if form == 1 else player_moved(name, param)
+            moved = gone if form == 1 else player_check(player_moved(name, param))
             ET.SubElement(wake, 'check_value', {'value': moved})
             act = ET.SubElement(actions, 'do_if', {'value': moved})
             ET.SubElement(act, 'debug_text', {'text': (row % 'PLAYER_REPOINT') + f"was=%s now=%s time=%s'.[@{name}.${param}, "
@@ -399,6 +424,57 @@ def step_watch(steps, slot, script, form=WATCH, root=None, listens=()):
             ET.SubElement(fail, 'signal_cue', {'cue': f'{name}.$FailureSignalCue'})
             ET.SubElement(fail, 'cancel_cue', {'cue': name})
         ET.SubElement(ET.SubElement(actions, 'do_if', {'value': back}), 'remove_value', {'name': count})
+    return cue
+
+
+def join_player_watch(steps, slot, script, root, listens, form=WATCH):
+    """Take one instance on the shared event, independent of the copy's next eligible timer.
+
+    A reloaded copy can miss several player checks even with its slot named again. The
+    instance itself consumes a shared ID, so the player guard belongs inside the actions.
+    Only references to players need this pass. Advancing a lost-object counter here
+    would shorten a story step's normal grace period.
+    """
+    players = [s for s in steps if s.player]
+    if not (players or listens):
+        return None
+    cue = ET.Element('cue', {'name': JOIN_WATCH_CUE, 'instantiate': 'true'})
+    conditions = ET.SubElement(cue, 'conditions')
+    if form == 5:
+        ET.SubElement(conditions, 'event_ui_triggered', {'screen': "'X4LAN_NativeGate'", 'control': "'JoinPlotWatch'"})
+    else:
+        # The host arms this copy in the slot's scope. A load can arm the same
+        # listener on player 1 instead. The galaxy is the same in either scope.
+        ET.SubElement(conditions, 'event_object_signalled', {'object': 'player.galaxy', 'param': "'x4lan_join_plot_watch'"})
+    actions = ET.SubElement(cue, 'actions')
+    named = f'@event.param{3 if form == 5 else 2}.{{{int(slot)}}}'
+    row = f"'[X4LAN] PLAYER_JOIN_WATCH slot={int(slot)} script={script} "
+    if form == 5:
+        row += f"named=%s current=%s time=%s'.[{named}, player.entity, player.age]"
+    else:
+        row += (f"named=%s current=%s valid=%s same=%s held=%s time=%s'.[{named}, player.entity, "
+                f"player.entity.exists, {named} == player.entity, @{root}.$X4LAN_Listening, player.age]")
+    ET.SubElement(actions, 'debug_text', {'text': row})
+    if form >= 7:
+        # A loaded player can already have the correct ID while .exists is
+        # still false. A static child waits inside the instance both clients
+        # took together. An older child must leave a newer join's work alone.
+        pending = f'{root}.$X4LAN_JoinPending'
+        same = ET.SubElement(actions, 'do_if', {'value': f'{named} == player.entity'})
+        ET.SubElement(same, 'set_value', {'name': pending, 'exact': 'this'})
+        child = ET.SubElement(ET.SubElement(cue, 'cues'), 'cue', {'name': JOIN_READY_CUE, 'checkinterval': '0.1s'})
+        belongs = f'@{pending} == parent'
+        valid = f'player.entity.exists and @global.$X4LAN_Players.{{{int(slot)}}} == player.entity'
+        ET.SubElement(ET.SubElement(child, 'conditions'), 'check_value',
+                      {'value': f'not ({belongs}) or ({valid})'})
+        ready = ET.SubElement(ET.SubElement(child, 'actions'), 'do_if', {'value': belongs})
+        ET.SubElement(ready, 'remove_value', {'name': pending})
+        ET.SubElement(ready, 'debug_text', {'text': f"'[X4LAN] PLAYER_JOIN_READY slot={int(slot)} script={script} "
+                                                  "current=%s time=%s'.[player.entity, player.age]"})
+    else:
+        ready = ET.SubElement(actions, 'do_if', {'value': f'player.entity.exists and {named} == player.entity'})
+    # Reuse the same conditional repairs as the periodic watch. A correct listener stays armed.
+    ready.extend(step_watch(players, slot, script, 3, root, listens).find('actions'))
     return cue
 
 
@@ -574,6 +650,13 @@ def copy_text(tree, script, cue, slot, faction=None, sets=None, module=None, lin
         below = roots[0].find('cues')
         if below is None:
             below = ET.SubElement(roots[0], 'cues')
+        if watch >= 5:
+            event = join_player_watch(steps, slot, new, cue, listens, watch)
+            if event is not None:
+                for added in event.iter('cue'):
+                    if any(c.get('name') == added.get('name') for c in tree.iter('cue')):
+                        raise PlotError(f"{script}: has a cue {added.get('name')} of its own")
+                below.append(event)
         below.append(step_watch(steps, slot, new, watch, cue, listens))
     return '<?xml version="1.0" encoding="utf-8"?>\n' + HEADER + ET.tostring(tree, encoding='unicode') + '\n'
 

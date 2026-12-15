@@ -18,6 +18,7 @@ mod release_apply;
 mod request_apply;
 mod script_compute;
 mod slot_resolve;
+mod state;
 mod status_write;
 mod targets_compute;
 mod types;

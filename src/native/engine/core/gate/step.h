@@ -10,6 +10,7 @@ static void gate_step(tick_fn original, void *frame, unsigned char loading, LARG
         if (join_catching_up()) {
             gate_pace.origin = 0;
         } else {
+            gate_pace_debt_note(stats.issued);
             gate_pace_wait();
         }
     }

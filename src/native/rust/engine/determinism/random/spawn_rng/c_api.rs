@@ -52,11 +52,6 @@ pub fn thunk_slot_ready() -> bool {
     thunk_slot_ready_c() != 0
 }
 
-/// The creation trace started (it owns Generate's entry then; its creation_started flag).
-pub fn creation_started() -> bool {
-    creation_started_c() != 0
-}
-
 /// The pins of Generate and the two functions it reaches (kept C's spawn_rng_pins).
 pub fn pins() -> bool {
     pins_c() != 0
@@ -164,7 +159,6 @@ x4::c_api! {
         fn interrupt_rng_c() -> *mut u64 = "interrupt_rng()";
         fn thunk_present_c() -> c_int = "thunk != NULL";
         fn thunk_slot_ready_c() -> c_int = "thunk_slot_ready(SPAWN_RNG_THUNK)";
-        fn creation_started_c() -> c_int = "(int)InterlockedCompareExchange(&creation_started, 0, 0)";
         fn pins_c() -> c_int = "spawn_rng_pins()";
         fn thunk_target_c() -> Address = "thunk + SPAWN_RNG_THUNK + 32";
         fn swap_c(expected: u64, value: u64) -> c_int = "spawn_rng_swap(expected, value)";

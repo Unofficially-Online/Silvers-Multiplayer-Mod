@@ -9,6 +9,10 @@ int x4rid_lua_runtime_ids(lua_State *L);
 static int lua_runtime_ids(lua_State *L) {
     return x4rid_lua_runtime_ids(L);
 }
+int x4rid_lua_runtime_ids_limit(lua_State *L);
+static int lua_runtime_ids_limit(lua_State *L) {
+    return x4rid_lua_runtime_ids_limit(L);
+}
 int x4rid_lua_runtime_ids_local(lua_State *L);
 static int lua_runtime_ids_local(lua_State *L) {
     return x4rid_lua_runtime_ids_local(L);

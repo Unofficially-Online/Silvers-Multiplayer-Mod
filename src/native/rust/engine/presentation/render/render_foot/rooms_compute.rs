@@ -55,3 +55,64 @@ pub fn across(from: Address, to: Address, bank: u32, place: &RawPose) -> Option<
     c_api::write_pose(&in_room, &mut result);
     c_api::finite(&result).then_some(result)
 }
+
+/// Displacement in the rendered figure's room, in metres.
+fn distance(a: &Pose, b: &Pose) -> f64 {
+    math::hypot(math::hypot(a.t[0] - b.t[0], a.t[1] - b.t[1]), a.t[2] - b.t[2])
+}
+
+/// The view cache can still contain a platform's rest transform. Express the player's live pose
+/// in that frame so composing the published node above it puts the figure at the rider's actual height.
+fn on_platform(slot: u32, parent: Address, bank: u32) -> Option<Pose> {
+    let player = c_api::ride_player(slot);
+    let mut now = 0.0;
+    if player.is_null() || parent.is_null() || c_api::ride_time(&mut now) == 0 {
+        return None;
+    }
+    let frame = c_api::pointer(c_api::view_cache(parent, bank))?;
+    if frame.is_null() || frame == parent || frame == c_api::zone() {
+        return None;
+    }
+    let inverse = c_api::inverse(&in_zone(parent, bank, frame)?)?;
+    let mut real = [0.0; 16];
+    if c_api::ride_sample(player, now, frame, real.as_mut_ptr()) == 0 {
+        return None;
+    }
+    let mut local = Pose::default();
+    c_api::ride_local(&c_api::pose(&real), &inverse, &mut local);
+    Some(local)
+}
+
+/// Ignore changes within two centimetres and reject a different frame beyond thirty metres.
+pub fn ride(slot: u32, parent: Address, bank: u32, mut place: RawPose) -> RawPose {
+    let Some(local) = on_platform(slot, parent, bank) else { return place };
+    let off = distance(&local, &c_api::pose(&place));
+    if off <= 0.02 {
+        return place;
+    }
+    if off > 30.0 {
+        c_api::bump_part_far();
+        return place;
+    }
+    c_api::write_pose(&local, &mut place);
+    c_api::bump_part_fixed();
+    if off > c_api::part_max() {
+        c_api::set_part_max(off);
+    }
+    place
+}
+
+/// Compare positions in three dimensions, including a shift on a turned platform.
+#[cfg(test)]
+mod tests {
+    use super::{Pose, distance};
+
+    /// A displacement across a deck and a change of height both count.
+    #[test]
+    fn platform_displacement() {
+        let origin = Pose::default();
+        let moved = Pose { t: [0.0, 3.0, -4.0], ..Pose::default() };
+        assert_eq!(distance(&origin, &origin), 0.0);
+        assert_eq!(distance(&origin, &moved), 5.0);
+    }
+}

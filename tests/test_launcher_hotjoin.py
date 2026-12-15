@@ -706,6 +706,15 @@ class RecipeTests(unittest.TestCase):
 
 
 class RelayTests(unittest.TestCase):
+    def test_join_early_stop_switch(self):
+        self.assertTrue(hotjoin.join_early_stop({}))
+        for off in ('0', 'off', 'False', ' no '):
+            self.assertFalse(hotjoin.join_early_stop({'X4LS_JOIN_EARLY_STOP': off}), off)
+        self.assertTrue(hotjoin.join_early_stop({'X4LS_JOIN_EARLY_STOP': '1'}))
+        with mock.patch.dict('os.environ', {'X4LS_JOIN_EARLY_STOP': ''}):
+            self.assertNotIn('--join-observe', hotjoin.relay_join_args([2], [1], observe=True))
+        with mock.patch.dict('os.environ', {'X4LS_JOIN_EARLY_STOP': 'off'}):
+            self.assertIn('--join-observe', hotjoin.relay_join_args([2], [1], observe=True))
     def test_open_slots_join_args(self):
         o = session.Options(clients=4, overlay=Path('ov'), snapshot=Path('s.xml.gz'), ticks=72043, tick_hz=30, lookahead=1, play=True,
                             stall_drop_ms=15000, open_slots=(4,), remote_slots=(3,), bind='192.0.2.5', allow_from=('192.0.2.7',), port=47000)
@@ -714,7 +723,11 @@ class RelayTests(unittest.TestCase):
         self.assertIn('--bind 192.0.2.5 --allow-from 192.0.2.7,192.0.2.5', cmd)
         local = session.Options(clients=2, overlay=Path('ov'), snapshot=Path('s.xml.gz'), tick_hz=30, lookahead=1, play=True, open_slots=(2,))
         cmd = ' '.join(session.relay_command(local, 47000, TOKEN, Path('run')))
-        self.assertIn('--join --absent 2 --join-savers 1 --join-catchup-limit 20 --join-max-pause 180 --join-observe', cmd)
+        self.assertIn('--join --absent 2 --join-savers 1 --join-catchup-limit 20 --join-max-pause 180', cmd)
+        self.assertNotIn('--join-observe', cmd)   # the early stop: a play session's diverged join ends at its first mismatch
+        with mock.patch.dict('os.environ', {'X4LS_JOIN_EARLY_STOP': '0'}):
+            cmd = ' '.join(session.relay_command(local, 47000, TOKEN, Path('run')))
+        self.assertIn('--join-max-pause 180 --join-observe', cmd)   # the switch off: the counted catch-up as before
         lane = session.Options(clients=2, overlay=Path('ov'), snapshot=Path('s.xml.gz'), tick_hz=30, lookahead=1, play=False, open_slots=(2,))
         self.assertNotIn('--join-observe', session.relay_command(lane, 47000, TOKEN, Path('run')))   # play only: its desyncs are logged
         own = session.Options(clients=2, overlay=Path('ov'), snapshot=Path('s.xml.gz'), tick_hz=30, lookahead=1, play=True, open_slots=(2,),

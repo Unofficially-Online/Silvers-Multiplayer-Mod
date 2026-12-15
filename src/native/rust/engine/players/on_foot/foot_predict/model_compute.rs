@@ -228,7 +228,7 @@ pub fn rate_step(p: &Slot, axis: usize, s: &mut Walk, u: f64) -> f64 {
 }
 
 /// One update of the walk (X4's walk update): the look, then the motion in the new heading.
-pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) {
+pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) -> [f64; 2] {
     let dt = c_api::tick_dt();
     {
         let r0 = rate_step(p, 0, s, input.turn);
@@ -238,6 +238,7 @@ pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) {
     }
     let dpsi = mouse_gain(p, 0) * input.mouse[0] + s.rate[0] * dt;
     let dtheta = mouse_gain(p, 1) * input.mouse[1] + s.rate[1] * dt;
+    let mut turn = [dpsi, 0.0];
     if dpsi != 0.0 {
         turn_rows(&mut s.pose, u, dpsi);
     }
@@ -252,6 +253,7 @@ pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) {
             next = -limit;
         }
         if fabs(next) <= limit || fabs(next) < fabs(theta) {
+            turn[1] = next - theta;
             pitch_by(&mut s.pose, u, next - theta);
         }
     }
@@ -266,6 +268,7 @@ pub fn tick_model(p: &Slot, input: &Input, u: &[f64; 3], s: &mut Walk) {
     for ((x, v), up) in s.pose.t.iter_mut().zip(s.v).zip(u) {
         *x += (v + along * up) * dt;
     }
+    turn
 }
 
 /// The same walk keys (forward, strafe, run, slow, crouch).
@@ -577,6 +580,7 @@ pub fn commit(p: &mut Slot, n: u64) {
 
 /// The path starts again (counted by reason).
 pub fn reset(p: &mut Slot, why: u32) {
+    p.spread = super::types::Spread::ZERO;
     STATE.resets.bump_at(why as usize);
     p.epoch = p.epoch.wrapping_add(1);
     p.path_valid = 0;

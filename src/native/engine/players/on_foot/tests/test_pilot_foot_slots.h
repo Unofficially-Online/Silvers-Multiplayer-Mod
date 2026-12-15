@@ -63,7 +63,7 @@ static unsigned char test_pfslot_may_stand(void *player) {
 /* 70eee0 as X4's: an FPC for the singleton unless its chain has one (Positional::vfunc829 replaces the controller). */
 static void test_pfslot_make_fpc(void *player) {
     assert(player == test_pslot_p2 && test_pslot_singleton() == test_pslot_p2 && pstk_scope_slot == 2);
-    void *now = NULL;
+    unsigned char *now = NULL;
     memcpy(&now, test_pslot_p2 + 0x200, 8);
     if (now) {
         return;
@@ -192,7 +192,7 @@ static void *test_pchair_allocate(size_t size, uintptr_t a, uintptr_t b, uintptr
 static void *test_pchair_event(void *event, int trigger, void *name, unsigned char instant,
                                unsigned char again) {
     unsigned char *e = event;
-    void *vt = pnat_base + PCHAIR_EVENT_VTABLE;
+    unsigned char *vt = pnat_base + PCHAIR_EVENT_VTABLE;
     memset(e, 0, PCHAIR_EVENT_SIZE);
     memcpy(e, &vt, 8);
     memcpy(e + 0x18, &trigger, 4);
@@ -237,7 +237,7 @@ static void test_pchair_fixtures(void) {
     static const char paranid[] = "chairconfig_paranid";
     memset(test_pchair_props, 0, sizeof(test_pchair_props));
     memset(test_pchair_config, 0, sizeof(test_pchair_config));
-    void *config = test_pchair_config[0];
+    unsigned char *config = test_pchair_config[0];
     const char *text = paranid;
     uint64_t n = 19, capacity = 31; /* a long name: its text elsewhere */
     memcpy(test_pchair_props[1] + PCHAIR_CONFIG, &config, 8);
@@ -256,9 +256,42 @@ static void test_pchair_fixtures(void) {
 }
 static const pchair_fns test_pchair_fns = {test_pchair_allocate, test_pchair_event, test_pchair_post,
                                            test_pchair_character, test_pchair_trigger_id};
+static unsigned char test_pfslot_npc_is(void *self, int cls) {
+    (void)self;
+    return cls == PHELM_NPC_CLASS;
+}
+static void **test_pfslot_occupant(void *ship, void **out, int type) {
+    (void)ship;
+    assert(type == PHELM_PILOT_TYPE && pstk_scope_slot == 2);
+    static _Alignas(16) unsigned char npc[64];
+    typedef unsigned char (*class_fn)(void *, int);
+    static class_fn methods[PSLOT_IS_CLASS + 1] = {[PSLOT_IS_CLASS] = test_pfslot_npc_is};
+    class_fn *vt = methods;
+    memcpy(npc, &vt, 8);
+    *out = npc;
+    return out;
+}
+static void **test_pfslot_no_room_occupant(void *room, void **out, int type) {
+    (void)room;
+    (void)type;
+    *out = NULL;
+    return out;
+}
+static unsigned char test_pfslot_no_other_post(void *ship) {
+    (void)ship;
+    return 0;
+}
+
+static void test_pfslot_giveback(pslot_slot *s) {
+    unsigned char *stock = pnat_base + PSLOT_VTABLE, *c = test_pslot_c2;
+    memset(test_pslot_c2, 0, sizeof(test_pslot_c2));
+    memcpy(test_pslot_c2, &stock, 8);
+    memcpy(test_pslot_c2 + X4_OFF_PLAYER_CONTROLLER_CONTROLLED, &s->ship, 8);
+    memcpy(s->ship + X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER, &c, 8);
+}
 static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *input, unsigned char *p1,
                                         unsigned char *p2) {
-    void *agent = test_pslot_agent2, *room = test_pslot_room, *null = NULL;
+    unsigned char *agent = test_pslot_agent2, *room = test_pslot_room, *null = NULL;
     pfslot_fns saved_fn = pfslot_fn;
     uint64_t start = pilot_start, stop = pilot_stop, saved_issued = stats.issued;
     int capturing = pstk_capturing;
@@ -315,7 +348,7 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         *(uint64_t *)(test_pfslot_target + 8) = 0x4d00ULL;
     } /* 7173f0's test; its ID */
     {
-        void *c = test_pfslot_conversation;
+        unsigned char *c = test_pfslot_conversation;
         memset(test_pfslot_conversation, 0, sizeof(test_pfslot_conversation));
         *(int *)(test_pfslot_conversation + 0x1a0) = 1;
         memcpy(region + PFSLOT_CONVERSATION, &c, 8);
@@ -391,9 +424,69 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
     f->bank[0x4b] ^= 1;
     region[0x38f4e8b] = 0;
     memset(f->bank, 0, sizeof(f->bank));
-    /* The pass from take installs the call at 9fe604 on the slots' near page; nobody walks yet. */
-    assert(pfslot_pass(6) && !pfslot_hook_installed && pfslot_pass(7) && pfslot_hook_installed &&
-           !strcmp(pfslot_stage, "live"));
+    /* Install the call on the first pass. Only take the seats at the usual tick. */
+    assert(pfslot_pass(6) && pfslot_hook_installed && !strcmp(pfslot_stage, "early") && pfslot_pass(7) &&
+           pfslot_hook_installed && !strcmp(pfslot_stage, "live"));
+    void (*hooked)(void *) =
+            (void (*)(void *))(region + PFSLOT_CALL_SITE + 5 + *(int32_t *)(region + PFSLOT_CALL_SITE + 1));
+    {
+        /* Simulate a standing load with locally held movement and mouse look. */
+        unsigned char *const forward = region + X4_RVA_WALKING_BANK_INSTANCE + 75;
+        unsigned char *const key = region + X4_RVA_WALKING_BANK_INSTANCE + 57;
+        uint32_t counter = 2;
+        const uint64_t issued = stats.issued;
+        const LONG64 early = pfslot_early;
+        float x0;
+        memcpy(&x0, test_pfslot_fpc1 + 256, 4);
+        const float look = 0.5f;
+        const double tap = 3.0;
+        double clock = 0;
+        float seen = 1;
+        stats.issued = 6;
+        *forward = 1;
+        memcpy(region + X4_RVA_WALKING_BANK_LOOK_YAW, &look, 4);
+        memcpy(region + X4_RVA_WALKING_BANK_LOOK_PITCH, &look, 4);
+        memcpy(region + X4_RVA_WALKING_BANK_LAST_FORWARD_PRESS, &tap, 8);
+        region[PFOOT_FP_REQUESTED] = 1;
+        region[PFOOT_ACTIVE] = 1;
+        memcpy(region + PFOOT_COUNTER, &counter, 4);
+        *key = 1;
+        test_pfslot_updates = 0;
+        hooked(test_pfslot_fpc1);
+        memcpy(&clock, region + X4_RVA_WALKING_BANK_LAST_FORWARD_PRESS, 8);
+        memcpy(&seen, region + X4_RVA_WALKING_BANK_LOOK_YAW, 4);
+        assert(test_pfslot_updates == 1 && !test_pfslot_update_key[0] && !*forward && seen == 0.0f &&
+               clock == -1.0 && !*key && region[PFOOT_FP_REQUESTED] == 1 && region[PFOOT_ACTIVE] == 1 &&
+               !memcmp(region + PFOOT_COUNTER, &counter, 4) && pfslot_early == early + 1);
+        memcpy(&seen, region + X4_RVA_WALKING_BANK_LOOK_PITCH, 4);
+        assert(seen == 0.0f);
+        region[PFOOT_ACTIVE] = 0;
+        *forward = 1;
+        hooked(test_pfslot_fpc1);
+        assert(!region[PFOOT_ACTIVE] && !test_pfslot_update_key[1] && pfslot_early == early + 2);
+        stats.issued = 10;
+        region[PFOOT_ACTIVE] = 1;
+        *forward = 1;
+        memcpy(region + X4_RVA_WALKING_BANK_LOOK_YAW, &look, 4);
+        hooked(test_pfslot_fpc1);
+        memcpy(&seen, region + X4_RVA_WALKING_BANK_LOOK_YAW, 4);
+        assert(test_pfslot_update_key[2] == 1 && seen == look && pfslot_early == early + 2);
+        {
+            char row[1024], want[48];
+            snprintf(want, sizeof(want), " early=%lld stand_seed=", (long long)(early + 2));
+            assert(pfslot_status(row, sizeof(row)) && strstr(row, want));
+        }
+        *forward = 0;
+        memset(region + X4_RVA_WALKING_BANK_LOOK_YAW, 0, 4);
+        region[PFOOT_FP_REQUESTED] = 0;
+        region[PFOOT_ACTIVE] = 0;
+        *key = 0;
+        memset(region + PFOOT_COUNTER, 0, 4);
+        memset(region + X4_RVA_WALKING_BANK_LAST_FORWARD_PRESS, 0, 8);
+        memcpy(test_pfslot_fpc1 + 256, &x0, 4);
+        stats.issued = issued;
+        test_pfslot_updates = 0;
+    }
     {
         int32_t at;
         memcpy(&at, region + PFSLOT_CALL_SITE + 1, 4);
@@ -522,6 +615,7 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
     /* K1 on the walking slot's own client: X4's first-person count holds one for the canonical player's seat, which is not
      * this client's; anything more (a menu, a conversation) still withdraws; a standing canonical player's count is others'. */
     {
+        uint32_t *const holds = (uint32_t *)(region + PFOOT_COUNTER);
         void (*refresh)(char) = pfoot_fp_refresh;
         const int armed = pfoot_armed;
         const unsigned char contexts = region[0x2f4b829u];
@@ -534,25 +628,125 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         pfoot_armed = 1;
         memcpy(p1 + PFSLOT_POSITION, &seat, 4);
         assert(pfslot_canon_seated());
-        *(uint32_t *)(region + PFOOT_COUNTER) = 1;
+        *holds = 1;
         region[PFOOT_FP_REQUESTED] = 0;
         pfoot_k1_reconcile();
-        assert(region[PFOOT_FP_REQUESTED] == 1 && *(uint32_t *)(region + PFOOT_COUNTER) == 1 &&
-               pfoot_k1_unseated == unseated + 1);
-        *(uint32_t *)(region + PFOOT_COUNTER) = 2;
+        assert(region[PFOOT_FP_REQUESTED] == 1 && *holds == 1 && pfoot_k1_unseated == unseated + 1);
+        *holds = 2;
         pfoot_k1_reconcile();
-        assert(!region[PFOOT_FP_REQUESTED] && *(uint32_t *)(region + PFOOT_COUNTER) == 2);
+        assert(!region[PFOOT_FP_REQUESTED] && *holds == 2);
+        { /* A seat plus another player's dialog. A third share from a local menu must still block. */
+            const int armed_before = cvo_armed;
+            const unsigned owner_before = cvo_owner;
+            int (*const state_before)(int *, int *) = cvo_state;
+            cvo_armed = 1;
+            cvo_owner = 1;
+            cvo_state = test_pfoot_dialog;
+            pfoot_k1_reconcile();
+            assert(region[PFOOT_FP_REQUESTED] && *holds == 2);
+            *holds = 3;
+            pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED] && *holds == 3);
+            memcpy(p1 + PFSLOT_POSITION, &none, 4);
+            *holds = 1;
+            pfoot_k1_reconcile();
+            assert(region[PFOOT_FP_REQUESTED] && *holds == 1);
+            cvo_owner = pstk_capture_slot;
+            pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED] && *holds == 1);
+            cvo_armed = armed_before;
+            cvo_owner = owner_before;
+            cvo_state = state_before;
+            InterlockedExchange64(&pfoot_k1_unseated, unseated + 2);
+        }
         memcpy(p1 + PFSLOT_POSITION, &none, 4);
         assert(!pfslot_canon_seated());
-        *(uint32_t *)(region + PFOOT_COUNTER) = 1;
+        *holds = 1;
         pfoot_k1_reconcile();
         assert(!region[PFOOT_FP_REQUESTED] && pfoot_k1_unseated == unseated + 2);
-        *(uint32_t *)(region + PFOOT_COUNTER) = 0;
+        *holds = 0;
         pfoot_k1_reconcile();
         assert(region[PFOOT_FP_REQUESTED] == 1 && pfoot_k1_unseated == unseated + 2);
         {
             char out[4096];
             assert(pfoot_status(out, sizeof(out)) > 0 && strstr(out, " k1_fp=1/0/"));
+        }
+        { /* A hold left over while the canonical seat is empty. */
+            const LONG64 episodes = pfoot_stale_episodes, passes = pfoot_stale_passes;
+            const char *rows;
+            region[PFOOT_FP_REQUESTED] = 0;
+            *holds = 1;
+            (void)pfoot_menus_note(-1);
+            pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED]); /* no report: kept */
+            (void)pfoot_menus_note(1);
+            for (unsigned i = 0; i < 2 * PFOOT_STALE_PASSES; i++) {
+                pfoot_k1_reconcile();
+                assert(!region[PFOOT_FP_REQUESTED]);
+            } /* a menu shown: kept */
+            (void)pfoot_menus_note(0);
+            for (unsigned i = 0; i + 1 < PFOOT_STALE_PASSES; i++) {
+                pfoot_k1_reconcile();
+                assert(!region[PFOOT_FP_REQUESTED]);
+            } /* a menu just closed */
+            pfoot_k1_reconcile();
+            assert(region[PFOOT_FP_REQUESTED] == 1 && *holds == 1);
+            assert(pfoot_stale_episodes == episodes + 1 && pfoot_stale_passes == passes + 1);
+            rows = pfoot_menus_note(0);
+            assert(rows && strstr(rows, "K1_FP_STALE tick=") &&
+                   strstr(rows, " slot=2 count=1 left=1 seat=0 talk=0 requested=0 overrode=fp_request") &&
+                   !strstr(rows, "by=unstuck") && !strstr(rows, "_END"));
+            pfoot_k1_reconcile();
+            assert(pfoot_stale_passes == passes + 2 && !pfoot_menus_note(0)); /* one row per episode */
+            *holds = 0;
+            region[PFOOT_FP_REQUESTED] = 0;
+            pfoot_k1_reconcile(); /* the hold went: the episode ends */
+            assert(region[PFOOT_FP_REQUESTED] == 1 && pfoot_stale_passes == passes + 2);
+            rows = pfoot_menus_note(0);
+            assert(rows && strstr(rows, "K1_FP_STALE_END tick=") && strstr(rows, " slot=2 count=0"));
+            /* /unstuck: at once, even with a menu the chat could not close, and only once */
+            *holds = 1;
+            region[PFOOT_FP_REQUESTED] = 0;
+            (void)pfoot_menus_note(1);
+            pfoot_unstuck_due = 1;
+            pfoot_k1_reconcile();
+            assert(region[PFOOT_FP_REQUESTED] == 1 && !pfoot_unstuck_due &&
+                   pfoot_stale_episodes == episodes + 2);
+            rows = pfoot_menus_note(1);
+            assert(rows && strstr(rows, "overrode=fp_request by=unstuck"));
+            region[PFOOT_FP_REQUESTED] = 0;
+            pfoot_k1_reconcile();
+            assert(!region[PFOOT_FP_REQUESTED]); /* the menu holds again */
+            rows = pfoot_menus_note(1);
+            assert(rows && strstr(rows, "K1_FP_STALE_END"));
+            { /* Never override an own choice, even manually. */
+                const int armed_before = cvo_armed;
+                const unsigned owner_before = cvo_owner;
+                int (*const state_before)(int *, int *) = cvo_state;
+                cvo_armed = 1;
+                cvo_owner = pstk_capture_slot;
+                cvo_state = test_pfoot_dialog;
+                (void)pfoot_menus_note(0);
+                pfoot_unstuck_due = 1;
+                for (unsigned i = 0; i < 2 * PFOOT_STALE_PASSES; i++) {
+                    pfoot_k1_reconcile();
+                    assert(!region[PFOOT_FP_REQUESTED]);
+                }
+                assert(!pfoot_unstuck_due && !pfoot_menus_note(0));
+                cvo_armed = armed_before;
+                cvo_owner = owner_before;
+                cvo_state = state_before;
+            }
+            {
+                char out[4096];
+                assert(pfoot_status(out, sizeof(out)) > 0 && strstr(out, " k1_stale="));
+            }
+            *holds = 0;
+            region[PFOOT_FP_REQUESTED] = 0;
+            pfoot_lua_menus = -1;
+            pfoot_stale_run = 0;
+            pfoot_stale_on = 0;
+            pfoot_stale_row_count = 0;
         }
         region[PFOOT_FP_REQUESTED] = 0;
         region[0x2f4b829u] = contexts;
@@ -574,8 +768,6 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         assert(pslot_replay(tick) && f->bank[0x4b] == 1 && !region[0x38f4e8b] && f->walking);
         test_pfslot_updates = 0;
         LONG64 calls = pfslot_hook_calls;
-        void (*hooked)(void *) = (void (*)(void *))(region + PFSLOT_CALL_SITE + 5 +
-                                                    *(int32_t *)(region + PFSLOT_CALL_SITE + 1));
         hooked(test_pfslot_fpc1);
         assert(test_pfslot_updates == 2 && test_pfslot_update_singleton[0] == p1 &&
                !test_pfslot_update_key[0] && test_pfslot_update_singleton[1] == p2 &&
@@ -630,7 +822,7 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         peye_fpc_stock = stock_vt + 1;
         pilot_slots[0].object = test_pnat_ship;
         {
-            void *r = test_pslot_room;
+            unsigned char *r = test_pslot_room;
             memcpy(p1 + PRES_PARENT, &r, 8);
         }
         assert(peye_update(s) && !strcmp(peye_stage, "walk") && peye_walk_fpc == test_pfslot_fpc);
@@ -657,7 +849,7 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         assert(!pfslot_pass(18) && !strcmp(pfslot_why, "slot_fpc_lost") && pfoot_failed &&
                !strcmp(pfoot_why, "slot_fpc_lost"));
         {
-            void *fpc = test_pfslot_fpc;
+            unsigned char *fpc = test_pfslot_fpc;
             memcpy(p2 + 0x200, &fpc, 8);
         }
         pfslot_failed = 0;
@@ -665,7 +857,7 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         pfslot_why = "-";
         pfoot_why = "-";
         {
-            void *other = test_pfbody_elsewhere;
+            unsigned char *other = test_pfbody_elsewhere;
             memcpy(p2 + 0x70, &other, 8);
         }
         assert(!pfslot_check(2) && !strcmp(pfslot_why, "slot_moved"));
@@ -878,8 +1070,116 @@ static void test_pilot_foot_slots_block(unsigned char *region, unsigned char *in
         } /* not a slot's: X4's call */
         pslot_ctl_end_original = NULL;
         s->dock_checked = 1;
+        /* A give-back is released only when nobody else controls the ship. Also repeat the
+         * case after standing up, with a critical NPC order refusing the first click. */
+        {
+            const uintptr_t copy = (uintptr_t)&s->vt.slots[0];
+            const unsigned takes = test_pslot_count('T'), drops = test_pslot_count('X');
+            const LONG64 dock_takes = pfslot_dock_takes;
+            unsigned char *const canonical = pnat_controller;
+            test_pfslot_giveback(s);
+            assert(s->docked && !s->controller && !test_pfslot_docked);
+            pslots[3].controller = test_pslot_c2; /* another slot's: held */
+            assert(pfslot_undocked() && s->docked && !s->controller && test_pslot_count('X') == drops &&
+                   test_pslot_count('T') == takes && !pfslot_giveback_drops);
+            pslots[3].controller = NULL;
+            pnat_controller = test_pslot_c2; /* X4's own player's: held */
+            assert(pfslot_undocked() && s->docked && !s->controller && test_pslot_count('X') == drops &&
+                   test_pslot_count('T') == takes && !pfslot_giveback_drops);
+            pnat_controller = canonical; /* X4's give-back: the take */
+            assert(pfslot_undocked() && !s->docked && s->controller == test_pslot_c2 &&
+                   !memcmp(test_pslot_c2, &copy, 8) && pfslot_dock_takes == dock_takes + 1 &&
+                   test_pslot_count('X') == drops + 1 && test_pslot_count('T') == takes + 1 &&
+                   pfslot_giveback_drops == 1 && test_pslot_singleton() == p1 && !pstk_scope_slot);
+            {
+                char row[4096];
+                assert(pfslot_status(row, sizeof(row)) && strstr(row, " giveback=1"));
+            }
+            pslot_ctl_end_original = test_pslot_ctl_end;
+            pslot_ctl_end(test_pslot_c2);
+            memset(s->ship + X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER, 0, 8);
+            pslot_ctl_end_original = NULL;
+            s->dock_checked = 1;
+            assert(s->docked && !s->controller && s->seated); /* docked again (as above) */
+            /* Stand up at the dock, undock, then take the pilot chair. */
+            unsigned char chairs_was[sizeof(pchairs[2])];
+            memcpy(chairs_was, &pchairs[2], sizeof(chairs_was));
+            const unsigned chair_count = test_pchair_count;
+            const uint64_t chair_digest = pchair_digest;
+            const int tagged = test_pfslot_record_tagged;
+            const LONG64 sat = f->sat, ignored = f->ignored;
+            test_pfslot_record_tagged = 0;
+            test_pfslot_docked = 1;
+            test_pfslot_giveback(s);
+            tick = 25;
+            stats.issued = tick;
+            pstk_slot_frames[1].tick = tick;
+            pstk_slot_frames[1].r.events[0] = (pstk_event){PSTK_ACTION, PFOOT_GET_UP, 0};
+            assert(pslot_replay(tick) && f->walking && s->walking && !s->docked && !s->controller &&
+                   test_pslot_count('X') == drops + 1); /* up: nothing released */
+            test_pfslot_docked = 0;
+            assert(pfslot_undocked() && f->walking && !s->controller &&
+                   test_pslot_count('T') == takes + 1); /* walking: no take */
+            /* A critical NPC order keeps the chair and the temporary controller. */
+            {
+                const phelm_fns fn_was = phelm_fn;
+                const int armed_was = phelm_armed;
+                const LONG64 refused = phelms[2].refused;
+                _Alignas(16) unsigned char order[64], definition[512];
+                unsigned char *orders[1];
+                unsigned char *order_at = order, *definition_at = definition;
+                unsigned char **begin = orders, **end = begin + 1;
+                const int critical = PHELM_ORDER_CRITICAL;
+                memset(order, 0, sizeof(order));
+                memset(definition, 0, sizeof(definition));
+                memcpy(order + X4_OFF_ORDER_STATE, &critical, 4);
+                memcpy(order + X4_OFF_ORDER_DEFINITION, &definition_at, 8);
+                orders[0] = order_at;
+                memcpy(s->ship + PHELM_ORDERS, &begin, 8);
+                memcpy(s->ship + PHELM_ORDERS + 8, &end, 8);
+                memset(s->ship + PHELM_ORDER_NOW, 0, 8);
+                phelm_fn.occupant = test_pfslot_occupant;
+                phelm_fn.room_occupant = test_pfslot_no_room_occupant;
+                phelm_fn.other_post = test_pfslot_no_other_post;
+                phelm_armed = 1;
+                tick = 26;
+                stats.issued = tick;
+                pstk_slot_frames[1].tick = tick;
+                pstk_slot_frames[1].r.events[0].value = PFOOT_SEAT_CLICK;
+                assert(pslot_replay(tick) && f->walking && s->walking && !s->controller &&
+                       f->ignored == ignored + 1 && phelms[2].refused == refused + 1 && !phelms[2].dues &&
+                       test_pslot_count('X') == drops + 1 && test_pslot_count('T') == takes + 1 &&
+                       x4_positional_read_movement_controller_at(s->ship, &order_at, 8) &&
+                       order_at == test_pslot_c2 && !phelm_failed);
+                phelm_fn = fn_was;
+                phelm_armed = armed_was;
+                phelms[2].refused = refused;
+                f->ignored = ignored;
+                memset(s->ship + PHELM_ORDERS, 0, 16);
+            }
+            tick = 27;
+            stats.issued = tick;
+            pstk_slot_frames[1].tick = tick;
+            pstk_slot_frames[1].r.events[0].value = PFOOT_SEAT_CLICK;
+            assert(pslot_replay(tick) && !f->walking && !s->walking && !s->docked && f->sat == sat + 1 &&
+                   f->ignored == ignored && s->controller == test_pslot_c2 &&
+                   !memcmp(test_pslot_c2, &copy, 8) && test_pslot_count('X') == drops + 2 &&
+                   test_pslot_count('T') == takes + 2 && pfslot_giveback_drops == 2 &&
+                   test_pfslot_fpc[PFSLOT_FPC_SEAT] == 1 && !p2[PFOOT_PLAYER_FLAG] &&
+                   test_pslot_singleton() == p1);
+            pslot_ctl_end_original = test_pslot_ctl_end;
+            pslot_ctl_end(test_pslot_c2);
+            memset(s->ship + X4_OFF_POSITIONAL_MOVEMENT_CONTROLLER, 0, 8);
+            pslot_ctl_end_original = NULL;
+            s->dock_checked = 1;
+            test_pfslot_record_tagged = tagged;
+            memcpy(&pchairs[2], chairs_was, sizeof(chairs_was));
+            test_pchair_count = chair_count;
+            pchair_digest = chair_digest;
+            assert(s->docked && !s->controller && s->seated && !f->walking);
+        }
         test_pfslot_docked = 1;
-        tick = 25;
+        tick = 28;
         stats.issued = tick;
         pstk_slot_frames[1].tick = tick;
         pstk_slot_frames[1].r.events[0].value = 0; /* as the tests below expect it: walking */
@@ -1337,7 +1637,7 @@ static void test_pilot_chair_slots(unsigned char *region, unsigned char *p1) {
     const uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
     assert(pslot_arm_using(7) && pslot_mask == 6 && pslot_construct_all(take) && test_pslot3_made == 2);
     {
-        void *m = test_pchair_macros[0];
+        unsigned char *m = test_pchair_macros[0];
         memcpy(test_pslot3_p[1] + PCHAIR_MACRO, &m, 8);
     } /* slot 3's player: another character (chairconfig_paranid) */
     pfslot_armed = 1;
@@ -1411,7 +1711,13 @@ static void test_pilot_chair_slots(unsigned char *region, unsigned char *p1) {
         f->walking = 1;
         test_pfslot_docked = 0;
         test_pchair_count = 0;
+        const int vector_was = pslot_vector_on;
+        const LONG64 restored = pslot_vector_restored;
+        pslot_vector_on = 1;
+        x->vector[x->post] = NULL;
         assert(pslot_enter(3) && pfslot_sit_down(3) && pslot_leave(3));
+        assert(x->vector[x->post] == x->ship && pslot_vector_restored == restored + 1);
+        pslot_vector_on = vector_was;
         assert(x->controller == test_pslot3_c[1] && !x->walking && test_pchair_count == 2 &&
                test_pchair_rows[1].trigger == PCHAIR_ACTIVATE && !test_pchair_rows[1].instant[1] &&
                test_pchair_rows[1].singleton == test_pslot3_p[1] && pchairs[3].posted == 4 && f->sat == 2);
@@ -1439,7 +1745,7 @@ static void test_pilot_chair_slots(unsigned char *region, unsigned char *p1) {
     }
     /* A character whose config name the trigger table does not know (a short name, in its own buffer): the default. */
     {
-        void *m = test_pchair_macros[1];
+        unsigned char *m = test_pchair_macros[1];
         memcpy(test_pslot3_p[0] + PCHAIR_MACRO, &m, 8);
         test_pchair_count = 0;
         assert(pslot_enter(2) && pfslot_chair(2, 0) && pslot_leave(2) && test_pchair_count == 2 &&

@@ -48,6 +48,7 @@
 #include "presentation/render/render_frames/plan.h"
 #include "presentation/render/render_frames/config.h"
 #include "presentation/render/render_frames/gap.h"
+#include "presentation/render/render_frames/thread_time.h"
 #include "presentation/render/render_frames/frame.h"
 #include "presentation/render/render_frames/admit.h"
 #include "presentation/render/render_frames/status.h"

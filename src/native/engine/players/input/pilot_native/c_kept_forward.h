@@ -13,7 +13,6 @@ static void pdeath_restore(void);
 
 /* ---- Other modules' restores, called by the restore chain ---- */
 
-static void ankw_restore(void); /* diagnostics/watches/anark_watch.h */
 static void ophud_restore(void); /* presentation/ui/own_predict_hud.h */
 static void othr_restore(void); /* presentation/render/own_throttle.h */
 static void paim_restore(void); /* players/input/pilot_aim.h */
@@ -30,7 +29,12 @@ static void pcol_restore(void); /* players/player_colours.h */
 
 /* ---- The slot modules' passes and stop stages ---- */
 
+#ifndef X4MP_RUST_PILOT_DEATH
 static const char *pdeath_why;
+#else /* the Rust state as players/slots/pilot_death/rust.h declares it, needed before it */
+const char **x4pdeath_state_pdeath_why(void);
+#define pdeath_why (*x4pdeath_state_pdeath_why())
+#endif
 #ifndef X4MP_RUST_PILOT_FOOT_BODY
 static int pfbody_armed;
 static const char *pfbody_why;

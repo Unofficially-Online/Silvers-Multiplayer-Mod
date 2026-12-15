@@ -5,8 +5,10 @@
 //! History: docs/native/history/pilot_foot_doors.md
 mod c_api;
 mod cylinder_resolve;
+mod door_locks;
 mod doors_install;
 mod presence_resolve;
 mod state;
 mod types;
 mod walkers_find;
+mod x4_needs;

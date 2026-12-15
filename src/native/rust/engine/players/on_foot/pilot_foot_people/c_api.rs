@@ -1,6 +1,8 @@
 //! What the C unit sees of foot people while C code still reads it (tools/dev/rust_shell.py), and its C neighbours:
 //! pilot_native's image base, pilot_slots' page allocation, foot doors' walkers, pilot_foot_body's installed flag,
 //! cell and counter, the session's tick state.
+use core::ffi::c_void;
+
 use x4::c::*;
 use x4::data::npc;
 use x4::facts::Function;
@@ -32,10 +34,32 @@ fn stub_into(p: *mut u8, cell: *const u8) -> c_uint {
     STUB_BYTES as c_uint
 }
 
+/// Write the diagnostic into a caller-owned buffer, returning zero on a failed read.
+fn person_row(
+    npc: *const u8,
+    own: *const u8,
+    vtable: usize,
+    none: *const c_void,
+    out: *mut c_char,
+    capacity: usize,
+) -> c_int {
+    let Some(look) = super::look_read::read(
+        Address::new(npc as usize),
+        Address::new(own as usize),
+        Address::new(vtable),
+        Address::new(none as usize),
+    ) else {
+        return 0;
+    };
+    row(out, capacity, |row| look.write(row))
+}
+
 x4::c_api! {
     module "players/on_foot/pilot_foot_people" prefix x4pfppl;
     functions {
         fn pfppl_write(p: *mut u8, cell: *const Volatile<u8>) -> c_uint = stub_into(p, cell);
+        fn pfppl_look(npc: *const u8, own: *const u8, vt: usize, none: *const c_void, out: *mut c_char, capacity: usize) -> c_int =
+            person_row(npc, own, vt, none, out, capacity);
         fn pfppl_refresh() = cell_set::refresh();
         fn pfppl_install(on: c_int) = people_install::install(on != 0);
     }

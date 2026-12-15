@@ -3,6 +3,7 @@ use x4::Address;
 use x4::data::settings;
 
 use super::super::c_api;
+use super::super::state::PARTS;
 use super::super::types::EFFECT_DISTANCE;
 use super::page_slots::distance_field;
 
@@ -27,7 +28,7 @@ pub fn own_distance() -> f32 {
 
 /// Save the first value before the exchange, including across a loading UI reload.
 pub fn effect_hold() -> i32 {
-    if c_api::effect_held() != 0 {
+    if PARTS.effect_held.get() != 0 {
         return 1;
     }
     let Some(at) = field(true) else {
@@ -36,19 +37,19 @@ pub fn effect_hold() -> i32 {
     let Some(own) = distance(at) else {
         return 0;
     };
-    c_api::set_held_distance(own);
+    PARTS.effect_own.set(own);
     c_api::exchange_effect(at, EFFECT_DISTANCE.to_bits() as i32);
-    c_api::set_effect_held(1);
+    PARTS.effect_held.set(1);
     1
 }
 
 /// Restore the saved bits only while the menu has left our value alone, then always drop the hold.
 pub fn give_back_effects() {
-    if c_api::effect_held() == 0 {
+    if PARTS.effect_held.get() == 0 {
         return;
     }
     if let Some(at) = field(true) {
-        at.compare_exchange_i32(EFFECT_DISTANCE.to_bits() as i32, c_api::held_distance().to_bits() as i32);
+        at.compare_exchange_i32(EFFECT_DISTANCE.to_bits() as i32, PARTS.effect_own.get().to_bits() as i32);
     }
-    c_api::set_effect_held(0);
+    PARTS.effect_held.set(0);
 }

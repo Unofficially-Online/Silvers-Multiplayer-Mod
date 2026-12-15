@@ -82,7 +82,44 @@ pub fn status(row: &mut Row<'_>) {
     row.append_u64(view.frees.get());
     row.append_text("/");
     row.append_uint(view.free.get());
+    row.uint("limit", if mode == MODE_SET { STATE.limit.get() } else { 0 });
+    row.u64("frees", STATE.free_total.get());
+    row.key("fepoch");
+    row.append_u64(STATE.free_epoch.get());
+    row.append_text(":");
+    row.append_uint(STATE.free_last.get());
+    row.hex64("fdigest", STATE.free_digest.get());
+    row.uint("high", if mode == MODE_SET { STATE.high.get() } else { 0 });
+    row.key("recycle");
+    if c_api::recycle_on() == 0 {
+        row.append_text("off");
+    } else {
+        row.append_uint(c_api::recycle_round());
+        row.append_text(if c_api::recycle_sending() != 0 {
+            ":s:"
+        } else if c_api::recycle_decided() != 0 {
+            ":d:"
+        } else {
+            ":i:"
+        });
+        row.append_u64(c_api::recycle_released());
+        row.append_text(":");
+        row.append_uint(c_api::recycle_pending());
+        row.append_text(":");
+        row.append_u64(c_api::recycle_kept());
+        row.append_text(":");
+        row.append_u64(c_api::recycle_failed());
+    }
     super::ui_locks::status(row);
+    row.key("again").append_int(STATE.again_on.get());
+    row.append_text("/low:").append_uint(STATE.low_given.get());
+    row.append_text("/used:").append_uint(STATE.again_used.get());
+    row.append_text("/kept:").append_uint(STATE.again_blocks.get());
+    row.append_text("/evicted:").append_uint(STATE.again_evicted.get());
+    row.key("caller_late");
+    row.append_uint(STATE.caller_late_count.get());
+    row.append_text("/");
+    row.append_u64(STATE.caller_late_replaced.get());
 }
 
 /// The RUNTIME_IDS_MAP row; the caller begins it only once sealed (C's rid_map_row).
@@ -100,11 +137,18 @@ pub fn map_row(row: &mut Row<'_>) {
 
 /// The index-th used caller entry: row 0 copies the table under one shared lock and the pass's later rows come
 /// from the copy; any other order reads the live table (C's rid_caller_row's lookup).
-pub fn caller_find(index: u32) -> Option<Caller> {
+pub fn caller_find(index: u32) -> Option<(Caller, bool)> {
     if index == 0 {
         let n = STATE.callers_lock.with_shared(|| {
             let mut n = 0;
             for entry in &STATE.callers {
+                if entry.count.get() != 0 {
+                    STATE.caller_snap[n].copy_from(entry);
+                    n += 1;
+                }
+            }
+            STATE.caller_snap_late.set(n as u32);
+            for entry in &STATE.callers_late {
                 if entry.count.get() != 0 {
                     STATE.caller_snap[n].copy_from(entry);
                     n += 1;
@@ -120,7 +164,7 @@ pub fn caller_find(index: u32) -> Option<Caller> {
             let copy = Caller::new();
             copy.copy_from(&STATE.caller_snap[index as usize]);
             STATE.caller_snap_next.set(index + 1);
-            return Some(copy);
+            return Some((copy, index >= STATE.caller_snap_late.get()));
         }
         STATE.caller_snap_next.set(u32::MAX);
         return None;
@@ -128,14 +172,16 @@ pub fn caller_find(index: u32) -> Option<Caller> {
     STATE.caller_snap_next.set(u32::MAX);
     STATE.callers_lock.with_shared(|| {
         let mut seen = 0u32;
-        for entry in &STATE.callers {
+        let main = STATE.callers.iter().map(|c| (c, false));
+        let late = STATE.callers_late.iter().map(|c| (c, true));
+        for (entry, late) in main.chain(late) {
             if entry.count.get() != 0 {
                 let this = seen;
                 seen += 1;
                 if this == index {
                     let copy = Caller::new();
                     copy.copy_from(entry);
-                    return Some(copy);
+                    return Some((copy, late));
                 }
             }
         }
@@ -144,7 +190,7 @@ pub fn caller_find(index: u32) -> Option<Caller> {
 }
 
 /// A caller's fields: phase, thread, route and count, frames, cue and key (C's rid_caller_fields).
-pub fn caller_fields(row: &mut Row<'_>, found: &Caller) {
+pub fn caller_fields(row: &mut Row<'_>, found: &Caller, late: bool) {
     const THREADS: [&str; 3] = ["moveworker", "main", "other"];
     const PHASES: [&str; 2] = ["load", "play"];
     const ROUTES: [&str; 3] = ["shared", "ui", "view"];
@@ -172,6 +218,9 @@ pub fn caller_fields(row: &mut Row<'_>, found: &Caller) {
     }
     if row.fits() && STATE.rows_on.get() != 0 {
         row.hex_digits("key", found.hash.get() as u32, 8);
+    }
+    if late {
+        row.int("late", 1);
     }
 }
 

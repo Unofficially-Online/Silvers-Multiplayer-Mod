@@ -30,7 +30,7 @@ pub fn pins() -> bool {
             return false;
         }
     }
-    if !c_api::sites_in_blocks() {
+    if !c_api::sites_in_blocks() || c_api::alert_pins() == 0 {
         return false;
     }
     c_api::functions_fill();

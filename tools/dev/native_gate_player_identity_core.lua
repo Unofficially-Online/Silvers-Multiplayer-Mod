@@ -78,7 +78,7 @@ local function validate(plan)
  local n=list(plan.slots,'slots')
  if n<1 or n>K.MAX_SLOTS then refuse('slots') end
  local P={mode=plan.mode,tick=plan.tick,occupied=occupied,reputation=reputation,slots={},relations={}}
- local ships,player_slots={},0
+ local ships,leaders,heads={},{},{}   -- factions: company -> its leader (first slot); leader slots
  for k=1,n do
   local s=plan.slots[k]
   keys(s,SLOT_KEYS,'slot_invalid')
@@ -105,12 +105,12 @@ local function validate(plan)
   if plan.mode=='coop' then
    if s.faction~='player' then refuse('faction_mode') end
   else
-   if s.faction~='player' and s.faction~=K.pool(k) then refuse('faction_invalid') end
-   if s.faction=='player' then player_slots=player_slots+1 end
+   -- a company: the player faction, slot k's own pool faction or an earlier slot's company (a group of players)
+   if s.faction~='player' and s.faction~=K.pool(k) and leaders[s.faction]==nil then refuse('faction_invalid') end
+   if leaders[s.faction]==nil then leaders[s.faction]=k;heads[k]=true end
   end
   P.slots[k]=row
  end
- if player_slots>1 then refuse('faction_duplicate') end
  local m=plan.relations==nil and 0 or list(plan.relations,'relations')
  if plan.mode=='coop' then
   if m>0 then refuse('relations_mode') end
@@ -120,6 +120,7 @@ local function validate(plan)
    local r=plan.relations[i]
    keys(r,RELATION_KEYS,'relation_invalid')
    if not integer(r.a,1,n) or not integer(r.b,1,n) or r.a>=r.b then refuse('relation_pair') end
+   if not heads[r.a] or not heads[r.b] then refuse('relation_pair') end   -- pairs of companies, by their leaders
    if K.RELATIONS[r.relation]==nil then refuse('relation_invalid') end
    local key=r.a..'-'..r.b
    if seen[key] then refuse('relation_duplicate') end
@@ -127,7 +128,9 @@ local function validate(plan)
    P.relations[#P.relations+1]={a=r.a,b=r.b,relation=r.relation,value=K.RELATIONS[r.relation]}
   end
   -- Every pair of slot factions is stated explicitly: no implicit library default decides PvP.
-  if m~=n*(n-1)/2 then refuse('relation_missing') end
+  local c=0
+  for _ in pairs(heads) do c=c+1 end
+  if m~=c*(c-1)/2 then refuse('relation_missing') end
   table.sort(P.relations,function(x,y) if x.a~=y.a then return x.a<y.a end return x.b<y.b end)
  end
  -- Different starts: saved ships (slot ships or any other) warped to a fixed sector-local point after
@@ -185,6 +188,9 @@ function K.kits(plan,P,n)
   if seen[r.slot] then refuse('kit_duplicate') end
   seen[r.slot]=true
   if factions and P.slots[r.slot].faction=='player' then refuse('kit_player_slot') end   -- the base start's
+  if factions then   -- one start per company: its leader's
+   for j=1,r.slot-1 do if P.slots[j].faction==P.slots[r.slot].faction then refuse('kit_member') end end
+  end
   if not ident(r.gamestart) then refuse('kit_gamestart') end
   if not integer(r.money,0,K.MONEY_MAX) then refuse('kit_money') end
   local rows=r.reputation==nil and {} or r.reputation
@@ -290,8 +296,10 @@ function K.steps(P,digest)
  local function head(step,text) step.head=string.format('tick=%d ordinal=%d step=%s slot=%d %s',P.tick,step.ordinal,step.step,step.slot,text) end
  local factions=P.mode=='factions'
  local begin=add({step='begin',slot=0})
+ local prepared={}
  for _,row in ipairs(P.slots) do
-  if factions and row.faction~='player' then
+  if factions and row.faction~='player' and not prepared[row.faction] then   -- once per company
+   prepared[row.faction]=true
    local s=add({step='faction',slot=row.index,faction=row.faction,mirror=P.reputation=='mirror' and 1 or 0,
     name='Player '..row.index,short='P'..row.index})
    head(s,string.format('faction=%s mirror=%d',row.faction,s.mirror))

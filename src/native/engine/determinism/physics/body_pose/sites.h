@@ -5,9 +5,11 @@
  * caller's). */
 static void bpose_write_code(unsigned char *p) {
     static const unsigned char jump[6] = {0xff, 0x25, 0, 0, 0, 0};
-    void *const hooks[BPOSE_SITES] = {(void *)bpose_hook, (void *)bpose_hook_greet, (void *)bpose_hook_npc};
-    memset(p, 0xcc, 0x10 * BPOSE_SITES);
-    for (unsigned i = 0; i < BPOSE_SITES; i++) {
+    void *const hooks[BPOSE_SITES + 1] = {(void *)bpose_hook, (void *)bpose_hook_greet,
+                                          (void *)bpose_hook_npc, (void *)bpose_hook_mining,
+                                          (void *)bpose_dock_contact};
+    memset(p, 0xcc, BPOSE_CODE_SIZE);
+    for (unsigned i = 0; i <= BPOSE_SITES; i++) {
         memcpy(p + 0x10 * i, jump, 6);
         memcpy(p + 0x10 * i + 6, &hooks[i], 8);
     }
@@ -105,6 +107,9 @@ static int bpose_overlaps(const void *source, size_t bytes) {
             return 1;
         }
     }
+    if (bpose_dock_overlaps(a, b)) {
+        return 1;
+    }
     if (*(volatile int *)&bpose_active_done) {
         const uintptr_t s = (uintptr_t)X4P(BPOSE_ACTIVE);
         if (s < b && s + BPOSE_ACTIVE_SIZE > a) {
@@ -137,6 +142,7 @@ static void bpose_unpatch_copy(const void *source, void *copy, size_t bytes) {
             }
         }
     }
+    bpose_dock_original_copy(a, copy, bytes);
 }
 static int bpose_pinned(void) {
     for (unsigned i = 0; i < BPOSE_SITES; i++) {
@@ -147,6 +153,7 @@ static int bpose_pinned(void) {
             }
         }
     }
-    return hash_ok(X4P(PTF_HIER), PTF_HIER_SIZE, PTF_HIER_SHA) &&
+    return hash_ok(X4P(BPOSE_DOCK_TEST) - 6, 24, BPOSE_DOCK_HEAD_SHA) &&
+           hash_ok(X4P(PTF_HIER), PTF_HIER_SIZE, PTF_HIER_SHA) &&
            hash_ok(X4P(PTF_GTR), PTF_GTR_SIZE, PTF_GTR_SHA);
 }

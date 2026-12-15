@@ -16,7 +16,7 @@ OFFERS = dict(first=450, every=5400, stagger=90)
 GROUPS = dict(first=90, every=150)
 
 
-def session(slots, offers=True, groups=True, mpp=True):
+def session(slots, offers=True, groups=True, mpp=True, join_t1=None):
     lua, g = base.lua_client()
     lua.execute('''
       gate.mpp_status=function() return '-' end
@@ -31,7 +31,8 @@ def session(slots, offers=True, groups=True, mpp=True):
     ''' % ('true' if mpp else 'nil', slots,
            "{first=%(first)d,every=%(every)d,stagger=%(stagger)d,galaxy=function() return 'galaxy' end}" % OFFERS
            if offers else 'nil',
-           '{first=%(first)d,every=%(every)d,player=player}' % GROUPS if groups else 'nil'))
+           ('{first=%(first)d,every=%(every)d,player=player' % GROUPS +
+            (',join_t1=' + join_t1 if join_t1 else '') + '}') if groups else 'nil'))
     return lua, g
 
 
@@ -55,6 +56,15 @@ def offer_ticks(k, rounds=2):
 
 
 class OfferNamingOrderTests(unittest.TestCase):
+    def test_join_refreshes_the_player_list_once_before_the_next_plot_check(self):
+        # Between periodic updates, on the next one, and just before a slot offer.
+        ticks = [89, 90, 92, 93, 94, 240, 449, 450]
+        regular = [(90, 'named'), (240, 'named'), (449, 'named'), (450, 'offers 2')]
+        plain, p = session(2)
+        self.assertEqual(run(plain, p, ticks), regular)
+        joined, j = session(2, join_t1='function(t) return t==93 or t==240 or t==449 end')
+        self.assertEqual(run(joined, j, ticks), regular[:1] + [(93, 'named')] + regular[1:])
+
     def test_each_slots_offers_have_a_naming_the_tick_before(self):
         for slots in (2, 3, 8):
             lua, g = session(slots)

@@ -3,9 +3,9 @@ use x4::Address;
 use x4::data::{component, macro_data, player};
 use x4::guard::{Filter, catch};
 
-use super::c_api;
 use super::suit_wares::{SuitMap, bounds, owner};
 use super::x4_needs::{Description, Walk, group_size, launcher};
+use super::{c_api, suit_state};
 
 /// A non-empty table prevents the fallback even if the contents later fail validation.
 fn has_groups(player: Address, at: usize) -> bool {
@@ -18,8 +18,8 @@ fn install(suit: Address, at: Address) -> Option<Address> {
     let item = at.read::<Address>().filter(|p| !p.is_null())?;
     let mut description = Description::new(table, item);
     let mut weapon = Address::NULL;
-    c_api::install_weapon(suit, &mut weapon, description.pointer());
-    c_api::description_end(description.pointer());
+    suit_state::install_weapon(suit, &mut weapon, description.pointer());
+    suit_state::description_end(description.pointer());
     (!weapon.is_null()).then_some(weapon)
 }
 
@@ -43,7 +43,7 @@ fn equip_table(suit: Address, table: Address, primary: u8) -> u32 {
         }
         while at < last {
             if let Some(weapon) = install(suit, at) {
-                c_api::group(suit, weapon, group as u32, primary);
+                suit_state::group(suit, weapon, group as u32, primary);
                 installed += 1;
             }
             at = at.offset(8);
@@ -57,7 +57,7 @@ fn active_groups(suit: Address, from: Address) -> Option<[(i32, u32); 2]> {
     let primary = from.offset(player::SUIT_ACTIVE_PRIMARY).read()?;
     let secondary = from.offset(player::SUIT_ACTIVE_SECONDARY).read()?;
     let item = suit.offset(component::MACRO).read::<Address>().filter(|p| !p.is_null())?;
-    let data = c_api::macro_data(item);
+    let data = suit_state::macro_data(item);
     if data.is_null() {
         return None;
     }
@@ -69,7 +69,7 @@ fn active_groups(suit: Address, from: Address) -> Option<[(i32, u32); 2]> {
 /// Commit the count after each complete table, keeping earlier work on a later fault.
 fn groups(k: u32, suit: Address) {
     let mut from = c_api::slot_player(k);
-    if c_api::can_install() == 0 || suit.is_null() {
+    if !suit_state::can_install() || suit.is_null() {
         return;
     }
     let primary = player::SUIT_WEAPONS_PRIMARY;
@@ -87,14 +87,14 @@ fn groups(k: u32, suit: Address) {
         if let Some(saved) = active_groups(suit, from) {
             for (i, (group, limit)) in saved.into_iter().enumerate() {
                 if group >= 0 && (group as u32) < limit {
-                    c_api::activate(suit, group as u32, u8::from(i == 0));
+                    suit_state::activate(suit, group as u32, u8::from(i == 0));
                 }
             }
         }
     });
-    c_api::weapons_add(installed);
+    suit_state::weapons_add(installed);
     if result.is_err() {
-        c_api::equip_fault();
+        suit_state::equip_fault();
     }
 }
 
@@ -103,10 +103,10 @@ fn bombs(player: Address, map: &mut SuitMap) {
     let Some(inventory) = player.offset(player::INVENTORY).read::<Address>().filter(|p| !p.is_null()) else {
         return;
     };
-    if let Some(tag) = c_api::bomb_tag().read() {
-        let filter = c_api::tag_filter(tag);
+    if let Some(tag) = suit_state::bomb_tag().read() {
+        let filter = suit_state::tag_filter(tag);
         if !filter.is_null() {
-            c_api::fill(inventory, map, filter);
+            suit_state::fill(inventory, map, filter);
         }
     }
 }
@@ -130,7 +130,7 @@ fn load(children: Address, map: &mut SuitMap, chosen: Address, loaded: &mut u32)
             break;
         }
         if let Some(weapon) = child(bucket, walk.index()).filter(|&item| launcher(item)) {
-            c_api::load_ammo(weapon, map, chosen);
+            suit_state::load_ammo(weapon, map, chosen);
             *loaded += 1;
         }
         walk.advance();
@@ -140,7 +140,7 @@ fn load(children: Address, map: &mut SuitMap, chosen: Address, loaded: &mut u32)
 /// A fault counts the launchers already loaded and skips the remaining work, including any pending release.
 pub fn ammo(k: u32, suit: Address) -> u32 {
     let player = owner(k);
-    if player.is_null() || suit.is_null() || c_api::can_load() == 0 {
+    if player.is_null() || suit.is_null() || !suit_state::can_load() {
         return 0;
     }
     let mut map = SuitMap::open();
@@ -154,9 +154,9 @@ pub fn ammo(k: u32, suit: Address) -> u32 {
         map.close();
     });
     if result.is_err() {
-        c_api::suit_fault();
+        suit_state::suit_fault();
     }
-    c_api::launchers_add(loaded);
+    suit_state::launchers_add(loaded);
     loaded
 }
 

@@ -3,7 +3,7 @@ use core::ffi::CStr;
 
 use super::c_api::{self, FAMILY_CONVERSATION, FAMILY_MISSIONS, OP_CONVERSATION, OP_MISSION};
 use super::types::{
-    BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_HIRE_MONEY, CONV_GLOBALS, KINDS, REF, TEXTURE_MAX,
+    BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_HIRE_MONEY, C_SKIPLINE, CONV_GLOBALS, KINDS, REF, TEXTURE_MAX,
 };
 
 /// A mission event's length from its kind and arguments, 0 when it cannot be one (uimis_mission_length).
@@ -45,7 +45,9 @@ pub fn verify_event(slot: u32, op: u32, data: &[u8]) -> Result<(), &'static CStr
             || (slot != 1 && c_api::conversation_owners() == 0)
             || n < 2
             || data[0] == 0
-            || (u32::from(data[0]) > CONV_GLOBALS && data[0] != C_HIRE_MONEY && data[0] != C_ANSWER)
+            || (u32::from(data[0]) > CONV_GLOBALS
+                && !matches!(data[0], C_HIRE_MONEY | C_ANSWER | C_SKIPLINE))
+            || (data[0] == C_SKIPLINE && data != [C_SKIPLINE, 0])
             || (data[0] == C_ANSWER
                 && ((slot != 1 && c_api::conversation_owners() == 0)
                     || n != 11

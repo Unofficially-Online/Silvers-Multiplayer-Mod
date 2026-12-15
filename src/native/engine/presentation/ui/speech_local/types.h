@@ -23,6 +23,7 @@
 #define SPL_SPEAKERS 24u
 #define SPL_KIND_READOUT 0u /* noted at the readout's option check */
 #define SPL_KIND_CUE 1u /* noted at a request made in a player's own cue */
+#define SPL_KIND_VOICE 3u /* presentation only, with no simulation owner */
 #define SPL_KIND_CONV 2u /* noted at the apply of a player's conversation start: the person it talks to */
 typedef unsigned char (*spl_option_fn)(void *, const char *, unsigned char);
 typedef void *(*spl_speaker_fn)(void *, void **);
@@ -30,7 +31,7 @@ typedef void (*spl_next_fn)(void *);
 typedef unsigned char (*spl_queue_fn)(void *, void *, int, unsigned char, void *, void *, unsigned, void *);
 typedef struct {
     uint64_t id;
-    unsigned owner, kind;
+    unsigned owner, kind, voice;
 } spl_speaker_entry; /* a speaker noted with its owner */
 
 /* subtitles */

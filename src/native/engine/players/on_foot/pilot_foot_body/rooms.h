@@ -52,9 +52,9 @@ static uint64_t pfbody_up_id(unsigned char *c, int cls) {
             return 0;
         }
         if (is) {
-            return read_local(c + 8, &id, 8) ? id : 0;
+            return x4_component_read_runtime_id_at(c, &id, 8) ? id : 0;
         }
-        if (!read_local(c + 0x70, &c, 8)) {
+        if (!x4_component_read_parent_at(c, &c, 8)) {
             return 0;
         }
     }
@@ -68,10 +68,10 @@ static void pfbody_room_notice(unsigned k, unsigned char *old, unsigned char *ro
     if (!pvehk_events_on || !old || !room || !pnat_fn.time || !pnat_fn.time(&now)) {
         return;
     }
-    pvehk_event_post(pslots[k].player, PVEHK_EVENT_OBJECT, pfbody_up_id(old, 0x49), pfbody_up_id(room, 0x49),
-                     now);
-    pvehk_event_post(pslots[k].player, PVEHK_EVENT_ROOM, pfbody_up_id(old, 0x54), pfbody_up_id(room, 0x54),
-                     now);
+    pvehk_event_post(pslots[k].player, PVEHK_EVENT_OBJECT, pfbody_up_id(old, X4_CLASS_ID_OBJECT),
+                     pfbody_up_id(room, X4_CLASS_ID_OBJECT), now);
+    pvehk_event_post(pslots[k].player, PVEHK_EVENT_ROOM, pfbody_up_id(old, X4_CLASS_ID_ROOM),
+                     pfbody_up_id(room, X4_CLASS_ID_ROOM), now);
     InterlockedIncrement64(&pfbody_room_notices);
 }
 /* A walking, parked slot's player into another room: 1 moved (or there already), 0 not: held. */
@@ -82,7 +82,7 @@ static int pfbody_walk_to(unsigned k, unsigned char *room) {
         pslot_ship_dying(s)) {
         return 0;
     }
-    if (!read_local(s->player + 0x70, &old, 8) || !old || old != pslot_at(s)) {
+    if (!x4_component_read_parent_at(s->player, &old, 8) || !old || old != pslot_at(s)) {
         return 0;
     }
     if (room == old) {
@@ -132,10 +132,17 @@ static void pfbody_room(void *self, void *target, double time, void *room, void 
     for (unsigned k = 2; self && k <= PILOT_SLOTS; k++) {
         if (pslots[k].player == self && pslots[k].seated) {
             if (room) {
-                read_local((unsigned char *)room + 8, &pfbody_room_asked, 8);
+                x4_component_read_runtime_id_at(room, &pfbody_room_asked, 8);
             }
-            if (target == self && room && !extra && pfbody_walk_to(k, room)) {
-                return;
+            if (target == self && room && !extra) {
+                unsigned char *at = NULL;
+                if (x4_component_read_parent_at(pslots[k].player, &at, 8) && pflift_room_hold(k, at, room)) {
+                    InterlockedIncrement64(&pfbody_rooms_held);
+                    return;
+                }
+                if (pfbody_walk_to(k, room)) {
+                    return;
+                }
             }
             InterlockedIncrement64(&pfbody_rooms_held);
             return;
@@ -143,6 +150,33 @@ static void pfbody_room(void *self, void *target, double time, void *room, void 
     }
     InterlockedIncrement64(&pfbody_rooms_passed);
     ((pfbody_room_fn)(X4P(PFBODY_ROOM_HANDLER)))(self, target, time, room, extra, a, b);
+}
+/* The floor can change while X4 keeps the player in the same room, or vice versa. */
+static void pfground_note(unsigned k, unsigned char *fpc) {
+    unsigned char *floor = NULL, *held = NULL;
+    if (k < 2 || k > PILOT_SLOTS || !fpc || !x4_first_person_controller_read_floor_at(fpc, &floor, 8) ||
+        !pslots[k].player || !x4_component_read_parent_at(pslots[k].player, &held, 8)) {
+        return;
+    }
+    pfground_slot *g = &pfground[k];
+    if (!floor) {
+        ++g->none;
+        g->floor = NULL;
+        return;
+    }
+    if (floor != g->floor || held != g->held) {
+        const uint64_t room = pfbody_up_id(floor, X4_CLASS_ID_ROOM);
+        const uint64_t mine = pfbody_up_id(held, X4_CLASS_ID_ROOM);
+        pfground_change(k, floor, held, room, mine);
+        if (!g->same_room) {
+            g->ship_id = pfbody_up_id(floor, X4_CLASS_ID_SHIP);
+        }
+    }
+    if (g->same_room) {
+        ++g->same;
+    } else {
+        ++g->other;
+    }
 }
 /* Before a parked walking slot's Move: its controller's step in its scope, with the thread's game time. */
 static void pfbody_move_drive(void *self, double now) {
@@ -158,12 +192,13 @@ static void pfbody_move_drive(void *self, double now) {
             if (!pslots[k].seated || !fpc) {
                 return;
             }
+            pflift_drive_before(k);
             if (!read_local(fpc, &vt, 8) || !vt || !read_local(vt + PFBODY_FPC_STEP_SLOT, &step, 8) ||
                 step != (void *)(X4P(PFBODY_FPC_STEP)) || !pslot_enter(k)) {
                 InterlockedIncrement64(&pfbody_drive_skips);
                 return;
             }
-            read_local((unsigned char *)self + 0x1ec, &pfbody_drive_attention, 4);
+            x4_component_read_attention_at(self, &pfbody_drive_attention, 4);
             __try {
                 ((void (*)(void *, double))step)(fpc, now);
             } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
@@ -175,7 +210,10 @@ static void pfbody_move_drive(void *self, double now) {
             }
             if (fault) {
                 pslot_async("drive_fault");
+            } else {
+                pfground_note(k, fpc);
             }
+            pflift_drive_after(k, fpc);
             InterlockedIncrement64(&pfbody_drives);
             return;
         }
@@ -184,14 +222,15 @@ static void pfbody_move_drive(void *self, double now) {
 /* on: the Player's room handler swapped for the wrapper, the rebase taken when pinned. off: X4's back. */
 static void pfbody_room_install(int on) {
     if (on && !pfbody_room_installed) {
-        if (hash_ok(X4P(PFBODY_ROOM_HANDLER), PFBODY_ROOM_SIZE, PFBODY_ROOM_SHA) &&
+        unsigned char *const handler = X4P(PFBODY_ROOM_HANDLER);
+        if (hash_ok(handler, PFBODY_ROOM_SIZE, PFBODY_ROOM_SHA) &&
             hash_ok(X4P(PFBODY_FPC_STEP), 0x40, PFBODY_FPC_STEP_SHA) &&
-            script_rng_slot_swap(PFBODY_ROOM_ENTRY, X4P(PFBODY_ROOM_HANDLER), (void *)pfbody_room)) {
+            script_rng_slot_swap(PFBODY_ROOM_ENTRY, handler, (void *)pfbody_room)) {
             pfbody_room_installed = 1;
             /* The move needs X4's rebase routine as pinned; without it a slot's room changes stay held. */
-            if (!pfbody_rebase &&
-                hash_ok(X4P(PFBODY_FPC_REBASE), PFBODY_FPC_REBASE_SIZE, PFBODY_FPC_REBASE_SHA)) {
-                pfbody_rebase = (pfbody_rebase_fn)(X4P(PFBODY_FPC_REBASE));
+            unsigned char *const rebase = X4P(PFBODY_FPC_REBASE);
+            if (!pfbody_rebase && hash_ok(rebase, PFBODY_FPC_REBASE_SIZE, PFBODY_FPC_REBASE_SHA)) {
+                pfbody_rebase = (pfbody_rebase_fn)rebase;
             }
         }
     } else if (!on && pfbody_room_installed) {

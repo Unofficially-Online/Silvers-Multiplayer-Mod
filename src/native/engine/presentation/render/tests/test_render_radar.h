@@ -651,12 +651,15 @@ static void test_render_radar(void) {
          "(predictor of slot 3 and slot 8, stage 3, heading and full models, the holomap hung in the ship for slots 1, 2, 3 and 8, a level ship, observe, the render-only eye, no focus, "
          "no zone, model miss, not a radar, re-hung by rdisp_others, foreign counted, exception unwind, nesting, arming, status) PASS");
 }
+#include "x4/ui/tests/test_radar_bars.h"
+
 static void test_render_radar_native_image(const char *path) {
     unsigned char *prior = image;
     int saved = rradar_pins_checked;
     image = test_pmath_map(path);
     rradar_pins_checked = 0;
     assert(rradar_pins());
+    test_bars_get_offset_call();
     /* The controller's transform: the holomap +0x90, its behavior +0x2c0 and focus +0x2e0, Find, the reference (behavior +0x68),
      * the centre +0x320, the axis test (behavior +0xc0), atan2 and sincos of the heading, the offset +0xa0..+0xd0. */
     assert(!memcmp(X4P(0xda1fa6), "\x48\x8b\x81\x90\x00\x00\x00", 7) &&

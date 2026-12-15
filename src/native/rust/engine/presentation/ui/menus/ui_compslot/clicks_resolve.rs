@@ -21,6 +21,8 @@ fn local_counter(class: u32) -> &'static x4::AtomicI64 {
         &STATE.counts.hack_menus
     } else if class == CLASS_SCAN {
         &STATE.counts.scans
+    } else if c_api::menu_kind(class) >= 0 {
+        &STATE.counts.consoles
     } else {
         &STATE.counts.menus
     }
@@ -105,6 +107,7 @@ pub fn action_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     // The menu or the scan's start: X4's own, this client's.
     if klass == CLASS_HACK
         || local_scan(c_api::capture_slot(), klass)
+        || super::clicks_encode::local_workbench(c_api::capture_slot(), klass)
         || slot_terminal(c_api::capture_slot(), klass, c_api::component_of(details.component))
     {
         let original = match STATE.seams.lua_original.get() {
@@ -192,16 +195,32 @@ fn canon_seated() -> bool {
     }
 }
 
-/// May slot k's player go to another ship this way now: on foot. The capture asks it of this client's slot, the
-/// apply of the event's slot: the same simulation state on every client (uics_goto_may).
+/// May slot k take the map's Teleport from its own spacesuit (native_gate_suit_teleport): slot 1 in X4's suit, slot k
+/// out with the board live, its ship known, no board due. Simulation state: every client alike (uics_goto_suited).
+pub fn goto_suited(k: u32) -> bool {
+    if !STATE.arming.goto_suit_on.is_set() {
+        return false;
+    }
+    if k == 1 {
+        return c_api::suited_one() != 0;
+    }
+    (2..=SLOTS).contains(&k) && c_api::suited_slot(k) != 0
+}
+
+/// May slot k's player go to another ship this way now: on foot, or in its own spacesuit. The capture asks it of
+/// this client's slot, the apply of the event's slot: the same simulation state on every client (uics_goto_may).
 pub fn goto_may(k: u32, capture: bool) -> bool {
     if k == 1 {
-        return !c_api::player_one().is_null() && !canon_seated();
+        return !c_api::player_one().is_null() && (!canon_seated() || goto_suited(1));
     }
     if !(2..=SLOTS).contains(&k) || c_api::teleport_live() == 0 {
         return false;
     }
-    if capture { c_api::own_walking() != 0 } else { !c_api::walking_fpc(k).is_null() }
+    if capture {
+        c_api::own_walking() != 0 || (c_api::capturing() != 0 && c_api::capture_slot() == k && goto_suited(k))
+    } else {
+        !c_api::walking_fpc(k).is_null() || goto_suited(k)
+    }
 }
 
 /// "Go to Ship": the export's TeleportPlayerTo(ship, allowcontrolling, instant, force).
@@ -265,6 +284,8 @@ pub fn goto_run(slot: u32, runtime: u64, force: u8, why: Why) -> bool {
             return true;
         }
     };
+    // The walking way first, as goto_may.
+    let suited = if slot == 1 && !canon_seated() { false } else { goto_suited(slot) };
     if guard::catch(Filter::AccessViolation, || go(runtime, 0, 1, u8::from(force != 0))).is_err() {
         bump(&STATE.counts.faults);
         why.set(c"ui_compslot_fault");
@@ -272,6 +293,9 @@ pub fn goto_run(slot: u32, runtime: u64, force: u8, why: Why) -> bool {
     }
     bump(&STATE.counts.applied);
     bump(&STATE.counts.goto_applied);
+    if suited {
+        bump(&STATE.counts.goto_suits);
+    }
     true
 }
 
@@ -322,6 +346,7 @@ pub fn claim_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     let seen = STATE.call.seen.get();
     if seen == CLASS_HACK
         || local_scan(c_api::capture_slot(), seen)
+        || super::clicks_encode::local_workbench(c_api::capture_slot(), seen)
         || slot_terminal(c_api::capture_slot(), seen, c_api::component_of(component))
     {
         let klass = STATE.call.seen.get();

@@ -115,6 +115,26 @@ int x4mt_mt_join(uint64_t tick, unsigned timeout);
 static inline int mt_join(uint64_t tick, unsigned timeout) {
     return x4mt_mt_join(tick, timeout);
 }
+void x4mt_mt_nowait_prepare(void);
+static inline void mt_nowait_prepare(void) {
+    x4mt_mt_nowait_prepare();
+}
+unsigned x4mt_mt_stride_now(void);
+static inline unsigned mt_stride_now(void) {
+    return x4mt_mt_stride_now();
+}
+int x4mt_mt_late_pending(void);
+static inline int mt_late_pending(void) {
+    return x4mt_mt_late_pending();
+}
+void x4mt_mt_late_finish(int stopping);
+static inline void mt_late_finish(int stopping) {
+    x4mt_mt_late_finish(stopping);
+}
+int x4mt_mt_join_frame(uint64_t tick, unsigned timeout, uint8_t loading);
+static inline int mt_join_frame(uint64_t tick, unsigned timeout, uint8_t loading) {
+    return x4mt_mt_join_frame(tick, timeout, loading);
+}
 int x4mt_mt_stride_arm(unsigned n);
 static inline int mt_stride_arm(unsigned n) {
     return x4mt_mt_stride_arm(n);

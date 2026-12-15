@@ -4,24 +4,24 @@ use core::sync::atomic::Ordering::Relaxed;
 use x4::Row;
 
 use super::super::c_api;
-use super::super::state::STATE;
+use super::super::state::{PARTS, STATE};
 use super::super::types::{EFFECT_CAMERA_CALL, EFFECT_DISTANCE, RSIM_POSITION_CALL, STANDINS, group};
 
 /// Effect camera policy, the early sound install and the active and original distances.
 pub fn effects(row: &mut Row<'_>) {
     let mut early = [0; 24];
     early[0] = b'-';
-    if c_api::early_tick() != u64::MAX {
-        Row::begin(&mut early).append_u64(c_api::early_tick());
+    if PARTS.early_tick.get() != u64::MAX {
+        Row::begin(&mut early).append_u64(PARTS.early_tick.get());
     }
-    let held = c_api::effect_held() != 0;
-    let original = if held { c_api::held_distance() } else { c_api::own_distance() };
+    let held = PARTS.effect_held.get() != 0;
+    let original = if held { PARTS.effect_own.get() } else { c_api::own_distance() };
     row.key("effect_policy").append_u64(c_api::stub_calls(EFFECT_CAMERA_CALL));
     row.append_text("/").append_u64(STATE.effect_policy_own.load(Relaxed) as u64);
     row.append_text("/").append_u64(STATE.effect_policy_standin.load(Relaxed) as u64);
     row.append_text("/").append_u64(STATE.effect_policy_near.load(Relaxed) as u64);
     row.append_text("/").append_u64(STATE.effect_policy_first.load(Relaxed) as u64);
-    row.chars("sound_early", &early).append_text("/").append_u64(c_api::early_waits());
+    row.chars("sound_early", &early).append_text("/").append_u64(PARTS.early_waits.get());
     row.key("effect_distance");
     let fixed = held || c_api::installed_groups() & (1 << group::EFFECTS) != 0;
     row.append_fixed(f64::from(if fixed { EFFECT_DISTANCE } else { original }), 2);

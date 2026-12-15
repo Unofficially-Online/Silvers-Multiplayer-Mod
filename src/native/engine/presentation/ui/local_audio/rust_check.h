@@ -39,6 +39,18 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(laud_collect_dropped), vo
 _Static_assert(_Generic(&(laud_collect_dropped), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_collect_dropped: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_collect_own), volatile int64_t), "c_api.rs state laud_collect_own: not the C type");
 _Static_assert(_Generic(&(laud_collect_own), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_collect_own: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_on), int), "c_api.rs state laud_alert_on: not the C type");
+_Static_assert(_Generic(&(laud_alert_on), volatile int *: 1, default: 0) == 0, "c_api.rs state laud_alert_on: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_own), volatile int64_t), "c_api.rs state laud_alert_own: not the C type");
+_Static_assert(_Generic(&(laud_alert_own), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_alert_own: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_dropped), volatile int64_t), "c_api.rs state laud_alert_dropped: not the C type");
+_Static_assert(_Generic(&(laud_alert_dropped), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_alert_dropped: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_other), volatile int64_t), "c_api.rs state laud_alert_other: not the C type");
+_Static_assert(_Generic(&(laud_alert_other), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_alert_other: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_runs), volatile int64_t), "c_api.rs state laud_alert_runs: not the C type");
+_Static_assert(_Generic(&(laud_alert_runs), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_alert_runs: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_x4), volatile int64_t), "c_api.rs state laud_alert_x4: not the C type");
+_Static_assert(_Generic(&(laud_alert_x4), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state laud_alert_x4: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_fn), laud_fns), "c_api.rs state laud_fn: not the C type");
 _Static_assert(_Generic(&(laud_fn), volatile laud_fns *: 1, default: 0) == 0, "c_api.rs state laud_fn: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_thread_test), unsigned (*)(void)), "c_api.rs state laud_thread_test: not the C type");
@@ -52,6 +64,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(laud_space_music), uint64
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_frame), void (void)), "c_api.rs function laud_frame: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_collect_sound), uint64_t (void *manager, void *id, void *emitter, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7, uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15)), "c_api.rs function laud_collect_sound: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_collect_take), void *(void *drop, void *collector)), "c_api.rs function laud_collect_take: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_keep), int (unsigned char *player)), "c_api.rs function laud_alert_keep: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_alert_enabled), int (void)), "c_api.rs function laud_alert_enabled: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(laud_attack_alert), void (unsigned char *ship, double now)), "c_api.rs function laud_attack_alert: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_check), int (void)), "c_api.rs function laud_check: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_restore), void (void)), "c_api.rs function laud_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(laud_reset), void (void)), "c_api.rs function laud_reset: not the C prototype");

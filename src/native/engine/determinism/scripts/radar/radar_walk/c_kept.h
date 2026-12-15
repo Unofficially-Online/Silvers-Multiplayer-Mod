@@ -38,19 +38,21 @@ static unsigned char *rwalk_alloc_page(void) {
     return NULL;
 }
 static int rwalk_arm(int mode) {
-    if (rwalk_installed) {
-        if (mode != RWALK_ON && mode != RWALK_CHECK) {
-            return 0;
+    if (mode < RWALK_ON || mode > RWALK_LEAN_CHECK || !stats.active || !image ||
+        GetCurrentThreadId() != ui_thread) {
+        if (!rwalk_installed) {
+            rwalk_stage = "state";
         }
+        return 0;
+    }
+    if (mode >= RWALK_LEAN) {
+        rwalk_lean_pinned = rwalk_lean_pins();
+    }
+    if (rwalk_installed) {
         if (!rwalk_failures) {
             InterlockedExchange(&rwalk_mode, mode);
         }
         return 1;
-    }
-    if ((mode != RWALK_ON && mode != RWALK_CHECK) || !stats.active || !image ||
-        GetCurrentThreadId() != ui_thread) {
-        rwalk_stage = "state";
-        return 0;
     }
     int32_t rel = (int32_t)((intptr_t)(X4P(RWALK_WALK)) - (intptr_t)(X4P(RWALK_SITE) + 5));
     rwalk_original[0] = 0xe8;
@@ -97,6 +99,7 @@ static int rwalk_arm(int mode) {
 }
 /* Every gate tick: a site that is no longer ours is counted once. */
 static void rwalk_check(void) {
+    rwarm_check();
     if (!rwalk_installed || !rwalk_intact || !memcmp(X4P(RWALK_SITE), rwalk_patched, 5)) {
         return;
     }
@@ -106,6 +109,7 @@ static void rwalk_check(void) {
 }
 /* The stop: X4's call back; the page stays (the radar thread may be in the walk). */
 static void rwalk_restore(void) {
+    rwarm_restore();
     if (!rwalk_installed) {
         return;
     }

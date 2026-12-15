@@ -14,6 +14,7 @@
 #define SORDER_SYNC_LOCK 0x6b60ec0u
 #define SORDER_SYNC_DONE X4_RVA_ASSET_MANAGER_SYNC_LOAD_SEMAPHORE
 #define SORDER_SYNC_FLAGS 0x21u
+#define SORDER_DIRECT_QUEUE 3u
 #define SORDER_ENTRY_TABLE 0xad68u
 #define SORDER_ENTRY_SIZE 0x58u
 #define SORDER_CACHE X4_RVA_COLLISION_FILE_CACHE_INSTANCE
@@ -45,6 +46,7 @@ typedef void (*sorder_bounds_fn)(void *, uint32_t, uint32_t);
 typedef void (*sorder_pass_fn)(void *);
 typedef uint64_t (*sorder_request_fn)(void *, void *, void *, void *, uint64_t, uint64_t, uint64_t);
 typedef uint8_t (*sorder_queue_fn)(void *, const uint64_t *, uint32_t);
+typedef void (*sorder_direct_fn)(void *, const uint32_t *);
 /* The engine's synchronous load: queue, its lock and the loader's semaphore. */
 typedef struct {
     sorder_queue_fn queue;
@@ -52,7 +54,9 @@ typedef struct {
     CRITICAL_SECTION *lock;
     HANDLE done;
     const unsigned char *limits;
+    sorder_direct_fn direct;
 } sorder_loader;
+#include "determinism/physics/shape_order/direct.h"
 typedef void (*sorder_notify_fn)(void *, void *, void *, uint64_t, uint64_t);
 typedef struct {
     uint64_t tick;

@@ -1083,3 +1083,174 @@ static void test_mass_traffic_native_image(const char *path) {
     mt_page = prior_page;
     puts("mass traffic native sites, task protocol, thread name, pins and tamper refusal verified");
 }
+/* X4MP_TRAFFIC_NOWAIT: off by default (the stride and the status line unchanged); 1 = both passes every frame
+ * with the region pass joined at the frame join and the traffic pass's join deferred to the next step's path
+ * release: one defer and one collection per step, a pending collection refused at the next join, a
+ * collection in a later frame failing closed, no defer on a load frame or another join, the stop collecting
+ * once, a repeated collection a no-op; 2 = every frame with the wait. */
+static void test_mass_traffic_nowait(void) {
+    static __declspec(align(16)) unsigned char nw_traffic[0x100], nw_region[0x200];
+    static uint64_t tslot[0x80], rslot[0x80];
+    const uint64_t saved_issued = stats.issued;
+    char text[2048];
+    test_mt_reset();
+    mt_quiet_from = mt_quiet_to = 0;
+    /* Off: the switch absent, or any value but 1 or 2. */
+    SetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", NULL);
+    mt_nowait_prepare();
+    assert(!mt_nowait);
+    mt_stride = 2;
+    assert(mt_stride_now() == 2);
+    const char *refused[] = {"0", "3", "12", "x", ""};
+    for (unsigned i = 0; i < sizeof(refused) / sizeof(*refused); i++) {
+        SetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", refused[i]);
+        mt_nowait_prepare();
+        assert(!mt_nowait && mt_stride_now() == 2);
+    }
+    assert(mt_status(text, sizeof(text)) > 0 && strstr(text, " stride=2 ") && !strstr(text, "nowait="));
+    SetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", "2");
+    mt_nowait_prepare();
+    assert(mt_nowait == 2 && mt_stride_now() == 1);
+    SetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", "1");
+    mt_nowait_prepare();
+    assert(mt_nowait == 1 && mt_stride_now() == 1);
+    SetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", NULL);
+    /* Both tasks: traffic done at once (ready 1); region parked with work, its pass run by the join's start
+     * (test_mt_own_pass). */
+    memset(nw_traffic, 0, sizeof(nw_traffic));
+    memset(nw_region, 0, sizeof(nw_region));
+    memset(tslot, 0, sizeof(tslot));
+    memset(rslot, 0, sizeof(rslot));
+    InitializeCriticalSection((CRITICAL_SECTION *)(nw_traffic + MT_TASK_LOCK));
+    InitializeCriticalSection((CRITICAL_SECTION *)(nw_region + MT_REGION_LOCK));
+    HANDLE wake = CreateEventW(NULL, TRUE, FALSE, NULL);
+    assert(wake);
+    LONG one = 1;
+    memcpy(nw_region + MT_REGION_WAKE, &wake, sizeof(wake));
+    memcpy(nw_region + MT_REGION_PARKED, &one, sizeof(one));
+    memcpy(nw_region + MT_REGION_WORK, &one, sizeof(one));
+    *(void **)(X4P(MT_TASK)) = nw_traffic;
+    *(void **)(X4P(MT_REGION_TASK)) = nw_region;
+    nw_traffic[MT_READY] = 1;
+    nw_region[MT_REGION_READY] = 1;
+    mt_active = 1;
+    mt_traffic.mode = mt_region.mode = MT_SYNC;
+    mt_traffic.slot = (unsigned char *)tslot;
+    mt_region.slot = (unsigned char *)rslot;
+    mt_worker_waits = 1;
+    mt_worker_wakes = 0;
+    mt_region_own = 1;
+    mt_stride = 2;
+    mt_nowait = 1;
+    test_mt_own_runs = test_mt_own_unwoken = 0;
+    test_mt_own_slot = rslot;
+    mt_region_start_test = test_mt_own_pass;
+    /* The first frame join defers (nothing held yet: no region start): the region pass joined now, traffic
+     * at the path release. */
+    stats.issued = 100;
+    assert(mt_join_frame(100, 1000, 0) && mt_late_defers == 1 && mt_late_pending() && !mt_traffic.joins &&
+           mt_region.joins == 1 && !mt_late_frame);
+    /* A join while the collection is pending (the path release did not run): refused, counted. */
+    assert(!mt_join(101, 1000) && mt_failures == 1 && !strcmp(mt_stage, "traffic_boundary") &&
+           mt_late_pending());
+    mt_failures = 0;
+    mt_stage = "armed";
+    /* The next step's path release: traffic of 100 joined once (region not again), the region byte held for
+     * the next join's start. */
+    stats.issued = 101;
+    mt_late_finish(0);
+    assert(!mt_late_pending() && mt_late_joins == 1 && !mt_late_bad && mt_traffic.joins == 1 &&
+           mt_region.joins == 1 && mt_region.held && !mt_failures);
+    mt_late_finish(0);
+    assert(mt_late_joins == 1 && mt_traffic.joins == 1); /* nothing pending: a no-op */
+    /* Every step, the session's stride of 2 notwithstanding: a region pass started at each join, nothing else
+     * held. */
+    for (uint64_t t = 101; t < 107; t++) {
+        assert(mt_join_frame(t, 1000, 0) && mt_late_pending() && mt_region_starts == t - 100 &&
+               mt_region.joins == t - 99 && mt_traffic.joins == t - 100);
+        stats.issued = t + 1;
+        mt_late_finish(0);
+        assert(!mt_late_pending() && mt_late_joins == t - 99 && mt_traffic.joins == t - 99 &&
+               mt_region.joins == t - 99 && !mt_traffic.held && mt_region.held);
+    }
+    assert(test_mt_own_runs == 6 && !test_mt_own_unwoken && !mt_region_outside && mt_late_defers == 7 &&
+           !mt_failures);
+    assert(mt_status(text, sizeof(text)) > 0 && strstr(text, " stride=1 ") &&
+           strstr(text, " nowait=1 late=7/7/0 pending=0"));
+    /* Collected in a later frame than the next one: fails closed. */
+    assert(mt_join_frame(107, 1000, 0) && mt_late_pending());
+    stats.issued = 109;
+    mt_late_finish(0);
+    assert(!mt_late_pending() && mt_late_bad == 1 && mt_failures == 1 &&
+           !strcmp(mt_stage, "traffic_boundary") && mt_traffic.joins == 8);
+    mt_failures = 0;
+    mt_stage = "armed";
+    /* No defer: a load frame, a join that is not the gate's frame join, a tick that is not the issued one,
+     * tick 0. */
+    assert(mt_join_frame(109, 1000, 1) && !mt_late_pending() && mt_traffic.joins == 9);
+    assert(mt_join(109, 1000) && !mt_late_pending() && mt_traffic.joins == 10);
+    assert(mt_join_frame(108, 1000, 0) && !mt_late_pending() && mt_traffic.joins == 11);
+    stats.issued = 0;
+    assert(mt_join_frame(0, 1000, 0) && !mt_late_pending() && mt_traffic.joins == 12);
+    stats.issued = 109;
+    /* Not synced traffic: no defer. */
+    mt_traffic.mode = MT_OBSERVE;
+    assert(mt_join_frame(109, 1000, 0) && !mt_late_pending());
+    mt_traffic.mode = MT_SYNC;
+    /* A join's quiet window at the tick or the next: no defer. */
+    mt_quiet_from = 110;
+    mt_quiet_to = 110;
+    stats.issued = 109;
+    assert(mt_join_frame(109, 1000, 0) && !mt_late_pending());
+    stats.issued = 110;
+    assert(mt_join_frame(110, 1000, 0) && !mt_late_pending());
+    mt_quiet_from = mt_quiet_to = 0;
+    /* Mode 2: every frame, never deferred. */
+    mt_nowait = 2;
+    stats.issued = 111;
+    assert(mt_join_frame(111, 1000, 0) && !mt_late_pending() && !mt_traffic.held);
+    mt_nowait = 1;
+    /* The region thread asking for a synced record while a collection is pending: synced (no wait for another
+     * park). */
+    stats.issued = 112;
+    assert(mt_join_frame(112, 1000, 0) && mt_late_pending());
+    mt_worker_wakes = 1;
+    mt_region_self = 1;
+    assert(mt_region_synced_now() == 1);
+    mt_region_self = -1;
+    mt_worker_wakes = 0;
+    /* The stop with a collection pending: collected once, not counted as a step's collection, the bytes given
+     * back. */
+    const uint64_t joins = mt_traffic.joins, late = mt_late_joins, rjoins = mt_region.joins;
+    mt_restore();
+    assert(!mt_late_pending() && mt_traffic.joins == joins + 1 && mt_region.joins == rjoins &&
+           mt_late_joins == late && mt_late_bad == 1 && nw_region[MT_REGION_READY] == 1 && !mt_region.held);
+    mt_restore();
+    assert(mt_traffic.joins == joins + 1); /* a second stop: nothing left to collect */
+    /* Off again: the frame join waits as before. */
+    test_mt_reset();
+    mt_nowait = 0;
+    mt_late_defers = mt_late_joins = mt_late_bad = 0;
+    mt_active = 1;
+    mt_traffic.mode = MT_SYNC;
+    mt_traffic.slot = (unsigned char *)tslot;
+    mt_worker_waits = 1;
+    nw_traffic[MT_READY] = 1;
+    stats.issued = 120;
+    assert(mt_join_frame(120, 1000, 0) && !mt_late_pending() && mt_traffic.joins == 1 && !mt_late_defers);
+    test_mt_own_slot = NULL;
+    mt_region_start_test = NULL;
+    CloseHandle(wake);
+    DeleteCriticalSection((CRITICAL_SECTION *)(nw_traffic + MT_TASK_LOCK));
+    DeleteCriticalSection((CRITICAL_SECTION *)(nw_region + MT_REGION_LOCK));
+    *(void **)(X4P(MT_TASK)) = NULL;
+    *(void **)(X4P(MT_REGION_TASK)) = NULL;
+    test_mt_reset();
+    mt_nowait = 0;
+    mt_late_defers = mt_late_joins = mt_late_bad = 0;
+    mt_late_tick = 0;
+    mt_late_running = 0;
+    stats.issued = saved_issued;
+    puts("mass traffic nowait: off by default, every frame, one deferred join and one collection per step, "
+         "refusals and stop verified");
+}

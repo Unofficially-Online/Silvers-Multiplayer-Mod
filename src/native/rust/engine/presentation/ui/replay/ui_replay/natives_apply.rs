@@ -209,6 +209,13 @@ fn run_native(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
         }
         op::TARGET_SET | op::TARGET_CLEAR => run_target(code, data, why),
         op::CALL => run_call(slot, data, why),
+        op::PLAN_EVENT => {
+            if c_api::plan_run(slot, data, why) {
+                Ran::Applied
+            } else {
+                Ran::Stop
+            }
+        }
         op::COMPSLOT => {
             if c_api::compslot_run(slot, data, why) {
                 Ran::Applied

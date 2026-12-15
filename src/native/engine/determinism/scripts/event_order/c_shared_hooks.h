@@ -1,8 +1,14 @@
-/* A due event whose source is a slot's own player is delivered inside that slot's scope. pilot_death.h sets
- * these; none: as before. What enter returns is what leave gets; 0: no scope was opened. */
-static int (*event_order_scope_enter)(void *source);
-static void (*event_order_scope_leave)(int scope);
-/* Inside that scope, after the delivery. */
-static void (*event_order_scope_forward)(int scope, void *event, double time);
+/* A due event from a slot's player runs inside the scope returned by enter.
+ * pilot_death.h sets all three callbacks together. A zero result opens no scope. */
+static struct {
+    int (*enter)(void *source);
+    void (*leave)(int scope);
+    void (*forward)(int scope, void *event, double time);
+} event_order_delivery;
+#define event_order_scope_enter event_order_delivery.enter
+#define event_order_scope_leave event_order_delivery.leave
+#define event_order_scope_forward event_order_delivery.forward
 /* Before a delivery, outside every scope (presentation/render/anim_clock.h: the owner's units). */
 static void (*event_order_catch_up)(void *source);
+/* Preserve an outer event while a listener delivers a nested event. */
+static unsigned char *event_order_now_source, *event_order_now_event;

@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: CONN, WARP and LSTN: the NPCs' connections, pending warps, the order of script listeners.
  * Included by session/join/join_world.h only. */
 
@@ -19,9 +20,10 @@
 #define JOIN_CONN_ID 0x08u
 #define JOIN_CONN_PEER 0x10u
 #define JOIN_CONN_OWNER 0x18u
+/* in Rust: session/join/join_world/state.rs */
 static int join_conn_on;
 static uint64_t join_conn_written, join_conn_equal, join_conn_missing, join_conn_conflict, join_conn_left;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/connections_warps.rs */
+/* in Rust: session/join/join_world/connections_warps.rs */
 static int join_conn_is(const unsigned char *c) {
     uintptr_t vt = 0;
     return c && join_read(c, &vt, 8) && vt == (uintptr_t)X4P(JOIN_CONN_VTABLE);
@@ -223,7 +225,6 @@ static void join_admit_conn(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- WARP: the pending warps' destinations ---- */
 
@@ -235,9 +236,10 @@ static void join_admit_conn(const join_tables *s, const join_tables *mine) {
  * (session/join/join.h), then those still in its tree. Counted in the JOIN status row (warp=, warp_cap=). */
 #define JOIN_WARP_VTABLE 0x2baa8c0u
 #define JOIN_WARP_XFORM 0x20u
+/* in Rust: session/join/join_world/state.rs */
 static int join_warp_on;
 static uint64_t join_warp_written, join_warp_equal, join_warp_missing, join_warp_extra;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/connections_warps.rs */
+/* in Rust: session/join/join_world/connections_warps.rs */
 static int join_warp_cmp(const void *a, const void *b) {
     const join_warp_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -330,10 +332,10 @@ static void join_capture_warp(join_tables *t) {
         t->nwarp = k;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* session/join/join.h: the warps the boot event hold keeps */
+/* the C twin's only */
 static unsigned char *join_bootev_warp(unsigned char *source, uint32_t place, uint32_t *n);
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/connections_warps.rs */
+/* in Rust: session/join/join_world/connections_warps.rs */
 static void join_admit_warp(const join_tables *s, const join_tables *mine) {
     join_warp_written = join_warp_equal = join_warp_missing = join_warp_extra = 0;
     if (!join_warp_on) {
@@ -368,7 +370,6 @@ static void join_admit_warp(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- LSTN: the order of a source's script listeners ---- */
 
@@ -384,10 +385,11 @@ static void join_admit_warp(const join_tables *s, const join_tables *mine) {
 enum {
     JOIN_LSTN_UNMAPPED = 1u
 };
+/* in Rust: session/join/join_world/state.rs */
 static int join_lstn_on;
 static uint64_t join_lstn_groups, join_lstn_written, join_lstn_equal, join_lstn_missing, join_lstn_partial,
         join_lstn_dup;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/listener_order.rs */
+/* in Rust: session/join/join_world/listener_order.rs */
 static int join_lstn_cmp(const void *a, const void *b) {
     const join_lstn_rec *x = a, *y = b;
     if (x->source != y->source) {
@@ -587,4 +589,4 @@ static void join_admit_lstn(const join_tables *s, const join_tables *mine) {
         i = j;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

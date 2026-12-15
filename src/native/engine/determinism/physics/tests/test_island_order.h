@@ -171,60 +171,6 @@ static void test_island_order(void) {
                strstr(status, " failures=1"));
     }
     iorder_failures = 0;
-    /* the CONSTRAINT trace with the rekey off: constraint 2 (body 3 = actor 11) kept, its cache point read at the text */
-    tio_constraint(0, 0, 2, 0.9f, 2);
-    tio_constraint(1, 1, 2, 0.3f, 1);
-    tio_constraint(2, 0, 3, 0.6f, 1);
-    {
-        static _Alignas(16) unsigned char cached[0x40];
-        unsigned char *p = cached;
-        const float cache[9] = {1, 2, 3, 4, 5, 6, 0.5f, 0.25f, -0.125f};
-        memcpy(cached, cache, 36);
-        memcpy(tio_constraints[2] + 0x40 + 0xc0, &p, 8);
-        const float part[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
-        memcpy(tio_constraints[2] + 0x40, part, 64);
-        const uint64_t jolt_key = 0x1122334455667788ull;
-        memcpy(tio_constraints[2] + 0x10, &jolt_key, 8);
-        void *component = tio_owners[2];
-        const uint64_t component_id = 0x53u;
-        void *saved_component = actor_components[10];
-        const uint64_t saved_id = actor_ids[10];
-        actor_components[10] = component;
-        actor_ids[10] = component_id;
-        iorder_rekey = 0;
-        ctrace_actor = iorder_trace_actor;
-        ctrace_on = 1;
-        ctrace_clear();
-        ctrace_failures = ctrace_seen = ctrace_ordinal = 0;
-        const uint64_t sorts0 = iorder_sorts, issued = stats.issued;
-        stats.issued = 133;
-        {
-            uint32_t id = 0x00800099u;
-            memcpy(tio_bodies[3] + 0x70, &id, 4);
-        }
-        order[0] = 0;
-        order[1] = 1;
-        order[2] = 2;
-        iorder_sort(order, order + 3, tio_manager);
-        assert(iorder_sorts == sorts0 && ctrace_rows_held() == 1 && ctrace_seen == 3 && !ctrace_failures);
-        char out[4096];
-        const int n = ctrace_row_text(1, out, sizeof(out));
-        assert(n &&
-               strstr(out,
-                      "tick=133 ordinal=1 index=2 size=3 body1=0:00800030 body2=11:00800099 key=1122334455667788 count=1 head=3f19999a3f0000003e800000"));
-        assert(strstr(out, " point0=3f80000040000000") &&
-               strstr(out, " cached0=3f800000400000004040000040800000"
-                           "40a0000040c000003f0000003e800000be000000") &&
-               !strstr(out, "point1"));
-        ctrace_clear();
-        assert(!ctrace_rows_held());
-        ctrace_on = 0;
-        ctrace_actor = NULL;
-        ctrace_seen = ctrace_ordinal = 0;
-        stats.issued = issued;
-        actor_components[10] = saved_component;
-        actor_ids[10] = saved_id;
-    }
     iorder_owner_key = owner_key;
     iorder_original = NULL;
     iorder_rekey = 0;

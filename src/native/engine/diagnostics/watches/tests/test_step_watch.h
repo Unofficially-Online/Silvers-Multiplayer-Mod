@@ -451,7 +451,8 @@ static void test_step_watch(void) {
     test_swatch_reset();
     stats.active = 0;
     assert(!swatch_arm(SWATCH_PERIOD_MS - 1) && !swatch_armed);
-    assert(swatch_arm(2000) && swatch_armed && swatch_threshold_ms == 2000);
+    gate_module_pinned = 0;
+    assert(swatch_arm(2000) && swatch_armed && swatch_threshold_ms == 2000 && gate_module_pinned == 1);
     for (unsigned i = 0; i < 40 && swatch_polls < 2; i++) {
         Sleep(50);
     }

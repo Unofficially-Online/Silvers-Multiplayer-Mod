@@ -90,10 +90,6 @@ fn write_slot(out: &mut [u8], r: &Recipe, entry: usize, callbacks: &Callbacks) -
             out[..3].copy_from_slice(&[0x48, 0x8b, 0xcf]); // rcx = rdi
             out[3..17].copy_from_slice(&patch::absolute_jump(target));
         }
-        ROTATION_FORWARD => {
-            out[..6].copy_from_slice(&[0x4c, 0x8b, 0xc7, 0x4d, 0x8b, 0xcd]); // r8 = rdi, r9 = r13
-            out[6..20].copy_from_slice(&patch::absolute_jump(target));
-        }
         DEADLINE | READY => return npc(out, r, callbacks),
         _ => return false,
     }

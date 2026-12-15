@@ -1,14 +1,16 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: VIEWF's keep set and histogram, VIEWK, the keep stamps and the BULLET rows. Included by
  * session/join/join_world.h only. */
 
 /* ---- VIEWF's keep set ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* The components whose views keep the joiner's own words: every one the session had in flight and all its
  * ancestors (the publication goes down from them), as sorted object pointers. Built at the admission (main
  * thread). */
 static unsigned char **join_viewf_keep;
 static uint32_t join_viewf_nkeep, join_viewf_keep_cap;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 static int join_viewf_ptr_cmp(const void *a, const void *b) {
     uintptr_t x = *(const uintptr_t *)a, y = *(const uintptr_t *)b;
     return x < y ? -1 : x > y;
@@ -57,20 +59,17 @@ static int join_viewf_kept(unsigned char *o) {
     return lo < join_viewf_nkeep && join_viewf_keep[lo] == o;
 #endif
 }
-#endif
 
 /* ---- VIEWF's histogram (diagnostic) ---- */
 
 /* VIEWF's rewrites: the 32 most common (view, joiner's word, session's word), one JOIN_VIEWF_HIST line at the
  * admission (main thread). */
 #define JOIN_VIEWF_HIST 32u
-static struct {
-    uint32_t rel, have, want;
-    uint64_t n;
-} join_viewf_hist[JOIN_VIEWF_HIST];
+/* in Rust: session/join/join_world/state.rs */
+static join_viewf_hist_rec join_viewf_hist[JOIN_VIEWF_HIST];
 static unsigned join_viewf_hist_n;
 static uint64_t join_viewf_hist_other;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 static void join_viewf_hist_add(uint32_t rel, uint32_t have, uint32_t want) {
     for (unsigned k = 0; k < join_viewf_hist_n; k++) {
         if (join_viewf_hist[k].rel == rel && join_viewf_hist[k].have == have &&
@@ -108,14 +107,14 @@ static void join_viewf_hist_note(void) {
     at += (size_t)snprintf(out + at, sizeof(out) - at, "\r\n");
     crash_note_write(out, (int)at);
 }
-#endif
 
 /* ---- VIEWK ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* VIEWK: the views the session left unpublished, as its: their view flags and, when their children are among
  * the joiner's, their children. */
 static uintptr_t join_viewk_want[JOIN_VIEWK_CHILDREN]; /* the admission's scratch (main thread) */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 /* VIEWK into the joiner, after GRAVD and before VIEWF. */
 static void join_admit_viewk(const join_tables *s, const join_tables *mine) {
     const uint32_t cur = join_view_index();
@@ -196,15 +195,15 @@ static void join_admit_viewk(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif
 
 /* ---- KEEP STAMPS ---- */
 
 /* The navigation controllers whose stamps the joiner's first step must not write, for join_pcf_hook. Built at
  * the admission after NAV wrote the session's stamps: those the session does not republish in T+1 itself.
  * Switch: native_gate_join_keep_stamps (a join default). */
+/* the C twin's only */
 static int join_pcf_install(void); /* session/join/join.h */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 static int join_ks_ptr_cmp(const void *a, const void *b) {
     const uintptr_t x = (uintptr_t)*(unsigned char *const *)a, y = (uintptr_t)*(unsigned char *const *)b;
     return x < y ? -1 : x > y;
@@ -238,19 +237,18 @@ static uint32_t join_ks_session_spec(const join_tables *s, uint64_t portable) {
     }
     return lo < s->nspec && s->spec[lo].portable == portable ? lo : s->nspec;
 }
-#endif
 /* Whether a component is of a class: its slot +0x11e8, as BuildCache asks it (0x3d4c48). 1, 0, -1 not
  * readable. */
 #define JOIN_KS_ISA 0x11e8u
 #define JOIN_KS_ANY 0x79u /* a specification for every class: never stopped (0x3d4c3d) */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static int join_ks_isa_native(unsigned char *object, uint32_t klass) {
     return join_watch_call(object, JOIN_KS_ISA, (int)klass, 1);
 }
-#endif
 typedef int (*join_ks_isa_fn)(unsigned char *, uint32_t);
+/* in Rust: session/join/join_world/state.rs */
 static join_ks_isa_fn join_ks_isa = join_ks_isa_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 /* Whether the session's BuildCache of step T+1 hands the object flags of an ancestor's due cache
  * specification: an entry for a class goes down until an ancestor of that class. A class question that cannot
  * be asked counts as "not of that class". up[0] is the parent, up[n-1] the root. */
@@ -305,9 +303,9 @@ static int join_ks_under_spec(const join_tables *s, unsigned char *object, doubl
     }
     return 0;
 }
-#endif
+/* the C twin's only */
 static void join_shape_hold_admit(const join_tables *s); /* session/join/join.h */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 /* KEEP STAMPS at the admission: the list, sorted, and join_pcf_hook installed for step T+1. */
 static void join_admit_keep_stamps(const join_tables *s, const join_tables *mine) {
     join_ks_n = 0;
@@ -362,7 +360,6 @@ static void join_admit_keep_stamps(const join_tables *s, const join_tables *mine
         join_ks_n = 0;
     }
 }
-#endif
 
 /* ---- BULLET at the admission (diagnostic) ---- */
 
@@ -372,9 +369,10 @@ static void join_admit_keep_stamps(const join_tables *s, const join_tables *mine
  * Counters: the admission (main thread).
  * Status: bullets=session:own:paired:missing:extra:apart. */
 #define JOIN_BULLET_LINES 48u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_bul_session, join_bul_own, join_bul_paired, join_bul_missing, join_bul_extra,
         join_bul_apart;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/views.rs */
+/* in Rust: admit/views.rs */
 /* One JOIN_BULLET line for a bullet missing, extra or apart; `more` is appended when given. */
 static void join_bullet_line(unsigned *lines, const char *side, const char *why, const join_bullet_rec *r,
                              const char *more) {

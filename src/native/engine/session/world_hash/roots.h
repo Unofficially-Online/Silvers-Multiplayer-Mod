@@ -81,9 +81,6 @@ static int world_capture_run(uint64_t tick, unsigned end) {
             memcpy(aggregate[d] + used, &item->saved, 8);
             memcpy(aggregate[d] + used + 8, item->hash[d], 32);
         }
-        if (world_hash_after_item) {
-            world_hash_after_item(tick, item, object);
-        }
         if (world_nav_build_ok && item->nav_raw_length == WORLD_NAV_RAW_BYTES) {
             world_nav_build[world_nav_build_count++] = i;
         }

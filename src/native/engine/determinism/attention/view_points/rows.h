@@ -69,12 +69,12 @@ static void view_row_note(x4_component object, int level, int camera) {
     unsigned h =
             (unsigned)((x4_component_identity(object) * 0x9e3779b97f4a7c15ULL) >> 46) & (VIEW_ROW_SEEN - 1);
     unsigned n = 0;
-    for (; n < VIEW_ROW_SEEN; n++, h = (h + 1) & (VIEW_ROW_SEEN - 1)) {
+    for (; n < VIEW_ROW_PROBES; n++, h = (h + 1) & (VIEW_ROW_SEEN - 1)) {
         if (x4_is_null(view_points_rows.seen[h].object) || x4_same(view_points_rows.seen[h].object, object)) {
             break;
         }
     }
-    if (n == VIEW_ROW_SEEN) {
+    if (n == VIEW_ROW_PROBES) {
         ++view_points_rows.full;
         return;
     }

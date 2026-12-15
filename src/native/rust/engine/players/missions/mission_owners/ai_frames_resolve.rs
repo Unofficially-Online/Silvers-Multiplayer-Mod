@@ -122,6 +122,33 @@ fn slot1_of(context: Address) -> bool {
     script_u64(Address::new(entity as usize).offset(component::PARENT.offset)) == Some(p1.value() as u64)
 }
 
+/// Walk an AI entity's parents, bounded exactly like the seated-ship check.
+fn command_of(context: Address) -> u32 {
+    if STATE.counts.cmd_notes.load(x4::Ordering::SeqCst) == 0
+        || context.is_null()
+        || script_u64(context) != Some(context_vtable())
+    {
+        return 0;
+    }
+    let Some(mut entity) = script_u64(context.offset(ai_script_context::ENTITY)) else { return 0 };
+    for _ in 0..=AI_ABOARD_DEPTH {
+        if entity == 0 {
+            break;
+        }
+        let object = Address::new(entity as usize);
+        let slot = super::commands::slot_of(object);
+        if slot != 0 {
+            return slot;
+        }
+        let Some(parent) = script_u64(object.offset(component::PARENT.offset)) else { break };
+        if parent == entity {
+            break;
+        }
+        entity = parent;
+    }
+    0
+}
+
 /// An AI frame begins (script_rng_enter): its code for frame_leave (mpp_ai_frame_enter).
 pub fn frame_enter(context: Address) -> u32 {
     let a1 = a1_enter(false);
@@ -137,7 +164,19 @@ fn enter_slot(context: Address) -> u32 {
     let k = slot_of(context);
     // Slot 1's own: only what it shows.
     if k < 2 {
-        return if c_api::scope_slot() == 0 && slot1_of(context) { show_enter(1) } else { 0 };
+        if c_api::scope_slot() != 0 {
+            return 0;
+        }
+        if slot1_of(context) {
+            return show_enter(1);
+        }
+        let slot = if c_api::slot_frame_thread() != 0 { command_of(context) } else { 0 };
+        if slot == 0 {
+            return 0;
+        }
+        STATE.cmd_show_depth.bump_at(slot as usize);
+        count(&STATE.counts.cmd_frames);
+        return super::commands::SHOW | (slot << FRAME_AI_SHOW_SHIFT);
     }
     count(&STATE.counts.ai_frames);
     let scope = c_api::scope_slot();

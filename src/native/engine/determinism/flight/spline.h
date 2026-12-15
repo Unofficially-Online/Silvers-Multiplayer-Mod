@@ -12,7 +12,6 @@
  *   spline_update(self, slot, ...)   called by X4 through the swapped vtable entry, on the pathing threads
  *   spline_restore()                 core/gate.c at the stop
  *   spline_state(model, agent, v)    the census: core/gate.c, registry_native.h, snapshot_fixture.h
- *   spline_front(model, f)           diagnostics/watches/motion_watch.h request rows
  * The gate.* methods are in determinism/flight/lua/spline_lua.h. */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
@@ -196,11 +195,9 @@ static void spline_observe(flight_fn original, spline_sample *s, void *self, voi
 /* ---- Other updates ---- */
 
 /* Every spline update that is not a fixture's: the join for all (gated frames
- * only) and the watch's request rows. */
+ * only). */
 static void spline_other(flight_fn original, void *self, void *slot, float dt, double time,
                          unsigned char cheap, unsigned char player, int gated, unsigned timeout) {
-    spline_watch_t w;
-    int watched = motion_spline_begin(self, cheap, &w);
     if (gated && spline_join_all && !scw_phase_on) {
         spline_front_t f;
         int waited = 0;
@@ -210,15 +207,8 @@ static void spline_other(flight_fn original, void *self, void *slot, float dt, d
             InterlockedIncrement64((volatile LONG64 *)&spline_all_failures);
             InterlockedIncrement64((volatile LONG64 *)&spline_failures);
         }
-        w.waited = (unsigned char)waited;
-    }
-    if (watched) {
-        motion_spline_seen(self, &w);
     }
     original(self, slot, dt, time, cheap, player);
-    if (watched) {
-        motion_spline_end(self, &w);
-    }
 }
 
 /* ---- The wrapper ---- */
@@ -226,11 +216,6 @@ static void spline_other(flight_fn original, void *self, void *slot, float dt, d
 /* X4 calls it for every spline model's update. */
 static void spline_update(void *self, void *slot, float dt, double time, unsigned char cheap,
                           unsigned char player) {
-    void *registry_agent;
-    if (registry_is_observing() &&
-        x4_flight_control_model_read_agent_at((unsigned char *)self, &registry_agent, 8)) {
-        registry_observe_owner(registry_agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_SPLINE);
-    }
     flight_fn original = (flight_fn)(X4P(SPLINE_UPDATE));
     void *agent = NULL, *model = NULL;
     int gated = stats.active && boot_phase == 3;

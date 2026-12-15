@@ -39,7 +39,23 @@ static int cvo_armed, cvo_installed;
 static unsigned cvo_owner;
 static uint64_t cvo_owner_tick;
 static unsigned cvo_owner_grace = CVO_GRACE; /* the owner's hold while the manager stays idle */
-static volatile LONG64 cvo_again;
+static struct {
+    volatile LONG64 again, taken;
+    volatile LONG64 queued;
+    cvo_execute_fn original;
+    int installed;
+    unsigned pending;
+    uint64_t tick;
+    unsigned char *(*manager)(void);
+} cvo_md;
+#define cvo_again cvo_md.again
+#define cvo_md_taken cvo_md.taken
+#define cvo_md_queued cvo_md.queued
+#define cvo_start_original cvo_md.original
+#define cvo_start_installed cvo_md.installed
+#define cvo_md_pending cvo_md.pending
+#define cvo_md_pending_tick cvo_md.tick
+#define cvo_manager cvo_md.manager
 static int cvo_owner_left_idle;
 /* The owner a release ended, whose finished event comes in the next pass of due events. */
 static int cvo_ends_on; /* native_gate_conversation_ends */
@@ -119,6 +135,21 @@ static __attribute__((unused)) int cvo_take(unsigned slot, uint64_t tick) {
     return cvo_take_for(slot, tick, CVO_GRACE);
 }
 /* The conversation's owner slot, 0 nobody or not armed: whose client shows its picture (md_media.h talk). */
+/* A choice wheel removes only its own player's local walking controls. */
+static int cvo_own_choices(unsigned slot) {
+    int state = -1, current = 0;
+    return slot >= 2 && cvo_armed && cvo_owner == slot && cvo_state && cvo_state(&state, &current) &&
+           state == 5 && current;
+}
+static int cvo_other_speaking(unsigned slot) {
+    int state = -1, current = 0;
+    return slot && cvo_armed && cvo_owner && cvo_owner != slot && cvo_state && cvo_state(&state, &current) &&
+           current && state >= 3 && state <= 5;
+}
+static unsigned cvo_event_slot;
+static unsigned cvo_event_slot_now(void) {
+    return cvo_armed ? cvo_event_slot : 0;
+}
 static unsigned cvo_owner_now(void) {
     return cvo_armed ? cvo_owner : 0;
 }
@@ -136,9 +167,31 @@ static int cvo_may(unsigned slot) {
 
 /* ---- Event dispatch in the owner's scope ---- */
 
+/* The manager can post the start after the initiating MD frame has returned. The next
+ * unowned start takes the recent mark, unless its own frame already supplies a player. */
+static void cvo_md_take(unsigned i) {
+    if (!cvo_armed || i || cvo_owner || GetCurrentThreadId() != ui_thread) {
+        return;
+    }
+    unsigned k = mpp_show_slot();
+    if ((k < 2 || k > PILOT_SLOTS) && cvo_md_pending &&
+        stats.issued <= cvo_md_pending_tick + CVO_MD_PENDING) {
+        k = cvo_md_pending;
+    }
+    if (k >= 2 && k <= PILOT_SLOTS) {
+        cvo_owner = k;
+        cvo_owner_tick = stats.issued;
+        cvo_owner_left_idle = 0;
+        cvo_owner_grace = CVO_GRACE;
+        cvo_md_pending = 0;
+        InterlockedIncrement64(&cvo_md_taken);
+    }
+}
+
 /* One conversation event to one listener, inside the owner's scope with the generation open.
  * MD's conversation cues then see that player, and the instances they make are that player's. */
 static uint64_t cvo_dispatch(unsigned i, void *event, void *listener, void *source, double time) {
+    cvo_md_take(i);
     unsigned k = cvo_armed ? cvo_owner : 0;
     int entered = 0, opened = 0;
     if (cvo_armed && cvo_ends_on && i == CVO_FINISHED && cvo_ended &&
@@ -161,7 +214,13 @@ static uint64_t cvo_dispatch(unsigned i, void *event, void *listener, void *sour
             InterlockedIncrement64(&cvo_unscoped);
         }
     }
+    /* A script called by this event can open a menu from an otherwise unowned frame. */
+    const unsigned previous = cvo_event_slot;
+    if (GetCurrentThreadId() == ui_thread) {
+        cvo_event_slot = k <= PILOT_SLOTS ? k : 0;
+    }
     const uint64_t result = cvo_original[i](event, listener, source, time);
+    cvo_event_slot = previous;
     if (entered) {
         if (!mpp_call_leave(k)) {
             InterlockedIncrement64(&cvo_leave_failed);
@@ -264,15 +323,31 @@ static int cvo_screen_intact(void) {
            (!cvo_menu_installed || *cvo_menu_slot_at == (void *)cvo_menu_open);
 }
 
+#include "presentation/ui/replay/conversation_owner/start.h"
+
 /* ---- Arm, check, restore ---- */
 
+#include "presentation/ui/replay/conversation_owner/c_kept_mode.h"
 static void cvo_restore(void) {
+    cvo_end_restore();
+    cvo_mode_restore();
     cvc_restore();
+    cvo_start_restore_at(image);
     cvo_screen_restore();
     cvo_restore_at(image);
     cvo_armed = 0;
 }
 static int uimis_conv_state(int *state, int *current);
+static void cvo_arm_look(void) {
+    cvo_mode_reset();
+    if (!cvo_mode_install()) {
+        cvo_mode_restore();
+    }
+    cvo_end_reset();
+    if (!cvo_end_install()) {
+        cvo_end_restore();
+    }
+}
 static int cvo_arm(void) {
     if (cvo_armed) {
         return 1;
@@ -312,10 +387,19 @@ static int cvo_arm(void) {
     cvo_owner_left_idle = 0;
     cvo_owner_grace = CVO_GRACE;
     cvo_again = 0;
+    cvo_md_taken = 0;
+    cvo_manager = cvo_manager_native;
+    cvo_md_pending = 0;
+    cvo_md_pending_tick = 0;
+    cvo_md_queued = 0;
+    if (cvo_start_pins(image, (uintptr_t)image)) {
+        cvo_start_install_at(image);
+    }
     cvo_taken = cvo_busy = cvo_released = cvo_expired = cvo_dispatches = cvo_scoped = cvo_inside =
             cvo_unscoped = cvo_leave_failed = cvo_refused = 0;
     cvo_dialogs_shown = cvo_dialogs_hidden = cvo_menus_shown = cvo_menus_hidden = 0;
     cvc_install(); /* a menu opened on one client cancels nobody else's conversation */
+    cvo_arm_look();
     cvo_why = "-";
     cvo_armed = 1;
     return 1;
@@ -325,7 +409,8 @@ static int cvo_check(void) {
     if (!cvo_armed) {
         return 1;
     }
-    if (cvo_installed && cvo_intact_at(image) && cvo_screen_intact() && cvc_intact()) {
+    if (cvo_installed && cvo_intact_at(image) && cvo_screen_intact() && cvc_intact() &&
+        cvo_start_intact_at(image) && cvo_mode_intact() && cvo_end_intact()) {
         return 1;
     }
     cvo_why = "slot_changed";
@@ -338,7 +423,84 @@ static int cvo_check(void) {
 
 /* ---- Status ---- */
 
+static void cvo_cancel_status(status_row *row) {
+    status_key(row, "cancel");
+    status_append_int(row, cvc_installed);
+    status_append_text(row, "/");
+    status_append_i64(row, cvc_kept);
+    status_append_text(row, "/");
+    status_append_i64(row, cvc_refused);
+    status_append_text(row, "/");
+    status_append_i64(row, cvc_passed);
+    status_append_text(row, "/");
+    status_append_i64(row, cvc_sent);
+    status_append_text(row, ":");
+    status_append_text(row, cvc_why);
+}
+
 /* The CONVERSATION_OWNER row; the length, 0 when it does not fit. Bots parse it: keys and order stay. */
+static void cvo_end_status(status_row *row) {
+    if (cvo_end_installed[0] && cvo_end_installed[1]) {
+        status_i64(row, "end", cvo_end_calls);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_end_scoped);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_end_inside);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_end_unscoped);
+    } else {
+        status_text(row, "end", "-");
+    }
+    status_i64(row, "look", cvo_look_stale);
+    status_append_text(row, "/");
+    status_append_uint(row, cvo_look_slot);
+}
+static void cvo_mode_status(status_row *row) {
+    if (cvo_mode_installed[0] && cvo_mode_installed[1]) {
+        status_int(row, "mode", cvo_mode_last);
+        status_append_text(row, "/");
+        status_append_uint(row, cvo_mode_owner);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_mode_calls);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_mode_scoped);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_mode_inside);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_mode_unscoped);
+    } else {
+        status_text(row, "mode", "-");
+    }
+    if (cvo_turn_installed) {
+        status_i64(row, "turn", cvo_turn_ours);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_turn_x4);
+        status_append_text(row, "/");
+        status_append_i64(row, cvo_turn_failed);
+        status_append_text(row, " ");
+        status_append_fixed(row, cvo_turn_last[0], 2);
+        status_append_text(row, ",");
+        status_append_fixed(row, cvo_turn_last[1], 2);
+    } else {
+        status_text(row, "turn", "-");
+    }
+}
+static void cvo_screen_status(status_row *row) {
+    status_key(row, "screen");
+    status_append_int(row, cvo_dialog_installed);
+    status_append_text(row, ":");
+    status_append_text(row, cvo_menu_installed ? "menu" : "menu_absent");
+    status_key(row, "dialogs");
+    status_append_i64(row, cvo_dialogs_shown);
+    status_append_text(row, "/");
+    status_append_i64(row, cvo_dialogs_hidden);
+    status_key(row, "menus");
+    status_append_i64(row, cvo_menus_shown);
+    status_append_text(row, "/");
+    status_append_i64(row, cvo_menus_hidden);
+    status_hex_u64(row, "menu_vtable", cvo_menu_vtable_rva);
+    cvo_cancel_status(row);
+}
 static int cvo_status(char *out, size_t cap) {
     int state = -1, current = 0;
     if (cvo_state) {
@@ -364,29 +526,7 @@ static int cvo_status(char *out, size_t cap) {
     status_i64(&row, "inside", cvo_inside);
     status_i64(&row, "unscoped", cvo_unscoped);
     status_i64(&row, "leave_failed", cvo_leave_failed);
-    status_key(&row, "screen");
-    status_append_int(&row, cvo_dialog_installed);
-    status_append_text(&row, ":");
-    status_append_text(&row, cvo_menu_installed ? "menu" : "menu_absent");
-    status_key(&row, "dialogs");
-    status_append_i64(&row, cvo_dialogs_shown);
-    status_append_text(&row, "/");
-    status_append_i64(&row, cvo_dialogs_hidden);
-    status_key(&row, "menus");
-    status_append_i64(&row, cvo_menus_shown);
-    status_append_text(&row, "/");
-    status_append_i64(&row, cvo_menus_hidden);
-    status_hex_u64(&row, "menu_vtable", cvo_menu_vtable_rva);
-    status_key(&row, "cancel");
-    status_append_int(&row, cvc_installed);
-    status_append_text(&row, "/");
-    status_append_i64(&row, cvc_kept);
-    status_append_text(&row, "/");
-    status_append_i64(&row, cvc_refused);
-    status_append_text(&row, "/");
-    status_append_i64(&row, cvc_passed);
-    status_append_text(&row, ":");
-    status_append_text(&row, cvc_why);
+    cvo_screen_status(&row);
     status_key(&row, "ends");
     status_append_int(&row, cvo_ends_on);
     status_append_text(&row, "/");
@@ -397,6 +537,17 @@ static int cvo_status(char *out, size_t cap) {
     status_append_i64(&row, cvo_ended_dispatches);
     status_uint(&row, "grace", cvo_owner_grace);
     status_i64(&row, "again", cvo_again);
+    if (status_fits(&row)) {
+        const int more = cvc_status_more(status_at(&row), status_room(&row));
+        if (more > 0) {
+            status_counted(&row, more);
+        } else if (status_room(&row)) {
+            *status_at(&row) = 0;
+        }
+    }
+    cvo_md_status(&row);
+    cvo_mode_status(&row);
+    cvo_end_status(&row);
     return status_end(&row);
 }
 

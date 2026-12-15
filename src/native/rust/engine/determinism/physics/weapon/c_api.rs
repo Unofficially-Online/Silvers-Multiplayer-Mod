@@ -89,7 +89,6 @@ x4::c_api! {
         fn ship_number(actor: f64) -> c_int = "actor_number_is_ship(actor)";
         fn actor_component(actor: c_uint) -> Address = "actor_components[actor - 1]";
         fn actor_id(actor: c_uint) -> u64 = "actor_ids[actor - 1]";
-        fn observe(object: Opaque) = "registry_observe_chain(object, REGISTRY_WEAPON)";
         fn all_on() -> c_int = "actor_all_on()";
         fn other_move_c(original: Option<extern "C" fn(Opaque)>, object: Opaque) =
             "actor_all_weapon_execute(original, object, actor_all_tls_rng())";

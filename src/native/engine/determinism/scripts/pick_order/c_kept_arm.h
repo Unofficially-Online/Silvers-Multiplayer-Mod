@@ -27,6 +27,7 @@ static int po_arm(int mode) {
     }
     if (!po_ring) {
         po_ring = VirtualAlloc(NULL, sizeof(po_row_t) * PO_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(po_ring);
     }
     if (!po_page) {
         po_page = po_alloc_page();

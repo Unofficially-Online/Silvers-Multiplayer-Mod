@@ -81,6 +81,15 @@ x4::c_api! {
         vsc_anchor_latch: c_int = STATE.anchor_latch;
         vsc_anchor_camera: u64 = STATE.anchor_camera;
         vsc_anchor_home: u64 = STATE.anchor_home;
+        vsc_table_camera: u64 = STATE.table_camera;
+        vsc_table_camera_tick: u64 = STATE.table_camera_tick;
+        vsc_arrival_on: c_int = STATE.arrival_on;
+        vsc_arrival_room: *mut c_void = STATE.arrival_room;
+        vsc_arrival_view: c_uint = STATE.arrival_view;
+        vsc_arrivals: u64 = STATE.arrivals;
+        vsc_arrival_made: u64 = STATE.arrival_made;
+        vsc_a_keep_on: c_int = STATE.a_keep_on;
+        vsc_a_keeps: u64 = STATE.a_keeps;
         vsc_pins_latch: u64 = STATE.pins_latch;
         vsc_pins_ask: u64 = STATE.pins_ask;
         vsc_anchor_ask: u64 = STATE.anchor_ask;
@@ -100,6 +109,7 @@ x4::c_api! {
         fn vsc_view_forget() = table_latch::views_forget();
         fn vsc_extra_count() -> c_uint = scenes_arm::extra_count();
         fn vsc_create() -> c_int = flag(scenes_arm::scenes_arm());
+        fn vsc_home_sector(home: Opaque) -> Opaque = opaque(table_latch::home_sector(Address::new(home.value())));
         fn vsc_latch_home(tick: u64, home: Opaque) = table_latch::table_latch(tick, Address::new(home.value()));
         fn vsc_latch(tick: u64) = table_latch::latch(tick);
         fn vsc_anchor(entry: *mut Entry) = anchors_set::anchor_set(refer(entry).expect("vsc_anchor entry"));
@@ -109,12 +119,16 @@ x4::c_api! {
         fn vsc_before_refresh(tick: u64) = anchors_set::before_refresh(tick);
         #[hook] fn vsc_anchor_call(scene: Opaque, zone: *mut Opaque, rebase: u8) =
             anchors_set::anchor_call(Address::new(scene.value()), Word::from_c(zone.cast::<Address>()), rebase);
+        fn vsc_a_keeps_sector(sector: Opaque) -> c_int =
+            flag(scene_resolve::a_keeps_sector(Address::new(sector.value())));
         fn vsc_scene_of(zone: Opaque) -> Opaque = opaque(scene_resolve::scene_of(Address::new(zone.value())));
         #[hook] fn vsc_zone_scene(zone: Opaque) -> Opaque =
             opaque(scene_resolve::scene_resolve(scene_resolve::Asker::Zone, Address::new(zone.value())));
         #[hook] fn vsc_highway_scene(zone: Opaque) -> Opaque =
             opaque(scene_resolve::scene_resolve(scene_resolve::Asker::Highway, Address::new(zone.value())));
         fn vsc_fpc_rescene(fpc: Address) = character_set::character_set(fpc);
+        fn vsc_fpc_rescene_at(fpc: Address, destination: Address) = character_set::character_set_at(fpc, destination);
+        fn vsc_arrival_note(slot: c_uint, room: Opaque) = character_set::arrival_note(slot, Address::new(room.value()));
         fn vsc_fpc_frame_stub_bytes(p: Address, resume: *const c_void) -> c_uint =
             stub_write::frame_stub_write(slice_mut(p.as_c(), FRAME_STUB_BYTES), resume as u64) as c_uint;
         #[hook] fn vsc_step(scene: Opaque, time: f64) = steps_apply::steps_apply(Address::new(scene.value()), time);
@@ -131,11 +145,13 @@ x4::c_api! {
     }
     lua {
         lua_view_scenes_anchor = lua_export::view_scenes_anchor;
+        lua_view_scenes_arrival = lua_export::view_scenes_arrival;
     }
     imports {
         fn view_count() -> c_uint = "view_count";
         fn view_point(index: c_uint) -> Address = "x4_component_pointer(view_points[index])";
         fn view_id(index: c_uint) -> u64 = "view_ids[index]";
+        fn view_slot(index: c_uint) -> u8 = "view_slots[index]";
         fn view_refresh_holds() -> u64 = "view_refresh_holds";
         fn ancestor(object: Address, klass: c_int) -> Address = "rc_ancestor(object, klass)";
         fn view_sector() -> Address = "rc_view_sector58";

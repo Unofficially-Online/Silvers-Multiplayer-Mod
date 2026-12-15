@@ -30,10 +30,11 @@
  *     join_bootev_session, join_hold_all_events, join_anit, join_gravn_extra, join_shgr, join_bnds,
  *     join_omgs, join_rcnt, join_shape_refresh (gate.join_shape_at)
  *   On in play sessions (tools/build_play_overlay.py): join_shoot_far
- *   Default on in the gate, false turns it off: join_mpp_admit
+ *   Default on in the gate, false turns it off: join_mpp_admit, join_pk_attn, join_dockp, join_avdc
  *   Tuning: join_save_level (1..9, unset raw), join_capture_threads (0..8)
  *   Diagnostic, off: join_viewf_write, join_viewf_bits, join_view_skip,
- *     join_shpw, join_shpw_words, join_npca, join_jobw, join_agcb_nav,
+ *     join_shpw, join_shpw_words, join_npca, join_jobw, join_agcb_nav, join_forced_ref, join_dock_queues,
+ *     join_fence_ticks, join_collide_busy, join_storage_ticks, join_probe_roles (0..3),
  *     join_attn_states, join_pend, join_watch, join_watch_span,
  *     join_refwatch, join_refwatch_peek, join_refwatch_at, join_refwatch_from, join_traffic_watch
  * Every key is native_gate_<name>; every Lua name is gate.<name>. */
@@ -127,6 +128,9 @@ static int lua_traffic_active_state(lua_State *L) {
  * (determinism/physics/mass_traffic.h). */
 static int lua_traffic_quiet_at(lua_State *L) {
     const double t = p_lua_tonumber(L, 1);
+    if (accept_ui() && isfinite(t) && floor(t) == t && t > 0) {
+        rrc_join_signal(1, (uint64_t)t);
+    }
     const int ok =
             accept_ui() && isfinite(t) && floor(t) == t && t > 0 && mt_quiet_at((uint64_t)t, stats.issued);
     if (ok) {
@@ -234,6 +238,18 @@ static int lua_join_ecos(lua_State *L) {
 static int lua_join_shpw(lua_State *L) {
     join_shpw_on = p_lua_tonumber(L, 1) != 0.0;
     p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_stnw(mask): the containers whose float +0xa14 a joiner takes from the session (STNW; bit 1
+ * stations, bit 2 ships; 0 off; default 3); returns the mask, -1 refused. */
+static int lua_join_stnw(lua_State *L) {
+    const double m = p_lua_tonumber(L, 1);
+    if (m < 0.0 || m > 3.0 || m != (double)(int)m) {
+        p_lua_pushnumber(L, -1);
+        return 1;
+    }
+    join_stnw_mask = (unsigned)m;
+    p_lua_pushnumber(L, m);
     return 1;
 }
 /* gate.join_shpw_words(mask): the SHPW words the admission writes, 1..63 (bit k = word k); returns the mask,
@@ -412,9 +428,37 @@ static int lua_join_warp(lua_State *L) {
     p_lua_pushnumber(L, 1);
     return 1;
 }
+/* gate.join_probe_roles(mode): bit 0 carries AGCB's cached probes by role, bit 1 traces both banks
+ * (JOIN_AVDC_FRAME and JOIN_AVDC_PROBE rows); 0..3, else nil (session/join/join_world/agent.h). */
+static int lua_join_probe_roles(lua_State *L) {
+    const double m = p_lua_tonumber(L, 1);
+    if (m != 0 && m != 1 && m != 2 && m != 3) {
+        p_lua_pushnil(L);
+        return 1;
+    }
+    join_probe_roles_on = (int)m & 1;
+    join_probe_trace = ((int)m >> 1) & 1;
+    p_lua_pushnumber(L, m);
+    return 1;
+}
 /* gate.join_agcb_nav(on): AGCB writes the nav ships' Agent blocks too (session/join/join_world.h). */
 static int lua_join_agcb_nav(lua_State *L) {
     join_agcb_nav_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_forced_ref(on): the ROUTE heads carry the forced navigation reference apart from the active one
+ * (session/join/join_world/flight_2.h). */
+static int lua_join_forced_ref(lua_State *L) {
+    join_forced_ref_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_dock_queues(on): JOIN_AVDC_REMOVED / _QUEUE / _BAY / _QSTAT rows, the pending path reference
+ * removals, the waiting docking requests and their bays from the join's T (session/join/join_world/dock_trace.h). */
+static int lua_join_dock_queues(lua_State *L) {
+    join_dq_on = p_lua_tonumber(L, 1) != 0.0;
+    join_dq.base = 0;
     p_lua_pushnumber(L, 1);
     return 1;
 }
@@ -453,11 +497,59 @@ static int lua_join_porders(lua_State *L) {
     p_lua_pushnumber(L, 1);
     return 1;
 }
+/* gate.join_pord_drain(on): every session client applies the queued Path orders at the boundary after T (PORD
+ * drain, default on). */
+static int lua_join_pord_drain(lua_State *L) {
+    join_pord_drain_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
 /* gate.join_undk(on): UNDK writes the session's undocking behaviours at the admission
  * (session/join/join_world.h). */
 static int lua_join_undk(lua_State *L) {
     join_undk_on = p_lua_tonumber(L, 1) != 0.0;
     p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* DockPathBehaviour travels in an UNDK record independently of the undock switch. */
+static int lua_join_dockp(lua_State *L) {
+    join_dockp_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* AVDC defaults on. The session learns T from SAVE_AT even when this switch is off. */
+static int lua_join_avdc(lua_State *L) {
+    join_avdc_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_viewm(on): the published motion of the view blocks rides the package (VIEWM) and the joiner takes
+ * it (default on). */
+static int lua_join_viewm(lua_State *L) {
+    join_viewm_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_sjob(n): SJOB, the session's published steering path jobs at T
+ * (session/join/join_world/avoidance.h): 0 off, 1 busy (a save at a T with a pending job declined), 2 release
+ * after T (default); 1, -1 refused. */
+static int lua_join_sjob(lua_State *L) {
+    const double n = p_lua_tonumber(L, 1);
+    if (n != 0.0 && n != 1.0 && n != 2.0) {
+        p_lua_pushnumber(L, -1);
+        return 1;
+    }
+    join_sjob_on = (int)n;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+static int lua_join_avdc_at(lua_State *L) {
+    const double n = p_lua_tonumber(L, 1);
+    const int ok = isfinite(n) && floor(n) == n && n >= 1.0 && n <= 1e9;
+    if (ok) {
+        join_avdc_at = (uint64_t)n;
+    }
+    p_lua_pushnumber(L, ok ? n : -1.0);
     return 1;
 }
 /* gate.join_ares(on): ARES writes the session's Agent result banks at the admission
@@ -579,6 +671,27 @@ static int lua_join_hold_all_events(lua_State *L) {
     p_lua_pushnumber(L, 1);
     return 1;
 }
+/* gate.join_collide_busy(on): the saver declines a save with a collision at T as busy (CBUSY,
+ * session/join/join/path_orders.h). */
+static int lua_join_collide_busy(lua_State *L) {
+    join_collide_busy_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_storage_ticks(on): ANIT restores a mapped ship storage or retrieval tick on an empty bay
+ * (session/join/join_world/admit/anit.h; needs join_anit and join_ids). */
+static int lua_join_storage_ticks(lua_State *L) {
+    join_storage_ticks_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* gate.join_fence_ticks(on): ANIT restores a verified first fence tick before later ticks without listeners
+ * on an empty bay (session/join/join_world/admit/anit.h; needs join_anit). */
+static int lua_join_fence_ticks(lua_State *L) {
+    join_fence_ticks_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
 /* gate.join_anit(on): the session's pending animation ticks and their listeners at the admission
  * (session/join/join_world.h ANIT). */
 static int lua_join_anit(lua_State *L) {
@@ -590,6 +703,12 @@ static int lua_join_anit(lua_State *L) {
  * join_admit_mpp; default on). */
 static int lua_join_mpp_admit(lua_State *L) {
     join_mpp_admit_on = p_lua_tonumber(L, 1) != 0.0;
+    p_lua_pushnumber(L, 1);
+    return 1;
+}
+/* The rebuilt player and computer take their session attention at T+1 by default. */
+static int lua_join_pk_attn(lua_State *L) {
+    pjoin_pk_attn_on = p_lua_tonumber(L, 1) != 0.0;
     p_lua_pushnumber(L, 1);
     return 1;
 }

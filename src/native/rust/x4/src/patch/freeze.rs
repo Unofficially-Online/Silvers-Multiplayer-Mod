@@ -20,11 +20,14 @@ const RIGHTS: u32 = 0x2 | 0x8 | 0x10 | 0x40;
 /// NtGetNextThread (ntdll, looked up by name once, as C caches it).
 type NextFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u32, u32, u32, *mut *mut c_void) -> i32;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void;
     fn GetThreadId(thread: *mut c_void) -> u32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetModuleHandleW, GetProcAddress, GetThreadId};
 
 /// The suspended threads' handles and ids (C's pmath_frozen / pmath_frozen_ids / pmath_frozen_count).
 struct Table {

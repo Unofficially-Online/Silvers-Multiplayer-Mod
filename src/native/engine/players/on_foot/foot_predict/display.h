@@ -49,12 +49,13 @@ static void fpred_shown_at(const fpred_slot *p, double q, rdisp_xf *out) {
 }
 /* What the frame at stage 2's offset s_cam (s_time: the display clock's, for the decay) shows of the own
  * camera. */
-static void fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_xf *out) {
+static void fpred_eval_view(const fpred_slot *p, double s_cam, double s_time, rdisp_xf *out,
+                            const pflook_spread *spread) {
     const double q = p->lead + s_cam, dt = gate_tick_dt();
     fpred_shown_at(p, q, out);
     if (p->path_model_p && q > 0 && p->path_n) {
         for (unsigned i = 0; i < 3; i++) {
-            out->t[i] += p->path_up[i] * p->path_v_un * dt * s_cam; /* a lift, a jump: at s */
+            out->t[i] += p->path_up[i] * p->path_v_un * dt * (s_cam - fpred_shift);
         }
     }
     /* A part the model does not draw (not ready, or held back by the guard), whatever the lead of the other
@@ -76,6 +77,18 @@ static void fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_x
             memcpy(out->r, x.r, sizeof(x.r));
         }
     }
+    /* Keep the endpoint of the full record in the model. Only the frame withholds a remainder. */
+    if (spread && spread->active) {
+        memcpy(out->r, p->path[p->path_n].r, sizeof(out->r));
+        if (spread->left[0] != 0) {
+            fpred_turn_rows(out, p->path_up, -spread->left[0]);
+        }
+        if (spread->left[1] != 0) {
+            fpred_pitch_by(out, p->path_up, -spread->left[1]);
+        }
+    } else if (spread && spread->was_active && s_cam < 0) {
+        memcpy(out->r, p->path[p->path_n - 1].r, sizeof(out->r));
+    }
     const double since = s_time - p->s0_time,
                  f = exp(-(since > 0 ? since : 0.0) * dt * 1000.0 / FPRED_TAU_MS);
     double w[3] = {p->cr[0] * f, p->cr[1] * f, p->cr[2] * f}, e[9];
@@ -84,6 +97,9 @@ static void fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_x
     }
     predict_exp(w, e);
     predict_mul(e, out->r, out->r);
+}
+static void fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_xf *out) {
+    fpred_eval_view(p, s_cam, s_time, out, NULL);
 }
 static int fpred_idle(const fpred_slot *p) {
     return p->lead <= 0 && fpred_dot(p->cp, p->cp) < 1e-8 && fpred_dot(p->cr, p->cr) < 1e-10 &&
@@ -127,6 +143,7 @@ static void fpred_predict(fpred_slot *p, unsigned slot, uint64_t n, double s_cam
     const double dt = gate_tick_dt(), *u = p->up;
     const unsigned lag = p->lag;
     unsigned h = pilot_delay + lag, got = 0;
+    double turn[2] = {0, 0};
     if (h > FPRED_HORIZON_MAX) {
         h = FPRED_HORIZON_MAX;
     }
@@ -199,7 +216,9 @@ static void fpred_predict(fpred_slot *p, unsigned slot, uint64_t n, double s_cam
                 }
                 fpred_fold(&bank, &r, t, &in);
             }
-            fpred_tick_model(p, &in, u, &st);
+            const int mouse = pflook.spread_on && k == h &&
+                              (in.mouse[0] || in.mouse[1] || p->spread.left[0] || p->spread.left[1]);
+            fpred_tick_model(p, &in, u, &st, mouse ? turn : NULL);
             fpred_wall_clip(p, n, st.pose.t);
             model[k] = st.pose;
             got = k; /* the walk goes on from the wall, not from behind it */
@@ -239,7 +258,8 @@ static void fpred_predict(fpred_slot *p, unsigned slot, uint64_t n, double s_cam
     } else {
         dr = p->pose;
     }
-    p->live = p->ready_a && got && fpred_raw_ok && fpred_raw_sign(0) != 0;
+    p->live =
+            !pflook.spread_on && p->ready_a && got && ((fpred_raw_ok && fpred_raw_k(0) != 0) || pflook_now());
     p->path_model_p = p->ready_p && !p->guard;
     p->path_model_a = p->ready_a;
     p->path_n = got;
@@ -369,9 +389,19 @@ static void fpred_predict(fpred_slot *p, unsigned slot, uint64_t n, double s_cam
             p->cr[i] = cr_was[i] * f_was;
         } /* at lead 0: the rest decays */
     }
+    fpred_step_cp_m = sqrt(fpred_dot(p->cp, p->cp));
+    fpred_step_cr_rad = sqrt(fpred_dot(p->cr, p->cr));
+    ++fpred_step_n;
     p->path_valid = 1;
     p->path_tick = n;
     p->path_epoch = p->epoch;
+    if (pflook.spread_on && fpred_mode == FPRED_PRESENT) {
+        if (got && got == h && p->path_model_a && lead == (double)got) {
+            pflook_begin(&p->spread, turn);
+        } else {
+            memset(&p->spread, 0, sizeof(p->spread));
+        }
+    }
     fpred_row_add(p, n, got, corr_m, corr_rad, p->err_p.model, p->err_a.model);
 }
 /* A movement key pressed while standing: its record is the newest pending one (captured in this tick). */
@@ -538,9 +568,52 @@ static void fpred_sample(unsigned char *anchor, unsigned char *room, const rdisp
     }
     ++fpred_steps;
     fpred_raw_judge(slot, n);
-    fpred_predict(p, slot, n, rdisp_s_camera, rdisp_s_time);
+    fpred_predict(p, slot, n, rdisp_s_camera + fpred_shift, rdisp_s_time + fpred_shift);
     fpred_latency_step(p, slot, n);
 }
+static void fpred_frame_mouse(void) {
+    int c[2] = {0, 0};
+    float sens[2] = {0, 0};
+    fpred_raw_ok = fpred_raw_read(c, sens);
+    fpred_raw_tick = stats.issued;
+    memcpy(fpred_raw, c, sizeof(c));
+    memcpy(fpred_sens, sens, sizeof(sens));
+}
+
+/* Consume either the post-record look or raw motion, never both. */
+static void fpred_preview(const fpred_slot *p, rdisp_xf *x) {
+    fpred_live_now = 0;
+    fpred_frame_mouse();
+    double look[2];
+    const int now = pflook_pending(look);
+    if (p->live && p->path_n && p->lead >= (double)p->path_n &&
+        (now ? look[0] != 0 || look[1] != 0 : fpred_raw_ok && (fpred_raw[0] || fpred_raw[1]))) {
+        double dpsi, dtheta;
+        if (now) {
+            dpsi = p->gain[0] * look[0];
+            dtheta = p->gain[1] * look[1];
+        } else {
+            dpsi = p->gain[0] * (double)fpred_sens[0] * (fpred_raw_k(0) * (double)fpred_raw[0]);
+            dtheta = p->gain[1] * (double)fpred_sens[1] * (fpred_raw_k(1) * (double)fpred_raw[1]);
+        }
+        fpred_turn_rows(x, p->path_up, dpsi);
+        const double theta = fpred_pitch(x, p->path_up), limit = fpred_pitch_limit(p);
+        double next = theta + dtheta;
+        if (next > limit) {
+            next = limit;
+        }
+        if (next < -limit) {
+            next = -limit;
+        }
+        if (dtheta != 0 && (fabs(theta) <= limit || fabs(next) < fabs(theta))) {
+            fpred_pitch_by(x, p->path_up, next - theta);
+        }
+        predict_orthonormalize(x->r);
+        ++fpred_live_frames;
+        fpred_live_now = 1;
+    }
+}
+
 /* Every frame of the step (rdisp_enter, before stage 2 decides what it draws): the shown own camera, kept for
  * rdisp_cam_apply; the latency's frame side. */
 static void fpred_frame(double s_cam, double s_time) {
@@ -552,41 +625,19 @@ static void fpred_frame(double s_cam, double s_time) {
     if (slot < 1 || slot > PILOT_SLOTS) {
         return;
     }
-    const fpred_slot *p = &fpred_slots[slot];
+    fpred_slot *p = &fpred_slots[slot];
     if (!p->path_valid || p->path_tick != stats.issued) {
         fpred_last_valid = 0;
         return;
     }
     rdisp_xf x;
-    fpred_eval(p, s_cam, s_time, &x);
+    pflook_spread *spread = pflook.spread_on && p->spread.expected ? &p->spread : NULL;
+    if (spread) {
+        pflook_picture(spread);
+    }
+    fpred_eval_view(p, s_cam, s_time, &x, spread);
     ++fpred_frames;
-    {
-        int c[2] = {0, 0};
-        float sens[2] = {0, 0};
-        fpred_raw_ok = fpred_raw_read(c, sens);
-        fpred_raw_tick = stats.issued;
-        memcpy(fpred_raw, c, sizeof(c));
-        memcpy(fpred_sens, sens, sizeof(sens));
-    }
-    if (p->live && fpred_raw_ok && p->path_n && p->lead >= (double)p->path_n &&
-        (fpred_raw[0] || fpred_raw[1])) { /* the mouse since the step */
-        const double dpsi = p->gain[0] * (double)fpred_sens[0] * (double)(fpred_raw_sign(0) * fpred_raw[0]),
-                     dtheta = p->gain[1] * (double)fpred_sens[1] * (double)(fpred_raw_sign(1) * fpred_raw[1]);
-        fpred_turn_rows(&x, p->path_up, dpsi);
-        const double theta = fpred_pitch(&x, p->path_up), limit = fpred_pitch_limit(p);
-        double next = theta + dtheta;
-        if (next > limit) {
-            next = limit;
-        }
-        if (next < -limit) {
-            next = -limit;
-        }
-        if (dtheta != 0 && (fabs(theta) <= limit || fabs(next) < fabs(theta))) {
-            fpred_pitch_by(&x, p->path_up, next - theta);
-        }
-        predict_orthonormalize(x.r);
-        ++fpred_live_frames;
-    }
+    fpred_preview(p, &x);
     if (fpred_lat_open && !fpred_lat_disp_done && fpred_distance(x.t, fpred_lat_ref[0]) > FPRED_LAT_M) {
         fpred_lat_disp_done = 1;
         ++fpred_lat_n[0];
@@ -597,6 +648,7 @@ static void fpred_frame(double s_cam, double s_time) {
         }
     }
     memcpy(fpred_last_pos, x.t, sizeof(fpred_last_pos));
+    fpred_last_shown = x;
     fpred_last_valid = 1;
     if (fpred_mode == FPRED_PRESENT && !fpred_idle(p)) {
         fpred_frame_pose = x;

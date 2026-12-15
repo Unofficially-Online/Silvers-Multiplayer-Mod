@@ -1,5 +1,7 @@
 /* Path transforms, part: row text and the call of a site. */
 
+#include "diagnostics/row_hex.h"
+
 /* ---- Row text ---- */
 
 static void ptf_ref_text(char out[40], ptf_ref_t r) {
@@ -13,7 +15,7 @@ static void ptf_dock_gate_row(status_row *row, uint64_t index, const ptf_row_t *
     unsigned klass;
     int32_t m68;
     ptf_ref_text(ship, r->ship);
-    motion_watch_hex(timer, in + 8, 8);
+    row_hex_bytes(timer, in + 8, 8);
     memcpy(&key, in + 16, 8);
     memcpy(&klass, in + 24, 4);
     memcpy(&m68, in + 32, 4);
@@ -48,10 +50,10 @@ static void ptf_dock_part(status_row *row, const ptf_row_t *r) {
     const unsigned char *in = (const unsigned char *)r->native;
     char ship[40], slot[33], local[33], range[25], timer[17], flags[13];
     ptf_ref_text(ship, r->ship);
-    motion_watch_hex(slot, in, 16);
-    motion_watch_hex(local, in + 16, 16);
-    motion_watch_hex(range, in + 32, 12);
-    motion_watch_hex(timer, in + 48, 8);
+    row_hex_bytes(slot, in, 16);
+    row_hex_bytes(local, in + 16, 16);
+    row_hex_bytes(range, in + 32, 12);
+    row_hex_bytes(timer, in + 48, 8);
     snprintf(flags, sizeof(flags), "%02x%02x%02x%02x%02x%02x", in[44], in[45], in[46], in[47], in[56],
              in[57]);
     status_text(row, "outcome", ptf_outcomes[(r->win - 1u) & 7u]);
@@ -100,8 +102,8 @@ static int ptf_row_text(uint64_t index, char *out, size_t cap) {
     ptf_ref_text(a, r->a);
     ptf_ref_text(b, r->b);
     ptf_ref_text(o, r->obj);
-    motion_watch_hex(sim, (const unsigned char *)r->sim, 64);
-    motion_watch_hex(native, (const unsigned char *)r->native, 64);
+    row_hex_bytes(sim, (const unsigned char *)r->sim, 64);
+    row_hex_bytes(native, (const unsigned char *)r->native, 64);
     const int show_native = r->mode == PTF_OBSERVE && r->dock != 1;
     status_u64(&row, "index", index);
     status_u64(&row, "tick", r->tick);

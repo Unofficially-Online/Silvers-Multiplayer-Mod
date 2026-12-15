@@ -1,4 +1,4 @@
-/* Pilot room attention, Lua surface: gate.pilot_slots_room_attention(on)
+/* Pilot room attention, Lua surface: gate.pilot_slots_room_attention(on, first)
  * (players/slots/pilot_room_attention.h). The probe arms it in its config block, before the first tick.
  * Turn on: native_gate_pilot_slots_room_attention (on in every session).
  * History: docs/native/history/pilot_room_attention.md */
@@ -6,17 +6,27 @@
 #ifndef X4MP_RUST_PILOT_ROOM_ATTENTION /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
-/* gate.pilot_slots_room_attention(on) (native_gate_pilot_slots_room_attention): a seated slot 2..N's player's
- * room is inroom, as X4's own player's; its hooks go in with the slots' hooks at the seat. Every client, in
- * the probe's config block, before the first tick; a reloaded UI asking again gets the same answer. On: the
- * pins are checked on the live image here. Answers 1 or 0, and what refused ("-", "pins:<rva>", "rerun"). */
+/* On a UI reload, only accept the original player attention switch. */
+static int lua_pilot_slots_player_attention(lua_State *L) {
+    double on = p_lua_tonumber(L, 1);
+    const int ok = (on == 0.0 || on == 1.0) && (!stats.issued || ppat_on == (int)on);
+    if (ok) {
+        ppat_on = (int)on;
+    }
+    p_lua_pushnumber(L, ok);
+    return 1;
+}
+
+/* Arm room hooks and optionally include player one. On reload the two switches must match.
+ * Validate the pins on the live image before arming. */
 static int lua_pilot_slots_room_attention(lua_State *L) {
     const double on = p_lua_tonumber(L, 1);
-    const int valid = on == 0.0 || on == 1.0;
+    const double first = p_lua_tonumber(L, 2);
+    const int valid = (on == 0.0 || on == 1.0) && (first == 0.0 || (first == 1.0 && on == 1.0));
     const char *why = "-";
     char pins[32];
     unsigned failed_rva = 0;
-    int ok = valid && (!stats.issued || prat_on == (int)on);
+    int ok = valid && (!stats.issued || (prat_on == (int)on && prat_first == (int)first));
     if (!ok) {
         why = valid ? "rerun" : "value";
     } else if (on == 1.0 && !prat_arm_check(image, &failed_rva)) {
@@ -26,6 +36,7 @@ static int lua_pilot_slots_room_attention(lua_State *L) {
     }
     if (ok) {
         prat_on = (int)on;
+        prat_first = (int)first;
     }
     p_lua_pushnumber(L, ok);
     p_lua_pushlstring(L, why, strlen(why));

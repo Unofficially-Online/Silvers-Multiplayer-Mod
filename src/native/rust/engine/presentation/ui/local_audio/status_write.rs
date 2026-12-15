@@ -29,5 +29,12 @@ pub fn status(row: &mut Row) {
     row.i64("walk_faults", STATE.walk_faults.load(Ordering::SeqCst));
     row.key("collect");
     append_counters(row, &[&STATE.collect_p1, &STATE.collect_dropped, &STATE.collect_own]);
+    row.key("alert");
+    row.append_int(STATE.alert_on.get());
+    row.append_text("/");
+    append_counters(
+        row,
+        &[&STATE.alert_own, &STATE.alert_dropped, &STATE.alert_other, &STATE.alert_runs, &STATE.alert_x4],
+    );
     row.ctext("why", STATE.why.get());
 }

@@ -282,6 +282,81 @@ static float *test_shape_bounds(void *shape, float *out) {
 static void *test_shape_vtable[4];
 static __declspec(align(16)) unsigned char test_shape_holder[0x40], test_shape_compound[0x10],
         test_shape_shape[0x20];
+/* Every step must use the current height even when the ordinary refresh is not due yet. */
+static float test_lift_floor_step(unsigned char *ship, unsigned up, double due, float floor_y) {
+    for (unsigned step = 1; step <= 32; step++) {
+        const float part_y = up ? -1.6f + 0.1f * step : 1.6f - 0.1f * step;
+        rc_shape_latch();
+        memcpy(test_shape_holder + X4_OFF_SHAPE_HOLDER_DUE_TIME, &due, 8);
+        assert(rc_shape_update(test_shape_holder, ship, 0) == 1);
+        if (test_shape_update_args[2]) {
+            floor_y = part_y;
+        }
+        assert(floor_y == part_y);
+    }
+    assert(up ? floor_y > 1.5f : floor_y < -1.5f);
+    return floor_y;
+}
+
+/* A ship's collision surface follows the animated part on a refresh. Keep the ordinary deadline
+ * beyond the ride so only the player-chain force passed to the native call can update it. */
+static void test_rc_shape_lift(double now) {
+    static unsigned char ship[768], other[768], room[16], station[16], player[16];
+    const uint64_t id = 379507, other_id = 379508;
+    const double due = now + 10.0;
+    const int saved_on = pflift_on;
+    memcpy(ship + X4_OFF_COMPONENT_RUNTIME_ID, &id, 8);
+    memcpy(other + X4_OFF_COMPONENT_RUNTIME_ID, &other_id, 8);
+    rc_shape_update(test_shape_holder, ship, 0);   /* past first-key alignment */
+    for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
+        unsigned char *const saved_player = pslots[k].player;
+        const int saved_walking = pslots[k].walking;
+        pslots[k].player = player;
+        pslots[k].walking = 1;
+        pflift_reset();
+        pflift_on = 1;
+        float floor_y = 1.6f;
+        for (unsigned up = 0; up < 2; up++) {
+            /* The rider starts the return trip in the cockpit room. */
+            pflift_start(k, ship, id, room, now + PFLIFT_RIDE);
+            assert(pflift_decide(k, room, station, now, 1, -2.2f, -0.2f));
+            floor_y = test_lift_floor_step(ship, up, due, floor_y);
+            assert(rc_shape_update(test_shape_holder, ship, 1) == 1 &&
+                   (uintptr_t)test_shape_update_args[2] == 1);
+            assert(rc_shape_update(test_shape_holder, other, 0) == 1 && !test_shape_update_args[2]);
+            assert(rc_shape_update(test_shape_holder, other, 1) == 1 &&
+                   (uintptr_t)test_shape_update_args[2] == 1);
+            memcpy(ship + X4_OFF_COMPONENT_RUNTIME_ID, &other_id,
+                   8);   /* an address reused for another object */
+            assert(rc_shape_update(test_shape_holder, ship, 0) == 1 && !test_shape_update_args[2]);
+            memcpy(ship + X4_OFF_COMPONENT_RUNTIME_ID, &id, 8);
+            if (up) {
+                assert(!pflift_decide(k, room, station, now, 1, -0.6f, -0.2f));   /* stepped off */
+            } else {
+                pflift[k].until = now - 1.0;   /* no more room events to expire the window */
+            }
+            rc_shape_latch();
+            assert(rc_shape_update(test_shape_holder, ship, 0) == 1 && !test_shape_update_args[2]);
+        }
+        assert(pflift_windows == 2 && !pflift_moved && pflift_held == 2 && pflift_ended == 1);
+        char status[1024];
+        assert(uics_status(status, sizeof(status)) > 0 && strstr(status, " lift_shape=64/64/2"));
+        pflift_start(k, ship, id, room, now + PFLIFT_RIDE);
+        pflift_on = 0;
+        rc_shape_latch();
+        assert(rc_shape_update(test_shape_holder, ship, 0) == 1 && !test_shape_update_args[2]);
+        pflift_on = 1;
+        pslots[k].walking = 0;
+        rc_shape_latch();
+        assert(rc_shape_update(test_shape_holder, ship, 0) == 1 && !test_shape_update_args[2]);
+        pslots[k].player = saved_player;
+        pslots[k].walking = saved_walking;
+    }
+    pflift_reset();
+    pflift_on = saved_on;
+    rc_shape_latch();
+}
+
 static void test_shape_world(void) {
     test_shape_vtable[3] = (void *)test_shape_bounds;
     void *vt = test_shape_vtable;
@@ -799,7 +874,7 @@ static void test_region_camera(void) {
             found |= rc_field_addresses[a].rva == (x); \
         assert(found);                                 \
     } while (0)
-        for (unsigned i = 57; i < RC_CALLS; i++) {
+        for (unsigned i = 57; i <= RC_SCAN_CALL; i++) {
             TEST_FA_HAS(rc_calls[i].rva);
             TEST_FA_HAS(rc_calls[i].target);
         }
@@ -2082,6 +2157,7 @@ static void test_region_camera(void) {
         char status[2048];
         assert(rc_status(status, sizeof(status)) > 0 && strstr(status, " shape_refresh=") &&
                strstr(status, " aligned=1 unmapped=1 near=") && strstr(status, " far=1 shape_native=1"));
+        test_rc_shape_lift(now);
         rc_gtr_native = NULL;
         rc_shape_macro_native = NULL;
         rc_shape_rand_native = NULL;
@@ -2125,27 +2201,10 @@ static void test_region_camera(void) {
         memset(loose, 0, sizeof(loose));
         assert(rc_mining_near(test_rcp_cluster, here, loose) == 0 && rc_mining_foreign == 1 &&
                rc_mining_calls == 5);
-        /* Hybrid sectors (determinism/attention/hybrid.h): this client's owned point (ship_b, view index 1) counts for a frame inside
-         * its sector only; the latch names it. 49990 m from ship_b, about 50016 m from ship_a. */
         {
             const float near_b[4] = {5, 6 + 49990.0f, 7, 0};
-            const int saved_index = hyb_view_index, saved_active = hyb_active;
-            unsigned char *saved_sector = hyb_sector[1];
             const LONG64 mining_calls = rc_mining_calls, mining_near = rc_mining_near_count;
-            assert(rc_mining_near(test_rcp_cluster, near_b, test_rcp_zone_b) == 1 && rc_shape_own == -1);
-            hyb_view_index = 1;
-            rc_shape_latch();
-            assert(rc_shape_own == 1 && rc_shape_count == 2);
-            hyb_active = 1;
-            hyb_sector[1] = test_rcp_sector_a;
-            assert(rc_mining_near(test_rcp_cluster, near_b, test_rcp_zone_b) == 0);
-            hyb_sector[1] = test_rcp_sector_b;
             assert(rc_mining_near(test_rcp_cluster, near_b, test_rcp_zone_b) == 1);
-            hyb_view_index = saved_index;
-            hyb_active = saved_active;
-            hyb_sector[1] = saved_sector;
-            rc_shape_latch();
-            assert(rc_shape_own == -1);
             rc_mining_calls = mining_calls;
             rc_mining_near_count = mining_near; /* the counts below are the rows' */
         }
@@ -3442,7 +3501,8 @@ static void *test_rs_offset(void *camera, float *out, double time, void *zone) {
 }
 /* effect_views' entry driven as X4's site drives it (rbx = the sector, r9d 1, the 5th argument 0, the 6th 0.0f); rbx after
  * it into *out. */
-__asm__(".text\n.p2align 4\n.def test_rc_ev_drive; .scl 3; .type 32; .endef\n.seh_proc test_rc_ev_drive\ntest_rc_ev_drive:\n"
+__asm__(".text\n.p2align 4\n.def test_rc_ev_drive; .scl 3; .type 32; .endef\n"
+        ".seh_proc test_rc_ev_drive\ntest_rc_ev_drive:\n"
         " pushq %rbx\n .seh_pushreg %rbx\n subq $0x40,%rsp\n .seh_stackalloc 0x40\n .seh_endprologue\n"
         " movq %r9,%rbx\n movl $1,%r9d\n movq $0,0x20(%rsp)\n movq $0,0x28(%rsp)\n"
         " call rc_ev_entry\n"
@@ -4458,15 +4518,20 @@ static void test_rc_traffic_rows(void) {
 static int test_tp_calls, test_tp_places, test_tp_filters, test_tp_draws, test_tp_natives;
 static DWORD test_tp_inside;
 static void *test_tp_view;
-static DWORD test_tp_hook_inside;
+static struct {
+    DWORD skip, only;
+    double time;
+} test_tp_hook;
 static void test_tp_traffic(void *network, void *zone, void *view) {
     (void)zone;
     ++test_tp_calls;
     test_tp_inside = tp_thread;
-    test_tp_hook_inside = tp_hook_thread;
+    test_tp_hook.skip = tp_render_state.skip;
+    test_tp_hook.only = tp_render_state.only;
     test_tp_view = view;
     unsigned char *first = *(unsigned char **)((unsigned char *)network + 0x40);
     if (first) {
+        memcpy(&test_tp_hook.time, first + X4_OFF_MASS_TRAFFIC_OBJECT_LAST_UPDATE_TIME, 8);
         const double now = 99.0;
         memcpy(first + 0xe8, &now, 8);
     }
@@ -4516,6 +4581,7 @@ static void test_tp_gtr(void *self, float *out, double time, void *ancestor, uns
                        b[16] = {4, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0};
     memcpy(out, self == test_tp_a ? a : b, 64);
 }
+#include "x4/tests/attention/test_traffic_render.h"
 static void test_rc_traffic_pass(void) {
     const unsigned saved_installed = rc_installed_groups;
     void *const saved_zone_parent = *(void **)(test_rc_zone + 0x70);
@@ -4604,13 +4670,16 @@ static void test_rc_traffic_pass(void) {
     memcpy(object + 0xe8, &before, 8);
     rc_shape_sectors[1] = test_rc_zone;
     assert(tq_check(network, test_rc_zone) == 1 && test_tp_calls == 6 &&
-           test_tp_hook_inside == GetCurrentThreadId() && !tp_hook_thread);
+           test_tp_hook.skip == GetCurrentThreadId() && !tp_render_state.skip);
+    assert(!test_tp_hook.only && !tp_render_state.only);
     memcpy(&after, object + 0xe8, 8);
     assert(after == 5.0);
     tp_mode = TP_VIEW;
-    assert(tq_check(network, test_rc_zone) == 1 && test_tp_calls == 7 && !test_tp_hook_inside);
+    assert(tq_check(network, test_rc_zone) == 1 && test_tp_calls == 7 && !test_tp_hook.skip);
+    assert(test_tp_hook.only == GetCurrentThreadId() && tp_render_state.only == 1);
     memcpy(&after, object + 0xe8, 8);
     assert(after == 99.0);
+    test_tp_render(network, object);
     *(void **)(network + 0x40) = NULL;
     rc_shape_sectors[1] = test_rc_sector;
     /* The writing calls per mode, ours (this thread in the pass) or the render pass's. */
@@ -4667,17 +4736,7 @@ static void test_rc_traffic_pass(void) {
     memcpy(test_tp_b, &nv, 8); /* b outside a's cluster: native */
     assert(tp_relative_c(test_tp_a, out, test_tp_b, 0) == out && test_tp_natives == 2);
     tp_thread = 0;
-    /* The hook's thunk: the two replaced moves, this thread's test, the call or past it. */
-    unsigned char code[0x80];
-    void *word;
-    assert(tp_hook_stub_bytes(code) == 59 && !memcmp(code, "\x41\x0f\x28\xd4\x48\x8b\xd6\x49\xbb", 9));
-    memcpy(&word, code + 9, 8);
-    assert(word == (void *)&tp_hook_thread);
-    assert(!memcmp(code + 17, "\x45\x8b\x1b\x65\x44\x3b\x1c\x25\x48\0\0\0\x74\x0e\xff\x25\0\0\0\0", 20));
-    memcpy(&word, code + 37, 8);
-    assert(word == X4P(TP_HOOK_CALL));
-    memcpy(&word, code + 51, 8);
-    assert(word == X4P(TP_HOOK_AFTER));
+    test_tp_hook_code();
     /* Status. */
     char status[400];
     tp_mode = TP_VIEW;
@@ -4685,6 +4744,7 @@ static void test_rc_traffic_pass(void) {
     assert(strstr(
             status,
             "view,zones:5,calls:7,late:2/2,early:2/2,place:2/2/4,filter:1/1/2,draw_skip:2,relative:1,grown:0"));
+    assert(strstr(status, ",render:2/1/0,quiet:"));
     tp_reset();
     tp_status(status, sizeof(status));
     assert(!strcmp(status, "off"));
@@ -4705,6 +4765,7 @@ static void test_rc_traffic_pass(void) {
     rc_installed_groups = saved_installed;
     puts("traffic pass camera, per view point calls, writes per mode and thread, relative transform, hook thunk and status verified");
 }
+#include "x4/tests/attention/test_traffic_keep.h"
 /* Stand-ins 2..7: a third to an eighth sector's first view point get a stand-in of their own when allowed. */
 static __declspec(align(16)) unsigned char test_rcs_ship_c[0x200], test_rcs_sector_c[0x200],
         test_rcs_ship_d[0x200], test_rcs_sector_d[0x200];
@@ -5374,6 +5435,7 @@ static void test_region_camera_native_image(const char *path) {
            !memcmp(X4P(0x8ab42b), "\x4d\x8b\x84\x24\x00\x01\x00\x00", 8) &&
            !memcmp(X4P(0x8ab40f), "\x4c\x8b\xc3", 3) && !memcmp(X4P(0x83f2fb), "\x48\x8d\x55\xc7", 4) &&
            !memcmp(X4P(0x8be884), "\x48\x8b\xcf", 3));
+    test_tk_image();
     /* The policy's position calls: 0x3e35d0(component r12, out, camera) at 0x83f26f; 0x979ef0(camera, out [rbp-0x70], frame zone rbx)
      * at 0x8ab419; GetTransformRelativeTo 0x3db8a0 takes the ancestor in r9 (cmp r9, rcx). */
     assert(!memcmp(X4P(0x83f268), "\x48\x8d\x55\xd7\x49\x8b\xcc", 7) &&
@@ -5733,4 +5795,80 @@ static void test_region_camera_native_image(const char *path) {
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
     puts("region camera native pins, loads, calls, bank and GetOffset layout, tamper refusals and arm/install/restore verified");
+}
+/* X4MP_LOAD_TRAFFIC_ONCE (rc_lt_*): on by default, =0 off; patched once per latch; an owned word reads as X4's for the pins
+ * and a foreign one does not; the first join puts X4's JE back, once; a foreign word there fails closed. */
+static void test_rc_load_traffic(void) {
+    unsigned char *prior = image;
+    image = VirtualAlloc(NULL, 0x1600000u, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    assert(image);
+    uint32_t saved_active = stats.active;
+    int saved_boot = boot_mode, saved_phase = boot_phase;
+    DWORD saved_ui = ui_thread;
+    unsigned char *site = X4P(RC_LT_SITE), copy[16];
+    assert(SetEnvironmentVariableA("X4MP_LOAD_TRAFFIC_ONCE", NULL) ||
+           GetLastError() == ERROR_ENVVAR_NOT_FOUND);
+    rc_lt_prepare();
+    assert(rc_lt_prepared); /* default ON */
+    assert(SetEnvironmentVariableA("X4MP_LOAD_TRAFFIC_ONCE", "0"));
+    rc_lt_prepare();
+    assert(!rc_lt_prepared);
+    assert(SetEnvironmentVariableA("X4MP_LOAD_TRAFFIC_ONCE", "1"));
+    rc_lt_prepare();
+    assert(rc_lt_prepared);
+    site[0] = 0x74;
+    site[1] = 0x50;
+    stats.active = 1;
+    boot_mode = 1;
+    boot_phase = 1;
+    ui_thread = GetCurrentThreadId();
+    rc_installed = 1;
+    rc_armed_groups = 1u << RC_POLICY;
+    rc_lt_begin();
+    assert(!rc_lt_prepared && rc_lt_patched && site[0] == 0xeb && site[1] == 0x50 && rc_lt_why == 4);
+    rc_lt_begin();
+    assert(rc_lt_why == 1 && site[0] == 0xeb); /* once per latch */
+    memcpy(copy, site - 4, 16);
+    assert(rc_read_original(RC_LT_SITE - 4u, copy, 16) && copy[4] == 0x74 && copy[5] == 0x50);
+    site[0] = 0x90;
+    memcpy(copy, site - 4, 16);
+    assert(!rc_read_original(RC_LT_SITE - 4u, copy, 16));
+    site[0] = 0xeb;
+    const uint64_t restores = rc_lt_restores;
+    assert(rc_lt_finish() && !rc_lt_patched && site[0] == 0x74 && site[1] == 0x50 &&
+           rc_lt_restores == restores + 1);
+    assert(rc_lt_finish() && rc_lt_restores == restores + 1);
+    site[0] = 0x90;
+    rc_lt_patched = 1;
+    assert(!rc_lt_finish() && rc_lt_patched && !strcmp(rc_stage, "traffic_load_restore"));
+    rc_lt_patched = 0;
+    site[0] = 0x90;
+    rc_lt_prepared = 1;
+    rc_lt_begin();
+    assert(!rc_lt_patched && rc_lt_why == 5 && site[0] == 0x90); /* not X4's word */
+    rc_lt_prepared = 1;
+    boot_phase = 0;
+    rc_lt_begin();
+    assert(!rc_lt_patched && rc_lt_why == 2);
+    boot_phase = 1;
+    rc_lt_prepared = 1;
+    rc_armed_groups = 0;
+    rc_lt_begin();
+    assert(!rc_lt_patched && rc_lt_why == 3);
+    rc_armed_groups = 1u << RC_POLICY;
+    rc_lt_patched = 0;
+    rc_lt_prepared = 0;
+    assert(SetEnvironmentVariableA("X4MP_LOAD_TRAFFIC_ONCE", NULL));
+    rc_installed = 0;
+    rc_armed_groups = 0;
+    rc_stage = "idle";
+    rc_failures = 0;
+    stats.active = saved_active;
+    boot_mode = saved_boot;
+    boot_phase = saved_phase;
+    ui_thread = saved_ui;
+    assert(VirtualFree(image, 0, MEM_RELEASE));
+    image = prior;
+    puts("load traffic once: on by default (=0 off), patched once per latch, owned word read as X4's, restored once, foreign "
+         "word refused");
 }

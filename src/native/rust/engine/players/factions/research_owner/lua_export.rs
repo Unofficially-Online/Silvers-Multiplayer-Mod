@@ -1,16 +1,16 @@
-//! The Lua methods gate.research_per_faction(1), gate.research_status(), gate.research_receipt() and
-//! gate.research_list(k) (UI thread).
+//! The Lua methods gate.research_per_faction(1), gate.research_known(1), gate.research_status(),
+//! gate.research_receipt() and gate.research_list(k) (UI thread).
 use x4::lua::Lua;
 
 use super::c_api;
 use super::lists_read::{read, read_blueprints};
 use super::receipt_write::receipt;
-use super::research_arm::arm;
+use super::research_arm::{arm, known_arm};
 use super::status_write::status_into;
 use super::types::LAST_SLOT;
 
-/// The status method's buffer (`char out[512]`).
-const STATUS_BYTES: usize = 512;
+/// The status method's buffer (`char out[1024]`).
+const STATUS_BYTES: usize = 1024;
 /// The receipt method's buffer (`char out[1024]`).
 const RECEIPT_BYTES: usize = 1024;
 /// The list method's buffer (`char out[4096]`).
@@ -20,6 +20,15 @@ const LIST_BYTES: usize = 4096;
 pub fn research_per_faction(lua: &mut Lua) -> i32 {
     let on = lua.number(1);
     let ok = c_api::accept_ui() != 0 && on == 1.0 && arm();
+    lua.push_flag(ok);
+    1
+}
+
+/// gate.research_known(1) (native_gate_research_known): the researchables list goes with the library; after
+/// gate.research_per_faction(1), before the first tick; 1 armed (lua_research_known).
+pub fn research_known(lua: &mut Lua) -> i32 {
+    let on = lua.number(1);
+    let ok = c_api::accept_ui() != 0 && on == 1.0 && known_arm();
     lua.push_flag(ok);
     1
 }

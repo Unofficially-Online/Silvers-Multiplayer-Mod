@@ -15,6 +15,9 @@ static int rfoot_mode_of(const char *text, size_t length) {
     if (length == 6 && !memcmp(text, "follow", 6)) {
         return RFOOT_FOLLOW;
     }
+    if (length == 5 && !memcmp(text, "carry", 5)) {
+        return RFOOT_CARRY;
+    }
     if (length == 5 && !memcmp(text, "cycle", 5)) {
         return RFOOT_CYCLE;
     }
@@ -22,6 +25,7 @@ static int rfoot_mode_of(const char *text, size_t length) {
 }
 static const char *rfoot_mode_name(int mode) {
     return mode == RFOOT_MOVE      ? "move"
+           : mode == RFOOT_CARRY   ? "carry"
            : mode == RFOOT_FOLLOW  ? "follow"
            : mode == RFOOT_OBSERVE ? "observe"
            : mode == RFOOT_CYCLE   ? "cycle"
@@ -43,7 +47,8 @@ static int rfoot_claims(uint64_t id) {
  * the render RNG split; before the start, afterwards the same value only. Reads no engine memory: the gate's
  * first tick checks the pins (rfoot_check). */
 static int rfoot_arm(int mode, int started) {
-    if (mode != RFOOT_MOVE && mode != RFOOT_FOLLOW && mode != RFOOT_OBSERVE && mode != RFOOT_CYCLE) {
+    if (mode != RFOOT_MOVE && mode != RFOOT_FOLLOW && mode != RFOOT_CARRY && mode != RFOOT_OBSERVE &&
+        mode != RFOOT_CYCLE) {
         return 0;
     }
     if (started) {
@@ -56,6 +61,7 @@ static int rfoot_arm(int mode, int started) {
     rfoot_mode = mode;
     rfoot_armed = 1;
     rfoot_pending = 1;
+    rfoot_pivot = 0;
     rfoot_restored = 1;
     rfoot_stage = "pending";
     rfoot_why = "-";
@@ -69,6 +75,23 @@ static int rfoot_arm(int mode, int started) {
     InterlockedExchange(&rfoot_active, 0);
     return 1;
 }
+/* Pivot is optional and follows arming the render mode. A live mode cannot be changed. */
+static int rfoot_pivot_arm(int on, int started) {
+    if (!on) {
+        return 0;
+    }
+    if (started) {
+        return rfoot_pivot;
+    }
+    if (!rfoot_armed ||
+        (rfoot_mode != RFOOT_FOLLOW && rfoot_mode != RFOOT_CARRY && rfoot_mode != RFOOT_CYCLE)) {
+        return 0;
+    }
+    rfoot_pivot = 1;
+    rfoot_pivot_frames = rfoot_pivot_held = 0;
+    rfoot_pivot_turn_max = 0;
+    return 1;
+}
 /* gate.render_foot_rows(): the per-frame trace, after gate.render_foot. */
 static int rfoot_rows_arm(int started) {
     if (!rfoot_armed) {
@@ -80,6 +103,7 @@ static int rfoot_rows_arm(int started) {
     if (!rfoot_ring) {
         rfoot_ring =
                 VirtualAlloc(NULL, sizeof(rfoot_row) * RFOOT_ROWS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(rfoot_ring);
     }
     if (!rfoot_ring) {
         return 0;
@@ -199,6 +223,23 @@ static int rfoot_status(char *out, size_t capacity) {
     status_append_text(&row, "/");
     status_append_u64(&row, rfoot_landings);
     status_u64(&row, "across", rfoot_place_across);
+    status_u64(&row, "carry", rfoot_carried);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, rfoot_carry_max * 1000.0, 0);
+    status_u64(&row, "parts", rfoot_part_fixed);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, rfoot_part_max * 1000.0, 0);
+    status_append_text(&row, "/");
+    status_append_u64(&row, rfoot_part_tries);
+    status_append_text(&row, "/");
+    status_append_u64(&row, rfoot_part_far);
+    status_text(&row, "pivot", rfoot_pivot ? "on" : "off");
+    status_append_text(&row, "/");
+    status_append_u64(&row, rfoot_pivot_frames);
+    status_append_text(&row, "/");
+    status_append_u64(&row, rfoot_pivot_held);
+    status_append_text(&row, "/");
+    status_append_fixed(&row, rfoot_pivot_turn_max * 1000.0, 0);
     return status_end(&row);
 }
 /* One person's part of a frame row: p<slot>=id:drawn:local:yaw:zone:player:player yaw:anims, then j<slot>. */

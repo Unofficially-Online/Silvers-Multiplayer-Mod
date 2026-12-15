@@ -14,7 +14,7 @@ pub const EVENT_FIT: usize = 160;
 /// Events in one section at most.
 pub const EVENTS_MAX: usize = 32;
 /// Pending input across ticks, including direct calls made while a large selection drains.
-pub const QUEUE: usize = 2048;
+pub const QUEUE: usize = super::QUEUE_CAPACITY as usize;
 /// Staged sections per slot (by apply tick).
 pub const RING: usize = 64;
 /// A component reference on the wire: runtime ID (8) and portable check (4).
@@ -70,6 +70,8 @@ pub mod op {
     pub const MISSION: u32 = 0x48;
     /// A conversation action (players/missions/ui_missions).
     pub const CONVERSATION: u32 = 0x49;
+    /// Construction map events dispatched by the native replay (UIPEV_OP).
+    pub const PLAN_EVENT: u32 = 10;
     /// Component slot player actions (presentation/ui/menus/ui_compslot's UICS_OP).
     pub const COMPSLOT: u32 = 0x08;
     /// The trade family's Lua-run op (UITRADE_OP_LUA).
@@ -82,6 +84,8 @@ pub mod op {
     pub const BUILD_PART: u32 = 0x50;
     /// A part of a faction call's record (UIFAC_OP_PART).
     pub const FACTION_PART: u32 = 0x5a;
+    /// A part of a selection's order batch (UIBULK_OP_PART).
+    pub const BULK_PART: u32 = 0x4b;
     /// The first op Lua runs in the probe's frame (below it: the native apply).
     pub const LUA_FIRST: u32 = 0x40;
 }
@@ -104,7 +108,7 @@ pub const CLASS_TEXT: usize = 32;
 pub const INPUT_DOCK: u32 = 0xaf;
 
 /// The inventory family's click kinds (UIINV_KINDS).
-pub const INVENTORY_KINDS: u8 = 13;
+pub const INVENTORY_KINDS: u8 = 14;
 
 /// The families (players/input/pilot_inputs' UIREP_FAMILY_*), as bits of the armed set.
 pub mod family {
@@ -128,7 +132,19 @@ pub mod family {
     pub const EVENTS: u32 = 256;
     /// The flight assist and the drones.
     pub const FLIGHT: u32 = 512;
-    /// The inventory family's clicks.
+    /// Trade (presentation/ui/menus/ui_trade.h).
+    pub const TRADE: u32 = 1024;
+    /// Missions (players/missions/ui_missions.h).
+    pub const MISSIONS: u32 = 2048;
+    /// Building.
+    pub const BUILD: u32 = 4096;
+    /// Assets (presentation/ui/menus/ui_build.h).
+    pub const ASSETS: u32 = 8192;
+    /// Conversations (players/missions/ui_missions.h).
+    pub const CONVERSATION: u32 = 16384;
+    /// Factions (players/factions/ui_faction.h; the last bit the guard's 16-bit 'covered' holds).
+    pub const FACTION: u32 = 32768;
+    /// The inventory family's clicks (Lua-run, op UIINV_OP_CLICK; no 'covered' bit).
     pub const INVENTORY: u32 = 524_288;
     /// Every implemented family (C's UIREP_FAMILIES).
     pub const ALL: u32 = 1023 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 524_288;

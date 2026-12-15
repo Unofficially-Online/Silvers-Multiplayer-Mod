@@ -17,4 +17,5 @@ pub fn write_status(row: &mut Row<'_>) {
     row.uint("busy", STATE.busy.get());
     row.uint("threads", c_api::frozen_max());
     row.i64("failures", STATE.failures.load(Ordering::SeqCst));
+    STATE.trig.report(row);
 }

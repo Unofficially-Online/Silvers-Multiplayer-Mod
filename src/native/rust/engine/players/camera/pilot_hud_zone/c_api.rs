@@ -50,6 +50,8 @@ x4::c_api! {
     functions {
         fn phz_pins() -> c_int = flag(pins_verify::pins());
         fn phz_zone_of(p: Address) -> Address = manager_read::zone_of(p);
+        fn phz_next(node: Address) -> Address = manager_read::next(node);
+        fn phz_id(component: *const u8) -> u64 = manager_read::id(Address::new(component as usize));
         fn phz_is(component: Address, klass: c_int) -> c_int = flag(manager_read::is_class(component, klass));
         fn phz_manager_player() -> Address = manager_read::manager_player();
         fn phz_scope_pass() = scanners_apply::scope_pass();
@@ -89,6 +91,9 @@ x4::c_api! {
         fn pres_open() -> c_long = "InterlockedCompareExchange(&pres_open, 0, 0)";
         fn pres_armed() -> c_int = "pres_armed";
         fn stats_slot() -> c_uint = "stats.slot";
+        fn rooms_reset() = "phr_reset()";
+        fn rooms_pins() -> c_int = "phr_pins()";
+        fn rooms_enable(on: c_int) = "(void)(phr_on = on)";
         fn accept_ui() -> c_int = "accept_ui()";
         fn rng_hold(word: &mut u64) -> *mut u64 = "pres_rng_hold(word)";
         fn rng_back(rng: *mut u64, word: u64) = "pres_rng_back(rng, word)";

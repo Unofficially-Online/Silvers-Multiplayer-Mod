@@ -4,6 +4,23 @@
 /* ---- Status and rows ---- */
 
 #include "presentation/ui/replay/ui_lazy/c_kept_row.h"
+static void ul_display_status(status_row *row) {
+    status_key(row, "map");
+    status_append_u64(row, ul_map_blocked);
+    status_append_text(row, "/");
+    status_append_u64(row, ul_map_passed);
+    status_key(row, "display");
+    status_append_u64(row, ul_display_blocked);
+    status_append_text(row, "/");
+    status_append_u64(row, ul_display_passed);
+    status_key(row, "displayt");
+    for (unsigned i = UL_CARGO; i <= UL_BUILD; i++) {
+        if (i != UL_CARGO) {
+            status_append_text(row, "/");
+        }
+        status_append_u64(row, ul_display_target[i]);
+    }
+}
 /* The ui_lazy_status row; the length, 0 when it does not fit. */
 static int ul_status(char *out, size_t cap) {
     static const char *const modes[4] = {"off", "observe", "block", "key"};
@@ -52,14 +69,6 @@ static int ul_status(char *out, size_t cap) {
     status_append_u64(&row, ul_sim[UL_BUILD]);
     status_append_text(&row, "/");
     status_append_i64(&row, ul_other[UL_BUILD]);
-    status_key(&row, "map");
-    status_append_u64(&row, /* build: UI queries / simulation calls / other threads */
-                      (unsigned long long)ul_map_blocked);
-    status_append_text(&row, "/");
-    status_append_u64(&row, ul_map_passed);
-    status_key(&row, "display");
-    status_append_u64(&row, ul_display_blocked);
-    status_append_text(&row, "/");
-    status_append_u64(&row, ul_display_passed);
+    ul_display_status(&row);
     return status_end(&row);
 }

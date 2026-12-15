@@ -42,7 +42,7 @@ static int uics_action_decide(unsigned index, const uint64_t *frame, uint64_t *r
         InterlockedIncrement64(&uics_faults);
         return uics_refuse(index, ret);
     }
-    if (!message || !details.component || !read_local(message + UICS_MESSAGE_CONTAINER, &container, 8) ||
+    if (!message || !details.component || !x4_ui_message_read_action_container_at(message, &container, 8) ||
         !container) {
         return uics_refuse(index, ret);
     }
@@ -58,8 +58,8 @@ static int uics_action_decide(unsigned index, const uint64_t *frame, uint64_t *r
     {
         unsigned char *act = klass == UICS_CLASS_CONTROL ? uics_action(container, action, kind) : NULL;
         int position = 0; /* as the peek notes it */
-        uics_seen_position = act && read_local(act + UICS_ACTION_POSITION, &position, 4) && position > 0 &&
-                                             position < 0xffffff
+        uics_seen_position = act && x4_control_position_action_read_position_at(act, &position, 4) &&
+                                             position > 0 && position < 0xffffff
                                      ? position
                                      : 0;
     }
@@ -76,6 +76,7 @@ static int uics_action_decide(unsigned index, const uint64_t *frame, uint64_t *r
     }
     /* The menu or the scan's start: X4's own, this client's. */
     if (klass == UICS_CLASS_HACK || uics_local_scan(pstk_capture_slot, klass) ||
+        uics_local_workbench(pstk_capture_slot, klass) ||
         uics_slot_terminal(pstk_capture_slot, klass, uirep_component(details.component))) {
         int (*original)(void *) =
                 uics_lua_original ? uics_lua_original
@@ -95,9 +96,7 @@ static int uics_action_decide(unsigned index, const uint64_t *frame, uint64_t *r
             InterlockedIncrement64(&uics_faults);
             return uics_refuse(index, ret);
         }
-        InterlockedIncrement64(klass == UICS_CLASS_HACK   ? &uics_hack_menus
-                               : klass == UICS_CLASS_SCAN ? &uics_scans
-                                                          : &uics_menus);
+        InterlockedIncrement64(uics_local_counter(klass));
         *ret = (uint64_t)(int64_t)results;
         return 1;
     }
@@ -169,14 +168,35 @@ static int uics_canon_seated(void) {
 /* May slot k's player go to another ship this way now: on foot. Slot 1: X4's player at no control position.
  * Slot k: walking, the teleport module live, whose entry puts P_k into the ship's room. The capture asks it
  * of this client's slot, the apply of the event's slot: the same simulation state on every client. */
+/* ...or in its own spacesuit (the map's Teleport from a suit, release line ec5a20107; native_gate_suit_teleport,
+ * gate.ui_compslot's second argument). X4 grants it to its own player there and its TeleportEvent handler ends the
+ * suit as at the suit's dock-in. Slot 1: X4's own handler on every client. Slot k: its event goes to the teleport
+ * module's board (players/slots/pilot_teleport.h), so the board's way must be live, the ship the slot left known,
+ * and no board already due. Simulation state only: the same answer on every client. Status: goto=...:<applied from
+ * a spacesuit>:<on>. */
+static int uics_goto_suit_on = 1;
+static volatile LONG64 uics_goto_suits;
+static int uics_goto_suited(unsigned k) {
+    if (!uics_goto_suit_on) {
+        return 0;
+    }
+    if (k == 1) {
+        return pdeath_armed && pveh_in_suit && !pilot_slots[0].dead;
+    }
+    return k >= 2 && k <= PILOT_SLOTS && pvehk_suited(k) && ptele_board_on() && pvehk_home(k) &&
+           !ptele_slots[k].board;
+}
 static int uics_goto_may(unsigned k, int capture) {
     if (k == 1) {
-        return pslot_p1 && !uics_canon_seated();
+        return pslot_p1 && (!uics_canon_seated() || uics_goto_suited(1));
     }
     if (k < 2 || k > PILOT_SLOTS || !ptele_armed || !ptele_installed || ptele_failed) {
         return 0;
     }
-    return capture ? pfslot_own_walking() : pfslot_walking_fpc(k) != NULL;
+    if (capture) {
+        return pfslot_own_walking() || (pstk_capturing && pstk_capture_slot == k && uics_goto_suited(k));
+    }
+    return pfslot_walking_fpc(k) != NULL || uics_goto_suited(k);
 }
 /* The export's call: TeleportPlayerTo(UniverseID ship, bool allowcontrolling, bool instant, bool force). */
 static int uics_teleport_decide(unsigned index, const uint64_t *frame, uint64_t *ret) {
@@ -226,6 +246,8 @@ static int uics_goto_run(unsigned slot, uint64_t runtime, unsigned char force, c
         InterlockedIncrement64(&uics_goto_stale);
         return 1;
     }
+    /* The walking way first, as uics_goto_may. */
+    const int suited = (slot == 1 && !uics_canon_seated()) ? 0 : uics_goto_suited(slot);
     __try {
         (void)go(runtime, 0, 1, force ? 1 : 0);
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
@@ -239,6 +261,9 @@ static int uics_goto_run(unsigned slot, uint64_t runtime, unsigned char force, c
     }
     InterlockedIncrement64(&uics_applied);
     InterlockedIncrement64(&uics_goto_applied);
+    if (suited) {
+        InterlockedIncrement64(&uics_goto_suits);
+    }
     return 1;
 }
 
@@ -260,17 +285,8 @@ static int uics_claim_decide(unsigned index, const uint64_t *frame, uint64_t *re
         !slot.component || !slot.connection || action > 255u) {
         return uics_refuse(index, ret);
     }
-    for (; length <= UICS_NAME_MAX; length++) {
-        char c = 0;
-        if (!read_local(slot.connection + length, &c, 1)) {
-            return uics_refuse(index, ret);
-        }
-        name[length] = c;
-        if (!c) {
-            break;
-        }
-    }
-    if (!length || length > UICS_NAME_MAX) {
+    length = uics_name(slot.connection, name);
+    if (!length) {
         return uics_refuse(index, ret);
     }
     /* The class, asked of X4 itself: the export as a peek (nothing is performed). */
@@ -284,15 +300,14 @@ static int uics_claim_decide(unsigned index, const uint64_t *frame, uint64_t *re
     }
     /* The menu or the scan's start: X4's own, this client's. */
     if (uics_seen == UICS_CLASS_HACK || uics_local_scan(pstk_capture_slot, uics_seen) ||
+        uics_local_workbench(pstk_capture_slot, uics_seen) ||
         uics_slot_terminal(pstk_capture_slot, uics_seen, uirep_component(slot.component))) {
         const uint32_t klass = uics_seen;
         uics_last = klass;
         if (!uics_call(UICS_PASS, slot.component, name, (uint32_t)action, 0)) {
             return uics_refuse(index, ret);
         }
-        InterlockedIncrement64(klass == UICS_CLASS_HACK   ? &uics_hack_menus
-                               : klass == UICS_CLASS_SCAN ? &uics_scans
-                                                          : &uics_menus);
+        InterlockedIncrement64(uics_local_counter(klass));
         *ret = 1;
         return 1;
     }
@@ -317,18 +332,8 @@ static int uics_hack_decide(unsigned index, const uint64_t *frame, uint64_t *ret
         return uics_refuse(index, ret);
     }
     length = uics_name(target.connection, name);
-    for (; typed <= UICS_TYPE_MAX; typed++) {
-        char c = 0;
-        if (!read_local(kind + typed, &c, 1)) {
-            typed = 0;
-            break;
-        }
-        type[typed] = c;
-        if (!c) {
-            break;
-        }
-    }
-    if (!length || !typed || typed > UICS_TYPE_MAX) {
+    typed = uics_text(kind, type, UICS_TYPE_MAX);
+    if (!length || !typed) {
         InterlockedIncrement64(&uics_hack_refused);
         return uics_refuse(index, ret);
     }

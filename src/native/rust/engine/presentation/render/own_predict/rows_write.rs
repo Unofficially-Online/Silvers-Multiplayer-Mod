@@ -208,6 +208,7 @@ fn status_head(row: &mut Row) {
         row.int("turns_rule", STATE.turns_rule.get());
         row.int("zones_rule", STATE.zones_rule.get());
         row.int("smooth_rule", STATE.smooth_rule.get());
+        row.int("ramp_rule", STATE.ramp_rule.get());
     }
     if row.fits() && present.catchup.get() != 0 {
         row.u64("present_catchup", present.catchup.get());
@@ -376,6 +377,18 @@ fn status_errors(row: &mut Row, p: &Slot) {
 /// OWN_PREDICT_STATUS: the head, then every enabled slot's counts, models and errors (opred_status).
 pub fn status(row: &mut Row) {
     status_head(row);
+    let (mut ticks, mut changes, mut solved) = (0u64, 0u64, 0u64);
+    for index in 0..PILOT_SLOTS.min(c_api::slot_count() as usize) {
+        slot_read(index, |p| {
+            ticks = ticks.wrapping_add(p.suit_ticks);
+            changes = changes.wrapping_add(p.suit_swaps);
+            solved = solved.wrapping_add(p.suit_solver);
+        });
+    }
+    row.text("suit", super::suit_models::NAMES[STATE.suit_mode.get() as usize]);
+    row.append_text("/").append_u64(ticks);
+    row.append_text("/").append_u64(changes);
+    row.append_text("/").append_u64(solved);
     let mut i = 0;
     while slot_turn(row, i) {
         slot_read(i, |p| {

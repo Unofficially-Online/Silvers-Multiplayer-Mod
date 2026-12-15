@@ -8,7 +8,8 @@ use super::types::{
     SiteRecord, TIMER_ORIGINAL, TIMER_PATCHED, TIMER_SITE,
 };
 use super::{
-    lua_export, pins_verify, sites_arm, sites_read, sites_restore, sites_verify, sites_write, status_write,
+    duration, lua_export, pins_verify, sites_arm, sites_read, sites_restore, sites_verify, sites_write,
+    status_write,
 };
 
 /// C's SPEAK_TIMER_SITES by its C name (an array length).
@@ -24,8 +25,13 @@ x4::c_api! {
         speak_timer_failures: Volatile<i64> = STATE.failures;
         speak_timer_stage: CText = STATE.stage;
         speak_timer_sites: [SiteRecord; SPEAK_TIMER_SITES] = STATE.sites;
+        speak_duration_site: SiteRecord = STATE.duration;
     }
     functions {
+        fn speak_timer_block_ok() -> c_int = c_int::from(pins_verify::timer_block_verify());
+        fn speak_duration_search(page: u32, line: u32, count: u32) -> u32 =
+            duration::search(page, line, count);
+        fn speak_duration_seconds(points: u32) -> f64 = duration::seconds(points);
         fn speak_timer_pins() -> c_int = c_int::from(pins_verify::pins_verify());
         fn speak_timer_site() -> u16 = sites_read::timer_read();
         fn speak_mute_site() -> u16 = sites_read::mute_read();
@@ -44,6 +50,10 @@ x4::c_api! {
     lua {
         lua_speak_timer = lua_export::speak_timer;
         lua_speak_timer_status = lua_export::speak_timer_status;
+    }
+    imports {
+        fn duration_rva() -> u32 = "SPEAK_DURATION_SITE";
+        fn speech_line_key(i: u32) -> u64 = "slang_key(i)";
     }
     constants {
         SPEAK_TIMER_SITE = TIMER_SITE;

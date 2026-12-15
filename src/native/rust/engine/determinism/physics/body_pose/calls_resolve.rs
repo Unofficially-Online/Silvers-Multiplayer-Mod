@@ -9,7 +9,8 @@ use super::c_api::{self, GtrFn, HierFn};
 use super::rows_write::row_write;
 use super::state::{STATE, stage_set};
 use super::types::{
-    AlignedMatrix, Matrix, Mode, NEAR_METRES, SITE_CREATE, SITE_NPC, SITES, VIEW_ACTIVE_BIT, row_kind,
+    AlignedMatrix, Matrix, Mode, NEAR_METRES, SITE_CREATE, SITE_GREET, SITE_NPC, SITES, VIEW_ACTIVE_BIT,
+    row_kind,
 };
 
 /// The gate's boot phase of admitted steps.
@@ -119,7 +120,7 @@ fn observe(context: &Context, call: &Call, site: u32, sim: &Matrix, time: f64) -
         count(&STATE.counts.differs);
         count(&STATE.counts.site_differs[site as usize]);
         row_write(site, row_kind::OBSERVE, call.a, call.b, time, Some(sim), &out);
-    } else if site != SITE_CREATE && is_near(sim) {
+    } else if matches!(site, SITE_GREET | SITE_NPC) && is_near(sim) {
         row_write(site, row_kind::NEAR, call.a, call.b, time, Some(sim), &out);
     }
     result
@@ -136,7 +137,7 @@ fn divert(context: &Context, call: &Call, site: u32, sim: &Matrix, time: f64) ->
         count(&STATE.counts.differs);
         count(&STATE.counts.site_differs[site as usize]);
         row_write(site, row_kind::SIM, call.a, call.b, time, Some(sim), &stock.0);
-    } else if site != SITE_CREATE && is_near(sim) {
+    } else if matches!(site, SITE_GREET | SITE_NPC) && is_near(sim) {
         row_write(site, row_kind::NEAR, call.a, call.b, time, Some(sim), &stock.0);
     }
     call.out

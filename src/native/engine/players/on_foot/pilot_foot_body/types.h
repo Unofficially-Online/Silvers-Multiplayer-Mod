@@ -25,6 +25,8 @@ typedef void (*pfbody_connect_fn)(void *, const void *, void *, void *);
 #define PFBODY_PLACED 0xd1u /* Component: in the universe (3d9620 reads it, 3d9460 sets it) */
 #define PFBODY_MARK 0x3d9460u /* (component, flag): the byte, down its children */
 typedef void (*pfbody_mark_fn)(void *, unsigned char);
+/* An event delivered inside the body guard (pfbody_guarded): (player, context). */
+typedef void (*pfbody_delivery_fn)(void *player, void *context);
 
 /* ---- A parked player's attention ---- */
 
@@ -48,3 +50,8 @@ typedef void (*pfbody_attention_fn)(void *, int);
 typedef void (*pfbody_room_fn)(void *self, void *target, double time, void *room, void *extra,
                                unsigned char a, unsigned char b);
 typedef void (*pfbody_rebase_fn)(void *controller, void *from, void *to);
+
+/* A lift press latches the ship room. Enter it before the next drive and remember the floor afterwards. */
+static int pflift_room_hold(unsigned k, unsigned char *old, unsigned char *room);
+static void pflift_drive_before(unsigned k);
+static void pflift_drive_after(unsigned k, unsigned char *fpc);

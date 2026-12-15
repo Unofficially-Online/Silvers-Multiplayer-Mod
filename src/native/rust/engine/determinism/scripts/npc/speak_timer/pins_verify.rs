@@ -5,6 +5,7 @@ use x4::facts::Function;
 use x4::require::pin_ok;
 use x4::{image, mem};
 
+use super::duration;
 use super::state::STATE;
 use super::types::{
     CALL_BYTES, LIPSYNC_ORIGINAL, LIPSYNC_PATCHED, LIPSYNC_SITE, MUTE_ORIGINAL, MUTE_PATCHED, MUTE_SITE,
@@ -32,6 +33,9 @@ fn site_unpatch(copy: &mut [u8], block: u32, site: u32, original: u16, patched: 
 pub fn timer_block_verify() -> bool {
     let mut copy = [0u8; TIMER_BLOCK.size as usize];
     if !image::address(TIMER_BLOCK.rva).read_slice(&mut copy) {
+        return false;
+    }
+    if !duration::unpatch(&mut copy, TIMER_BLOCK.rva) {
         return false;
     }
     if !site_unpatch(&mut copy, TIMER_BLOCK.rva, TIMER_SITE, TIMER_ORIGINAL, TIMER_PATCHED) {

@@ -107,6 +107,7 @@ fn stage_key(ring: &Ring, i: u32) {
     let list = k.offset(offset_of!(Task, list));
     list.offset(offset_of!(List, head)).store_plain::<usize>(head.value());
     list.offset(offset_of!(List, size)).store_plain::<u64>(0);
+    super::dock_group::key(i, Address::new(agent));
     if !c_api::pass_manager().is_null() {
         c_api::pass_agent(k.as_c().cast());
     }

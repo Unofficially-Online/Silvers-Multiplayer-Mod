@@ -175,23 +175,8 @@ pub struct ShgrRecord {
     pub changed: f64,
 }
 
-/// A pending shield group indexed by runtime IDs, in C's join_shgr_wait.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct ShgrWait {
-    /// Runtime ID of the container.
-    pub container: u64,
-    /// Runtime ID of the docked child.
-    pub child: u64,
-    /// The second group key.
-    pub key: u32,
-    /// Reserved, always zero.
-    pub pad: u32,
-    /// Shield value to restore.
-    pub value: f64,
-    /// Time of the last change.
-    pub changed: f64,
-}
+// ShgrWait lives in the module's records.rs: the shell writes its C typedef from there.
+pub use super::super::records::ShgrWait;
 
 /// Words saved per ship.
 pub const SHPW_WORDS: usize = 6;

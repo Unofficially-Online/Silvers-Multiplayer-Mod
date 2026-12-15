@@ -7,8 +7,9 @@
 static void uibuild_writer_start(uibuild_writer *w) {
     w->b = uibuild_record_buffer;
     w->n = 0;
-    w->capacity = UIBUILD_BATCH_MAX - UIBUILD_HEAD - UIBUILD_RECORD_HEAD;
+    w->capacity = uibuild_batch_limit() - UIBUILD_HEAD - uibuild_record_head();
     w->why = NULL;
+    w->string_at = uibuild_stream.record_string_at;
     w->strings = uibuild_open_strings;
     memcpy(w->string_at, uibuild_open_string_at, sizeof(unsigned) * uibuild_open_strings);
     w->pool = uibuild_record_pool;

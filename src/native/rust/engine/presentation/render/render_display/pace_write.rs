@@ -71,6 +71,22 @@ fn append(row: &mut Row, stat: &Pace, prefix: CText) -> bool {
     result != 0
 }
 
+/// Append the active clock, changes, frame counts and RMS judder in thousandths of a step.
+fn best(row: &mut Row) {
+    row.key("best");
+    row.append_int(c::best_pick());
+    row.append_text("/");
+    row.append_u64(c::best_switches.get());
+    for count in c::best_frames.get() {
+        row.append_text("/");
+        row.append_u64(count);
+    }
+    for ms in c::best_ms.get() {
+        row.append_text("/");
+        row.append_fixed(1000.0 * math::sqrt(if ms > 0.0 { ms } else { 0.0 }), 0);
+    }
+}
+
 /// The caller holds the queue lock from before row initialization through window reset.
 pub fn status(row: &mut Row) -> i32 {
     row.ctext("clock", c::clock_name(c::clock_mode.get()));
@@ -93,7 +109,10 @@ pub fn status(row: &mut Row) -> i32 {
     row.append_text("/");
     row.append_i64(micros(MID));
     if row.fits() && append(row, c::run(), CText::of(c"")) && append(row, c::window(), CText::of(c"w_")) {
-        row.length()
+        if c::clock_mode.get() == super::types::BEST {
+            best(row);
+        }
+        if row.fits() { row.length() } else { 0 }
     } else {
         0
     }

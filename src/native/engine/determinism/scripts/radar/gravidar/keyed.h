@@ -78,6 +78,7 @@ static int gravidar_key_status(char *out, size_t capacity) {
     status_u64(&row, "boot_drains", gravidar_boot_drains);
     status_i64(&row, "failures", gravidar_key_failures);
     status_i64(&row, "created", gravidar_key_created);
+    status_u64(&row, "time_again", gravidar_time_again);
     return status_end(&row);
 }
 
@@ -86,10 +87,6 @@ static int gravidar_key_status(char *out, size_t capacity) {
 static void gravidar_unit(void *unit, void *queue, void *result) {
     /* 'shadow': the unit's state copied before the pass writes it (gravidar_shadow.h). */
     gshadow_cow(unit);
-    uint64_t registry_runtime;
-    if (registry_is_observing() && read_local((unsigned char *)unit + 8, &registry_runtime, 8)) {
-        registry_observe_runtime(registry_runtime, REGISTRY_GRAVIDAR);
-    }
     gravidar_unit_fn original = (gravidar_unit_fn)(X4P(GRAVIDAR_UNIT_APPLY));
     unsigned actor = gravidar_in_frame ? gravidar_actor(unit) : 0;
     if (!actor) {

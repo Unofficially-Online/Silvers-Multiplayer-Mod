@@ -203,6 +203,16 @@ x4::c_api! {
         fn rf_fps() -> c_uint = "rf_fps";
         fn rf_steps() -> u64 = "rf_steps";
         fn rf_pacing() -> c_int = "rf_pacing";
+        fn walking() -> c_int = "wsm_armed";
+        fn walk_timing() -> c_int = "wsm_armed && wsm_mode != WSM_OFF";
+        fn present_due() -> i64 = "rmid_present";
+        fn walk_lag(step: c_int) -> i64 = "wsm_lag(step)";
+        fn walk_lag_set(step: c_int, lag: i64) = "wsm_store_lag(step, lag)";
+        fn walk_seen() -> i64 = "wsm_seen()";
+        fn walk_mark(now: i64) = "wsm_mark_step(now)";
+        fn walk_clear() = "wsm_clear_shift()";
+        fn walk_plan(shift: i64, capped: c_int) -> c_int = "wsm_plan(shift, capped)";
+        fn walk_refresh() -> c_uint = "rf_refresh >= RF_REFRESH_MIN ? rf_refresh : 0";
         fn rpace_present(mid: c_int, now: i64) = "rpace_present(mid, now)";
         fn rpace_status(out: *mut c_char, capacity: usize) -> c_int = "rpace_status(out, capacity)";
         fn started() -> c_int = "used";

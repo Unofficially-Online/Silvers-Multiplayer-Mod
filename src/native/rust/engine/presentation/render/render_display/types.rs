@@ -185,6 +185,8 @@ pub const STEADY: i32 = 1;
 pub const SMOOTH: i32 = 2;
 /// Follow the gap clock unless the measured step rate falls behind.
 pub const AUTO: i32 = 3;
+/// Select the clock with less measured judder.
+pub const BEST: i32 = 4;
 /// Step frames use the first calibration slot.
 pub const STEP: i32 = 0;
 /// Render-only frames use the second calibration slot.
@@ -200,6 +202,63 @@ pub const BINS: usize = 128;
 /// Ignore presentation intervals longer than this many milliseconds.
 pub const GAP_MS: i64 = 250;
 
+/// One draw's eye sample. Its pose is completed after prediction, under the pacing lock.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WalkEye {
+    /// Whether this frame sampled the walking clock.
+    pub has: i32,
+    /// Which clock supplied the picture.
+    pub pick: i32,
+    /// Whether the camera pose was available.
+    pub pose: i32,
+    /// Whether the eye was moving.
+    pub live: i32,
+    /// Mouse motion along each axis.
+    pub raw: [i32; 2],
+    /// Simulation, ordinary render or midstep.
+    pub kind: i32,
+    /// Duration the midstep was held, in microseconds.
+    pub shift_us: i32,
+    /// Sequence of the walking pose.
+    pub seq: u64,
+    /// Clock time in steps.
+    pub d: f64,
+    /// Room position.
+    pub t: Vector,
+    /// Horizontal view angle.
+    pub yaw: f64,
+    /// Vertical view angle.
+    pub pitch: f64,
+    /// Tick of the room view sampled before prediction.
+    pub sim_tick: u64,
+    /// Accumulated mouse motion at the draw.
+    pub look: [f64; 2],
+    /// Heading of the sampled room view.
+    pub sim_yaw: f64,
+    /// Elevation of the sampled room view.
+    pub sim_pitch: f64,
+}
+
+x4::plain_struct!(WalkEye {
+    has,
+    pick,
+    pose,
+    live,
+    raw,
+    kind,
+    shift_us,
+    seq,
+    d,
+    t,
+    yaw,
+    pitch,
+    sim_tick,
+    look,
+    sim_yaw,
+    sim_pitch
+});
+
 /// A frame recorded by the move worker and consumed on the main thread.
 #[repr(C)]
 pub struct Pending {
@@ -209,8 +268,16 @@ pub struct Pending {
     pub est: Cell<i64>,
     /// Calibration slot.
     pub kind: Cell<i32>,
+    /// This draw carries both clock samples.
+    pub has_alt: Cell<i32>,
+    /// Gap and steady times in simulation steps.
+    pub alt: Cell<[f64; 2]>,
+    /// Step issued at the draw, preserved until this frame is presented.
+    pub tick: Cell<u64>,
+    /// Clock and pose accompanying this frame.
+    pub eye: Cell<WalkEye>,
 }
-x4::cell_struct!(Pending { d, est, kind });
+x4::cell_struct!(Pending { d, est, kind, has_alt, alt, tick, eye });
 
 /// A locked accumulator for the session or the current reporting window.
 #[repr(C)]

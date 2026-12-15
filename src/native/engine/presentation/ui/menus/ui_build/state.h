@@ -25,17 +25,37 @@ static const char *uicons_last_why = "-";
 static volatile LONG64 uibuild_own_scopes;
 /* The open batch of this client's slot, the record being written and the predicted tokens: the UI thread at
  * the capture, the probe's frame at the flush. */
-static unsigned char uibuild_open[UIBUILD_BATCH_MAX];
+/* A hook's writer points into static storage so a long plan never grows its stack frame. */
+static struct {
+    unsigned record_string_at[UIBUILD_STRINGS_CAP];
+    int enabled;
+    uint64_t part_tick;
+    volatile LONG64 dropped;
+    unsigned sent_parts, sent_seq, sent_new;
+} uibuild_stream;
+static unsigned uibuild_batch_limit(void) {
+    return uibuild_stream.enabled ? UIBUILD_BATCH_CAP : UIBUILD_BATCH_MAX;
+}
+static unsigned uibuild_record_head(void) {
+    return uibuild_stream.enabled ? UIBUILD_LONG_RECORD_HEAD : UIBUILD_RECORD_HEAD;
+}
+static unsigned uibuild_records_limit(void) {
+    return uibuild_stream.enabled ? UIBUILD_RECORDS_CAP : UIBUILD_RECORDS_MAX;
+}
+static unsigned uibuild_strings_limit(void) {
+    return uibuild_stream.enabled ? UIBUILD_STRINGS_CAP : UIBUILD_STRINGS_MAX;
+}
+static unsigned char uibuild_open[UIBUILD_BATCH_CAP];
 static unsigned uibuild_open_length, uibuild_open_records, uibuild_open_strings;
-static unsigned char uibuild_open_claim[UIBUILD_RECORDS_MAX]; /* 1 + claim index, 0 a Lua record */
-static unsigned uibuild_open_string_at[UIBUILD_STRINGS_MAX]; /* each literal's place in the pool */
-static char uibuild_open_pool[UIBUILD_BATCH_MAX];
+static unsigned char uibuild_open_claim[UIBUILD_RECORDS_CAP]; /* 1 + claim index, 0 a Lua record */
+static unsigned uibuild_open_string_at[UIBUILD_STRINGS_CAP]; /* each literal's place in the pool */
+static char uibuild_open_pool[UIBUILD_BATCH_CAP];
 static unsigned uibuild_open_pool_length;
 static unsigned char uibuild_seq; /* the open batch's sequence */
 static int uibuild_flushing;
-static unsigned char uibuild_record_buffer[UIBUILD_BATCH_MAX];
-static char uibuild_record_pool[UIBUILD_BATCH_MAX];
-static uint64_t uibuild_tokens[UIBUILD_RECORDS_MAX];
+static unsigned char uibuild_record_buffer[UIBUILD_BATCH_CAP];
+static char uibuild_record_pool[UIBUILD_BATCH_CAP];
+static uint64_t uibuild_tokens[UIBUILD_RECORDS_CAP];
 /* Test seams: slot k's own scope in place of mission_owners.h's. */
 static int (*uibuild_own_enter)(unsigned k), (*uibuild_own_leave)(unsigned k);
 /* Received batches per slot and the frame's receipt: the frame thread at the apply. */

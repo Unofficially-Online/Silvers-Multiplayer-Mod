@@ -24,6 +24,9 @@ pub fn run(info: Option<&ExceptionInfo>) -> i32 {
         return CONTINUE_SEARCH; // a fault of our own guarded chain walk (line_write::step_guarded)
     }
     let record = info.filter(|info| info.has_record());
+    if record.is_some_and(|info| c_api::guarded_fault(info.code())) {
+        return CONTINUE_SEARCH;
+    }
     let base = c_api::image_base();
     let armed = || STATE.arming.armed.load(Ordering::SeqCst) != 0;
     if let Some(info) = record

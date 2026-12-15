@@ -1,8 +1,11 @@
 name: Release
 
 # The release installer (docs/NETPLAY.md, "Release kit and installer"), run by hand (workflow_dispatch) on the commit
-# to release: the gate DLL, the release kit and X4-Online-<version>.msi, left as artifacts; with draft_release also a
-# DRAFT GitHub release v<version> holding the installer. A person reviews the draft and publishes it: this workflow never
+# to release: the gate DLL, the release kit, X4-Online-<version>.msi and the Mac (CrossOver) package made from that same
+# installer, X4-Online-<version>-mac-crossover.zip (tools/make_mac_package.py; every release has both since 0.26.5.5),
+# and the Linux (Proton) package made from that same kit, X4-Online-<version>-linux-proton.tar.gz and .run
+# (tools/make_linux_package.py, docs/LINUX-PROTON.md), left as artifacts; with draft_release also a DRAFT GitHub release
+# v<version> holding them. A person reviews the draft and publishes it: this workflow never
 # publishes a release and never pushes a tag (a draft's tag is made when it is published). A release kit ships no
 # ready-made session since 0.24, so a runner's kit has the layout of a PC's.
 #
@@ -95,7 +98,7 @@ jobs:
       - name: Kit and installer tests
         shell: pwsh
         run: |
-          foreach ($pattern in 'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py') {
+          foreach ($pattern in 'test_release_kit*.py', 'test_release_workflow.py', 'test_playtest*.py', 'test_launcher_steamplay.py', 'test_dll_code_digest.py', 'test_mac_package.py', 'test_linux_proton.py') {
             python -B -m unittest discover -s tests -p $pattern -v
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
@@ -143,12 +146,25 @@ jobs:
           $msi = "dist\X4-Online-$env:X4MP_VERSION.msi"
           python -B tools/make_playtest_msi.py --kit $env:X4MP_KIT --out $msi --version $env:X4MP_MSI_VERSION
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # the Mac (CrossOver) package: this same installer, byte for byte, beside the two Mac scripts and the guide
+          $macZip = "dist\X4-Online-$env:X4MP_VERSION-mac-crossover.zip"
+          python -B tools/make_mac_package.py --msi $msi --out dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path $macZip)) { throw "no $macZip" }
+          # the Linux (Proton) package: this same kit, byte for byte (the installer's gate DLL and release id), beside
+          # install.sh, uninstall.sh and the x4-online command; and the same as a self-extracting .run
+          $linuxTar = "dist\X4-Online-$env:X4MP_VERSION-linux-proton.tar.gz"
+          python -B tools/make_linux_package.py --kit $env:X4MP_KIT --version $env:X4MP_VERSION --out dist --run --expect-release $env:X4MP_RELEASE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path $linuxTar)) { throw "no $linuxTar" }
           # for a player whose install or removal broke: X4's own Steam Play back, no X4 Online leftovers
           Copy-Item tools\X4-Online-repair.cmd dist\X4-Online-repair.cmd
           $sums = Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
           $sums | Out-File dist\SHA256SUMS.txt -Encoding ascii
           $sums
           $msiHash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          $macHash = (Get-FileHash $macZip -Algorithm SHA256).Hash.ToLower()
+          $linuxHash = (Get-FileHash $linuxTar -Algorithm SHA256).Hash.ToLower()
           $gate = python -B tools/dev/dll_code_digest.py --full "$env:X4MP_KIT\native\x4lan_gate_64.dll"
           $commit = git rev-parse HEAD
           @(
@@ -158,6 +174,10 @@ jobs:
             "|---|---|",
             "| Installer | ``X4-Online-$env:X4MP_VERSION.msi``, $((Get-Item $msi).Length) bytes, Windows version $env:X4MP_MSI_VERSION |",
             "| Installer SHA-256 | ``$msiHash`` |",
+            "| Mac (CrossOver) package | ``X4-Online-$env:X4MP_VERSION-mac-crossover.zip``, $((Get-Item $macZip).Length) bytes, the same installer inside |",
+            "| Mac package SHA-256 | ``$macHash`` |",
+            "| Linux (Proton) package | ``X4-Online-$env:X4MP_VERSION-linux-proton.tar.gz`` (and ``.run``), $((Get-Item $linuxTar).Length) bytes, the same kit inside |",
+            "| Linux package SHA-256 | ``$linuxHash`` |",
             "| Release id | ``$env:X4MP_RELEASE`` |",
             "| Commit | ``$commit`` |",
             "| Gate DLL | ``$gate`` (SHA-256 with this run's build stamp, and the digest without it) |",
@@ -178,10 +198,52 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  # The Linux (Proton) package (docs/LINUX-PROTON.md) is made by the kit job beside the Mac package, from the same kit.
+  # Here, on Linux, its tests run the scripts on a fake home with the oldest Python the package supports and with the
+  # newest, and the package the kit job made is checked: its kit's release id is the installer's, its scripts are LF
+  # and executable. No Steam, Proton or X4 is on a runner.
+  linux:
+    name: Linux (Proton) package tests
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      X4MP_VERSION: ${{ inputs.version }}
+      X4MP_RELEASE: ${{ needs.kit.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.kit.outputs.commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Linux package tests (Python 3.10)
+        shell: bash
+        run: python -B -m unittest discover -s tests -p test_linux_proton.py -v
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux package tests (Python 3.12, shellcheck)
+        shell: bash
+        run: python -B -m unittest discover -s tests -p test_linux_proton.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: x4-online-${{ inputs.version }}
+          path: dist
+      - name: The kit job's Linux package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B tools/make_linux_package.py --check "dist/X4-Online-$X4MP_VERSION-linux-proton.tar.gz" \
+            --expect-release "$X4MP_RELEASE"
+          python -B tools/make_linux_package.py --check "dist/X4-Online-$X4MP_VERSION-linux-proton.run" \
+            --expect-release "$X4MP_RELEASE"
+
   # A DRAFT release only: nobody sees it until a person publishes it (and its tag v<version> is made then).
   draft:
     name: Draft GitHub release
-    needs: kit
+    needs: [kit, linux]
     if: ${{ inputs.draft_release }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -206,6 +268,10 @@ jobs:
           set -euo pipefail
           tag="v$X4MP_VERSION"
           msi="dist/X4-Online-$X4MP_VERSION.msi"
+          mac="dist/X4-Online-$X4MP_VERSION-mac-crossover.zip"
+          [ -f "$msi" ] && [ -f "$mac" ] || { echo "::error::the installer or the Mac package is missing"; exit 1; }
+          linux="dist/X4-Online-$X4MP_VERSION-linux-proton"
+          [ -f "$linux.tar.gz" ] && [ -f "$linux.run" ] || { echo "::error::the Linux package is missing"; exit 1; }
           # never over an existing release or tag: a person decides what happens to those
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::a release $tag exists already"; exit 1
@@ -221,7 +287,13 @@ jobs:
               echo
               echo "Download **X4-Online-$X4MP_VERSION.msi** below and run it."
               echo
+              echo "Linux (Steam with Proton): **X4-Online-$X4MP_VERSION-linux-proton.tar.gz**, then ./install.sh (docs/LINUX-PROTON.md)."
+              echo
               echo "SHA-256: \`$(sha256sum "$msi" | cut -d' ' -f1)\`"
+              echo
+              echo "Mac with CrossOver: **X4-Online-$X4MP_VERSION-mac-crossover.zip** (the same installer inside)."
+              echo
+              echo "SHA-256: \`$(sha256sum "$mac" | cut -d' ' -f1)\`"
               echo
               echo "_Draft: write the release notes here before publishing._"
             } > "$notes"
@@ -231,6 +303,6 @@ jobs:
           case "$X4MP_VERSION" in
             *-pre*) prerelease=(--prerelease); title="X4 Online ${X4MP_VERSION%-pre*} pre-release ${X4MP_VERSION##*-pre}" ;;
           esac
-          gh release create "$tag" "$msi" --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" \
+          gh release create "$tag" "$msi" "$mac" "$linux.tar.gz" "$linux.run" --repo "$GITHUB_REPOSITORY" --draft "${prerelease[@]}" \
             --target "$X4MP_COMMIT" --title "$title" --notes-file "$notes"
           echo "Draft release $tag (not published) for $X4MP_COMMIT: review it and publish it on GitHub." >> "$GITHUB_STEP_SUMMARY"

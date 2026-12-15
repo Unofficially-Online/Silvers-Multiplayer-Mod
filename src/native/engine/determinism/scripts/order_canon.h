@@ -390,6 +390,7 @@ static int ao_arm(uint64_t tick) {
     }
     if (!ao_ring) {
         ao_ring = VirtualAlloc(NULL, sizeof(ao_row_t) * AO_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ao_ring);
     }
     if (!ao_ring) {
         ao_stage = "page";

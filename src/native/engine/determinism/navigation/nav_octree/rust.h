@@ -11,7 +11,583 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 #include "determinism/navigation/nav_octree/types.h"
+
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef NOCT_JOIN_MS
+#define NOCT_JOIN_MS 10000u
+#endif
+#ifndef NOCT_STOP_REASON
+#define NOCT_STOP_REASON 137u
+#endif
+#ifndef NOCT_SITES
+#define NOCT_SITES 17ull
+#endif
+#ifndef NOCT_BASE_SITES
+#define NOCT_BASE_SITES 3ull
+#endif
+#ifndef NOCT_STUB_SIZE
+#define NOCT_STUB_SIZE 4096ull
+#endif
+#ifndef NOCT_DELAY_DEFAULT
+#define NOCT_DELAY_DEFAULT 30u
+#endif
+#ifndef NOCT_K_POP
+#define NOCT_K_POP 0u
+#endif
+#ifndef NOCT_K_BUILD
+#define NOCT_K_BUILD 1u
+#endif
+#ifndef NOCT_K_OCTREE
+#define NOCT_K_OCTREE 2u
+#endif
+#ifndef NOCT_K_REQUEST
+#define NOCT_K_REQUEST 3u
+#endif
+#ifndef NOCT_K_INVALIDATE
+#define NOCT_K_INVALIDATE 4u
+#endif
+#ifndef NOCT_K_GET
+#define NOCT_K_GET 5u
+#endif
+#ifndef NOCT_K_EXISTING
+#define NOCT_K_EXISTING 6u
+#endif
+#ifndef NOCT_SLOT1
+#define NOCT_SLOT1 X4_RVA_OBJECT_NAV_OCTREE_BUILDER_COLLECT
+#endif
+#ifndef NOCT_SLOT1_ENTRY
+#define NOCT_SLOT1_ENTRY X4_RVA_OBJECT_NAV_OCTREE_BUILDER_VTABLE_COLLECT
+#endif
+#ifndef NOCT_LOOKUP
+#define NOCT_LOOKUP X4_RVA_COMPONENT_REGISTRY_FIND_POSITIONAL_REF
+#endif
+#ifndef NOCT_APPEND
+#define NOCT_APPEND X4_RVA_PTR_TRANSFORM_VECTOR_EMPLACE_REALLOCATE
+#endif
+#ifndef NOCT_DUE_MAX
+#define NOCT_DUE_MAX 1024ull
+#endif
+#ifndef NOCT_JOIN_WAITS
+#define NOCT_JOIN_WAITS 1024ull
+#endif
+#ifndef NOCT_GET
+#define NOCT_GET X4_RVA_NAV_OCTREE_CACHE_LOOKUP
+#endif
+#ifndef NOCT_CACHE
+#define NOCT_CACHE X4_RVA_NAV_OCTREE_CACHE_INSTANCE
+#endif
+#ifndef NOCT_POP
+#define NOCT_POP X4_RVA_NAV_OCTREE_CACHE_POP
+#endif
+#ifndef NOCT_BUILD
+#define NOCT_BUILD X4_RVA_NAV_OCTREE_CACHE_BUILD
+#endif
+#ifndef NOCT_OCTREE
+#define NOCT_OCTREE X4_RVA_NAV_OCTREE_BUILDER_MAKE
+#endif
+#ifndef NOCT_REQUEST
+#define NOCT_REQUEST X4_RVA_NAV_OCTREE_CACHE_REQUEST
+#endif
+#ifndef NOCT_INVALIDATE
+#define NOCT_INVALIDATE X4_RVA_NAV_OCTREE_INVALIDATE
+#endif
+#ifndef NOCT_EXISTING
+#define NOCT_EXISTING X4_RVA_NAV_OCTREE_CACHE_FIND_BY_ROOT
+#endif
+#ifndef NOCT_L_MISS
+#define NOCT_L_MISS 0u
+#endif
+#ifndef NOCT_L_HIDDEN
+#define NOCT_L_HIDDEN 1u
+#endif
+#ifndef NOCT_L_VISIBLE
+#define NOCT_L_VISIBLE 2u
+#endif
+#ifndef NOCT_L_INVALIDATED
+#define NOCT_L_INVALIDATED 3u
+#endif
+#ifndef NOCT_CHUNK_BYTES
+#define NOCT_CHUNK_BYTES 4096ull
+#endif
+#ifndef NOCT_SNAPS
+#define NOCT_SNAPS 16384ull
+#endif
+#ifndef NOCT_SNAP_PARTS
+#define NOCT_SNAP_PARTS 65536ull
+#endif
+#ifndef NOCT_SNAP_ENTRY
+#define NOCT_SNAP_ENTRY X4_OBJECT_NAV_OCTREE_BUILDER_PART_SIZE
+#endif
+#ifndef NOCT_BUILDER_SIZE
+#define NOCT_BUILDER_SIZE X4_OBJECT_NAV_OCTREE_BUILDER_SIZE
+#endif
+#ifndef NOCT_S_FREE
+#define NOCT_S_FREE 0u
+#endif
+#ifndef NOCT_S_PENDING
+#define NOCT_S_PENDING 1u
+#endif
+#ifndef NOCT_S_CAPTURED
+#define NOCT_S_CAPTURED 2u
+#endif
+#ifndef NOCT_S_GONE
+#define NOCT_S_GONE 3u
+#endif
+#ifndef NOCT_ORDER
+#define NOCT_ORDER 65536ull
+#endif
+#ifndef NOCT_REPORT_BITS
+#define NOCT_REPORT_BITS 128ull
+#endif
+#ifndef NOCT_R_VISIBLE
+#define NOCT_R_VISIBLE 4u
+#endif
+#ifndef NOCT_RECORDS
+#define NOCT_RECORDS 65536ull
+#endif
+#ifndef NOCT_HIDDEN
+#define NOCT_HIDDEN 4096ull
+#endif
+#ifndef NOCT_INVALS
+#define NOCT_INVALS 4096ull
+#endif
+#ifndef NOCT_FRESH
+#define NOCT_FRESH 8192ull
+#endif
+#ifndef NOCT_JOIN_MARKS
+#define NOCT_JOIN_MARKS 4096ull
+#endif
+#ifndef NOCT_LOOK_FRAME
+#define NOCT_LOOK_FRAME 512ull
+#endif
+#ifndef NOCT_NEVER
+#define NOCT_NEVER UINT64_MAX
+#endif
+#ifndef NOCT_R_FREE
+#define NOCT_R_FREE 0u
+#endif
+#ifndef NOCT_R_REQUESTED
+#define NOCT_R_REQUESTED 1u
+#endif
+#ifndef NOCT_R_BUILT
+#define NOCT_R_BUILT 2u
+#endif
+#ifndef NOCT_R_NOOP
+#define NOCT_R_NOOP 3u
+#endif
+#ifndef NOCT_OFF
+#define NOCT_OFF 0
+#endif
+#ifndef NOCT_OBSERVE
+#define NOCT_OBSERVE 1
+#endif
+#ifndef NOCT_SYNC
+#define NOCT_SYNC 2
+#endif
+#ifndef NOCT_DEADLINE
+#define NOCT_DEADLINE 3
+#endif
+#ifndef NOCT_AGREED
+#define NOCT_AGREED 4
+#endif
+#ifndef NOCT_DELAY_MAX
+#define NOCT_DELAY_MAX 3600u
+#endif
+#ifndef NOCT_REPORT_BYTES
+#define NOCT_REPORT_BYTES 20ull
+#endif
+#ifndef NOCT_RING
+#define NOCT_RING 8192ull
+#endif
+#ifndef NOCT_LOOK_RING
+#define NOCT_LOOK_RING 16384ull
+#endif
+
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct noct_site noct_site;
+typedef struct noct_join_entry noct_join_entry;
+typedef struct noct_join_hide noct_join_hide;
+typedef struct noct_context noct_context;
+typedef struct noct_snap noct_snap;
+typedef struct noct_order_entry noct_order_entry;
+typedef struct noct_slot_report noct_slot_report;
+typedef struct noct_record noct_record;
+typedef struct noct_hidden_entry noct_hidden_entry;
+typedef struct noct_inval noct_inval;
+typedef struct noct_row noct_row;
+typedef struct noct_look noct_look;
+typedef void (*noct_slot1_fn)(void *);
+typedef void **(*noct_lookup_fn)(void **, uint64_t);
+typedef void (*noct_append_fn)(void *, void *, void *, void *);
+typedef void (*noct_request_fn)(void *, uint64_t, uint32_t);
+typedef void **(*noct_get_fn)(void *, void **, void *, uint32_t, uint32_t);
+struct noct_site {
+    uint32_t rva;
+    uint32_t target;
+    uint8_t op;
+    uint8_t kind;
+    uint8_t pad[2];
+};
+struct noct_join_entry {
+    uint64_t index;
+    uint64_t id;
+    uint64_t assigned;
+    uint8_t flag;
+    uint8_t agreed;
+    uint8_t shown;
+    uint8_t live;
+    uint8_t pad[4];
+};
+struct noct_join_hide {
+    uint64_t id;
+    uint64_t due;
+    uint8_t flag;
+    uint8_t pad[7];
+};
+struct noct_context {
+    uint64_t key;
+    uint64_t gen;
+    uint64_t serial;
+    uint64_t pop_serial;
+    int32_t has;
+    int32_t valid;
+    int32_t built;
+    uint8_t pad[4];
+    unsigned char *existing;
+};
+struct noct_snap {
+    uint64_t key;
+    uint64_t tick;
+    unsigned char *parts;
+    uint32_t count;
+    uint8_t state;
+    uint8_t box[0x30ull];
+    uint8_t pad[3];
+};
+struct noct_order_entry {
+    uint64_t key;
+    uint64_t gen;
+    uint64_t assigned;
+    uint8_t agreed;
+    uint8_t shown;
+    uint8_t pad[6];
+};
+struct noct_slot_report {
+    uint64_t w;
+    uint8_t bits[16ull];
+    int32_t seen;
+    uint8_t pad[4];
+};
+struct noct_record {
+    uint64_t key;
+    uint64_t due;
+    uint64_t gen;
+    uint64_t us;
+    uint64_t index;
+    uint64_t opened;
+    uint64_t content;
+    uint64_t cells;
+    unsigned char *octree;
+    uint8_t state;
+    uint8_t inlined;
+    uint8_t snapshot;
+    uint8_t pad[5];
+};
+struct noct_hidden_entry {
+    unsigned char *octree;
+    uint64_t due;
+    uint64_t key;
+};
+struct noct_inval {
+    uint64_t id;
+    uint64_t serial;
+};
+struct noct_row {
+    uint64_t tick;
+    uint64_t id;
+    uint64_t us;
+    uint64_t due;
+    uint64_t index;
+    uint64_t content;
+    uint64_t cells;
+    uint8_t flag;
+    uint8_t joined;
+    uint8_t snapshot;
+    uint8_t pad[5];
+};
+struct noct_look {
+    uint64_t tick;
+    uint64_t id;
+    uint32_t count;
+    uint8_t site;
+    uint8_t flag;
+    uint8_t ask;
+    uint8_t result;
+};
 #include "determinism/navigation/nav_octree/c_shared.h"
+
+/* ---- The module's thread-locals (zero at a thread's start), read in place by the Rust ---- */
+
+static _Thread_local noct_context noct_ctx;
+static _Thread_local int noct_tls_snapshot;
+static _Thread_local uint8_t noct_hash_buffer[NOCT_CHUNK_BYTES];
+
+/* ---- State: the Rust fields under the C names ---- */
+
+noct_site (*x4noct_state_noct_sites(void))[17];
+#define noct_sites (*x4noct_state_noct_sites())
+uint32_t (*x4noct_state_noct_look_returns(void))[9];
+#define noct_look_returns (*x4noct_state_noct_look_returns())
+int *x4noct_state_noct_installed(void);
+#define noct_installed (*x4noct_state_noct_installed())
+int *x4noct_state_noct_restored(void);
+#define noct_restored (*x4noct_state_noct_restored())
+int *x4noct_state_noct_mode(void);
+#define noct_mode (*x4noct_state_noct_mode())
+unsigned *x4noct_state_noct_done(void);
+#define noct_done (*x4noct_state_noct_done())
+unsigned *x4noct_state_noct_delay(void);
+#define noct_delay (*x4noct_state_noct_delay())
+unsigned char **x4noct_state_noct_stubs(void);
+#define noct_stubs (*x4noct_state_noct_stubs())
+CRITICAL_SECTION *x4noct_state_noct_lock(void);
+#define noct_lock (*x4noct_state_noct_lock())
+int *x4noct_state_noct_lock_ready(void);
+#define noct_lock_ready (*x4noct_state_noct_lock_ready())
+void **x4noct_state_noct_open(void);
+#define noct_open (*x4noct_state_noct_open())
+int *x4noct_state_noct_snapshot(void);
+#define noct_snapshot (*x4noct_state_noct_snapshot())
+int *x4noct_state_noct_slot1_swapped(void);
+#define noct_slot1_swapped (*x4noct_state_noct_slot1_swapped())
+int *x4noct_state_noct_view_ask_done(void);
+#define noct_view_ask_done (*x4noct_state_noct_view_ask_done())
+noct_slot1_fn *x4noct_state_noct_slot1_original(void);
+#define noct_slot1_original (*x4noct_state_noct_slot1_original())
+noct_lookup_fn *x4noct_state_noct_lookup_original(void);
+#define noct_lookup_original (*x4noct_state_noct_lookup_original())
+noct_append_fn *x4noct_state_noct_append_original(void);
+#define noct_append_original (*x4noct_state_noct_append_original())
+void **x4noct_state_noct_snap_event(void);
+#define noct_snap_event (*x4noct_state_noct_snap_event())
+unsigned char **x4noct_state_noct_snap_scratch(void);
+#define noct_snap_scratch (*x4noct_state_noct_snap_scratch())
+const char **x4noct_state_noct_stage(void);
+#define noct_stage (*x4noct_state_noct_stage())
+int *x4noct_state_noct_closed(void);
+#define noct_closed (*x4noct_state_noct_closed())
+int *x4noct_state_noct_busy(void);
+#define noct_busy (*x4noct_state_noct_busy())
+int *x4noct_state_noct_held(void);
+#define noct_held (*x4noct_state_noct_held())
+int *x4noct_state_noct_deferred(void);
+#define noct_deferred (*x4noct_state_noct_deferred())
+int *x4noct_state_noct_joining(void);
+#define noct_joining (*x4noct_state_noct_joining())
+int *x4noct_state_noct_drained(void);
+#define noct_drained (*x4noct_state_noct_drained())
+int *x4noct_state_noct_drain_join(void);
+#define noct_drain_join (*x4noct_state_noct_drain_join())
+uint64_t *x4noct_state_noct_pops(void);
+#define noct_pops (*x4noct_state_noct_pops())
+uint64_t *x4noct_state_noct_builds(void);
+#define noct_builds (*x4noct_state_noct_builds())
+uint64_t *x4noct_state_noct_deferrals(void);
+#define noct_deferrals (*x4noct_state_noct_deferrals())
+uint64_t *x4noct_state_noct_join_builds(void);
+#define noct_join_builds (*x4noct_state_noct_join_builds())
+uint64_t *x4noct_state_noct_free_builds(void);
+#define noct_free_builds (*x4noct_state_noct_free_builds())
+uint64_t *x4noct_state_noct_build_us(void);
+#define noct_build_us (*x4noct_state_noct_build_us())
+uint64_t *x4noct_state_noct_max_build_us(void);
+#define noct_max_build_us (*x4noct_state_noct_max_build_us())
+uint64_t *x4noct_state_noct_waited(void);
+#define noct_waited (*x4noct_state_noct_waited())
+uint64_t *x4noct_state_noct_joins(void);
+#define noct_joins (*x4noct_state_noct_joins())
+uint64_t *x4noct_state_noct_join_passes(void);
+#define noct_join_passes (*x4noct_state_noct_join_passes())
+uint64_t *x4noct_state_noct_join_us(void);
+#define noct_join_us (*x4noct_state_noct_join_us())
+uint64_t *x4noct_state_noct_max_join_us(void);
+#define noct_max_join_us (*x4noct_state_noct_max_join_us())
+uint64_t *x4noct_state_noct_last_pending(void);
+#define noct_last_pending (*x4noct_state_noct_last_pending())
+uint64_t *x4noct_state_noct_max_pending(void);
+#define noct_max_pending (*x4noct_state_noct_max_pending())
+uint64_t *x4noct_state_noct_held_deferred(void);
+#define noct_held_deferred (*x4noct_state_noct_held_deferred())
+noct_row (*x4noct_state_noct_ring(void))[NOCT_RING];
+#define noct_ring (*x4noct_state_noct_ring())
+volatile int64_t *x4noct_state_noct_rows(void);
+#define noct_rows (*x4noct_state_noct_rows())
+volatile int64_t *x4noct_state_noct_failures(void);
+#define noct_failures (*x4noct_state_noct_failures())
+noct_record (*x4noct_state_noct_records(void))[NOCT_RECORDS];
+#define noct_records (*x4noct_state_noct_records())
+noct_hidden_entry (*x4noct_state_noct_hidden(void))[NOCT_HIDDEN];
+#define noct_hidden (*x4noct_state_noct_hidden())
+noct_inval (*x4noct_state_noct_invals(void))[NOCT_INVALS];
+#define noct_invals (*x4noct_state_noct_invals())
+unsigned *x4noct_state_noct_hidden_count(void);
+#define noct_hidden_count (*x4noct_state_noct_hidden_count())
+unsigned *x4noct_state_noct_record_count(void);
+#define noct_record_count (*x4noct_state_noct_record_count())
+unsigned *x4noct_state_noct_live(void);
+#define noct_live (*x4noct_state_noct_live())
+uint64_t *x4noct_state_noct_gen(void);
+#define noct_gen (*x4noct_state_noct_gen())
+uint64_t *x4noct_state_noct_serial(void);
+#define noct_serial (*x4noct_state_noct_serial())
+uint64_t *x4noct_state_noct_inval_count(void);
+#define noct_inval_count (*x4noct_state_noct_inval_count())
+uint64_t *x4noct_state_noct_visible_tick(void);
+#define noct_visible_tick (*x4noct_state_noct_visible_tick())
+uint64_t *x4noct_state_noct_next_due(void);
+#define noct_next_due (*x4noct_state_noct_next_due())
+uint64_t *x4noct_state_noct_requested(void);
+#define noct_requested (*x4noct_state_noct_requested())
+uint64_t *x4noct_state_noct_published(void);
+#define noct_published (*x4noct_state_noct_published())
+uint64_t *x4noct_state_noct_hides(void);
+#define noct_hides (*x4noct_state_noct_hides())
+uint64_t *x4noct_state_noct_rerequests(void);
+#define noct_rerequests (*x4noct_state_noct_rerequests())
+uint64_t *x4noct_state_noct_invalidations(void);
+#define noct_invalidations (*x4noct_state_noct_invalidations())
+uint64_t *x4noct_state_noct_stale(void);
+#define noct_stale (*x4noct_state_noct_stale())
+uint64_t *x4noct_state_noct_unrecorded(void);
+#define noct_unrecorded (*x4noct_state_noct_unrecorded())
+uint64_t *x4noct_state_noct_inline(void);
+#define noct_inline (*x4noct_state_noct_inline())
+uint64_t *x4noct_state_noct_inline_us(void);
+#define noct_inline_us (*x4noct_state_noct_inline_us())
+uint64_t *x4noct_state_noct_max_inline_us(void);
+#define noct_max_inline_us (*x4noct_state_noct_max_inline_us())
+uint64_t *x4noct_state_noct_postponed(void);
+#define noct_postponed (*x4noct_state_noct_postponed())
+uint64_t *x4noct_state_noct_max_records(void);
+#define noct_max_records (*x4noct_state_noct_max_records())
+uint64_t *x4noct_state_noct_max_hidden(void);
+#define noct_max_hidden (*x4noct_state_noct_max_hidden())
+uint64_t *x4noct_state_noct_drain_us(void);
+#define noct_drain_us (*x4noct_state_noct_drain_us())
+noct_order_entry (*x4noct_state_noct_order(void))[NOCT_ORDER];
+#define noct_order (*x4noct_state_noct_order())
+uint64_t (*x4noct_state_noct_fresh(void))[NOCT_FRESH];
+#define noct_fresh (*x4noct_state_noct_fresh())
+unsigned *x4noct_state_noct_fresh_count(void);
+#define noct_fresh_count (*x4noct_state_noct_fresh_count())
+uint64_t *x4noct_state_noct_next_index(void);
+#define noct_next_index (*x4noct_state_noct_next_index())
+uint64_t *x4noct_state_noct_shown_index(void);
+#define noct_shown_index (*x4noct_state_noct_shown_index())
+uint64_t *x4noct_state_noct_local_w(void);
+#define noct_local_w (*x4noct_state_noct_local_w())
+uint64_t *x4noct_state_noct_agreed_total(void);
+#define noct_agreed_total (*x4noct_state_noct_agreed_total())
+uint64_t *x4noct_state_noct_keys_hash(void);
+#define noct_keys_hash (*x4noct_state_noct_keys_hash())
+uint64_t *x4noct_state_noct_local_records(void);
+#define noct_local_records (*x4noct_state_noct_local_records())
+uint64_t *x4noct_state_noct_reports(void);
+#define noct_reports (*x4noct_state_noct_reports())
+uint64_t *x4noct_state_noct_max_wait(void);
+#define noct_max_wait (*x4noct_state_noct_max_wait())
+uint64_t *x4noct_state_noct_held_id(void);
+#define noct_held_id (*x4noct_state_noct_held_id())
+uint64_t *x4noct_state_noct_unheard(void);
+#define noct_unheard (*x4noct_state_noct_unheard())
+unsigned *x4noct_state_noct_silent(void);
+#define noct_silent (*x4noct_state_noct_silent())
+uint32_t *x4noct_state_noct_held_flag(void);
+#define noct_held_flag (*x4noct_state_noct_held_flag())
+int *x4noct_state_noct_enumerated(void);
+#define noct_enumerated (*x4noct_state_noct_enumerated())
+noct_slot_report (*x4noct_state_noct_slot_reports(void))[GATE_CLIENTS_MAX];
+#define noct_slot_reports (*x4noct_state_noct_slot_reports())
+noct_look (*x4noct_state_noct_look_frame(void))[NOCT_LOOK_FRAME];
+#define noct_look_frame (*x4noct_state_noct_look_frame())
+noct_look (*x4noct_state_noct_look_ring(void))[NOCT_LOOK_RING];
+#define noct_look_ring (*x4noct_state_noct_look_ring())
+unsigned *x4noct_state_noct_look_frame_count(void);
+#define noct_look_frame_count (*x4noct_state_noct_look_frame_count())
+volatile int64_t *x4noct_state_noct_looks(void);
+#define noct_looks (*x4noct_state_noct_looks())
+uint64_t *x4noct_state_noct_look_overflow(void);
+#define noct_look_overflow (*x4noct_state_noct_look_overflow())
+noct_snap (*x4noct_state_noct_snaps(void))[NOCT_SNAPS];
+#define noct_snaps (*x4noct_state_noct_snaps())
+unsigned *x4noct_state_noct_snap_count(void);
+#define noct_snap_count (*x4noct_state_noct_snap_count())
+uint64_t (*x4noct_state_noct_snap_fresh(void))[NOCT_FRESH];
+#define noct_snap_fresh (*x4noct_state_noct_snap_fresh())
+unsigned *x4noct_state_noct_snap_fresh_count(void);
+#define noct_snap_fresh_count (*x4noct_state_noct_snap_fresh_count())
+uint8_t (*x4noct_state_noct_scratch_builder(void))[NOCT_BUILDER_SIZE];
+#define noct_scratch_builder (*x4noct_state_noct_scratch_builder())
+volatile long *x4noct_state_noct_builder_view(void);
+#define noct_builder_view (*x4noct_state_noct_builder_view())
+long *x4noct_state_noct_main_view(void);
+#define noct_main_view (*x4noct_state_noct_main_view())
+uint64_t *x4noct_state_noct_snap_captured(void);
+#define noct_snap_captured (*x4noct_state_noct_snap_captured())
+uint64_t *x4noct_state_noct_snap_gone(void);
+#define noct_snap_gone (*x4noct_state_noct_snap_gone())
+uint64_t *x4noct_state_noct_snap_used(void);
+#define noct_snap_used (*x4noct_state_noct_snap_used())
+uint64_t *x4noct_state_noct_snap_live(void);
+#define noct_snap_live (*x4noct_state_noct_snap_live())
+uint64_t *x4noct_state_noct_snap_waits(void);
+#define noct_snap_waits (*x4noct_state_noct_snap_waits())
+uint64_t *x4noct_state_noct_snap_max_parts(void);
+#define noct_snap_max_parts (*x4noct_state_noct_snap_max_parts())
+uint64_t *x4noct_state_noct_snap_us(void);
+#define noct_snap_us (*x4noct_state_noct_snap_us())
+uint64_t *x4noct_state_noct_snap_max_us(void);
+#define noct_snap_max_us (*x4noct_state_noct_snap_max_us())
+uint64_t *x4noct_state_noct_snap_dropped(void);
+#define noct_snap_dropped (*x4noct_state_noct_snap_dropped())
+uint64_t (*x4noct_state_noct_join_waits(void))[NOCT_JOIN_WAITS];
+#define noct_join_waits (*x4noct_state_noct_join_waits())
+unsigned *x4noct_state_noct_join_nwaits(void);
+#define noct_join_nwaits (*x4noct_state_noct_join_nwaits())
+uint64_t *x4noct_state_noct_join_native_records(void);
+#define noct_join_native_records (*x4noct_state_noct_join_native_records())
+uint64_t *x4noct_state_noct_join_waited_ms(void);
+#define noct_join_waited_ms (*x4noct_state_noct_join_waited_ms())
+uint64_t *x4noct_state_noct_join_wait_left(void);
+#define noct_join_wait_left (*x4noct_state_noct_join_wait_left())
+uint64_t *x4noct_state_noct_join_shown_added(void);
+#define noct_join_shown_added (*x4noct_state_noct_join_shown_added())
+int *x4noct_state_noct_join_hold(void);
+#define noct_join_hold (*x4noct_state_noct_join_hold())
+unsigned *x4noct_state_noct_join_hold_ms(void);
+#define noct_join_hold_ms (*x4noct_state_noct_join_hold_ms())
+uint64_t (*x4noct_state_noct_join_marks(void))[NOCT_JOIN_MARKS];
+#define noct_join_marks (*x4noct_state_noct_join_marks())
+unsigned *x4noct_state_noct_join_nmarked(void);
+#define noct_join_nmarked (*x4noct_state_noct_join_nmarked())
+uint64_t *x4noct_state_noct_join_marked_hides(void);
+#define noct_join_marked_hides (*x4noct_state_noct_join_marked_hides())
+uint64_t *x4noct_state_noct_join_replay_until(void);
+#define noct_join_replay_until (*x4noct_state_noct_join_replay_until())
+uint64_t *x4noct_state_noct_replay_inline(void);
+#define noct_replay_inline (*x4noct_state_noct_replay_inline())
+uint64_t *x4noct_state_noct_replay_unbuilt(void);
+#define noct_replay_unbuilt (*x4noct_state_noct_replay_unbuilt())
+uint64_t *x4noct_state_noct_replay_inline_us(void);
+#define noct_replay_inline_us (*x4noct_state_noct_replay_inline_us())
+unsigned char **x4noct_state_noct_view_override(void);
+#define noct_view_override (*x4noct_state_noct_view_override())
+noct_request_fn *x4noct_state_noct_join_request_test(void);
+#define noct_join_request_test (*x4noct_state_noct_join_request_test())
+noct_get_fn *x4noct_state_noct_join_get_test(void);
+#define noct_join_get_test (*x4noct_state_noct_join_get_test())
 
 /* ---- Functions ---- */
 
@@ -168,6 +744,14 @@ static inline noct_order_entry *noct_entry(uint64_t index) {
 int x4noct_noct_enumerate(unsigned char *cache);
 static inline int noct_enumerate(unsigned char *cache) {
     return x4noct_noct_enumerate(cache);
+}
+int x4noct_noct_view_ask_state(void);
+static inline int noct_view_ask_state(void) {
+    return x4noct_noct_view_ask_state();
+}
+int x4noct_noct_view_ask_patch(int on);
+static inline int noct_view_ask_patch(int on) {
+    return x4noct_noct_view_ask_patch(on);
 }
 uint64_t x4noct_noct_keys_fold(uint64_t hash, unsigned klass, uint64_t portable, uint64_t flag, uint64_t tick);
 static inline uint64_t noct_keys_fold(uint64_t hash, unsigned klass, uint64_t portable, uint64_t flag, uint64_t tick) {

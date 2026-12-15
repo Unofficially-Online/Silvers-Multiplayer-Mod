@@ -1,6 +1,4 @@
-//! X4's spline model update through our vtable entry, decided: a fixture ship's update observed and joined,
-//! any other update joined (with the join for all) and shown to the motion watch, then X4's own update (C's
-//! spline_update, spline_observe, spline_other). The pathing threads.
+//! Join pending spline work, then run the original update exactly once with the original arguments.
 use x4::c::Opaque;
 use x4::data::{flight_control_model, navigation_agent, spline_flight_control_model};
 use x4::{Address, Ordering, call, gate};
@@ -9,9 +7,7 @@ use super::c_api;
 use super::requests_read::pending;
 use super::route_join::{join, join_pending};
 use super::state::STATE;
-use super::types::{
-    ACTOR_SLOTS, AFTER, BEFORE, FIXTURE_TIMEOUT_MS, FlightFn, JOIN_ALL_TIMEOUT_MS, Sample, Watch,
-};
+use super::types::{ACTOR_SLOTS, AFTER, BEFORE, FIXTURE_TIMEOUT_MS, FlightFn, JOIN_ALL_TIMEOUT_MS, Sample};
 
 /// X4's spline model update (C's `(flight_fn)(X4P(SPLINE_UPDATE))`).
 fn original() -> FlightFn {
@@ -96,8 +92,7 @@ pub fn observe(
     STATE.calls.fetch_add(1, Ordering::SeqCst);
 }
 
-/// Any other update: the join for all (admitted frames only, `gated`) and the motion watch's request rows
-/// around X4's update (C's spline_other).
+/// Any other update: the join for all (admitted frames only, `gated`) before the update.
 #[allow(clippy::too_many_arguments)]
 pub fn other(
     original: FlightFn,
@@ -110,23 +105,14 @@ pub fn other(
     gated: bool,
     timeout_ms: u32,
 ) {
-    let mut watch = Watch::default();
-    let watched = c_api::motion_spline_begin(model, cheap, &mut watch) != 0;
     if gated && STATE.join_all.is_set() && c_api::scw_phase_on.get() == 0 {
         let joined = join(model, timeout_ms, &STATE.all);
         if !joined.ok {
             STATE.all_failures.fetch_add(1, Ordering::SeqCst);
             failure();
         }
-        watch.waited = u8::from(joined.waited);
-    }
-    if watched {
-        c_api::motion_spline_seen(model, &mut watch);
     }
     original(c_pointer(model), c_pointer(slot), dt, time, cheap, player);
-    if watched {
-        c_api::motion_spline_end(model, &mut watch);
-    }
 }
 
 /// The fixture slot whose ship's Agent is `agent` (only in admitted frames); None when no fixture ship's.
@@ -137,10 +123,6 @@ fn fixture_slot_find(agent: Address) -> Option<usize> {
 
 /// X4 calls this through the swapped vtable entry for every spline model's update (C's spline_update).
 pub fn update(model: Address, slot: Address, dt: f32, time: f64, cheap: u8, player: u8) {
-    let owner = if c_api::registry_is_observing() != 0 { model_agent(model) } else { None };
-    if let Some(owner) = owner {
-        c_api::registry_observe_owner(owner);
-    }
     let original = original();
     let gated = gate::active() && gate::boot_phase() == 3;
     let fixture = if gated {

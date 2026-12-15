@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* World created, part: X4's code, the ID's layout and limits, the records' types and the excluded classes.
  * Both builds: world_created.h includes it at this spot; world_created/rust.h when the module is Rust. */
 

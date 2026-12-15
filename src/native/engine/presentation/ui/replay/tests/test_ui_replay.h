@@ -340,7 +340,8 @@ static test_uirep_scope_fixture *test_uirep_scope_state(void) {
 }
 
 #ifdef X4MP_RUST_UI_LAZY
-static int test_uirep_lua_stack(uint32_t *chain) {
+static int test_uirep_lua_stack(uint32_t *chain, int *display) {
+    *display = 0;
     memset(chain, 0, UL_CHAIN * sizeof(*chain));
     return test_uirep_scope_state()->has_lua;
 }
@@ -352,7 +353,7 @@ static void test_uirep_matching_keys(void) {
 #ifdef X4MP_RUST_UI_LAZY
     const uint32_t active = stats.active;
     const int phase = boot_phase, mode = ul_mode;
-    int (*walk)(uint32_t *) = ul_from_lua_fn;
+    int (*walk)(uint32_t *, int *) = ul_from_lua_fn;
     ul_row_t *ring = ul_ring;
     static ul_caller_t callers[UL_CALLERS];
     memcpy(callers, ul_callers, sizeof(callers));

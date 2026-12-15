@@ -3,11 +3,11 @@
 use x4::c::Word;
 use x4::{Address, CText, data, image, os};
 
-use super::c_api::{self, EVENT_MAX};
-use super::drops_encode::drop_event;
+use super::c_api::{self, EMPTY_PIECE};
+use super::drops_encode::drop_events;
 use super::records_write::record_call;
 use super::state::{STATE, bump};
-use super::types::CALLS;
+use super::types::{CALLS, DROP_EVENTS};
 
 /// The runtime ID of the player the menus see on this client (X4's own player), 0 when unreadable; C's reads
 /// through the universe global, each a guarded read, the last one into `own` as it stands.
@@ -49,7 +49,7 @@ pub fn claim_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
     if index != STATE.drop_index.get() {
         return 0;
     }
-    let mut data = [0u8; EVENT_MAX];
+    let mut pieces = [EMPTY_PIECE; DROP_EVENTS];
     let mut why = c"not_capturing";
     let mut n = 0;
     let entity = c_api::guard_arg(frame, 0);
@@ -65,12 +65,19 @@ pub fn claim_decide(index: u32, frame: Address, ret: Word<u64>) -> i32 {
         let lockbox = Address::new(c_api::guard_arg(frame, 1) as usize);
         let wares = Address::new(c_api::guard_arg(frame, 2) as usize);
         let count = c_api::guard_arg(frame, 3) & 0xffff_ffff;
-        match drop_event(lockbox, wares, count, &mut data) {
+        match drop_events(lockbox, wares, count, &mut pieces) {
             Ok(length) => n = length,
             Err(reason) => why = reason,
         }
     }
-    if n != 0 && c_api::push(&data[..n]) != 0 {
+    if n != 0 && c_api::queue_fits(n as u32) == 0 {
+        why = c"queue_full";
+        n = 0;
+    }
+    if n != 0 && pieces[..n].iter().all(|piece| c_api::push(&piece.data[..piece.length as usize]) != 0) {
+        if n > 1 {
+            STATE.counts.drop_parts.fetch_add((n - 1) as i64, x4::Ordering::SeqCst);
+        }
         bump(&STATE.counts.drops_captured);
         ret.set(1);
         return 1;

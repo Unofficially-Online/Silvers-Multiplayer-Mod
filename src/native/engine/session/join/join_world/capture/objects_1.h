@@ -1,8 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: RCNT, ECOS, TRDN, NPCA, CODE, ENGR, TURT, BAYF: per-object state a load resets. Included
  * by session/join/join_world.h only. */
 
 /* ---- RCNT: the reference counts of created objects ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* A ship the session created and docked held two more references on the joiner from its load on and never
  * dropped them: once destroyed, it was never deleted there. The capture takes the count of every object the
  * session created. With native_gate_join_rcnt (a join default) the admission lowers a count that is 1..4
@@ -10,7 +12,7 @@
  * reference later would free the object early. Counted in the JOIN status row (rcnt=). */
 static int join_rcnt_on;
 static uint64_t join_rcnt_lowered, join_rcnt_equal, join_rcnt_kept, join_rcnt_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 /* Every object the session created: any object whose vtable lies in the image (ships and bays were not
  * enough). */
 static int join_rcnt_type(unsigned char *o) {
@@ -45,10 +47,10 @@ static void join_capture_rcnt(join_tables *t) {
         qsort(t->rcnt, t->nrcnt, sizeof(*t->rcnt), join_rcnt_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ECOS: the containers' economy schedules ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* A load sets a container's next economy run from its saved last one plus a keyed draw
  * (determinism/random/economy_load.h); the session's came from its own update's draw. A container whose
  * economy ran during the session ran it at another time on the joiner, and its trade offers with it. The
@@ -57,7 +59,7 @@ static void join_capture_rcnt(join_tables *t) {
  * (ecos=). */
 static int join_ecos_on;
 static uint64_t join_ecos_written, join_ecos_equal, join_ecos_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static const uint32_t join_ecos_vtables[] = {
         0x2b764d8u, 0x2aaca18u, 0x2b7d738u, 0x2b7feb8u,
         0x2b82440u, 0x2b9bff8u, 0x2b99a88u}; /* Station, BuildStorage, ShipXS..XL */
@@ -132,17 +134,17 @@ static void join_admit_ecos(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- TRDN: the containers' next trade offer update ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* X4 rebuilds a container's trade offers only when their next update is due. The save does not hold that time
  * and a load leaves it at -1, so the first trade query on the joiner rebuilt offers the session would not
  * touch for a while. The capture takes the time from ECOS's classes; with native_gate_join_trdn (a join
  * default) the admission writes the session's where it differs. Counted in the JOIN status row (trdn=). */
 static int join_trdn_on;
 static uint64_t join_trdn_written, join_trdn_equal, join_trdn_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static int join_trdn_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_trdn_rec *)a)->portable, y = ((const join_trdn_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -200,7 +202,6 @@ static void join_admit_trdn(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- NPCA: the NPCs' activation ---- */
 
@@ -216,16 +217,16 @@ static void join_admit_trdn(const join_tables *s, const join_tables *mine) {
 /* X4's call that makes an NPC's animation state from its character. */
 #define JOIN_NPCA_START 0x6bd160u
 typedef void (*join_npca_start_fn)(void *npc);
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_npca_start_native(void *npc) {
     ((void (*)(void *))(void *)(X4P(JOIN_NPCA_START)))(npc);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static join_npca_start_fn join_npca_start = join_npca_start_native; /* tests replace it */
 static int join_npca_on;
 static uint64_t join_npca_started, join_npca_written, join_npca_equal, join_npca_missing, join_npca_failed,
         join_npca_index_differs;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static int join_npca_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_npca_rec *)a)->portable, y = ((const join_npca_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -311,7 +312,6 @@ static void join_admit_npca(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- CODE: the object code counter ---- */
 
@@ -321,10 +321,11 @@ static void join_admit_npca(const join_tables *s, const join_tables *mine) {
  * admission writes the session's counter. Counted in the JOIN status row (code=). */
 #define JOIN_CODE_COUNTER 0x38f0ae8u
 #define JOIN_CODE_SEED 0x3d19860u
+/* in Rust: session/join/join_world/state.rs */
 static int join_code_on;
 static uint32_t join_code_written, join_code_session_counter, join_code_own_counter, join_code_session_seed,
         join_code_own_seed;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static void join_capture_code(join_tables *t) {
     uint32_t counter = 0, seed = 0;
     uint32_t cap = 0;
@@ -347,15 +348,15 @@ static void join_admit_code(const join_tables *s) {
     join_code_own_seed &= 0xffffffu;
     if (join_code_on && join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)), &s->code[0].counter, 4)) {
         join_code_written = 1;
+        uicode_canon_set();
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The in-window resume (players/slots/pilot_join.h) rebuilds the slots' players before T on the joiner,
  * drawing codes the session drew before T. With CODE on, the counter is held over the resume: begin reads it,
  * end puts it back. Counted in the JOIN status row (code_resume=: the codes the resume drew). */
 static uint32_t join_code_resume_draws, join_code_resume_held;
 static int join_code_resume_open;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static void join_code_hold(int begin) {
     uint32_t c = 0;
     if (!join_code_on || !join_read(X4P(JOIN_CODE_COUNTER), &c, 4)) {
@@ -374,11 +375,12 @@ static void join_code_hold(int begin) {
     if (c != join_code_resume_held) {
         (void)join_poke((uintptr_t)(X4P(JOIN_CODE_COUNTER)), &join_code_resume_held, 4);
     }
+    uicode_canon_set();
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ENGR: the engines' boost and travel ramps ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* An engine's boost factor ramps toward its target over now minus a stamp, and the load restamps it with its
  * own time, so braking distances parted. The travel drive's factor ramps the same way over a stamp of its
  * own. A stamp belongs to the unintegrated value, so both stamps and factors are carried. The capture takes
@@ -387,7 +389,7 @@ static void join_code_hold(int begin) {
 static int join_engr_on;
 static uint64_t join_engr_written, join_engr_equal, join_engr_missing;
 #define JOIN_ENGR_VTABLE 0x2ad58f8u /* U::Engine */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static int join_engr_type(unsigned char *o) {
     uintptr_t vt = 0;
     return o && join_read(o, &vt, 8) && vt == (uintptr_t)X4P(JOIN_ENGR_VTABLE);
@@ -454,7 +456,6 @@ static void join_admit_engr(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- TURT: the weapons' next weapon-mode update ---- */
 
@@ -463,8 +464,9 @@ static void join_admit_engr(const join_tables *s, const join_tables *mine) {
  * boot's). The capture takes it from every weapon of SHOOT's classes; the admission writes the session's
  * where it differs. Counted in the JOIN status row (turt=). */
 #define JOIN_TURT_NEXT 0x360u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_turt_written, join_turt_equal, join_turt_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static int join_turt_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_turt_rec *)a)->portable, y = ((const join_turt_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -519,7 +521,6 @@ static void join_admit_turt(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- BAYF: the docking bays' undock flag ---- */
 
@@ -528,8 +529,9 @@ static void join_admit_turt(const join_tables *s, const join_tables *mine) {
  * capture lists every docking bay whose flag is not 1; the admission writes the session's flag there. Counted
  * in the JOIN status row (bayf=). */
 #define JOIN_BAYF_FLAG 0x36cu
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_bayf_written, join_bayf_equal, join_bayf_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/objects_reset.rs */
+/* in Rust: session/join/join_world/objects_reset.rs */
 static void join_capture_bayf(join_tables *t) {
     uint32_t cap = 0;
     for (uint32_t i = 0; i < t->nids; i++) {
@@ -580,4 +582,4 @@ static void join_admit_bayf(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

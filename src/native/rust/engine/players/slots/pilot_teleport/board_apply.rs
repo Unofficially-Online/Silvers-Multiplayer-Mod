@@ -144,6 +144,7 @@ pub fn board(slot: u32) -> bool {
     let mut fault = false;
     if stood {
         c_api::clear_slot_post(slot);
+        c_api::arrival_note(slot, room);
         let player = c_api::slot_player(slot);
         player.offset(data::component::PARENT.offset).store_plain(room);
         c_api::set_walk_room(slot, if room == c_api::slot_room(slot) { Address::NULL } else { room });

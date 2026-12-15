@@ -670,6 +670,7 @@ class Overlays(unittest.TestCase):
             self.assertIn('native_gate_join_dron', overlays.JOIN_DEFAULT_ON)    # hq106: pending and user drone modes, a miner's mode at 6120
             self.assertIn('native_gate_join_refp', overlays.JOIN_DEFAULT_ON)    # hq115: reference prices to the hundredth
             self.assertIn('native_gate_join_spwn', overlays.JOIN_DEFAULT_ON)    # hq124: a wreck's field and resource area
+            self.assertIn('native_gate_join_agcb_nav', overlays.JOIN_DEFAULT_ON)   # RJ17/RJ19: docking ships' probe blocks, their T+1 wants
             self.assertIn('native_gate_join_zref', overlays.JOIN_DEFAULT_ON)    # game 748c0d97 (3 Dec): the joiner's load killed four empty temp zones the session kept
             self.assertIn('native_gate_join_bclk', overlays.JOIN_DEFAULT_ON)    # hq164: seated pilots' animations restarted by the load
             self.assertIn('native_gate_join_defr', overlays.JOIN_DEFAULT_ON)    # hq152: drone flights that landed at T

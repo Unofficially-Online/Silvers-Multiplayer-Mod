@@ -66,6 +66,8 @@ static const char *uirep_op_name(unsigned op) {
             return "mission";
         case UIREP_OP_CONVERSATION:
             return "conversation";
+        case UIPEV_OP:
+            return "plan_event";
         case UICS_OP:
             return "compslot";
         case UITRADE_OP_LUA:
@@ -76,6 +78,8 @@ static const char *uirep_op_name(unsigned op) {
             return "inventory_click";
         case UIFAC_OP_PART:
             return "faction_part";
+        case UIBULK_OP_PART:
+            return "bulk_part";
         default:
             return "?";
     }
@@ -90,7 +94,18 @@ static int uirep_push(unsigned op, const unsigned char *data, unsigned length) {
         why = "too_long";
     } else if (!pstk_capture_start || stats.issued < pstk_capture_start || stats.issued > pilot_stop) {
         why = "not_live";
-    } else if (uirep_queue_count >= UIREP_QUEUE) {
+    }
+    if (!why) { /* a selection's order held for its batch (presentation/ui/menus/ui_bulk.h) */
+        const int held = uibulk_hold_push(op, data, length);
+        if (held > 0) {
+            InterlockedIncrement64(&uirep_captured);
+            return 1;
+        }
+        if (held < 0) {
+            why = "bulk_full";
+        }
+    }
+    if (!why && uirep_queue_count >= UIREP_QUEUE) {
         why = "queue_full";
     }
     if (why) {

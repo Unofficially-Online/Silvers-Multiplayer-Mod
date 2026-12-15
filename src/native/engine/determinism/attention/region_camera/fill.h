@@ -1,9 +1,9 @@
 /* Region camera, part: field_fill: region content becomes field objects near view point 1. */
 
 /* field_fill's defines and call table: region_camera/types.h (both builds). */
+#ifndef X4MP_RUST_REGION_CAMERA
 static const rc_fill_calls_t *rc_fill_test; /* tests only: replaces the native functions */
 /* Both builds take the test table by value when present. */
-#ifndef X4MP_RUST_REGION_CAMERA
 static int rc_fill_view; /* 'view': the fill runs; 'block': only the render pass's insert is closed */
 static volatile LONG64 rc_fill_frames, rc_fill_cells, rc_fill_nodes, rc_fill_spawned;
 static rc_fill_calls_t rc_fill_calls(void) {

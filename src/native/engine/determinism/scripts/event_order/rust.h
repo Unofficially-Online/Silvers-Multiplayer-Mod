@@ -53,6 +53,10 @@ int x4eorder_event_order_rows_arm(unsigned ticks);
 static inline int event_order_rows_arm(unsigned ticks) {
     return x4eorder_event_order_rows_arm(ticks);
 }
+int x4eorder_event_order_rows_ring(void);
+static inline int event_order_rows_ring(void) {
+    return x4eorder_event_order_rows_ring();
+}
 int x4eorder_event_order_row(uint64_t index, char *out, size_t capacity);
 static inline int event_order_row(uint64_t index, char *out, size_t capacity) {
     return x4eorder_event_order_row(index, out, capacity);

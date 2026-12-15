@@ -101,6 +101,22 @@ pub struct Clock {
     pub pending_taken: AtomicI64,
     /// Waiting plays dropped (too old, or the list full).
     pub pending_expired: AtomicI64,
+    /// Mode for animations at load, with 0 off, 1 observe and 2 apply.
+    pub load_mode: AtomicI32,
+    /// Simulation time of the first ask after boot.
+    pub load_t0: Cell<f64>,
+    /// Whether the first ask has fixed the time.
+    pub load_t0_set: Cell<i32>,
+    /// New observations matching the load rule.
+    pub load_notes: AtomicI64,
+    /// Observations replaced by the shared clock.
+    pub load_applied: AtomicI64,
+    /// Boot frame observations left to the game.
+    pub load_boot: AtomicI64,
+    /// Digest of the rounded motion durations.
+    pub load_digest: Cell<u64>,
+    /// Digest of the original start times in milliseconds.
+    pub load_x4_digest: Cell<u64>,
     /// Tests only: the simulation's time.
     pub now_override: Cell<Option<NowOverride>>,
     /// Tests only: X4's remaining / elapsed answers.
@@ -150,6 +166,14 @@ pub static STATE: State = State {
         pending: Cell::new([Pending::ZERO; PENDING]),
         pending_taken: AtomicI64::new(0),
         pending_expired: AtomicI64::new(0),
+        load_mode: AtomicI32::new(0),
+        load_t0: Cell::new(0.0),
+        load_t0_set: Cell::new(0),
+        load_notes: AtomicI64::new(0),
+        load_applied: AtomicI64::new(0),
+        load_boot: AtomicI64::new(0),
+        load_digest: Cell::new(0),
+        load_x4_digest: Cell::new(0),
         now_override: Cell::new(None),
         x4_override: Cell::new(None),
     },

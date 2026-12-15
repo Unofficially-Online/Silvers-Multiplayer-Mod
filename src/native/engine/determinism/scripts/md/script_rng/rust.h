@@ -34,6 +34,8 @@ int *x4srng_state_script_rng_exec_owned(void);
 #define script_rng_exec_owned (*x4srng_state_script_rng_exec_owned())
 int *x4srng_state_script_rng_rows(void);
 #define script_rng_rows (*x4srng_state_script_rng_rows())
+int *x4srng_state_script_rng_draw_ring(void);
+#define script_rng_draw_ring (*x4srng_state_script_rng_draw_ring())
 unsigned *x4srng_state_script_rng_mask(void);
 #define script_rng_mask (*x4srng_state_script_rng_mask())
 unsigned *x4srng_state_script_rng_depth_max(void);
@@ -64,6 +66,18 @@ script_rng_tally *x4srng_state_script_rng_now(void);
 #define script_rng_now (*x4srng_state_script_rng_now())
 script_rng_tally *x4srng_state_script_rng_last(void);
 #define script_rng_last (*x4srng_state_script_rng_last())
+uint64_t *x4srng_state_script_rng_wake_digest(void);
+#define script_rng_wake_digest (*x4srng_state_script_rng_wake_digest())
+uint64_t *x4srng_state_script_rng_wake_steps(void);
+#define script_rng_wake_steps (*x4srng_state_script_rng_wake_steps())
+uint64_t *x4srng_state_script_rng_ai_digest(void);
+#define script_rng_ai_digest (*x4srng_state_script_rng_ai_digest())
+uint64_t *x4srng_state_script_rng_ai_steps(void);
+#define script_rng_ai_steps (*x4srng_state_script_rng_ai_steps())
+script_rng_tally *x4srng_state_script_rng_wake_last(void);
+#define script_rng_wake_last (*x4srng_state_script_rng_wake_last())
+script_rng_tally *x4srng_state_script_rng_ai_last(void);
+#define script_rng_ai_last (*x4srng_state_script_rng_ai_last())
 volatile int64_t *x4srng_state_script_rng_cursor(void);
 #define script_rng_cursor (*x4srng_state_script_rng_cursor())
 volatile int64_t *x4srng_state_script_rng_failures(void);
@@ -101,6 +115,14 @@ void (*(*x4srng_state_script_rng_watch(void)))(const script_rng_frame *, unsigne
 
 /* ---- Functions ---- */
 
+void x4srng_script_rng_wake_fold(const script_rng_tally *t);
+static inline void script_rng_wake_fold(const script_rng_tally *t) {
+    x4srng_script_rng_wake_fold(t);
+}
+void x4srng_script_rng_roll(uint64_t tick);
+static inline void script_rng_roll(uint64_t tick) {
+    x4srng_script_rng_roll(tick);
+}
 int x4srng_script_rng_enter(script_rng_frame *f, unsigned source, void *object, void *program, uint64_t begin, uint64_t end, unsigned mode, uint64_t *rng);
 static inline int script_rng_enter(script_rng_frame *f, unsigned source, void *object, void *program, uint64_t begin, uint64_t end, unsigned mode, uint64_t *rng) {
     return x4srng_script_rng_enter(f, source, object, program, begin, end, mode, rng);

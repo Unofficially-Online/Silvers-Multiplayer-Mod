@@ -6,6 +6,26 @@ pub const SLOTS: usize = 8;
 /// Slots 1..N as the C's unsigned slot numbers compare it.
 pub const SLOTS_U32: u32 = SLOTS as u32;
 
+/// A research action remains eligible for the next unowned mission for this many steps.
+pub const ACTOR_WINDOW: u64 = 900;
+/// Mission removals kept for the status row.
+pub const GONE_KEEP: usize = 2;
+
+/// Last active mission removed by an unscoped script frame.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GoneRec {
+    /// Issued lockstep tick.
+    pub tick: u64,
+    /// Departing mission ID.
+    pub id: u64,
+    /// NUL-terminated frame name, or a dash.
+    pub frame: [u8; 48],
+}
+
+/// Unused element of the removal history.
+pub const EMPTY_GONE: GoneRec = GoneRec { tick: 0, id: 0, frame: [0; 48] };
+
 // ---- The ownership table ----
 
 /// Claims the table holds at most (MPP_OWNERS).

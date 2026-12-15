@@ -2,12 +2,15 @@
  * (text moved from the umbrella and sites.h). */
 
 /* The field inventory keeps its original order for C array indexing and sizeof. */
+#ifndef X4MP_RUST_REGION_CAMERA /* Rust: the shell defines these from the Rust layouts and state */
 typedef struct {
     const char *name;
     unsigned rva;
     const char *what;
 } rc_field_address_t;
+#endif
 
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_CUTSCENE 0x3d19900u
 #define RC_UNIVERSE 0x3d198f8u
 #define RC_PAGE_SIZE 0x16000u /* 0xa000 for stand-ins 0..3, 0x3000 for each of 4..7 (RC_K_BLOCK) */
@@ -20,7 +23,6 @@ typedef struct {
 #define RC_CAMERAS2 0x3000u /* two stand-in cameras at viewpoint 2 */
 #define RC_CAMERA_SIZE 0x1000u
 #define RC_SHADOW2 0x800u /* second shadow universe; +0x230 viewpoint 2, +0x3d0 its stand-in camera */
-#ifndef X4MP_RUST_REGION_CAMERA
 /* Stand-ins by index k: 0 view point 1, 1 view point 2, 2..7 the first view point of a third to an eighth
  * sector (native_gate_viewpoint_standins): their manager (+0xb0 the camera), shadow universe (+0x230, +0x3d0)
  * and camera pair. 0..3 keep their places in the first 0xa000 bytes; 4..7 (more than four players) follow,
@@ -29,6 +31,7 @@ typedef struct {
 _Static_assert(VIEW_MAX == 8u && RC_K_BLOCK(VIEW_MAX) == RC_PAGE_SIZE, "one stand-in per view point");
 #endif
 /* policy thunks on the stub page, RC_THUNK_SIZE apart, after the calls' 0x20 bytes each */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_THUNKS 0x900u
 #define RC_JUMP_STUBS 0x1000u /* jump thunks (rc_jumps) on the stub page, 0x80 apart */
 #define RC_MINING_STOP 166u
@@ -72,6 +75,8 @@ enum {
     RC_GROUPS
 };
 #define RC_PICK_ROWS 65536u
+#endif
+#ifndef X4MP_RUST_REGION_CAMERA /* Rust: the shell defines these from the Rust layouts and state */
 typedef struct {
     uint64_t tick, key, runtime;
     uint32_t site, a, b, pend;
@@ -79,11 +84,13 @@ typedef struct {
     float pos[3];
 } rc_pick_row_t;
 typedef void (*rc_context_fn)(void *, void *, void *);
+#endif
 #ifndef X4MP_RUST_REGION_CAMERA
 typedef char (*rc_is_class_fn)(void *, int);
 #endif
 /* The object a policy site's thunk reads: none, r12 (component), r12 (mass traffic object: its zone), rdi
  * (component). */
+#ifndef X4MP_RUST_REGION_CAMERA
 enum {
     RC_OBJ_NONE,
     RC_OBJ_R12,
@@ -96,14 +103,17 @@ enum {
     RC_SLOT_MANAGER2,
     RC_SLOT_SETTINGS
 };
+#endif
 /* The effects' visible distance: X4's detail settings object (+0x24 the player's effect distance, 0.0..1.0)
  * and the session's stand-in for it on the page, which the page's fourth slot points at. */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_SETTINGS 0x6cf1910u
 #define RC_SETTINGS_SHADOW 0x40u
 /* X4's own value for a profile without the setting (0x121efb7), every client's */
 #define RC_EFFECT_DISTANCE 0.5f
 #define RC_SITES 26u
-#define RC_CALLS 69u
+#include "x4/ui/traffic_hook.h"
+#define RC_CALLS 71u
 #define RC_SCAN_CALL 68u /* 0xee92ff in 0xee7290's candidate loop: 0x768f40(region, &position) (field_scan) */
 #define RC_FILL_AREA_CALL 42u /* 0xee6d32 in the refresh 0xee6a80: 0x78a690, a node's resource area */
 #define RC_FILL_REFRESH_CALL 43u /* 0xeeb98a in the render pass 0xeeb650: the refresh 0xee6a80 */
@@ -134,19 +144,37 @@ enum {
 #define RC_ZONE_TEST_CALL 12u /* 0x83f26f in 0x83ef20: 0x3e35d0, component vs camera (view caches) */
 /* 0x8ab419 in 0x8ab1e0: 0x979ef0, the camera in the frame zone (view caches) */
 #define RC_LANE_CAMERA_CALL 13u
-#define RC_PINS 161u
+#define RC_PINS 163u
 #define RC_THUNK_SITES 10u
 #define RC_CONTEXT_CALL 11u /* index of SetParent's 0x97dff0 call in rc_calls */
 #define RC_EFFECT_ROW_RING 65536u
 #define RC_EFFECT_ATTEMPTS 0x6adfd28u /* EffectObject creations tried (0xd717a0) */
 #define RC_EFFECT_CULLS 0x6adfd2cu /* of which culled by the camera distance */
+#endif
+#ifndef X4MP_RUST_REGION_CAMERA /* Rust: the shell defines these from the Rust layouts and state */
+/* Rust bridge builds: the generated layout checks read the records' padding by its Rust name, so the C records name
+ * it there and the tables give it its zero (RC_PAD_ZERO / RC_PADS_ZERO); the C-only build keeps C's implicit
+ * padding: the same text and code as before. */
+#ifdef X4_RUST_BRIDGE
+#define RC_PAD_ZERO , 0
+#define RC_PADS_ZERO , {0}
+#else
+#define RC_PAD_ZERO
+#define RC_PADS_ZERO
+#endif
 typedef struct {
     unsigned rva;
     unsigned char prefix[3], slot, group, object;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[2];
+#endif
 } rc_site_t;
 typedef struct {
     unsigned rva, target;
     unsigned char group, move[6];
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad;
+#endif
 } rc_call_t; /* move: one or two register moves of 3 bytes before the jump */
 typedef struct {
     unsigned rva, resume;
@@ -155,10 +183,15 @@ typedef struct {
 typedef struct {
     unsigned rva, size;
     unsigned char group;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[7];
+#endif
     const char *sha;
 } rc_pin_t;
+#endif
 /* A jump site's original bytes as the running build has them (x4/builds.h X4EXPECT). */
 #define RC_JUMP_ORIGINAL(i) ((const unsigned char *)X4EXPECT(rc_jumps[i].rva, rc_jumps[i].original, 7))
+#ifndef X4MP_RUST_REGION_CAMERA
 /* EffectObject creation's camera position (0xd723e8, the policy's; 0x9fcb90's form: the 16 bytes of the
  * camera's GetOffset translation into out, out back). frame is 0xd717a0's rbp (the effect's position at
  * -0x80). */
@@ -168,7 +201,9 @@ typedef struct {
 #define RC_EFFECT_POSROT 0x2cc01d0u
 /* [rbp+0x3f0]: 0xd717a0's seventh argument, the effect's time (xmm15, xmm2 at the call) */
 #define RC_EFFECT_TIME 0x3f0u
+#endif
 /* Effect deferral rows (diagnostic). */
+#ifndef X4MP_RUST_REGION_CAMERA /* Rust: the shell defines these from the Rust layouts and state */
 typedef struct {
     uint64_t tick, key, time, now, word;
     uint32_t delay;
@@ -176,15 +211,19 @@ typedef struct {
 } rc_effect_row_t;
 /* X4's GetTransformRelativeTo (self, out PosRot, time, ancestor, 0); the tests' stand-in has this type. */
 typedef void (*rc_gtr_fn)(void *, float *, double, void *, unsigned char);
+#endif
 /* The view points' pose copy for the pass threads (poses.h): per latched view point its parent chain, at most
  * RC_POSE_DEPTH objects, and its transform in each; two copies, the latch writes the one not published. */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_POSE_DEPTH 17u
+#endif
+#ifndef X4MP_RUST_REGION_CAMERA /* Rust: the shell defines these from the Rust layouts and state */
 typedef struct {
     unsigned char *object;
     uint64_t id;
     unsigned n;
-    unsigned char *chain[RC_POSE_DEPTH];
-    float m[RC_POSE_DEPTH][16];
+    unsigned char *chain[17]; /* RC_POSE_DEPTH */
+    float m[17][16]; /* RC_POSE_DEPTH */
 } rc_pose_entry;
 typedef struct {
     double time;
@@ -192,29 +231,33 @@ typedef struct {
     unsigned count;
     rc_pose_entry e[VIEW_MAX];
 } rc_pose_copy;
+#endif
 /* region 'sim' (region_sim.h): the stubs of the region pass's three calls and of EffectField's distance,
  * the view banks. */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_RSIM_SECTOR_CALL 57u /* 0xeea9c2 in 0xeea8a0: 0xcd350(viewpoint, &sector, 1) */
 #define RC_RSIM_CLUSTER_CALL 58u /* 0xeeaa15: 0x490040(sector, &cluster, 0) */
 #define RC_RSIM_POSITION_CALL 59u /* 0xeeaa3d: 0x9fcc10(-, &position, cluster) */
 #define RC_VIEW_INDEX RCF_VIEW_INDEX /* g_ComponentViewCacheIndex (the published bank) */
 #define RC_VIEW_INDEX_ALT RCF_VIEW_INDEX_ALT /* the bank of a thread with a view (TLS+0x314) */
-#ifndef X4MP_RUST_REGION_CAMERA
 typedef void **(*rc_rsim_ancestor_fn)(void *, void **, unsigned char);
 typedef float *(*rc_rsim_position_fn)(void *, float *, void *);
 #endif
 /* 0xee096d in EffectField::vfunc10: 0x3e0e70(player, &point, region, 1, -, 0.0) */
-#define RC_RSIM_EFFECT_CALL 67u
 #ifndef X4MP_RUST_REGION_CAMERA
+#define RC_RSIM_EFFECT_CALL 67u
 typedef float (*rc_rsim_distance_fn)(void *, float *, void *, uint32_t, uint64_t, float);
 #endif
 /* field_fill: region content becomes objects from view point 1 at a fixed point of the frame. */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_FILL_MANAGER RCF_MANAGER /* the U::Regions::RegionManager; its store at +0x60 */
 #define RC_FILL_RADII RCF_RADII /* {begin, end} of rows of 5 floats: field value from [0], radius [3] */
 /* the active list's entries one fill copies (field_stores add every store's) */
 #define RC_FILL_ENTRIES 8192u
 #define RC_FILL_DOMAIN 0x58344c4649454c44ULL
 #define RC_FILL_AREA_DOMAIN 0x58344c4641524541ULL
+#endif
+#ifndef X4MP_RUST_REGION_CAMERA /* the shells define it while the module is Rust (c_api.rs layouts) */
 typedef struct {
     void (*position)(void *record, float *out, void *zone, void *cell, unsigned char late);
     void *(*emplace)(void *tree, void *out, void *hint, void **key, void *record);
@@ -225,30 +268,31 @@ typedef struct {
     void *(*area)(void *sector, float *pos, void *wares, char a, char b, char c, char d, unsigned e,
                   float *factor);
 } rc_fill_calls_t;
+#endif
 /* field_stores (stores.h): the stubs of the region pass, X4's store calls, the cells' table. */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_FS_RUN_CALL 62u /* 0xef325e in RegionManager::Run: 0xeea8a0(manager+0x60) */
 #define RC_FS_REMOVED_CALL 63u /* 0xef324a: 0xef2e90(manager) */
 /* 0xeeb350 in 0xeea8a0: 0xee7290(entry, &centre, &list, sector, &regions, size, flag) */
 #define RC_FS_GENERATE_CALL 64u
 #define RC_FS_EXCLUDE_CALL 65u /* 0xee9029 in 0xee7290: 0xeed4c0(store, a, b, c, size, &position, d) */
 #define RC_FS_RETURN_CALL 66u /* 0xedca2f in 0xedc9a0: 0xeed700(store, field, object, cluster) */
-#ifndef X4MP_RUST_REGION_CAMERA
 #define RC_FS_STORE_NEW RCF_STORE_NEW
 #define RC_FS_STORE_UNLOAD RCF_STORE_UNLOAD
 #define RC_FS_ENTRY_FIELD_OUT RCF_ENTRY_FIELD_OUT
-#endif
 #define RC_FS_STORE_BYTES 0x1000u
 #define RC_FS_ENTRY 0x920u
 #define RC_FS_CELLS 65536u /* the pass's table of cells with content (open addressing) */
-#ifndef X4MP_RUST_REGION_CAMERA
 typedef void (*rc_fs_store_fn)(void *);
 typedef uint64_t (*rc_fs_generate_fn)(void *, void *, void *, void *, void *, uint32_t, unsigned char);
 typedef void (*rc_fs_exclude_fn)(void *, void *, void *, void *, int32_t, float *, void *);
 typedef char (*rc_fs_return_fn)(void *, void *, void *, void *);
 typedef void (*rc_fs_field_out_fn)(void *, void *);
 #endif
+#ifndef X4MP_RUST_REGION_CAMERA /* the shells define it while the module is Rust */
 typedef struct {
     uint64_t holder;
     uint32_t level, x, y, z;
     int32_t owner;
 } rc_fs_cell_t;
+#endif

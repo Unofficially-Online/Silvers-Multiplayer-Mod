@@ -5,7 +5,8 @@ use x4::{Address, CText};
 
 use super::c_api::{self, HackFn, REF, SlotArg, TransportFn, Why};
 use super::classes_read::{
-    CLASS_AIRLOCK, CLASS_CONTROL, CLASS_HACK, CLASS_TELEPORT, CLASS_TRANSPORT, is_bomb, is_zone, verdict,
+    CLASS_AIRLOCK, CLASS_CONTROL, CLASS_HACK, CLASS_TELEPORT, CLASS_TRANSPORT, is_zone, slot_performs,
+    verdict,
 };
 use super::clicks_resolve::goto_run;
 use super::performs_filter::call;
@@ -162,15 +163,27 @@ pub fn run(slot: u32, data: &[u8], why: Why) -> bool {
                 return true;
             }
         };
-        c_api::transport_note(slot, runtime);
-        if !transport_guarded(transport, &target, why) {
+        let wait = c_api::transport_note(slot, runtime);
+        c_api::booth_before(slot, component, c_api::buffer_text(&name));
+        let ok = transport_guarded(transport, &target, why);
+        // a second player's booth doors its press locked stay closed until the carry (release 7abdff868)
+        c_api::booth_after(slot, if ok { wait } else { Address::NULL });
+        if !ok {
             return false;
         }
         bump(&STATE.counts.applied);
         return true;
     }
-    if slot >= 2 && is_bomb(class) {
+    if slot >= 2 && slot_performs(class) {
         return bomb_run(slot, runtime, c_api::buffer_text(&name), u32::from(data[REF]), class, why);
+    }
+    if class == super::crate_open::CRATE {
+        super::crate_open::run(slot, component);
+        return true;
+    }
+    if super::parts_apply::is_part(class) {
+        super::parts_apply::run(slot, component, c_api::buffer_text(&name));
+        return true;
     }
     // Never X4's action for another player than its own: the slot's way out is the death module's.
     if slot >= 2 {
@@ -188,9 +201,14 @@ pub fn run(slot: u32, data: &[u8], why: Why) -> bool {
             return true;
         };
         if !zone {
-            c_api::transport_note(1, runtime); // slot 1's own travel: its event is not a slot's
+            let _ = c_api::transport_note(1, runtime); // slot 1's own travel: its event is not a slot's
+            c_api::booth_before(1, component, c_api::buffer_text(&name));
         }
-        if !transport_guarded(transport, &target, why) {
+        let ok = transport_guarded(transport, &target, why);
+        if !zone {
+            c_api::booth_after(1, Address::NULL);
+        }
+        if !ok {
             return false;
         }
         bump(&STATE.counts.applied);

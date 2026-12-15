@@ -197,18 +197,46 @@ pub fn compare_route(frames: &[u32]) {
     c_api::compare_note(i32::from(frames.len() > m), scan_sites(&old[..m], probe), scan_sites(frames, probe));
 }
 
+/// An exact view CALL site identifies a load's local allocation. Range sites do not suffice.
+fn view_call(frame: u32, lo: u32, hi: u32, target: u32, route: u32) -> bool {
+    target != 0 && lo == frame && hi == frame && route == ROUTE_VIEW
+}
+
+/// In the load, accept a view allocation under a known effect or a single direct call.
+fn load_view(frames: &[u32]) -> bool {
+    if c_api::rid_load_effect_depth() != 0 && scan_sites(frames, false) == ROUTE_VIEW {
+        return true;
+    }
+    let &[caller] = frames else { return false };
+    STATE.sites.load().iter().any(|s| view_call(caller, s.lo, s.hi, s.target, u32::from(s.route)))
+}
+
+/// Highways and AI also allocate junctions. Only the map and the course search make local ones.
+fn own_route(frames: &[u32]) -> bool {
+    use super::x4_needs::{COURSE_RETURN, JUNCTION, ROUTE_HI, ROUTE_LO};
+
+    let Some((&JUNCTION, callers)) = frames.split_first() else { return false };
+    callers.iter().any(|&f| f == COURSE_RETURN || (ROUTE_LO..=ROUTE_HI).contains(&f))
+}
+
+/// Match the full return chain to exclude shared components made by the same allocator.
+fn load_element(frames: &[u32]) -> bool {
+    frames.starts_with(&super::x4_needs::DISPLAY_PATH)
+}
+
 /// The list an allocation with these X4 return addresses takes (C's rid_route_of).
 pub fn route_of(frames: &[u32]) -> u32 {
     if STATE.local_on.load(Ordering::SeqCst) == 0 {
         return ROUTE_SHARED;
     }
-    // The load: a load effect's view object only.
     if STATE.sealed.get() == 0 {
-        return if c_api::rid_load_effect_depth() != 0 && scan_sites(frames, false) == ROUTE_VIEW {
-            ROUTE_VIEW
-        } else {
-            ROUTE_SHARED
-        };
+        if load_view(frames) {
+            return ROUTE_VIEW;
+        }
+        if own_route(frames) || load_element(frames) {
+            return ROUTE_UI;
+        }
+        return ROUTE_SHARED;
     }
     if c_api::pres_open() != 0 && x4::os::thread_id() == c_api::ui_thread() {
         return ROUTE_UI;
@@ -254,4 +282,50 @@ pub fn assign_original() -> AssignFn {
         return native;
     }
     c_api::CREATED_SLOT.original::<AssignFn>().expect("the created hook's thunk slot")
+}
+
+/// Load-time display and view routing.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The map's endpoints and the course call qualify only underneath a Junction constructor.
+    #[test]
+    fn load_route_boundaries() {
+        use super::super::x4_needs::{COURSE_RETURN, JUNCTION, ROUTE_HI, ROUTE_LO};
+
+        assert!(own_route(&[JUNCTION, ROUTE_LO]));
+        assert!(own_route(&[JUNCTION, ROUTE_HI]));
+        assert!(own_route(&[JUNCTION, 0, COURSE_RETURN]));
+        assert!(!own_route(&[JUNCTION, ROUTE_HI + 1]));
+        assert!(!own_route(&[JUNCTION, ROUTE_LO - 1]));
+        assert!(!own_route(&[JUNCTION + 1, COURSE_RETURN]));
+        assert!(!own_route(&[JUNCTION]));
+    }
+
+    /// Both the constructor and the factory are required. Extra callers are immaterial.
+    #[test]
+    fn load_display_path() {
+        use super::super::x4_needs::DISPLAY_PATH;
+
+        let mut stack = DISPLAY_PATH.to_vec();
+        stack.push(0);
+        assert!(load_element(&stack));
+        assert!(!load_element(&stack[..5]));
+        for i in 0..DISPLAY_PATH.len() {
+            stack[i] += 1;
+            assert!(!load_element(&stack));
+            stack[i] -= 1;
+        }
+    }
+
+    /// An interval, an unpinned return or a UI target stays on the shared list.
+    #[test]
+    fn direct_view_only() {
+        assert!(view_call(15, 15, 15, 1, ROUTE_VIEW));
+        assert!(!view_call(15, 15, 16, 1, ROUTE_VIEW));
+        assert!(!view_call(15, 15, 15, 0, ROUTE_VIEW));
+        assert!(!view_call(15, 15, 15, 1, ROUTE_UI));
+        assert!(!view_call(14, 15, 15, 1, ROUTE_VIEW));
+    }
 }

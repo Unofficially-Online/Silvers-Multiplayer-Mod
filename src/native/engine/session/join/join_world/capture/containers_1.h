@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: ACCT, KIDS and DOOR: containers' accounts, the order of children, dock doors. Included by
  * session/join/join_world.h only. */
 
@@ -13,9 +14,9 @@
 #define JOIN_ACCT_OWNED 0x708u
 #define JOIN_ACCT_TABLE 0x6cf1760u
 #define JOIN_ACCT_RESOLVE 0x3178a0u
+/* in Rust: session/join/join_world/state.rs */
 static int join_acct_on;
 static uint64_t join_acct_written, join_acct_equal, join_acct_missing, join_acct_unknown;
-#ifndef X4MP_RUST_JOIN_WORLD
 /* Does the handle name an account of this client's table? The same test as X4's own resolve
  * (JOIN_ACCT_RESOLVE). */
 static int join_acct_known_native(uint64_t handle) {
@@ -40,9 +41,8 @@ static int join_acct_known_native(uint64_t handle) {
     }
     return (uint16_t)(gens >> ((e & 1u) << 4)) == (uint16_t)((handle >> 18) & 0x1fffu);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static int (*join_acct_known)(uint64_t) = join_acct_known_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_acct_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_acct_rec *)a)->portable, y = ((const join_acct_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -112,7 +112,6 @@ static void join_admit_acct(const join_tables *s, const join_tables *mine) {
         ++join_acct_written;
     }
 }
-#endif
 
 /* ---- KIDS: the order of an object's children ---- */
 
@@ -129,9 +128,9 @@ static void join_admit_acct(const join_tables *s, const join_tables *mine) {
 #define JOIN_KIDS_MAX 64u
 #define JOIN_KIDS_BUCKETS 128u
 #define JOIN_KIDS_LIST_MAX 2048u
+/* in Rust: session/join/join_world/state.rs */
 static int join_kids_on;
 static uint64_t join_kids_written, join_kids_equal, join_kids_apart, join_kids_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 /* An object's buckets: their number and *begin; 0 none or unreadable. */
 static uint32_t join_kids_buckets(unsigned char *o, unsigned char **begin) {
     unsigned char *table = NULL, *end = NULL;
@@ -311,7 +310,6 @@ static void join_admit_kids(const join_tables *s, const join_tables *mine) {
         ++join_kids_written;
     }
 }
-#endif
 
 /* ---- DOOR: the containers' dock doors ---- */
 
@@ -327,15 +325,14 @@ static void join_admit_kids(const join_tables *s, const join_tables *mine) {
 #define JOIN_DOOR_FREE 0x174f74cu
 #define JOIN_DOOR_ENTRY 0x70u
 #define JOIN_DOOR_MAX 4096u
+/* in Rust: session/join/join_world/state.rs */
 static int join_door_on;
 static uint64_t join_door_written, join_door_equal, join_door_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_door_free_native(void *p, size_t bytes) {
     ((void (*)(void *, size_t, unsigned))(void *)(X4P(JOIN_DOOR_FREE)))(p, bytes, 0x40u);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static void (*join_door_free)(void *, size_t) = join_door_free_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD
 /* One block's entries: readable and sane? */
 static int join_door_block_ok(unsigned char *block, uint64_t *n, unsigned char **next) {
     if (!block || !join_read(block, n, 8) || *n > JOIN_DOOR_MAX || !join_read(block + 8, next, 8)) {

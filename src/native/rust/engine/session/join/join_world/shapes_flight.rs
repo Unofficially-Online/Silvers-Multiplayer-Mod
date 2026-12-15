@@ -199,18 +199,28 @@ pub fn route(a: &[AgentRecord], r: &[RouteRecord]) -> bool {
         let Some(h) = at(r, j) else { return false };
         j += 1;
         let n = [route_count(h, 0), route_count(h, 1)];
+        // Every head carries the forced reference, or none (native_gate_join_forced_ref).
+        let forced = h.flags & ROUTE_FORCED;
+        let allowed = ROUTE_UNMAPPED
+            | ROUTE_OTHER
+            | ROUTE_LINEAR
+            | if forced != 0 { ROUTE_FORCED | ROUTE_FORCE_UNMAPPED } else { 0 };
+        let first = r.first().map_or(0, |x| x.flags & ROUTE_FORCED);
+        let forced_key = &h.data[ROUTE_FORCE_AT..ROUTE_FORCE_AT + 8];
         if h.portable != agent.portable
             || h.kind != ROUTE_HEAD
             || h.list != 0
             || h.index != 0
             || h.reserved != 0
-            || (h.flags & !(ROUTE_UNMAPPED | ROUTE_OTHER | ROUTE_LINEAR)) != 0
+            || forced != first
+            || (h.flags & !allowed) != 0
             || ((h.flags & ROUTE_LINEAR) == 0 && (h.refs[0] != 0 || (h.flags & 1) != 0))
+            || ((forced == 0 || (h.flags & ROUTE_FORCE_UNMAPPED) != 0) && !zero(forced_key))
             || n[0] != agent.waypoints
             || n[1] != agent.pending
             || h.data[10] != 0
             || h.data[11] != 0
-            || !zero(&h.data[16..])
+            || !zero(&h.data[ROUTE_FORCE_AT + 8..])
         {
             return false;
         }

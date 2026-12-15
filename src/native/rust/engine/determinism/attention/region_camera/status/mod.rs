@@ -32,6 +32,9 @@ pub fn write(row: &mut Row<'_>, snapshot: &Snapshot) -> i32 {
         details_write::effects(row);
     }
     if row.fits() {
+        super::load_traffic::status(row);
+    }
+    if row.fits() {
         details_write::simulation(row);
     }
     row.end()

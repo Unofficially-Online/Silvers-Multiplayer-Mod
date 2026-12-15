@@ -101,6 +101,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_held), uint64_t), 
 _Static_assert(_Generic(&(sorder_held), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state sorder_held: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_held_full), uint64_t), "c_api.rs state sorder_held_full: not the C type");
 _Static_assert(_Generic(&(sorder_held_full), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state sorder_held_full: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(sorder_direct), uint64_t), "c_api.rs state sorder_direct: not the C type");
+_Static_assert(_Generic(&(sorder_direct), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state sorder_direct: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_waiting), volatile int64_t), "c_api.rs state sorder_waiting: not the C type");
 _Static_assert(_Generic(&(sorder_waiting), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state sorder_waiting: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_hang_types), uint32_t[16]), "c_api.rs state sorder_hang_types: not the C type");
@@ -137,6 +139,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_keep_layout_ok), i
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_cached), int (uint8_t *cache, unsigned map, uint64_t key)), "c_api.rs function sorder_cached: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_entry), uint8_t *(const sorder_loader *loader, uint64_t key)), "c_api.rs function sorder_entry: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_native_loader), sorder_loader (void)), "c_api.rs function sorder_native_loader: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(sorder_shape_loader), sorder_loader (void)), "c_api.rs function sorder_shape_loader: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_scene_first), int (uint8_t *scene)), "c_api.rs function sorder_scene_first: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_hang_base), void (void)), "c_api.rs function sorder_hang_base: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sorder_hang_text), int (char *out, size_t capacity)), "c_api.rs function sorder_hang_text: not the C prototype");

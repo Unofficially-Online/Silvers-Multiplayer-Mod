@@ -82,6 +82,7 @@ pub fn move_rows_arm() -> bool {
     }
     if moves.ring.get().is_none() {
         moves.ring.set(OwnTable::allocate());
+        crate::diagnostics::mem_count::buffer(&moves.ring);
     }
     if moves.ring.get().is_none() {
         return false;
@@ -125,10 +126,12 @@ pub fn clock_arm(rows: bool, clock_on: bool) -> bool {
         clock.pending.fill(Pending::ZERO);
         clock.pending_taken.store(0, Ordering::Relaxed);
         clock.pending_expired.store(0, Ordering::Relaxed);
+        super::load_clock::reset();
     }
     if rows {
         if clock.ring.get().is_none() {
             clock.ring.set(OwnTable::allocate());
+            crate::diagnostics::mem_count::buffer(&clock.ring);
         }
         if clock.ring.get().is_none() {
             return false;

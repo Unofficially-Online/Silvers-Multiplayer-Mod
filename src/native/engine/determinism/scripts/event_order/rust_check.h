@@ -11,6 +11,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_pins), int (v
 _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_arm), int (void)), "c_api.rs function event_order_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_rows_arm_from), int (unsigned ticks, uint64_t from)), "c_api.rs function event_order_rows_arm_from: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_rows_arm), int (unsigned ticks)), "c_api.rs function event_order_rows_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(event_order_rows_ring), int (void)), "c_api.rs function event_order_rows_ring: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_row), int (uint64_t index, char *out, size_t capacity)), "c_api.rs function event_order_row: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(event_order_status), int (char *out, size_t capacity)), "c_api.rs function event_order_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_event_order), int(lua_State *)), "c_api.rs lua lua_event_order: not a Lua method");

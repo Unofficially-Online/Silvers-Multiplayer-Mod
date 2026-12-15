@@ -25,7 +25,7 @@ int *x4uiinv_state_uiinv_scope_open(void);
 #define uiinv_scope_open (*x4uiinv_state_uiinv_scope_open())
 int *x4uiinv_state_uiinv_record_lost(void);
 #define uiinv_record_lost (*x4uiinv_state_uiinv_record_lost())
-char (*x4uiinv_state_uiinv_record(void))[2048];
+char (*x4uiinv_state_uiinv_record(void))[20480];
 #define uiinv_record (*x4uiinv_state_uiinv_record())
 unsigned *x4uiinv_state_uiinv_record_length(void);
 #define uiinv_record_length (*x4uiinv_state_uiinv_record_length())
@@ -35,6 +35,8 @@ volatile int64_t *x4uiinv_state_uiinv_drops_captured(void);
 #define uiinv_drops_captured (*x4uiinv_state_uiinv_drops_captured())
 volatile int64_t *x4uiinv_state_uiinv_drops_refused(void);
 #define uiinv_drops_refused (*x4uiinv_state_uiinv_drops_refused())
+volatile int64_t *x4uiinv_state_uiinv_drop_parts(void);
+#define uiinv_drop_parts (*x4uiinv_state_uiinv_drop_parts())
 volatile int64_t *x4uiinv_state_uiinv_scopes(void);
 #define uiinv_scopes (*x4uiinv_state_uiinv_scopes())
 volatile int64_t *x4uiinv_state_uiinv_recorded(void);
@@ -63,6 +65,10 @@ static inline int uiinv_claim_decide(unsigned index, const uint64_t *frame, uint
 unsigned x4uiinv_uiinv_drop_event(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uint8_t *out, const char **why);
 static inline unsigned uiinv_drop_event(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uint8_t *out, const char **why) {
     return x4uiinv_uiinv_drop_event(lockbox, wares, count, out, why);
+}
+unsigned x4uiinv_uiinv_drop_events(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uiinv_drop_piece *out, const char **why);
+static inline unsigned uiinv_drop_events(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uiinv_drop_piece *out, const char **why) {
+    return x4uiinv_uiinv_drop_events(lockbox, wares, count, out, why);
 }
 int x4uiinv_uiinv_record_call(unsigned c, const uint64_t *frame);
 static inline int uiinv_record_call(unsigned c, const uint64_t *frame) {

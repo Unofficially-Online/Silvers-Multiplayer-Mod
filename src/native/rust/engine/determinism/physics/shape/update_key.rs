@@ -101,7 +101,6 @@ fn record_find(record: Address) -> Option<(u32, u32)> {
 /// run keyed (no thread word, time or holder: a failure), every other one is X4's own update.
 pub fn move_apply(record: Opaque, flag: u8) {
     let at = Address::new(record.value());
-    c_api::registry_observe_owner(at);
     let original = original_update();
     let Some((actor, which)) = record_find(at) else {
         original(record, flag);

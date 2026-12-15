@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Move RNG, part: the module's types and constants; it defines no variable and no function.
  * Included first by move_rng.h. */
 

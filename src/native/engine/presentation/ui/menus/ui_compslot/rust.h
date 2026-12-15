@@ -77,6 +77,12 @@ volatile int64_t *x4uics_state_uics_faults(void);
 #define uics_faults (*x4uics_state_uics_faults())
 volatile int64_t *x4uics_state_uics_scans(void);
 #define uics_scans (*x4uics_state_uics_scans())
+volatile int64_t *x4uics_state_uics_crate_stale(void);
+#define uics_crate_stale (*x4uics_state_uics_crate_stale())
+volatile int64_t *x4uics_state_uics_crate_applied(void);
+#define uics_crate_applied (*x4uics_state_uics_crate_applied())
+volatile int64_t *x4uics_state_uics_consoles(void);
+#define uics_consoles (*x4uics_state_uics_consoles())
 volatile int64_t *x4uics_state_uics_seat_clicks(void);
 #define uics_seat_clicks (*x4uics_state_uics_seat_clicks())
 volatile int64_t *x4uics_state_uics_instant(void);
@@ -95,6 +101,10 @@ volatile int64_t *x4uics_state_uics_goto_applied(void);
 #define uics_goto_applied (*x4uics_state_uics_goto_applied())
 volatile int64_t *x4uics_state_uics_goto_stale(void);
 #define uics_goto_stale (*x4uics_state_uics_goto_stale())
+volatile int64_t *x4uics_state_uics_goto_suits(void);
+#define uics_goto_suits (*x4uics_state_uics_goto_suits())
+int *x4uics_state_uics_goto_suit_on(void);
+#define uics_goto_suit_on (*x4uics_state_uics_goto_suit_on())
 volatile int64_t *x4uics_state_uics_hack_menus(void);
 #define uics_hack_menus (*x4uics_state_uics_hack_menus())
 volatile int64_t *x4uics_state_uics_hack_refused(void);
@@ -162,6 +172,14 @@ unsigned x4uics_uics_verdict(unsigned slot, uint32_t klass);
 static inline unsigned uics_verdict(unsigned slot, uint32_t klass) {
     return x4uics_uics_verdict(slot, klass);
 }
+int x4uics_uics_slot_performs(uint32_t klass);
+static inline int uics_slot_performs(uint32_t klass) {
+    return x4uics_uics_slot_performs(klass);
+}
+const char *x4uics_uics_crate_run(unsigned slot, unsigned char *object);
+static inline const char *uics_crate_run(unsigned slot, unsigned char *object) {
+    return x4uics_uics_crate_run(slot, object);
+}
 int x4uics_uics_is_bomb(uint32_t klass);
 static inline int uics_is_bomb(uint32_t klass) {
     return x4uics_uics_is_bomb(klass);
@@ -169,6 +187,62 @@ static inline int uics_is_bomb(uint32_t klass) {
 int x4uics_uics_under(const uint8_t *component, const uint8_t *ship);
 static inline int uics_under(const uint8_t *component, const uint8_t *ship) {
     return x4uics_uics_under(component, ship);
+}
+unsigned char *x4uics_uics_action(unsigned char *container, unsigned index, int multi);
+static inline unsigned char *uics_action(unsigned char *container, unsigned index, int multi) {
+    return x4uics_uics_action(container, index, multi);
+}
+uint32_t x4uics_uics_action_class(unsigned char *action);
+static inline uint32_t uics_action_class(unsigned char *action) {
+    return x4uics_uics_action_class(action);
+}
+double x4uics_pflift_duration(double seconds);
+static inline double pflift_duration(double seconds) {
+    return x4uics_pflift_duration(seconds);
+}
+int x4uics_pflift_rider(unsigned k, uint64_t ship_id, double now, unsigned presser);
+static inline int pflift_rider(unsigned k, uint64_t ship_id, double now, unsigned presser) {
+    return x4uics_pflift_rider(k, ship_id, now, presser);
+}
+int x4uics_pflift_decide(unsigned k, unsigned char *old, unsigned char *room, double now, int placed, float x, float z);
+static inline int pflift_decide(unsigned k, unsigned char *old, unsigned char *room, double now, int placed, float x, float z) {
+    return x4uics_pflift_decide(k, old, room, now, placed, x, z);
+}
+int x4uics_uics_entry_int(const uint8_t *entry, unsigned at);
+static inline int uics_entry_int(const uint8_t *entry, unsigned at) {
+    return x4uics_uics_entry_int(entry, at);
+}
+void x4uics_uics_entry_set(unsigned char *entry, unsigned at, int value);
+static inline void uics_entry_set(unsigned char *entry, unsigned at, int value) {
+    x4uics_uics_entry_set(entry, at, value);
+}
+void x4uics_uics_entry_rest(unsigned char *entry, int state);
+static inline void uics_entry_rest(unsigned char *entry, int state) {
+    x4uics_uics_entry_rest(entry, state);
+}
+int x4uics_uics_group_member(unsigned char *record, unsigned char *other, int none);
+static inline int uics_group_member(unsigned char *record, unsigned char *other, int none) {
+    return x4uics_uics_group_member(record, other, none);
+}
+unsigned x4uics_uics_memory_rest(unsigned char *player);
+static inline unsigned uics_memory_rest(unsigned char *player) {
+    return x4uics_uics_memory_rest(player);
+}
+unsigned x4uics_uics_group_rest_all(unsigned char *component, unsigned char *record);
+static inline unsigned uics_group_rest_all(unsigned char *component, unsigned char *record) {
+    return x4uics_uics_group_rest_all(component, record);
+}
+const char *x4uics_uics_part_press(unsigned char *presser, unsigned char *p1, unsigned char *component, unsigned char *record, const char *name);
+static inline const char *uics_part_press(unsigned char *presser, unsigned char *p1, unsigned char *component, unsigned char *record, const char *name) {
+    return x4uics_uics_part_press(presser, p1, component, record, name);
+}
+unsigned char *x4uics_uics_part_record(unsigned char *component, const char *name);
+static inline unsigned char *uics_part_record(unsigned char *component, const char *name) {
+    return x4uics_uics_part_record(component, name);
+}
+const char *x4uics_uics_part_run(unsigned slot, unsigned char *component, const char *name);
+static inline const char *uics_part_run(unsigned slot, unsigned char *component, const char *name) {
+    return x4uics_uics_part_run(slot, component, name);
 }
 uint32_t x4uics_uics_class(uint8_t *container, unsigned index, int multi);
 static inline uint32_t uics_class(uint8_t *container, unsigned index, int multi) {
@@ -213,6 +287,10 @@ static inline int uics_slot_airlock(unsigned k, uint32_t klass, const uint8_t *c
 int x4uics_uics_slot_terminal(unsigned k, uint32_t klass, const uint8_t *component);
 static inline int uics_slot_terminal(unsigned k, uint32_t klass, const uint8_t *component) {
     return x4uics_uics_slot_terminal(k, klass, component);
+}
+int x4uics_uics_local_workbench(unsigned k, uint32_t klass);
+static inline int uics_local_workbench(unsigned k, uint32_t klass) {
+    return x4uics_uics_local_workbench(k, klass);
 }
 int x4uics_uics_local_scan(unsigned k, uint32_t klass);
 static inline int uics_local_scan(unsigned k, uint32_t klass) {
@@ -274,6 +352,10 @@ int x4uics_uics_hack_decide(unsigned index, const uint64_t *frame, uint64_t *ret
 static inline int uics_hack_decide(unsigned index, const uint64_t *frame, uint64_t *ret) {
     return x4uics_uics_hack_decide(index, frame, ret);
 }
+int x4uics_uics_goto_suited(unsigned k);
+static inline int uics_goto_suited(unsigned k) {
+    return x4uics_uics_goto_suited(k);
+}
 int x4uics_uics_goto_may(unsigned k, int capture);
 static inline int uics_goto_may(unsigned k, int capture) {
     return x4uics_uics_goto_may(k, capture);
@@ -294,4 +376,11 @@ int x4uics_uics_run(unsigned slot, const uint8_t *data, const char **why);
 static inline int uics_run(unsigned slot, const uint8_t *data, const char **why) {
     return x4uics_uics_run(slot, data, why);
 }
+
+/* ---- C headers the Rust module still needs, in this order ---- */
+
+#include "presentation/ui/menus/ui_compslot/c_kept_entries.h"
+#include "presentation/ui/menus/ui_compslot/c_kept_menus.h"
+#include "presentation/ui/menus/ui_compslot/c_kept_crate.h"
+#include "presentation/ui/menus/ui_compslot/group_view.h"
 #endif /* X4_RUST_SHELL_UI_COMPSLOT_H */

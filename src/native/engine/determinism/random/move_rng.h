@@ -2,7 +2,8 @@
  * end by the simulation's time. A body's next animation and a signal leak's draws depended on what each
  * client shows; one extra draw moved the frame's word. Their Moves run on a word keyed by tick, portable ID
  * and class. The body clock answers X4's animation questions from the simulation's time instead.
- * On in every session: native_gate_move_rng, native_gate_body_clock, native_gate_body_clock_observe.
+ * On in every session: native_gate_move_rng, native_gate_body_clock, native_gate_body_clock_observe,
+ * native_gate_body_clock_load.
  * History: docs/native/history/move_rng.md */
 
 #ifndef X4MP_RUST_MOVE_RNG /* the C module; Rust: src/native/rust/engine */

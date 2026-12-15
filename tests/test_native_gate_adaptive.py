@@ -169,6 +169,40 @@ class SyncStatusTests(unittest.TestCase):
         self.assertEqual(b.sync_packets(now+0.5), [])                         # once a second
         self.assertEqual(len(b.sync_packets(now+1.0)), 2)
 
+    def test_waiting_names_only_the_missing_reports_for_the_current_tick(self):
+        b, _, now = measured_barrier(clients=3, rtt=0.04)
+        tick = b.released + 1
+        b.states[tick] = {2: {}}
+        b.arrivals[tick] = now
+        b.released_at[b.released] = now + 0.5
+        self.assertEqual(b.sync_waiting(now + 1), '')
+        before = b.sync_text(2)
+        packets = b.sync_packets(now + 2)
+        self.assertTrue(packets)
+        for _, packet in packets:
+            self.assertTrue(packet.endswith(f'|b,{tick},1,3'.encode()), packet)
+        self.assertEqual(b.sync_text(2), before)
+        b.states[tick][1] = {}
+        self.assertEqual(b.sync_waiting(now + 3), f'b,{tick},3')
+        b.dropped[3] = tick
+        self.assertEqual(b.sync_waiting(now + 4), '')
+        b.states[tick] = {}
+        self.assertEqual(b.sync_waiting(now + 5), '')
+
+    def test_waiting_skips_loads_stand_ins_and_intentional_holds(self):
+        b = relay.DropBarrier(TOKEN, clients=3, lookahead=1, stand_in=(3,))
+        b.states[0] = {1: {}}
+        b.arrivals[0] = 1
+        self.assertEqual(b.sync_waiting(10), '')
+        b.released, b.released_at[0], b.arrivals[1] = 0, 10, 10
+        b.states[1] = {1: {}}
+        self.assertEqual(b.sync_waiting(12), 'b,1,2')
+        b.states[1][2] = {}
+        self.assertEqual(b.sync_waiting(13), '')
+        b.resync = {'word': '1'}
+        self.assertTrue(b.sync_text(1, 'b,1,2').endswith(relay.SYNC_RESYNC + b':1'))
+        self.assertNotIn(b'|b,1,2', b.sync_text(1, 'b,1,2'))
+
     def test_the_share_of_waiting_per_player_rides_along(self):
         b, _, now = measured_barrier(rtt=0.04)
         b.held_shares = lambda at: {2: 413, 1: 0}
@@ -232,6 +266,23 @@ class SyncStatusTests(unittest.TestCase):
         self.assertEqual(f[8], '1:bbbbbbbb,2:cccccccc')
         self.assertEqual((f[9], f[10], f[11]), ('', '-', '-'))                # protocol 3: no round trips or window
         self.assertEqual(f[14], '1:2')                                        # the split: from step 1, last differing 2
+
+    def test_adaptive_restarts_the_split_clock_for_both_players_after_a_blip(self):
+        for enabled, start in (('0', 3), ('1', 85)):
+            with self.subTest(enabled=enabled), mock.patch.dict('os.environ', {'X4LS_SYNC_NEWEST_SPLIT': enabled}):
+                b, _, now = measured_barrier(rtt=0.15, ticks=160, observe=True)
+                for tick in range(1, 91):
+                    for slot in (1, 2):
+                        different = slot == 2 and (tick == 3 or tick >= 85)
+                        packet = state(slot, tick, epoch=len(b.schedule), digest=('c' if different else 'b') * 64)
+                        b.receive(packet, address(slot), now + tick * FRAME)
+                    if tick in (4, 84, 85, 90):
+                        for slot in (1, 2):
+                            fields = b.sync_text(slot).decode().split('|')
+                            self.assertEqual(fields[4], str(tick))
+                            self.assertEqual(fields[6], '3')
+                            self.assertEqual(fields[14], '3:3' if tick < 85 else f'{start}:{tick}')
+                self.assertIsNone(b.failed)
 
     def test_the_split_field_names_the_newest_split(self):
         """A one-step split that matched again, then another one: the field names the newest (its first and last step),
@@ -415,6 +466,42 @@ class JournalReplayTests(unittest.TestCase):
         self.assertTrue(any(n.startswith('NATIVE_GATE REPLAY_DIFFERS tick=1 slot=2') for n in b.notices))
         self.assertEqual(b.summary()['replay']['first_differs'], {'2': 1})
 
+    def test_replay_live_ids_preserves_recorded_actions_and_digest_comparisons(self):
+        from native_gate_inputs import encode
+        old, new = ('0101000000000001' + cell*14 for cell in ('11', '22'))
+        journal = self.journal()
+        journal[1][1]['blob'] = encode({'orders': '5001', 'ids': old})
+        journal[1][2]['blob'] = encode({'ids': old})
+        b = adaptive.JournalReplayBarrier(TOKEN, journal, (2, 5), live_ids=True, ticks=20, clients=2,
+                                         kmax=8, tick_hz=30, observe=True)
+        for s in (1, 2):
+            b.receive(state(s, 0, digest='a'*64), ('127.0.0.1', s), 0.0)
+        b.advance(1.0)
+        current = encode({'orders': '50ff', 'ids': new})
+        b.receive(state(1, 1, blob=current, epoch=1, digest='b'*64), ('127.0.0.1', 1), 1.1)
+        out = b.receive(state(2, 1, epoch=1, digest='b'*64), ('127.0.0.1', 2), 1.1)
+        expected = [encode({'orders': '5001', 'ids': new}), '']
+        permits = [p.decode().split('|')[-2:] for _, p in out if p.startswith(b'NGGO|')]
+        self.assertEqual(permits, [expected, expected])
+        self.assertEqual(b.packet('NGGO', 2, 4).decode().split('|')[-2:], expected)
+        self.assertEqual(b.replay_first, {2: 1})
+        self.assertTrue(b.summary()['replay']['live_ids'])
+        self.assertEqual(journal[1][1]['blob'], encode({'orders': '5001', 'ids': old}))
+        with self.assertRaisesRegex(ValueError, 'every played slot'):
+            adaptive.JournalReplayBarrier(TOKEN, journal, (2, 5), absent=(2,), live_ids=True,
+                                          ticks=20, clients=2, kmax=8, tick_hz=30)
+
+    def test_live_recycle_cells_never_displace_recorded_input(self):
+        from native_gate_inputs import encode, Refused
+        cells = encode({'ids': '0101000000000001' + '00'*14})
+        self.assertEqual(adaptive.replay_with_live_ids('', cells), cells)
+        self.assertEqual(adaptive.replay_with_live_ids(cells, ''), '')
+        self.assertEqual(adaptive.replay_with_live_ids(cells, cells), cells)
+        full = encode({'orders': '50' + 'aa'*239})
+        self.assertEqual(adaptive.replay_with_live_ids(full, cells), full)
+        with self.assertRaises(Refused):
+            adaptive.replay_with_live_ids('4d02', cells)
+
     def test_a_recorded_games_rates_and_delays_are_announced_again(self):
         """--replay-log: a game at the automatic step rate, whose input delay followed it: each change in its recorded permit."""
         log = chr(10).join(('NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=3 rtt_p90_ms=50.0 early=1 follow=1',
@@ -468,6 +555,116 @@ class JournalReplayTests(unittest.TestCase):
             adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 2), ticks=20, clients=2, kmax=8, tick_hz=30)
         with self.assertRaises(ValueError):
             adaptive.JournalReplayBarrier(TOKEN, self.journal(), (9, 12), ticks=20, clients=2, kmax=8, tick_hz=30)
+
+
+class JournalReplayStandInTests(unittest.TestCase):
+    """A continued 3-slot game played by two, its slot 3 stood in by the live relay (RELAY STAND_IN slots=3): the journal has
+    no rows of slot 3, and the replay must stand in for it again exactly as live (the drop mask from tick 0)."""
+    def journal(self, ticks=8):
+        return {t: {s: {'blob': '' if not t else '4d0%d' % s, 'digest': '%064x' % t} for s in (1, 2)} for t in range(ticks)}
+
+    def start(self, **kw):
+        b = adaptive.JournalReplayBarrier(TOKEN, self.journal(kw.pop('journal_ticks', 8)), (2, 3), clients=3, kmax=8, tick_hz=30,
+                                          observe=True, **kw)
+        out = b.receive(state(1, 0, clients=3, digest='0'*64), address(1), 0.0)
+        out += b.receive(state(2, 0, clients=3, digest='0'*64), address(2), 0.0)
+        out += b.advance(1.0)
+        self.assertIsNone(b.failed)
+        return b, out
+
+    def run_ticks(self, b, last, slots=(1, 2)):
+        sent = []
+        for tick in range(1, last+1):
+            for s in slots:
+                sent += b.receive(state(s, tick, clients=3, epoch=1, digest='%064x' % tick), address(s), 1.0+tick/30)
+        return sent
+
+    @staticmethod
+    def sourced(sent):
+        return [f for f in (p.decode().split('|') for _, p in sent if p.startswith(b'NGGO')) if f[5] not in ('-', '0')]
+
+    def test_a_stood_in_slot_is_dropped_from_tick_0_as_the_live_relay_did(self):
+        b, _ = self.start(stand_in=(3,), ticks=7)
+        self.assertEqual(b.dropped, {3: 0})
+        self.assertIn('NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=3 replay=journal', b.notices)
+        # a stray client of slot 3 is answered NGDROP, never awaited
+        self.assertEqual(b.receive(state(3, 0, clients=3), address(3), 1.0), [(address(3), f'NGDROP|5|{TOKEN}|3|0'.encode())])
+        sent = self.run_ticks(b, 6)
+        self.assertIsNone(b.failed)
+        sourced = self.sourced(sent)
+        self.assertTrue(sourced)
+        self.assertEqual({f[8] for f in sourced}, {'04'})                   # every permit names slot 3 dropped, as live
+        self.assertEqual({tuple(f[9:]) for f in sourced}, {('4d01', '4d02', '')})
+        self.assertFalse(any(a == address(3) for a, p in sent if p.startswith(b'NGGO')))
+        self.assertEqual((b.replay_first, b.replay_checked), ({}, 6))       # slots 1 and 2 equal to the journal
+        self.assertEqual(b.summary()['replay']['stand_in'], [3])
+
+    def test_the_old_absent_slot_was_a_played_slot_without_records(self):
+        """--replay-absent 3 (live-29's G4 run 2): no mask, so every gate took slot 3 for a played slot whose records never
+        came (155 stock_missing_slot at its first pilot tick): a stood-in slot is --stand-in, never --replay-absent."""
+        b, _ = self.start(absent=(3,), ticks=7)
+        self.assertEqual({f[8] for f in self.sourced(self.run_ticks(b, 6))}, {'00'})
+        with self.assertRaises(ValueError):                                 # one slot must stay played
+            adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 3), absent=(1,), stand_in=(2,), clients=2, kmax=8, tick_hz=30)
+
+    def test_a_recorded_drop_is_made_again_at_its_tick(self):
+        """The live host left at its tick (DROP slot=1 tick=T): from T slot 1 is in the mask, not awaited, and hears NGDROP."""
+        b, _ = self.start(stand_in=(3,), drops=[(1, 5)], ticks=11, journal_ticks=12)
+        sent = self.run_ticks(b, 10)
+        self.assertIsNone(b.failed)
+        self.assertEqual(b.dropped, {3: 0, 1: 5})
+        self.assertIn((address(1), f'NGDROP|5|{TOKEN}|1|5'.encode()), sent)
+        self.assertTrue(any(n.startswith('NATIVE_GATE DROP slot=1 tick=5 ') for n in b.notices))
+        masks = {int(f[5]): f[8] for f in self.sourced(sent)}
+        self.assertEqual({m for source, m in masks.items() if source < 5}, {'04'})
+        self.assertEqual({m for source, m in masks.items() if source >= 5}, {'05'})
+        self.assertEqual(b.replay_checked, 10)                              # slot 2 alone completes the ticks after it
+        self.assertEqual(b.summary()['replay']['dropped'], {'1': 5})
+        b0 = adaptive.JournalReplayBarrier(TOKEN, self.journal(), (2, 3), drops=[(2, 0)], clients=3, kmax=8, tick_hz=30)
+        self.assertEqual(b0.dropped, {2: 0})                                # dropped at the common load: from tick 0
+
+    def test_the_relay_log_names_the_stand_ins_and_drops(self):
+        log = chr(10).join(('NATIVE_GATE RELAY STAND_IN slots=3 from=0 played=1,2 protocol=5', 'NATIVE_GATE RELAY READY',
+                            'NATIVE_GATE PLAN epoch=1 k=4 lag=5 pilot_delay=5 rtt_p90_ms=212.7 early=1 follow=1',
+                            'NATIVE_GATE DESYNC tick=3600 slots=2 first=3600 mismatches=1',
+                            'NATIVE_GATE DROP slot=1 tick=6096 waited_ms=0 remaining=2 at=2026-12-12T05:02:56.823Z'))
+        self.assertEqual(adaptive.recorded_slots(log), ([3], [(1, 6096)]))
+        self.assertEqual(adaptive.recorded_slots('NATIVE_GATE RELAY READY'), ([], []))
+
+    def test_the_relay_takes_the_recorded_stand_ins_and_refuses_others(self):
+        with tempfile.TemporaryDirectory() as d:
+            journal, log = Path(d)/'journal.jsonl', Path(d)/'relay.log'
+            journal.write_text(''.join(json.dumps({'tick': t, 'rows': {str(s): r for s, r in rows.items()}})+chr(10)
+                                       for t, rows in self.journal().items()), encoding='ascii')
+            log.write_text('NATIVE_GATE RELAY STAND_IN slots=3 from=0 played=1,2 protocol=5'+chr(10)
+                           +'NATIVE_GATE PLAN epoch=1 k=2 lag=3 pilot_delay=3 rtt_p90_ms=50 early=1 follow=1'+chr(10))
+            base = ['--token', TOKEN, '--report', str(Path(d)/'r.json'), '--clients', '3', '--ticks', '7', '--tick-hz', '30',
+                    '--lookahead', '8', '--adaptive', '--replay-journal', str(journal), '--replay-plan', '2:3', '--replay-log', str(log)]
+            for extra in ([], ['--stand-in', '2'], ['--replay-absent', '3']):   # not the recorded stand-ins
+                with mock.patch('sys.argv', ['relay', '--port', '12345', *base, *extra]), contextlib.redirect_stderr(io.StringIO()) as err:
+                    with self.assertRaises(SystemExit, msg=extra):
+                        relay.main()
+                self.assertIn('the recorded game stood in for slot(s) 3', err.getvalue())
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reservation:
+                reservation.bind(('127.0.0.1', 0))
+                port = reservation.getsockname()[1]
+            process = subprocess.Popen([sys.executable, str(ROOT/'tools/dev/native_gate_relay.py'), '--port', str(port), *base,
+                                        '--stand-in', '3', '--replay-absent', '3'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                lines = []
+                deadline = time.perf_counter()+10
+                while time.perf_counter() < deadline and not any('RELAY READY' in line for line in lines):
+                    line = process.stdout.readline()
+                    if not line:
+                        break
+                    lines.append(line.strip())
+                stderr = process.stderr.read() if process.poll() is not None else ''
+                self.assertIn('NATIVE_GATE RELAY REPLAY absent_is_stand_in=3', lines, (lines, stderr))
+                self.assertIn('NATIVE_GATE RELAY REPLAY journal=journal.jsonl ticks=8 plan=2:3 stand_in=3', lines)
+                self.assertIn('NATIVE_GATE RELAY STAND_IN slots=3 from=0 played=1,2 protocol=5', lines)
+            finally:
+                process.kill()
+                process.communicate()
 
 
 class Client:
@@ -1246,8 +1443,8 @@ class AdaptiveSimulationTests(unittest.TestCase):
         b.resync_word('0', now)
         self.assertFalse(b.sync_text(2).endswith(b':1'))
         self.assertTrue(any(n.startswith('NATIVE_GATE RESYNC_CANCEL ') for n in b.take_notices()))
-        out = b.resync_word('2:4b37515833464e41:b7b9:0a140005', now+1)
-        self.assertTrue(all(p.endswith(relay.SYNC_RESYNC+b':2:4b37515833464e41:b7b9:0a140005') for _, p in out))
+        out = b.resync_word('2:4142434445464748:b7b9:c0000215', now+1)
+        self.assertTrue(all(p.endswith(relay.SYNC_RESYNC+b':2:4142434445464748:b7b9:c0000215') for _, p in out))
         self.assertEqual(b.resync_word('0', now+1), [])                 # nothing changes after '2'
         self.assertTrue(b.resync_ending())
         for s in (1, 2):
@@ -1354,6 +1551,21 @@ class AdaptiveSimulationTests(unittest.TestCase):
             pong_all(b, sent, now)
             now += .021
         return out+b.poll(now), now
+
+    def test_a_late_loader_that_arrives_is_said_once(self):
+        """14 Dec (load99-1): the relay said after 1 s whom the load waited for, then nothing until the drop, so no record
+        and no board could say when each late player finished. Now its arrival is a STALL_END row, once."""
+        b = self.load_without(2)
+        b.poll(5.0)
+        self.assertTrue(any(n.startswith('NATIVE_GATE STALL slot=2 tick=0 ') for n in b.take_notices()))
+        b.receive(state(2, 0, clients=3), address(2), 94.0)
+        b.receive(state(2, 0, clients=3), address(2), 95.0)   # a resend: not said again
+        ends = [n for n in b.take_notices() if 'STALL_END' in n]
+        self.assertEqual(len(ends), 1)
+        self.assertTrue(ends[0].startswith('NATIVE_GATE STALL_END slot=2 tick=0 at='), ends)
+        b = self.load_without(2)
+        b.receive(state(2, 0, clients=3), address(2), 0.5)   # before any STALL row: nothing to end
+        self.assertFalse([n for n in b.take_notices() if 'STALL_END' in n])
 
     def test_a_joiner_that_never_reaches_the_first_step_is_dropped_after_the_load_bound(self):
         """Row 79 (9 Dec): a joiner that left or crashed during its load never reports tick 0 (so its NGLEAVE never counts);

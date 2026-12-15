@@ -50,6 +50,27 @@ static void test_body_look(void) {
     char out[BLOOK_TEXT];
     assert(blook_text(object, out, sizeof(out)));
     assert(!strcmp(out, "0:A@none m=2 pos=1.5,-2.0,300.5 want=none 1:none"));
+    /* The controller's last floor and its current ground state are distinct during a fall. */
+    {
+        static unsigned char fpc[0x400], wrapper[0x30];
+        const uint64_t floor_id = 123;
+        const float vy = -3.5f;
+        assert(blook_floor(NULL, out, sizeof(out)) > 0 && !strcmp(out, "floor=unknown"));
+        p = wrapper;
+        memcpy(fpc + VSC_FPC_CHARACTER, &p, 8);
+        p = scene;
+        memcpy(wrapper + 8, &p, 8);
+        p = object;
+        memcpy(fpc + X4_OFF_FIRST_PERSON_CONTROLLER_FLOOR, &p, 8);
+        memcpy(object + 8, &floor_id, 8);
+        fpc[RFOOT_FPC_GROUND] = 1;
+        assert(blook_floor(fpc, out, sizeof(out)) > 0 &&
+               strstr(out, "floor=r123:- grounded=1 vy=0.00 fpc=A:"));
+        fpc[RFOOT_FPC_GROUND] = 0;
+        memcpy(fpc + RFOOT_FPC_VSPEED, &vy, 4);
+        assert(blook_floor(fpc, out, sizeof(out)) > 0 && strstr(out, "floor=r123:- grounded=0 vy=-3.50"));
+        memset(object + 8, 0, 8);
+    }
     /* the trigger's record: a static body in the same scene */
     p = trecord;
     memcpy(object + BLOOK_TRIGGER, &p, 8);
@@ -73,12 +94,36 @@ static void test_body_look(void) {
     assert(!strcmp(
             out,
             "0:A@none m=2 pos=1.5,-2.0,300.5 want=none 1:none t:A@none m=0 pos=-4000.0,0.0,12.5 want=none"));
+    /* gate.body_tree's entry: the located body as scene and motion, the empty record '-' */
+    {
+        char tree[BTREE_TEXT];
+        size_t used = 0;
+        unsigned entries = 0;
+        tree[0] = 0;
+        btree_one(object, 0, 2, tree, sizeof(tree), &used, &entries);
+        assert(entries == 1 && !strcmp(tree, "0r0:?:a0:A2/-_"));
+    }
     /* a body whose user data is another record's is none; so is a trigger record of another owner */
     p = trecord;
     memcpy(body + 0x50, &p, 8);
     p = record;
     memcpy(trecord, &p, 8);
     assert(blook_text(object, out, sizeof(out)) && !strcmp(out, "0:none 1:none"));
+    /* body_tree names the refusing check and the record's scene: the body slot's user data (b), in A */
+    {
+        char tree[BTREE_TEXT];
+        size_t used = 0;
+        unsigned entries = 0;
+        tree[0] = 0;
+        btree_one(object, 0, 2, tree, sizeof(tree), &used, &entries);
+        assert(!strcmp(tree, "0r0:?:a0:bA/-_"));
+        id = 0xffffffffu;
+        memcpy(xbody + 8, &id, 4);
+        used = 0;
+        entries = 0;
+        btree_one(object, 0, 2, tree, sizeof(tree), &used, &entries);
+        assert(!strcmp(tree, "0r0:?:a0:iA/-_"));
+    }
     memcpy(X4P(0x38f0748u), &saved_a, 8);
     printf("body look: a ship's record and a trigger's to their Jolt bodies (scene, motion, position), broken chains none PASS\n");
 }

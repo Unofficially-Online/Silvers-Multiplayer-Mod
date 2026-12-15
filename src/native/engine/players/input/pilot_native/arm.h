@@ -8,7 +8,7 @@ static int pnat_arm_using(int requests) {
         return pnat_mode == PNAT_MODE_NATIVE &&
                requests == pnat_capture_requests; /* identical rerun after a loading-UI reload */
     }
-    if (!pilot_armed || !pilot_suppress || pilot_device_armed || !pnat_base || !pnat_fn.refresh) {
+    if (!pilot_armed || !pilot_suppress || !pnat_base || !pnat_fn.refresh) {
         return 0;
     }
     pnat_tables();
@@ -67,9 +67,6 @@ static int pnat_arm_stock_using(int capture, unsigned slots) {
     }
     if ((capture != 0) != mine) {
         return pstk_arm_refuse(capture ? "capture_not_a_stock_slot" : "stock_slot_not_capturing");
-    }
-    if (capture && pilot_device_armed) {
-        return pstk_arm_refuse("capture_with_device");
     }
     if ((slots & ~1u) && !pslot_arm_using(slots)) {
         return 0;

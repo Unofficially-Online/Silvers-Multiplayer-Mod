@@ -4,7 +4,7 @@ use x4::{CText, Row};
 
 use super::c_api::{self, OP_MISSION};
 use super::state::{STATE, bump};
-use super::types::{CONV_KINDS, CapturedRow, RING};
+use super::types::{C_SKIPLINE, CONV_KINDS, CapturedRow, RING};
 
 /// One row for gate.ui_missions_rows; counted as lost when the ring is full (uimis_note).
 pub fn write_row(op: u32, kind: u32, id: u64) {
@@ -24,6 +24,8 @@ fn row_name(row: CapturedRow) -> CText {
         c_api::export_name(row.kind)
     } else if usize::from(row.kind) < CONV_KINDS {
         c_api::conversation_name(row.kind)
+    } else if row.kind == C_SKIPLINE {
+        CText::of(c"DialogSkipLine")
     } else {
         CText::of(c"RaisePlayerInteractionEvent")
     }

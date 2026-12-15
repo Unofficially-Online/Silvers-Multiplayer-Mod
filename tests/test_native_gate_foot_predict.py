@@ -52,6 +52,90 @@ class FootPredictProbeTests(unittest.TestCase):
         self.assertIn('fpred:observe', self.order())
         self.assertTrue(any(line.endswith('FOOT_PREDICT_ARMED mode=observe') for line in self.logs()))
 
+    def test_look_spread_is_opt_in_per_slot_and_never_enables_the_sum(self):
+        for slot in (1, 2, 8):
+            for summed, now, spread, mode, name in (
+                ('true', 'false', 'nil', 1, 'sum'),
+                ('true', 'true', 'false', 3, 'now'),
+                ('false', 'true', 'true', 0, 'count'),
+                ('true', 'false', 'true', 5, 'spread'),
+                ('true', 'true', "{[2]='on',[8]=true}", 3 if slot == 1 else 5, 'now' if slot == 1 else 'spread'),
+            ):
+                with self.subTest(slot=slot, mode=name, spread=spread):
+                    self.setUp()
+                    self.start(foot.STAGES+f"""
+                      X4LAN_CONFIG.slot='p{slot}'
+                      X4LAN_CONFIG.native_gate_clients=8
+                      X4LAN_CONFIG.native_gate_foot_predict='present'
+                      X4LAN_CONFIG.native_gate_foot_look_sum={summed}
+                      X4LAN_CONFIG.native_gate_foot_look_now={now}
+                      X4LAN_CONFIG.native_gate_foot_look_spread={spread}
+                      gate.foot_look=function(m) look_mode=m;return 1 end
+                    """)
+                    self.assertEqual(self.lua.globals().look_mode, mode)
+                    self.assertTrue(any(line.endswith('FOOT_LOOK_ARMED mode='+name) for line in self.logs()))
+
+    def test_look_script_uses_local_slot_and_retries_each_axis_separately(self):
+        self.start(foot.STAGES+"""
+          X4LAN_CONFIG.slot='p2'
+          X4LAN_CONFIG.native_gate_clients=2
+          X4LAN_CONFIG.native_gate_foot_predict='present'
+          X4LAN_CONFIG.native_gate_foot_look_script={{1,0,'std'},{2,0,{{0.5,40,-20}}}}
+          clock=0
+          getElapsedTime=function() return clock end
+          yaw=0; pitch=0; refused=false
+          gate.pilot_stock_local=function(kind,id,value)
+            assert(kind=='range' and (id==7 or id==8))
+            if id==7 and not refused then refused=true;return 0 end
+            if id==7 then yaw=yaw+value else pitch=pitch+value end
+            return 1
+          end
+        """)
+        self.lua.execute('clock=0.125;update()')
+        self.assertEqual(self.lua.globals().yaw, 0)
+        self.assertEqual(self.lua.globals().pitch, -2.5)
+        self.lua.execute('for i=2,5 do clock=0.125*i;update() end')
+        self.assertEqual(self.lua.globals().yaw, 20)
+        self.assertEqual(self.lua.globals().pitch, -10)
+        self.assertTrue(any('FOOT_LOOK_SCRIPT_ARMED slot=2 from=0 segments=1' in line for line in self.logs()))
+        self.assertTrue(any('FOOT_LOOK_SCRIPT seg=1' in line and 'refused=1' in line for line in self.logs()))
+
+    def test_standard_look_script_starts_after_rest_and_only_for_its_slot(self):
+        for slot in (1, 8):
+            with self.subTest(slot=slot):
+                self.setUp()
+                self.start(foot.STAGES+"""
+                  X4LAN_CONFIG.native_gate_clients=8
+                  X4LAN_CONFIG.native_gate_foot_predict='present'
+                  X4LAN_CONFIG.native_gate_foot_look_script={{8,0,'std'}}
+                  clock=0; yaw=0
+                  getElapsedTime=function() return clock end
+                  gate.pilot_stock_local=function(kind,id,value)
+                    assert(kind=='range' and id==7)
+                    yaw=yaw+value
+                    return 1
+                  end
+                """+f"X4LAN_CONFIG.slot='p{slot}'")
+                self.lua.execute('for i=1,8 do clock=i/4;update() end')
+                self.assertEqual(self.lua.globals().yaw, 0)
+                self.lua.execute('clock=2.25;update()')
+                self.assertEqual(self.lua.globals().yaw, 50 if slot == 8 else 0)
+                armed = [line for line in self.logs() if 'FOOT_LOOK_SCRIPT_ARMED' in line]
+                self.assertEqual(len(armed), int(slot == 8))
+                if armed:
+                    self.assertIn('slot=8 from=0 segments=52', armed[0])
+
+    def test_refused_spread_stops_before_boot(self):
+        self.start(foot.STAGES+"""
+          X4LAN_CONFIG.native_gate_foot_predict='present'
+          X4LAN_CONFIG.native_gate_foot_look_sum=true
+          X4LAN_CONFIG.native_gate_foot_look_spread=true
+          gate.foot_look=function(mode) assert(mode==5);return 0 end
+        """)
+        self.assertEqual(self.lua.globals().loads, 0)
+        self.assertNotIn('boot', self.order())
+        self.assertTrue(any('REFUSED foot_look_spread' in line for line in self.logs()))
+
     def test_a_refused_arm_never_starts_the_gate(self):
         self.start(foot.STAGES+'X4LAN_CONFIG.native_gate_foot_predict=true;fpred_refused=true')
         self.assertEqual(self.lua.globals().loads, 0)
@@ -133,6 +217,7 @@ class FootPredictOptionTests(unittest.TestCase):
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_foot_predict','present','native_gate_render_camera native_gate_pilot_stock'", defaults)
         self.assertIn("{'native_gate_foot_predict_rows',", defaults)
+        self.assertIn("{'native_gate_foot_look_spread',", defaults.split('D.DIAGNOSTIC={')[1])
 
 
 if __name__ == '__main__':

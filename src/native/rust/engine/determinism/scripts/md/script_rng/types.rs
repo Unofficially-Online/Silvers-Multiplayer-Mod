@@ -450,6 +450,8 @@ pub struct Tally {
     pub drawset: u64,
     /// TSC ticks spent in our scope code.
     pub self_ticks: u64,
+    /// Mixed keys of outermost AI wakes only.
+    pub exec_keyset: u64,
     /// The boot phase tallied.
     pub phase: u32,
     /// 1 once the tally is open.
@@ -464,6 +466,10 @@ pub struct Tally {
     pub unkeyed: u32,
     /// Keyed scopes whose steps were unknown.
     pub unknown: u32,
+    /// Outermost AI wakes on this step.
+    pub exec_outer: u32,
+    /// Entry counts by source, including unkeyed scopes.
+    pub src: [u32; SOURCES as usize],
     /// C's padding at the end (zeroed where C zeroes the tally).
     pub pad: u32,
 }
@@ -476,6 +482,7 @@ impl Tally {
         keyset: 0,
         drawset: 0,
         self_ticks: 0,
+        exec_keyset: 0,
         phase: 0,
         open: 0,
         entries: 0,
@@ -483,6 +490,8 @@ impl Tally {
         child: 0,
         unkeyed: 0,
         unknown: 0,
+        exec_outer: 0,
+        src: [0; SOURCES as usize],
         pad: 0,
     };
 }

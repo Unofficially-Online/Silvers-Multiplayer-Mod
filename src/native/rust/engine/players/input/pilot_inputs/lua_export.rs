@@ -245,3 +245,45 @@ pub fn slots_max(lua: &mut Lua) -> i32 {
     lua.push_number(f64::from(SLOTS));
     1
 }
+
+/// Windows' MAX_PATH: the longest early-second file path taken, in UTF-16 units with its 0.
+const MAX_PATH: usize = 260;
+
+/// The launcher's earlier common second from the file at `path` for the arm second `arm` (0 when it does not
+/// apply: see the comment inside).
+fn early_second(path: &[u8], arm: f64) -> f64 {
+    // The path is UTF-8, read up to its first NUL as C does; the file's first two numbers are the early second and
+    // the arm second it was written for. 0 when the path is empty or not UTF-8, the file cannot be opened or read,
+    // its text is not two numbers, it was written for another arm second, or the early second is not above 0 and
+    // below `arm`.
+    let path = path.split(|&byte| byte == 0).next().unwrap_or_default();
+    let mut wide = [0u16; MAX_PATH];
+    if path.is_empty() || !isfinite(arm) || x4::os::utf8_to_utf16(path, &mut wide).is_none() {
+        return 0.0;
+    }
+    let Some(mut file) = x4::os::File::open_read_shared(&wide) else {
+        return 0.0;
+    };
+    // At most 63 bytes are read, so the text always ends in a 0 for the number reader.
+    let mut text = [0u8; 64];
+    let got = file.read_some(&mut text[..63]).unwrap_or(0);
+    if got == 0 {
+        return 0.0;
+    }
+    // sscanf "%lf %lf": two numbers, each after optional white space (strtod skips it itself).
+    let (early, used) = x4::crt::parse_f64(&text);
+    if used == 0 {
+        return 0.0;
+    }
+    let (session, used_second) = x4::crt::parse_f64(&text[used..]);
+    // NaN fails every comparison and so reads as no early second.
+    if used_second != 0 && session == arm && early > 0.0 && early < arm { early } else { 0.0 }
+}
+
+/// gate.arm_early(file path, arm second): the launcher's earlier common second to load at, or 0 when there is
+/// none. Asked every frame in the start menu; reads one small file and binds to no thread.
+pub fn arm_early(lua: &mut Lua) -> i32 {
+    let early = lua.text(1).map_or(0.0, |path| early_second(path, lua.number(2)));
+    lua.push_number(early);
+    1
+}

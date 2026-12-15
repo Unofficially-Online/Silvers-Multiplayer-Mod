@@ -76,6 +76,10 @@ pub struct ThreadState {
     pub time_syncs: Cell<u64>,
     /// Syncs that moved the clock.
     pub time_stale: Cell<u64>,
+    /// A later gate copy reset the clock at the start menu.
+    pub again_reused: Cell<i32>,
+    /// Backward copies accepted on the first sync only.
+    pub time_again: Cell<u64>,
     /// No thread found or a clock going back (interlocked).
     pub time_failures: AtomicI64,
 }
@@ -184,6 +188,8 @@ pub static STATE: State = State {
         slot: Cell::new(Address::NULL),
         time_syncs: Cell::new(0),
         time_stale: Cell::new(0),
+        again_reused: Cell::new(0),
+        time_again: Cell::new(0),
         time_failures: AtomicI64::new(0),
     },
     overlap: OverlapState {

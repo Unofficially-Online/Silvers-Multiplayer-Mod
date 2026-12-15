@@ -15,6 +15,7 @@ use super::page_write::{alloc_page, write_page};
 use super::site_verify::{check, owned, page_ok, pins_ok, state_of};
 use super::state::STATE;
 use super::status_write::write_status;
+use super::trig_compute;
 use super::types::{COUNT, PAGE_ANCHOR, STOP_REASON, STUB};
 use super::view_restore::{overlaps, unpatch_copy};
 
@@ -38,7 +39,7 @@ pub fn site_sha(i: usize) -> *const c_char {
 
 /// The address entry `i`'s stub jumps to: the library's function or a kept C replacement.
 pub fn site_target(i: usize) -> usize {
-    site_target_c(i as c_uint)
+    site_target_c(i as c_uint, flag(STATE.trig.enabled()))
 }
 
 /// `expected` at a 9.00 RVA swapped for `value` by view_points' compare-and-swap; whether it was there.
@@ -75,6 +76,11 @@ pub fn frozen_max() -> u32 {
 fn unpatch_copy_c(source: *const c_void, copy: *mut c_void, bytes: usize) {
     unpatch_copy(source as usize, bytes, || slice_mut(copy.cast::<u8>(), bytes));
 }
+
+// Rust-only targets, referenced by the SSE adapters and target selector in c_kept.h.
+x4::c_api_function! { [] x4pmath cached_sin(x: f32) -> f32 = trig_compute::scalar(x, false) }
+x4::c_api_function! { [] x4pmath cached_cos(x: f32) -> f32 = trig_compute::scalar(x, true) }
+x4::c_api_function! { [] x4pmath cached_pair(x: f32) -> u64 = trig_compute::pair(x) }
 
 x4::c_api! {
     module "determinism/float/portable_math" prefix x4pmath;
@@ -126,7 +132,10 @@ x4::c_api! {
         fn site_rva_c(i: c_uint) -> c_uint = "pmath_sites[i].rva";
         fn site_size_c(i: c_uint) -> c_uint = "pmath_sites[i].size";
         fn site_sha_c(i: c_uint) -> *const c_char = "pmath_sites[i].sha";
-        fn site_target_c(i: c_uint) -> usize = "(uintptr_t)pmath_sites[i].target";
+        fn site_target_c(i: c_uint, cached: c_int) -> usize = "(uintptr_t)pmath_trig_target(i, cached)";
+        fn sine(x: f32) -> f32 = "x4pm_sinf(x)";
+        fn cosine(x: f32) -> f32 = "x4pm_cosf(x)";
+        fn sine_cosine(x: f32, s: &mut f32, c: &mut f32) -> c_int = "(x4pm_sincosf(x, s, c), 0)";
         fn freeze_c() -> c_int = "pmath_freeze()";
         fn thaw_c() -> c_int = "(pmath_thaw(), 0)";
         fn frozen_count_c() -> c_uint = "pmath_frozen_count";

@@ -2,7 +2,7 @@
  * In step slot 6 of every admitted step the view points are taken for the next steps, the same on every PC:
  *   - with pilot slots: each slot's ship in slot order; a dead slot seated in its spacesuit: that suit;
  *   - without: X4's local player object, or the ship it sits in (native_gate_view_points_source = 'ship').
- * A slot is left out when it is masked, when nobody is at it, or (hybrid sectors) when another PC owns it.
+ * A slot is left out when it is masked or when nobody is at it.
  * When the set or a view point's zone changed, the chains of the old and new view points are recomputed. */
 
 /* ---- Without pilot slots: the player or its ship ---- */
@@ -98,6 +98,74 @@ static x4_component view_dead_suit(unsigned k, uint64_t *runtime) {
     return x4_component_from_pointer(x->ship);
 }
 
+/* After a teleport the destination needs a view point to bring up its attention and physics scene.
+ * Keep the ship as long as its zone still covers the walking player. */
+static x4_component view_follow(unsigned slot, x4_component ship, uint64_t *id) {
+    const x4_component container = view_class_of(view_slot_parent(slot), X4_CLASS_ID_CONTAINER);
+    if (x4_is_null(container) || x4_same(container, ship)) {
+        return x4_component_none();
+    }
+    const x4_component zone = view_zone_of(container);
+    if (x4_is_null(zone) || x4_same(zone, view_zone_of(ship))) {
+        return x4_component_none();
+    }
+    const x4_u64 there = x4_component_runtime_id(container);
+    if (!there.ok || !there.value) {
+        return x4_component_none();
+    }
+    *id = there.value;
+    return container;
+}
+
+#ifdef PTELE_ROOM_SUPPORT
+static x4_component view_arrival_player(unsigned index, x4_component object) {
+    if (!ptele_room_entry || !ptele_installed || ptele_failed || index >= view_count) {
+        return x4_component_none();
+    }
+    const unsigned k = view_slots[index];
+    if (k < 2 || k > PILOT_SLOTS || !ptele_slots[k].room || !pslots[k].walking) {
+        return x4_component_none();
+    }
+    x4_component room = view_slot_parent(k);
+    if (x4_is_null(room) || x4_component_pointer(room) != pslots[k].walk_room) {
+        return x4_component_none();
+    }
+    const x4_u64 id = x4_component_runtime_id(room);
+    if (!id.ok || id.value != ptele_slots[k].room) {
+        return x4_component_none();
+    }
+    for (unsigned depth = 0; !x4_is_null(room) && depth < 17; ++depth) {
+        if (x4_same(room, object)) {
+            return x4_component_from_pointer(pslots[k].player);
+        }
+        if (!x4_component_read_parent(room, &room)) {
+            break;
+        }
+    }
+    return x4_component_none();
+}
+
+static int view_latch_arrivals(const view_latch_set *set) {
+    int changed = 0;
+    uint64_t arrivals[VIEW_MAX] = {0};
+    if (ptele_room_entry && ptele_installed && !ptele_failed) {
+        for (unsigned i = 0; i < set->count; ++i) {
+            const unsigned k = set->slots[i];
+            if (k > 1 && k <= PILOT_SLOTS && pslots[k].walking && pslots[k].walk_room &&
+                ptele_slots[k].room) {
+                const x4_u64 id = x4_component_runtime_id(x4_component_from_pointer(pslots[k].walk_room));
+                if (id.ok && id.value == ptele_slots[k].room) {
+                    arrivals[i] = id.value;
+                }
+            }
+            changed |= arrivals[i] != view_arrival.ids[i];
+        }
+    }
+    memcpy(view_arrival.ids, arrivals, sizeof(arrivals));
+    return changed;
+}
+#endif
+
 /* ---- The latch ---- */
 
 /* With pilot slots: each slot's ship, or a dead slot's suit, in slot order, without the slots left out. */
@@ -124,19 +192,21 @@ static void view_latch_slots(uint64_t tick, view_latch_set *set) {
             ++view_points_source.masked;
             continue;
         }
-        if (hyb_latch_skip(i)) {
-            continue;
-        }
         const x4_u64 id = x4_component_runtime_id(object);
         if (!id.ok || id.value != want) {
             ++view_points_counts.unreadable;
             continue;
         }
-        if (hyb_latch_own(i)) {
-            set->own_index = (int)set->count;
+        uint64_t runtime = id.value;
+        if (!suit) {
+            const x4_component container = view_follow(i + 1, object, &runtime);
+            if (!x4_is_null(container)) {
+                object = container;
+                ++set->followed;
+            }
         }
         set->points[set->count] = object;
-        set->ids[set->count] = id.value;
+        set->ids[set->count] = runtime;
         set->slots[set->count] = (unsigned char)(i + 1);
         ++set->count;
         set->suits += suit;
@@ -215,6 +285,8 @@ static void view_latch_store(const view_latch_set *set, int changed) {
     view_count = set->count;
     view_points_latched.source = set->source;
     view_points_latched.suits = set->suits;
+    view_points_latched.followed = set->followed;
+    view_points_latched.follow_latches += set->followed != 0;
     memcpy(view_slots, set->slots, sizeof(view_slots));
     view_points_source.nobody_mask = set->nobody;
     memcpy(view_points_latched.previous_zone, set->zones, sizeof(view_points_latched.previous_zone));
@@ -251,6 +323,16 @@ static void view_latch_refresh(uint64_t tick, const view_latch_set *set, int fir
     for (unsigned i = 0; i < set->count; i++) {
         view_refresh_chain(set->points[i]);
     }
+#ifdef PTELE_ROOM_SUPPORT
+    for (unsigned i = 0; ptele_room_entry && i < set->count; ++i) {
+        if (view_arrival.ids[i]) {
+            const x4_component room = x4_component_from_pointer(pslots[set->slots[i]].walk_room);
+            if (!x4_is_null(view_arrival_player(i, room))) {
+                view_refresh_chain(room);
+            }
+        }
+    }
+#endif
 }
 
 /* The phantom players: latch their ships, then recompute the chains of the ships they left and are on now. */
@@ -286,22 +368,22 @@ static int view_frame_latch(uint64_t tick, int refresh) {
     set.count = 0;
     set.source = 0;
     set.suits = 0;
+    set.followed = 0;
     set.nobody = 0;
-    set.own_index = -1;
     const int first = !view_latched;
-    /* Hybrid sectors: the split starts at this latch on every PC. */
-    const int hybrid_start = hyb_latch_begin(tick);
     if (pilot_slot_count) {
         view_latch_slots(tick, &set);
     } else {
         view_latch_player(&set);
     }
-    int changed = !view_latched || set.count != view_count || hybrid_start;
+    int changed = !view_latched || set.count != view_count;
+#ifdef PTELE_ROOM_SUPPORT
+    changed |= view_latch_arrivals(&set);
+#endif
     if (view_latch_zones(&set)) {
         changed = 1;
     }
     view_latch_store(&set, changed);
-    hyb_view_index_set(set.own_index); /* before the refreshes: they evaluate with the split */
     const unsigned owed = view_points_refresh.owed;
     const int refreshing = refresh && (changed || owed) && view_mode == VIEW_PLAYERS;
     if (refreshing && view_refresh_hold && view_refresh_hold()) {
@@ -315,7 +397,6 @@ static int view_frame_latch(uint64_t tick, int refresh) {
         view_latch_phantoms(tick, refresh);
     }
     vcam_latch(); /* cutscene camera shots noted or ended since the last latch */
-    hyb_latch_check(); /* the hybrid boundary: owners inside their sectors, nobody else in them */
     return 1;
 }
 static int view_frame_locked(uint64_t tick) {

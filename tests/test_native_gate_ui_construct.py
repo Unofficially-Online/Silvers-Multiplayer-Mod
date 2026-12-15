@@ -28,6 +28,8 @@ import ui_guard_inventory as inv  # noqa: E402
 ENGINE = ROOT/'src/native/engine'
 BUILD_H = module(ENGINE/'presentation/ui/menus/ui_build.h')
 CONSTRUCT_H = module(ENGINE/'presentation/ui/menus/ui_construct.h')
+# The pins live in a shared table included by the sites part in both language builds.
+CONSTRUCT_H += (ENGINE/'presentation/ui/menus/ui_construct/c_shared.h').read_text(encoding='utf-8')
 TABLE_H = (ENGINE/'presentation/ui/replay/ui_guard_table.h').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 PROBE = (ROOT/'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
@@ -67,7 +69,7 @@ class ClaimTests(unittest.TestCase):
         names = {c['name']: c for c in uib.claims()}
         plan, cancel = names['SetConstructionSequenceFromConstructionMap'], names['CancelConstruction']
         self.assertEqual((plan['spec'], plan['ret'], plan['pred'], plan['family']), ('IQ', 'VOID', 'VOID', 'build'))
-        self.assertEqual((cancel['spec'], cancel['ret'], cancel['pred'], cancel['family']), ('Iu', 'BOOL', 'TRUE', 'build'))
+        self.assertEqual((cancel['spec'], cancel['ret'], cancel['pred'], cancel['family']), ('IK', 'BOOL', 'TRUE', 'build'))
         for name in ('SetConstructionSequenceFromConstructionMap', 'CancelConstruction', 'CancelPlayerInvolvedTradeDeal'):
             self.assertEqual(inv.INVENTORY[('ffi', name)], ('ffi', 'build', 0), name)
             self.assertRegex(TABLE_H, r'\{"' + name + r'",0x[0-9a-f]+u,UIGUARD_FFI,UIGUARD_G_BUILD,0u,')

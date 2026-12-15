@@ -3,20 +3,44 @@
  * that function once per view point, with the stand-in universe record holding the view point as its player,
  * and returns the highest level: X4's own rules combine viewers by their maximum. */
 
-/* Hybrid sectors (determinism/attention/hybrid.h, native_gate_hybrid, off by default): which latched points count for an
- * object, which slots this client leaves out of the latch, where its own owned point is. */
-static int hyb_point_counts(unsigned i, const void *object);
-static int hyb_latch_skip(unsigned slot_index);
-static int hyb_latch_own(unsigned slot_index);
-static int hyb_latch_begin(uint64_t tick);
-static void hyb_latch_check(void);
-static void hyb_view_index_set(int index);
-
 /* A view point itself evaluates at least this level, as X4's own player's ship always does (Ship's rule: 9
  * for the ship the player sits in). Without it a slot ship that X4 connects into a zone nobody has raised yet
  * takes the zone's low level for a moment, goes inactive and loses its parts' state.
  * Counted: point_floor=. */
 static uint64_t view_point_floors;
+
+#ifdef PTELE_ROOM_SUPPORT
+/* An occupied station's exterior viewpoint cannot supply the dock's interior attention. */
+static struct {
+    volatile LONG64 calls, raised;
+    uint64_t ids[VIEW_MAX];
+} view_arrival;
+static x4_component view_arrival_player(unsigned index, x4_component object);
+
+static int view_arrival_compute(view_attention_fn native) {
+    return native == (view_attention_fn)X4P(X4_RVA_ROOM_COMPUTE_ATTENTION) ||
+           native == (view_attention_fn)X4P(X4_RVA_WALKABLE_MODULE_COMPUTE_ATTENTION);
+}
+
+static int view_arrival_level(view_attention_fn native, x4_component object, unsigned index,
+                              x4_component *player, int level) {
+    if (ptele_room_entry && view_latched && view_arrival_compute(native)) {
+        const x4_component walker = view_arrival_player(index, object);
+        if (!x4_is_null(walker)) {
+            *player = walker;
+            const int interior = native(object);
+            ++view_points_counts.evaluations;
+            ++view_points_counts.frame_evaluations;
+            InterlockedIncrement64(&view_arrival.calls);
+            if (interior > level) {
+                InterlockedIncrement64(&view_arrival.raised);
+                return interior;
+            }
+        }
+    }
+    return level;
+}
+#endif
 
 /* A new step: this step's counters start at zero. */
 static void view_roll(void) {
@@ -31,7 +55,7 @@ static void view_roll(void) {
 }
 
 /* The highest level of `object` over the view points (before the first latch: the live player object), then
- * the phantom players' ships. With hybrid sectors a client's own point counts only inside its sector. With no
+ * the phantom players' ships. With no
  * point that counts, X4's function runs once without a viewer. */
 static int view_evaluate(view_attention_fn native, x4_component object) {
     volatile x4_universe *slot = view_universe_slot();
@@ -59,9 +83,6 @@ static int view_evaluate(view_attention_fn native, x4_component object) {
     }
     *slot = standin;
     for (unsigned i = 0; i < n; i++) {
-        if (!hyb_point_counts(i, x4_component_pointer(object))) {
-            continue;
-        }
         *player = points[i];
         *slot = standin;
         int r = native(object);
@@ -72,6 +93,9 @@ static int view_evaluate(view_attention_fn native, x4_component object) {
             r = VIEW_POINT_FLOOR;
             ++view_point_floors;
         }
+#ifdef PTELE_ROOM_SUPPORT
+        r = view_arrival_level(native, object, i, player, r);
+#endif
         if (r > best) {
             best = r;
         }

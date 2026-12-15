@@ -108,6 +108,11 @@ pub fn check() -> bool {
         fail_at(c"pass_site");
         return false;
     }
+    // The background stage (perf/background): a fault in a running generation, or its swap call changed.
+    if !crate::perf::background::healthy() || !crate::perf::background::owned() {
+        fail_at(c"background");
+        return false;
+    }
     true
 }
 
@@ -117,11 +122,12 @@ pub fn restore() {
         return;
     }
     STATE.active.swap(0, Ordering::SeqCst);
+    let drained = crate::perf::background::restore();
     if STATE.wait_installed.is_set() && swap8(WAIT_WORD, STATE.wait_patched.get(), STATE.wait_original.get())
     {
         STATE.wait_installed.set(false);
     }
-    STATE.restored.set(!STATE.wait_installed.is_set());
+    STATE.restored.set(!STATE.wait_installed.is_set() && drained);
     if STATE.restored.is_set() {
         STATE.installed.set(false);
     }
@@ -176,6 +182,7 @@ fn install(helpers: u32, order: i32) -> bool {
         return false;
     }
     STATE.wait_installed.set(true);
+    crate::perf::background::arm();
     stage_set(c"armed");
     true
 }

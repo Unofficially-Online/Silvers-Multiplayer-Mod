@@ -65,6 +65,14 @@ int *x4grav_state_gravidar_restored(void);
 #define gravidar_restored (*x4grav_state_gravidar_restored())
 int *x4grav_state_gravidar_seeded(void);
 #define gravidar_seeded (*x4grav_state_gravidar_seeded())
+int *x4grav_state_gravidar_again_reused(void);
+#define gravidar_again_reused (*x4grav_state_gravidar_again_reused())
+uint64_t *x4grav_state_gravidar_time_again(void);
+#define gravidar_time_again (*x4grav_state_gravidar_time_again())
+uint64_t *x4grav_state_gravidar_time_syncs(void);
+#define gravidar_time_syncs (*x4grav_state_gravidar_time_syncs())
+uint64_t *x4grav_state_gravidar_time_stale(void);
+#define gravidar_time_stale (*x4grav_state_gravidar_time_stale())
 unsigned char **x4grav_state_gravidar_thread_slot(void);
 #define gravidar_thread_slot (*x4grav_state_gravidar_thread_slot())
 volatile int64_t *x4grav_state_gravidar_time_failures(void);
@@ -125,6 +133,10 @@ static inline int gravidar_install(int seed, int initial) {
 int x4grav_gravidar_join(void *worker, unsigned timeout);
 static inline int gravidar_join(void *worker, unsigned timeout) {
     return x4grav_gravidar_join(worker, timeout);
+}
+int x4grav_gravidar_thread_prepare(void);
+static inline int gravidar_thread_prepare(void) {
+    return x4grav_gravidar_thread_prepare();
 }
 int x4grav_gravidar_key_status(char *out, size_t capacity);
 static inline int gravidar_key_status(char *out, size_t capacity) {

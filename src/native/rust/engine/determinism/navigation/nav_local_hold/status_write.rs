@@ -4,7 +4,7 @@ use x4::{Ordering, Row};
 use super::state::STATE;
 
 /// on stage installed held ticks first=<tick>:<owner> last=<tick>:<owner> ui dispatch present render view
-/// pairs, in C's order.
+/// pairs, then the preview hold's preview_step blocked at, in C's order.
 pub fn status_write(row: &mut Row<'_>) {
     let hold = &STATE.hold;
     row.int("on", hold.on.load(Ordering::Relaxed));
@@ -26,4 +26,8 @@ pub fn status_write(row: &mut Row<'_>) {
     row.u64("render", hold.scopes.at(3));
     row.u64("view", hold.scopes.at(4));
     row.uint("pairs", hold.pairs.get());
+    let step = &STATE.step;
+    row.int("preview_step", step.installed.raw());
+    row.u64("blocked", step.held.get());
+    row.u64("at", step.tick.get());
 }

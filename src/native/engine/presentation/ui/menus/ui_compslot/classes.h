@@ -4,6 +4,9 @@ static int uics_is_bomb(uint32_t klass) {
     return klass == UICS_CLASS_BOMB_TRIGGER || klass == UICS_CLASS_BOMB_TRIGGER_ALL ||
            klass == UICS_CLASS_BOMB_DEFUSE || klass == UICS_CLASS_BOMB_DETACH;
 }
+static int uics_slot_performs(uint32_t klass) {
+    return uics_is_bomb(klass) || klass == UICS_CLASS_LOCKBOX;
+}
 static const uics_verdict_row uics_verdicts[] = {
         {UICS_CLASS_AIRLOCK, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "CycleAirlockAction"},
         {UICS_CLASS_CONTROL, UICS_SLOT_ONE, "ControlPositionAction"},
@@ -18,7 +21,11 @@ static const uics_verdict_row uics_verdicts[] = {
         {UICS_CLASS_BOMB_TRIGGER_ALL, UICS_SLOT_ONE | UICS_SLOT_OTHERS,
          "TriggerAllBombsAction"}, /* slot's player (uics_run) */
         {UICS_CLASS_BOMB_DEFUSE, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "DefuseBombAction"},
-        {UICS_CLASS_BOMB_DETACH, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "DetachBombAction"}};
+        {UICS_CLASS_BOMB_DETACH, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "DetachBombAction"},
+        {UICS_CLASS_TRIGGER, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "TriggerPartAction"},
+        {UICS_CLASS_CRATE, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "OpenCrateAction"},
+        {UICS_CLASS_LOCKBOX, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "OpenLockboxAction"},
+        {UICS_CLASS_DOOR, UICS_SLOT_ONE | UICS_SLOT_OTHERS, "OpenDoorAction"}};
 #define UICS_VERDICTS (sizeof(uics_verdicts) / sizeof(*uics_verdicts))
 
 /* ---- State ---- */
@@ -58,6 +65,9 @@ static uint64_t uics_talk;
 static volatile LONG64 uics_captured, uics_refused, uics_applied, uics_stale, uics_passed, uics_peeks,
         uics_faults;
 static volatile LONG64 uics_scans;
+static volatile LONG64 uics_crate_stale;
+static volatile LONG64 uics_crate_applied;
+static volatile LONG64 uics_consoles;
 static volatile LONG64 uics_seat_clicks, uics_instant, uics_menus, uics_transports, uics_travels;
 static volatile LONG64 uics_goto_captured, uics_goto_refused, uics_goto_applied, uics_goto_stale;
 static volatile LONG64 uics_hack_menus, uics_hack_refused, uics_hack_captured, uics_hack_applied,

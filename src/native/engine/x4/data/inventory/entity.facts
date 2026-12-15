@@ -361,7 +361,7 @@ function local_player_occupied_ship  0x9f7b30  pin=0  status=proposed  -- the lo
 function controlled_object  0x9f9250  pin=0  status=proposed  -- U::GetPlayerControlledShip: the object the universe's player controls; pinned 0x100 bytes
 function listener_camera  0x9f9ee0  pin=0  status=proposed  -- the listener's camera (MFS_LISTENER); pinned, 0xa7 bytes
 function deactivate_cinematic_camera  0x9fbd40  pin=0  status=proposed  -- deactivate_cinematic_camera: the post, then the UI's event (MFS_DEACTIVATE); pinned, 0x1a4 bytes
-function soft_target  0x9fccd0  pin=0  status=proposed  -- X4's player's soft target (rcx unused, out in rdx): universe +0x230 -> +0x6dd0 ID -> registry; pinned 0x99 bytes
+function soft_target  0x9fccd0  pin=0x99  status=proposed  -- X4's player's soft target (rcx unused, out in rdx): universe +0x230 -> +0x6dd0 ID -> registry; pinned 0x99 bytes
 function get_soft_target  0x9fcd70  pin=0  status=proposed  -- the player's soft target getter (ship, &out) (original target of call 35)
 function start_activity  0x9fd120  pin=0  status=proposed  -- start activity; pinned 521
 function stop_activity  0x9fd330  pin=0  status=proposed  -- UI replay hook StopActivity (family travel); entry prefix 7 bytes hooked; pinned, 501 bytes

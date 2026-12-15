@@ -34,6 +34,12 @@ volatile int64_t *x4rwalk_state_rwalk_checked(void);
 #define rwalk_checked (*x4rwalk_state_rwalk_checked())
 volatile int64_t *x4rwalk_state_rwalk_bad(void);
 #define rwalk_bad (*x4rwalk_state_rwalk_bad())
+volatile int64_t *x4rwalk_state_rwalk_known_count(void);
+#define rwalk_known_count (*x4rwalk_state_rwalk_known_count())
+volatile int64_t *x4rwalk_state_rwalk_asked(void);
+#define rwalk_asked (*x4rwalk_state_rwalk_asked())
+int *x4rwalk_state_rwalk_lean_pinned(void);
+#define rwalk_lean_pinned (*x4rwalk_state_rwalk_lean_pinned())
 uint64_t *x4rwalk_state_rwalk_failures(void);
 #define rwalk_failures (*x4rwalk_state_rwalk_failures())
 void (*(*x4rwalk_state_rwalk_grow_test(void)))(rwalk_vector *, void **, void **);
@@ -52,6 +58,10 @@ static inline void rwalk_entry(void *component, rwalk_vector *out, void *accept,
 uint8_t x4rwalk_rwalk_ask(void *filter, void *object);
 static inline uint8_t rwalk_ask(void *filter, void *object) {
     return x4rwalk_rwalk_ask(filter, object);
+}
+void x4rwalk_rwarm_search(unsigned char *worker, unsigned char *objects, size_t n, unsigned char *counts);
+static inline void rwarm_search(unsigned char *worker, unsigned char *objects, size_t n, unsigned char *counts) {
+    x4rwalk_rwarm_search(worker, objects, n, counts);
 }
 size_t x4rwalk_rwalk_bank(void);
 static inline size_t rwalk_bank(void) {

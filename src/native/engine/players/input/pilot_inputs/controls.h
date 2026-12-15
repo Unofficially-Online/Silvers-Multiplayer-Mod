@@ -103,4 +103,6 @@ static int pilot_controls_ui_hold(void) {
 }
 #endif
 /* X4's PlayerController (pass.h); pilot_native and pilot_stock call it. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static unsigned char *pilot_player_controller(void);
+#endif

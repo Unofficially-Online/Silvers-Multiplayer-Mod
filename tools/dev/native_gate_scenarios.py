@@ -278,15 +278,24 @@ def capture_battle_md(gamestart, allowed=None, form='space', fixture='battle'):
     station it left; the cues after it stay the file's own."""
     if gamestart not in (STARTS if allowed is None else allowed) or not re.fullmatch(r'[a-z][a-z0-9_]*', gamestart or ''):
         raise ValueError(f'unsupported gamestart {gamestart!r}; see the starts command')
-    if form not in ('space', 'docked', 'seat'):
+    if form not in ('space', 'docked', 'seat', 'foot', 'shipless'):
         raise ValueError(f'capture form {form!r}')
+    if form == 'shipless':   # on foot with no ship of its own: the capture moves and makes nothing, as for 'foot'
+        form = 'foot'
+    if form == 'foot' and fixture != 'none':
+        raise ValueError("capture form 'foot' takes no fixture (the player is on foot: nothing to place the ships beside)")
     if fixture not in FIXTURES:
         raise ValueError(f'fixture {fixture!r}')
     text = (DEV / 'native_gate_battle.xml').read_text(encoding='utf-8')
     if text.count(MODULE_GUARD) != 1:
         raise ValueError('battle fixture gamestart guard not found exactly once')
     guard = f"player.module == '{gamestart}'"
-    if form == 'space':
+    if form == 'foot':   # the player on foot beside its ship: the Spawn needs no player ship (it makes nothing, moves nothing)
+        spawn_guard = MODULE_GUARD + ' and player.ship"'
+        if text.count(spawn_guard) != 1:
+            raise ValueError('battle fixture Spawn guard not of the known shape')
+        text = text.replace(spawn_guard, guard + '"')
+    elif form == 'space':
         text = text.replace(MODULE_GUARD, guard)
     else:
         spawn_guard = MODULE_GUARD + ' and player.ship"'
@@ -303,7 +312,7 @@ def capture_battle_md(gamestart, allowed=None, form='space', fixture='battle'):
     # goes to the free space beside the station it just left)
     head, sep, rest = text.partition('<cue name="Engage">')
     warps = len(NONE_WARP.findall(head))
-    if not sep or warps != (1 if form == 'space' else 0) or head.count(NONE_SHIPS[0]) != 1:
+    if not sep or warps != (1 if form in ('space', 'foot') else 0) or head.count(NONE_SHIPS[0]) != 1:
         raise ValueError("battle fixture: the Spawn cue's warp or ship loop not found exactly once")
     return NONE_WARP.sub('', head).replace(*NONE_SHIPS) + sep + rest
 
@@ -388,7 +397,7 @@ def _info_of(block):
     return info
 
 
-def _header_lines(path, ship=None):
+def _header_lines(path, ship=None, shipless=False):
     """snapshot_header on the save's component lines (native_gate_save_lines: 11 Dec, the ElementTree pass took 3.2 s of
     a 54 MB save's continue): the same answers and refusals, the attributes of a component and its ancestors read only at
     X4's own player."""
@@ -410,7 +419,13 @@ def _header_lines(path, ship=None):
                     components = [save_lines.attributes(r) for r in stack] + [element]
                     found = next((s for s in reversed(components) if _is_ship(s)), None)
                     sector = next((s for s in reversed(components) if s.get('class') == 'sector'), None)
-                    if found is None:
+                    if shipless:
+                        room = next((s for s in reversed(components[:-1]) if s.get('class') in WALKABLE), None)
+                        rid = room.get('id', '') if room is not None else ''
+                        player = {'ship': None, 'macro': None, 'sector': sector.get('macro') if sector is not None else None,
+                                  'aboard': False, 'room': f'{int(rid[3:-1], 16):016x}' if SAVE_ID.fullmatch(rid) else None,
+                                  'place': room.get('class') if room is not None else None, 'shipless': True}
+                    elif found is None:
                         last = element.get('lastcontrolled') or ''
                         if not SAVE_ID.fullmatch(last) and ship_id and re.fullmatch(r'[0-9a-f]{1,16}', ship_id):
                             last = f'[0x{int(ship_id, 16):x}]'   # the sidecar's ship of the slot
@@ -460,7 +475,7 @@ def _last_controlled_lines(path, wanted):
     raise ValueError(f"snapshot player is on foot and its last controlled ship {wanted['id']} is not in the save")
 
 
-def snapshot_header(path, ship=None):
+def snapshot_header(path, ship=None, shipless=False):
     """Read-only: savegame start/seed/build and the player's ship (the spacesuit it is out in) and sector.
 
     X4's own player on foot outside any ship (walking on a station: the owner's desync save of 9 Dec, player 1 in a
@@ -474,11 +489,60 @@ def snapshot_header(path, ship=None):
     when the player object names no lastcontrolled ship.
 
     Read on the save's component lines (_header_lines); a save whose head is not as X4 writes it with ElementTree
-    (_header_tree, the reading until 11 Dec)."""
+    (_header_tree, the reading until 11 Dec).
+
+    A session capture of an on-foot start (base form 'foot', 15 Dec: trade, scientist, terran2) names the start's ship,
+    which X4's player never controlled, in the save itself (FOOT_SHIP: our capture MD's completed cue variable): taken
+    when the player object names no usable last controlled ship and no sidecar ship is given.
+
+    shipless: a shipless start's capture (base form 'shipless': Queen's Herald, Stranded, Boso): the player owns no ship
+    and may stand inside another faction's: no ship is looked for; player ship and macro None, the sector the player is
+    in, aboard False, room / place where it stands (None when it stands in none of WALKABLE)."""
+    if shipless:
+        return _header_lines(path, shipless=True)
+    try:
+        return _header_read(path, ship)
+    except ValueError as error:
+        if ship or 'on foot' not in str(error):
+            raise
+        found = foot_ship(path)
+        if not found:
+            raise
+        return _header_read(path, found)
+
+
+def _header_read(path, ship):
     try:
         return _header_lines(path, ship)
     except _NotLines:
         return _header_tree(path, ship)
+
+
+FOOT_SHIP = ('X4LAN_SessionSeat', 'Foot', '$ship')   # native_gate_session_start.FOOT_CUE in SEAT_SCRIPT
+_FOOT_VALUE = re.compile(r'<value name="\$ship" type="component" value="\[0x([0-9a-f]{1,16})\]"')
+
+
+def foot_ship(path):
+    """The ship a 'foot' capture named in the save (FOOT_SHIP), 16 hex digits, or None. One read of the save's lines."""
+    script, cue, _ = FOOT_SHIP
+    in_script = in_cue = False
+    with gzip.open(path, 'rt', encoding='utf-8', errors='replace') as source:
+        for line in source:
+            if not in_script:
+                in_script = '<script name="%s"' % script in line
+                continue
+            if '</script>' in line:
+                return None
+            if '<cue name="%s"' % cue in line:
+                in_cue = 'state="complete"' in line
+                continue
+            if in_cue:
+                m = _FOOT_VALUE.search(line)
+                if m:
+                    return f'{int(m.group(1), 16):016x}'
+                if '</cue>' in line:
+                    in_cue = False
+    return None
 
 
 def _header_tree(path, ship=None):

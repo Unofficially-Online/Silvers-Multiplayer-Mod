@@ -177,6 +177,103 @@ class JoinProbeState(unittest.TestCase):
         self.assertEqual(lua.eval('reports'), 0)
         self.assertEqual(lua.eval('state.active'), 0)
 
+    def test_collide_busy_needs_a_matching_gate(self):
+        for option, expected in [('nil', None), ('false', None), ('true', 1)]:
+            with self.subTest(option=option):
+                extra = f"""
+X4LAN_CONFIG.native_gate_join_collide_busy={option}
+local g=package.loadlib('gate')()
+g.join_collide_busy=function(v) collide_busy=v;return v end
+"""
+                host, text = self.session(extra)
+                guest = self.joiner(text, extra)
+                self.assertEqual(host.eval('collide_busy'), expected)
+                self.assertEqual(guest.eval('collide_busy'), expected)
+        for option in ('true', "'unknown'"):
+            with self.subTest(option=option), self.assertRaisesRegex(LuaError, 'join collide busy refused'):
+                self.session(f'X4LAN_CONFIG.native_gate_join_collide_busy={option}')
+
+    def test_fence_tick_replay_requires_anit_and_a_matching_gate(self):
+        for option, expected in [('nil', None), ('false', None), ('true', 1)]:
+            with self.subTest(option=option):
+                extra = f"""
+X4LAN_CONFIG.native_gate_join_fence_ticks={option}
+X4LAN_CONFIG.native_gate_join_anit=true
+local g=package.loadlib('gate')()
+g.join_anit=function(v) return v end
+g.join_fence_ticks=function(v) fence_ticks=v;return v end
+"""
+                host, text = self.session(extra)
+                guest = self.joiner(text, extra)
+                self.assertEqual(host.eval('fence_ticks'), expected)
+                self.assertEqual(guest.eval('fence_ticks'), expected)
+        for option in ('true', "'unknown'"):
+            with self.subTest(option=option), self.assertRaisesRegex(LuaError, 'join fence ticks refused'):
+                self.session(f'X4LAN_CONFIG.native_gate_join_anit=true; X4LAN_CONFIG.native_gate_join_fence_ticks={option}')
+        with self.assertRaisesRegex(LuaError, 'join fence ticks refused'):
+            self.session("""
+X4LAN_CONFIG.native_gate_join_anit=false
+X4LAN_CONFIG.native_gate_join_fence_ticks=true
+local g=package.loadlib('gate')()
+g.join_fence_ticks=function(v) return v end
+""")
+
+    def test_storage_ticks_require_anit_and_a_matching_gate(self):
+        for option, expected in [('nil', None), ('false', None), ('true', 1)]:
+            with self.subTest(option=option):
+                extra = f"""
+X4LAN_CONFIG.native_gate_join_storage_ticks={option}
+X4LAN_CONFIG.native_gate_join_anit=true
+local g=package.loadlib('gate')()
+g.join_anit=function(v) return v end
+g.join_storage_ticks=function(v) storage_ticks=v;return v end
+"""
+                host, text = self.session(extra)
+                guest = self.joiner(text, extra)
+                self.assertEqual(host.eval('storage_ticks'), expected)
+                self.assertEqual(guest.eval('storage_ticks'), expected)
+        for option in ('true', "'unknown'"):
+            with self.subTest(option=option), self.assertRaisesRegex(LuaError, 'join storage ticks refused'):
+                self.session(f'X4LAN_CONFIG.native_gate_join_anit=true; X4LAN_CONFIG.native_gate_join_storage_ticks={option}')
+        with self.assertRaisesRegex(LuaError, 'join storage ticks refused'):
+            self.session("""
+X4LAN_CONFIG.native_gate_join_anit=false
+X4LAN_CONFIG.native_gate_join_storage_ticks=true
+local g=package.loadlib('gate')()
+g.join_storage_ticks=function(v) return v end
+""")
+
+    def test_waiting_dock_trace_needs_a_matching_gate(self):
+        host, text = self.session()
+        self.joiner(text)
+        with self.assertRaisesRegex(LuaError, 'join dock queues refused'):
+            self.session('X4LAN_CONFIG.native_gate_join_dock_queues=true')
+        extra = """
+X4LAN_CONFIG.native_gate_join_dock_queues=true
+local g=package.loadlib('gate')()
+g.join_dock_queues=function(v) observed_queues=v;return v end
+"""
+        host, text = self.session(extra)
+        guest = self.joiner(text, extra)
+        self.assertEqual(host.eval('observed_queues'), 1)
+        self.assertEqual(guest.eval('observed_queues'), 1)
+
+    def test_forced_navigation_reference_is_opt_in_on_both_sides(self):
+        for option, expected in [('nil', None), ('false', None), ('true', 1)]:
+            with self.subTest(option=option):
+                extra = f"""
+X4LAN_CONFIG.native_gate_join_forced_ref={option}
+local g=package.loadlib('gate')()
+g.join_forced_ref=function(v) forced=v;return v end
+"""
+                host, text = self.session(extra)
+                guest = self.joiner(text, extra)
+                self.assertEqual(host.eval('forced'), expected)
+                self.assertEqual(guest.eval('forced'), expected)
+        for option in ('true', "'unknown'"):
+            with self.subTest(option=option), self.assertRaisesRegex(LuaError, 'join forced reference refused'):
+                self.session(f'X4LAN_CONFIG.native_gate_join_forced_ref={option}')
+
     def test_the_joiner_declares_the_session_state_of_t_plus_1_wreck_included(self):
         session, text = self.session()
         self.assertTrue(text.startswith('fixture=v2|'+','.join(SAVED)+'|000000010000|1.2.3/1.2.3/'), text)
@@ -206,6 +303,136 @@ class JoinProbeState(unittest.TestCase):
         self.assertIn(f'WORLD_IMPORTED_1:{T+3}:12:', joiner.eval(f'hashed[{T+3}]'))
 
     CENSUS = 'X4LAN_CONFIG.native_gate_world_hash_join=true\nX4LAN_CONFIG.native_gate_status_stride=5\n'
+
+    MOTION = """
+X4LAN_CONFIG.native_gate_motion_digest=true
+local g=package.loadlib('gate')()
+g.motion_digest=function(t) return 'digest'..t end
+g.motion_digest_status=function() return 'ok' end
+captures={}
+g.motion_digest_rows=function(t,b,c,d,e,f)
+ assert(t==b and t==c and t==d and t==e and t==f)
+ captures[#captures+1]=t
+ if #captures==2 then return nil end
+ return 'MOTION_STEP tick='..t..'\\nMOTION_SHIP tick='..t..' key=1\\n'
+end
+"""
+
+    def test_join_motion_log_is_bounded_and_does_not_change_the_digest(self):
+        save_at = {4: (3, join.record_blob(join.encode_record(op=join.OP_SAVE_AT, slot=3, tick=T, mask=3, nonce=7)))}
+        extra = self.MOTION + 'X4LAN_CONFIG.native_gate_join_motion_steps=2'
+        baseline, _ = self.session(self.MOTION, last=T+3, inputs=save_at)
+        self.assertEqual(len(baseline.globals().captures), 0)
+        host, text = self.session(extra, last=T+3, inputs=save_at)
+        guest = self.joiner(text, extra)
+        for tick in (T+2, T+3):
+            guest.execute(f'world.tick={tick};state.issued={tick};update()')
+        for lua in (host, guest):
+            self.assertEqual(list(lua.globals().captures.values()), [T+1, T+2])
+            lines = '\n'.join(self.lines(lua))
+            self.assertIn(f'MOTION_SHIP tick={T+1} key=1', lines)
+            self.assertIn(f'JOIN_MOTION_MISSING tick={T+2}', lines)
+            for tick in range(T+1, T+4):
+                self.assertEqual(lua.globals().hashed[tick], baseline.globals().hashed[tick])
+
+    def test_join_event_filter_starts_at_save_and_reads_new_ring_rows_once(self):
+        save_at = {4: (3, join.record_blob(join.encode_record(op=join.OP_SAVE_AT, slot=3, tick=T, mask=3, nonce=7)))}
+        extra = self.MOTION + """
+X4LAN_CONFIG.native_gate_join_motion_steps=2
+X4LAN_CONFIG.native_gate_join_event_types={10,12}
+X4LAN_CONFIG.native_gate_desync_rings=true
+X4LAN_CONFIG.native_gate_event_order=true
+g.event_order=function() return 1 end
+g.event_rows_ring=function() return 1 end
+g.rows_dump=function() error('must not drain the desync ring') end
+g.event_order_status=function() return 'armed=1 rows='..(state.issued+1)..' row_overwritten=0' end
+g.event_order_row=function(i)
+ local kind=(i==13 and 'b') or (i==14 and 'c') or 'a'
+ return 'index='..i..' tick='..i..' etype='..kind
+end
+"""
+        host, text = self.session(extra, last=T+3, inputs=save_at)
+        guest = self.joiner(text, extra)
+        for tick in (T+2, T+3):
+            guest.execute(f'world.tick={tick};state.issued={tick};update()')
+        for lua in (host, guest):
+            rows = [line.split('JOIN_EVENT ')[1] for line in self.lines(lua) if 'JOIN_EVENT ' in line]
+            self.assertEqual(rows, [f'index={T} tick={T} etype=a', f'index={T+2} tick={T+2} etype=c'])
+        for bad in ('{}', '{0}', '{1.5}', '{4294967295}', 'true'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(LuaError, 'native_gate_join_event_types'):
+                self.session(extra + f'X4LAN_CONFIG.native_gate_join_event_types={bad}')
+        with self.assertRaisesRegex(LuaError, 'native_gate_join_event_types'):
+            self.session(extra + 'X4LAN_CONFIG.native_gate_event_rows=1')
+
+        # A delayed event may need a longer window than the ship dump.
+        # Compare both clients' digests to the original, shorter recording.
+        for steps in (1, 3):
+            cfg = extra + f'X4LAN_CONFIG.native_gate_join_event_steps={steps}'
+            session, text = self.session(cfg, last=T+4, inputs=save_at)
+            joiner = self.joiner(text, cfg)
+            for tick in range(T+2, T+5):
+                joiner.execute(f'world.tick={tick};state.issued={tick};update()')
+            for lua in (session, joiner):
+                events = [line.split('JOIN_EVENT ')[1] for line in self.lines(lua) if 'JOIN_EVENT ' in line]
+                expected = [f'index={T} tick={T} etype=a']
+                if steps == 3:
+                    expected += [f'index={T+2} tick={T+2} etype=c', f'index={T+3} tick={T+3} etype=a']
+                self.assertEqual(events, expected)
+                self.assertEqual(list(lua.globals().captures.values()), [T+1, T+2])
+                for tick in range(T+1, T+4):
+                    self.assertEqual(lua.globals().hashed[tick], host.globals().hashed[tick])
+        for bad in ('0', '2049', '1.5', 'true', 'false'):
+            with self.subTest(bad=bad), self.assertRaisesRegex(LuaError, 'native_gate_join_event_steps'):
+                self.session(extra + f'X4LAN_CONFIG.native_gate_join_event_steps={bad}')
+        with self.assertRaisesRegex(LuaError, 'native_gate_join_event_steps'):
+            self.session(self.MOTION + 'X4LAN_CONFIG.native_gate_join_event_steps=2')
+
+    def test_join_motion_log_refuses_an_invalid_window_or_missing_digest(self):
+        idle, _ = self.session(self.MOTION + 'X4LAN_CONFIG.native_gate_join_motion_steps=512')
+        self.assertEqual(len(idle.globals().captures), 0)
+        for value in ('0', '513', '1.5', 'true'):
+            with self.subTest(value=value), self.assertRaisesRegex(LuaError, 'native_gate_join_motion_steps'):
+                self.session(self.MOTION + f'X4LAN_CONFIG.native_gate_join_motion_steps={value}')
+        with self.assertRaisesRegex(LuaError, 'native_gate_join_motion_steps'):
+            self.session('X4LAN_CONFIG.native_gate_join_motion_steps=1')
+
+    def test_join_motion_window_can_start_later(self):
+        save_at = {4: (3, join.record_blob(join.encode_record(op=join.OP_SAVE_AT, slot=3, tick=T, mask=3, nonce=7)))}
+        extra = self.MOTION + 'X4LAN_CONFIG.native_gate_join_motion_steps=1; X4LAN_CONFIG.native_gate_join_motion_from=1'
+        baseline, _ = self.session(self.MOTION, last=T+3, inputs=save_at)
+        host, text = self.session(extra, last=T+3, inputs=save_at)
+        guest = self.joiner(text, extra)
+        for tick in (T+2, T+3):
+            guest.execute(f'world.tick={tick};state.issued={tick};update()')
+        for lua in (host, guest):
+            self.assertEqual(list(lua.globals().captures.values()), [T+2])
+            for tick in range(T+1, T+4):
+                self.assertEqual(lua.globals().hashed[tick], baseline.globals().hashed[tick])
+        for value in ('-1', '4097', '1.5', "'x'"):
+            with self.subTest(value=value), self.assertRaisesRegex(LuaError, 'native_gate_join_motion_from'):
+                self.session(self.MOTION + f'X4LAN_CONFIG.native_gate_join_motion_steps=1; X4LAN_CONFIG.native_gate_join_motion_from={value}')
+        with self.assertRaisesRegex(LuaError, 'native_gate_join_motion_from'):
+            self.session(self.MOTION + 'X4LAN_CONFIG.native_gate_join_motion_from=1')
+
+    def test_plot_watch_pulse_only_at_the_join_boundary(self):
+        save_at = {4: (3, join.record_blob(join.encode_record(op=join.OP_SAVE_AT, slot=3, tick=T, mask=3, nonce=7)))}
+        for enabled in (False, True):
+            extra = f'X4LAN_CONFIG.native_gate_join_plot_watch={str(enabled).lower()}'
+            extra += """
+local g=package.loadlib('gate')()
+g.ui_inventory_player=function(k) if k~=2 then return tostring(100+k) end end
+local record=AddUITriggeredEvent
+AddUITriggeredEvent=function(screen,control,players)
+ record(screen,control)
+ if control=='JoinPlotWatch' then named=players[1].id..','..players[2].id..','..players[3].id end
+end
+"""
+            host, text = self.session(extra, inputs=save_at)
+            guest = self.joiner(text, extra)
+            for lua in (host, guest):
+                rows = [r for r in lua.eval('raised').values() if r.startswith('JoinPlotWatch@')]
+                self.assertEqual(rows, [f'JoinPlotWatch@{T+1}'] if enabled else [])
+                self.assertEqual(lua.eval('named'), '101,0,103' if enabled else None)
 
     def test_the_join_census_captures_the_world_at_t_plus_1_on_the_session_and_the_joiner(self):
         # native_gate_world_hash_join (1.6): a session client that applied the SAVE_AT of T captures its world at T+1 (in the

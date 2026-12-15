@@ -5,6 +5,7 @@
  * Limits: it pauses the sampled thread for each walk. Read only. A fault while it is paused could hang X4.
  * History: docs/native/history/sample_profile.md */
 
+#ifndef X4MP_RUST_SAMPLE_PROFILE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * A sampler thread wakes every period while the gate runs admitted steps. It suspends the simulation thread,
  * walks up to SPROF_DEPTH frames with RtlVirtualUnwind over the function tables found at arming, and resumes
@@ -46,18 +47,7 @@
 #define SPROF_INNER 4096u /* power of two */
 #define SPROF_TOP 64u             /* rows of each top list */
 #define SPROF_SITE 0x80000000u    /* an inner key that is an X4 call site, not a function start */
-/* A loaded module and its function table. */
-typedef struct {
-    uintptr_t base, end;
-    const RUNTIME_FUNCTION *table;
-    DWORD count;
-} sprof_module;
-/* An X4 function counted by name: samples with it on the stack, and those inside a step. */
-typedef struct {
-    uint32_t rva;
-    const char *label;
-    uint64_t count, step;
-} sprof_mark;
+#include "diagnostics/census/sample_profile/types.h"
 
 #include "diagnostics/census/sample_profile/marks.h"
 
@@ -68,10 +58,6 @@ static sprof_module sprof_modules[SPROF_MODULES];
 static unsigned sprof_module_count, sprof_x4 = UINT_MAX, sprof_self = UINT_MAX;
 /* One counted key. The tables and counters are written by the sampler thread only; the UI thread reads them
  * for rows without a lock, so a value may be one sample old. */
-typedef struct {
-    uint32_t key;
-    uint64_t count, step;
-} sprof_count;
 static sprof_count sprof_inner[SPROF_INNER], sprof_top[SPROF_TOP];
 static unsigned sprof_top_count;
 static volatile uint64_t sprof_samples, sprof_step, sprof_walked, sprof_leaf_x4, sprof_leaf_gate,
@@ -85,15 +71,6 @@ static HANDLE sprof_thread, sprof_stop_event, sprof_target;
 static unsigned char *sprof_teb;
 static CONTEXT sprof_context; /* the sampler thread's only; CONTEXT is 16-byte aligned */
 static uintptr_t sprof_pcs[SPROF_DEPTH];
-/* NtQueryInformationThread's ThreadBasicInformation. */
-typedef struct {
-    LONG exit_status;
-    PVOID teb;
-    PVOID process, thread;
-    ULONG_PTR affinity;
-    LONG priority, base_priority;
-} sprof_thread_info;
-typedef LONG(NTAPI *sprof_query_fn)(HANDLE, int, PVOID, ULONG, PULONG);
 static sprof_query_fn sprof_query;
 static DWORD sprof_target_id;
 static volatile uint64_t sprof_retargets;
@@ -110,3 +87,6 @@ static uint64_t sprof_other_started;
 #include "diagnostics/census/sample_profile/sampler.h"
 #include "diagnostics/census/sample_profile/arm.h"
 #include "diagnostics/census/sample_profile/rows.h"
+#else
+#include "diagnostics/census/sample_profile/rust.h"
+#endif

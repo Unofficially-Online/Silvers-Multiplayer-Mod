@@ -22,6 +22,8 @@ pub struct State {
     pub stage: Cell<CText>,
     /// The calls speech_local re-points (written by speech_local).
     pub sites: Cell<[SiteRecord; SITES]>,
+    /// The duration call held by speech_language while armed.
+    pub duration: Cell<SiteRecord>,
 }
 
 /// The one State.
@@ -33,4 +35,5 @@ pub static STATE: State = State {
     failures: AtomicI64::new(0),
     stage: Cell::new(CText::of(c"idle")),
     sites: Cell::new([EMPTY_SITE; SITES]),
+    duration: Cell::new(EMPTY_SITE),
 };

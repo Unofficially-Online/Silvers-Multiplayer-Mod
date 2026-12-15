@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 import shutil
 
-from . import game
+from . import game, report
 
 ALL_PROFILES = (45850, 45851, 45853, 45854, 45855, 45856, 45857, 45858, 45859, 45860, 45861, 45862,
                 45863, 45864, 45865, 45866, 45867, 45868, 45869, 45870)
@@ -86,7 +86,7 @@ def config_xml(width, height, fast=False, borderless=False):
     # report, 1 Dec: a player who plays with it off saw the map end its travel drive). ownsettings.FORCED the same.
     # speaktargetname: off (X4's default is on). The ship computer's reading of a new target's name is a spoken line,
     # simulation state, and X4 queues it only on a PC whose own input steers by mouse (input +0x9053): on the other PCs
-    # it is not there (game 3673526268f130db split at 16095). ownsettings.FORCED the same.
+    # it is not there (the session split at tick 16095). ownsettings.FORCED the same.
     # orderqueue: 'keep' (what X4's interaction menu does while it is unset): without the element X4's map asks its
     # question about queued orders at every opening of every new profile (13 Dec, the owner: "the priority order popup
     # keeps showing"). A player's own answer replaces it (ownsettings.FORMER_SESSION_CONFIG).
@@ -138,9 +138,16 @@ def content_xml(extension_ids):
     """The profile's extensions: the given ones on, and the official ones no client runs off (game.NOT_IN_VIEWS: X4
     turns on an extension its content.xml does not name, wherever X4 finds it)."""
     from .game import NOT_IN_VIEWS
-    rows = ''.join(f'<extension id="{name}" enabled="true" />' for name in extension_ids if name not in NOT_IN_VIEWS)
+    rows = ''.join(f'<extension id="{attribute(name)}" enabled="true" />' for name in extension_ids if name not in NOT_IN_VIEWS)
     rows += ''.join(f'<extension id="{name}" enabled="false" />' for name in sorted(NOT_IN_VIEWS))
     return f'<?xml version="1.0"?><content>{rows}</content>\n'
+
+
+def attribute(text):
+    """An extension id as an XML attribute value: a mod's id may hold any character (an id read from its content.xml is
+    still escaped there, and stays as it is; a bare '&', '<' or '"' is escaped). The ids of X4 and its DLCs are plain."""
+    text = re.sub(r'&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)', '&amp;', str(text))
+    return text.replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 
 
 PROFILE_ARGUMENT = re.compile(r'-personalfolderid\s+(\d+)')
@@ -322,11 +329,15 @@ def own_source(own, root=None):
     return Path(own) if Path(own).is_dir() else None
 
 
+speech_lines = 0   # prepare(): the spoken line lengths written into the last profile (speechlengths.py)
+
+
 def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=(),
-            own=None):
+            own=None, game=None):
     """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings().
     own: a player path's own X4 profile (FIND_OWN: found, or a folder) whose window, graphics, sound and control settings
-    are copied in (ownsettings.py); last_note says what came over."""
+    are copied in (ownsettings.py); last_note says what came over. game: the game folder X4 runs from (a view): the table of
+    spoken line lengths from its English text goes into the profile (speechlengths.py; speech_lines: its lines, 0 none)."""
     global last_note
     from . import ownsettings
     path = profile_dir(profile, root)
@@ -352,7 +363,7 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
         last_note = ownsettings.apply(path, source, kept, settings)
     elif own is not None:
         last_note = 'own settings: none (no own X4 profile found, or X4LS_OWN_SETTINGS=0)'
-    (path / 'content.xml').write_text(content_xml(extension_ids))
+    (path / 'content.xml').write_text(content_xml(extension_ids), encoding='utf-8')
     for name, data in ui_memory.items():
         (path / name).write_bytes(data)
     for name, data in libraries.items():
@@ -361,6 +372,11 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
         last_note = '; '.join(filter(None, [*locked_notes, last_note] + library_notes))
     if snapshot:
         shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)
+    global speech_lines
+    speech_lines = 0
+    if game is not None:
+        from . import speechlengths
+        speech_lines = speechlengths.write(path, game)
     return path
 
 
@@ -479,6 +495,9 @@ def collect(profile, logfile, out, root=None):
         shutil.copy2(path / logfile, out / 'engine-output.log')  # the name the census tools read
     if (path / 'x4lan-crash.txt').is_file():  # the crash note (native_gate_crash_note): an unhandled exception's CRASH line
         shutil.copy2(path / 'x4lan-crash.txt', out / 'x4lan-crash.txt')
+    for name in report.RING_FILES:
+        if (path / name).is_file():
+            shutil.copy2(path / name, out / name)
     # The census record (native_gate_world_record): the objects of the last captures, for tools/dev/census_record_diff.py.
     for record in sorted(path.glob('x4lan-census-*.txt')) if path.is_dir() else []:
         shutil.copy2(record, out / record.name)

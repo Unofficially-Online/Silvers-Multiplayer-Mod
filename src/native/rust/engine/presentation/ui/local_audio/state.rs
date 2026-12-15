@@ -48,6 +48,18 @@ pub struct State {
     pub collect_dropped: AtomicI64,
     /// Collect sounds played for this client's own seated ship.
     pub collect_own: AtomicI64,
+    /// Enable the additional guest listener.
+    pub alert_on: Cell<c_int>,
+    /// Native alerts played for this client.
+    pub alert_own: AtomicI64,
+    /// Alerts for another client.
+    pub alert_dropped: AtomicI64,
+    /// Sounds unrelated to a player.
+    pub alert_other: AtomicI64,
+    /// Extra guest listener calls.
+    pub alert_runs: AtomicI64,
+    /// Guest alerts handled by the original listener.
+    pub alert_x4: AtomicI64,
     /// X4's functions (the pins fill them), or a test's.
     pub functions: Cell<Functions>,
     /// Tests: 1 on the frame thread.
@@ -77,6 +89,12 @@ pub static STATE: State = State {
     collect_p1: AtomicI64::new(0),
     collect_dropped: AtomicI64::new(0),
     collect_own: AtomicI64::new(0),
+    alert_on: Cell::new(0),
+    alert_own: AtomicI64::new(0),
+    alert_dropped: AtomicI64::new(0),
+    alert_other: AtomicI64::new(0),
+    alert_runs: AtomicI64::new(0),
+    alert_x4: AtomicI64::new(0),
     functions: Cell::new(Functions::NONE),
     thread_test: Cell::new(None),
     take_test: Cell::new(None),

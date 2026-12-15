@@ -65,6 +65,7 @@ pub fn arm(tick: u64) -> bool {
     }
     if STATE.census_ring.get().is_none() {
         STATE.census_ring.set(OwnCells::allocate());
+        crate::diagnostics::mem_count::buffer(&STATE.census_ring);
     }
     if STATE.census_ring.get().is_none() {
         STATE.census_stage.set(CText::of(c"page"));

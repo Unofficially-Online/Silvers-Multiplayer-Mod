@@ -1,15 +1,16 @@
-/* Runtime IDs: X4 hands out the same runtime component IDs on every client, from the snapshot load on.
- * IDs seed, hash and order much of the simulation; allocations that differ per client shifted all later IDs.
- * Set before the load: the free list starts at an agreed slot, nothing recycles, client-only stacks go local.
- * Turn on: native_gate_runtime_ids = true (slot 65536; 'observe' only reports), on in every session.
- * Limits: a simulation allocation on one client only still moves later IDs; the head reaching block 29 stops.
- * History: docs/native/history/runtime_ids.md */
+/* Runtime IDs: X4 hands out the same runtime component IDs on every client, from the snapshot load
+ * on. IDs seed, hash and order much of the simulation; allocations that differ per client shifted all
+ * later IDs. Set before the load: the free list starts at an agreed slot, shared frees wait for
+ * agreement, client-only stacks go local. Turn on: native_gate_runtime_ids = true (slot 65536;
+ * 'observe' only reports), on in every session. Limits: a simulation allocation on one client only
+ * still moves later IDs; the head reaching block 29 stops. History:
+ * docs/native/history/runtime_ids.md */
 
 #ifndef X4MP_RUST_RUNTIME_IDS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Every UniverseID comes from one free list of X4's AutoIDMap. Right before LoadGame the head moves to the
- * agreed slot and the list is cut after block 0; Remove's entry is wrapped so that a freed slot never comes
- * back. The head is then a plain counter, the same on every client while the allocations are. Two more lists
+ * agreed slot and the list is cut after block 0; Remove's entry is wrapped so that shared frees come back
+ * only by agreement. The head is the same on every client while the allocations are. Two more lists
  * in the map's own blocks (31 ui, 30 view) take what only this client's view asks for, chosen by the
  * allocation's stack. At each gate boundary the next shared ID is read and folded into a digest. */
 
@@ -31,6 +32,8 @@
  *   native_gate_runtime_ids              true (default; slot 65536), a slot number, or 'observe'
  *   native_gate_runtime_ids_barrier      true (default): the next ID joins the declared state
  *   native_gate_runtime_ids_local        true (default): the ui and view lists
+ *   native_gate_runtime_ids_recycle      true (protocol 3): reuse after agreement
+ *   native_gate_runtime_ids_limit        absent (test only): slots past the sealed head
  *   native_gate_runtime_ids_ui_elements  true (default): a UI element's attention change takes local IDs
  *   native_gate_guidance_local           true (default): determinism/creation/guidance_local.h
  *   native_gate_join_ids, native_gate_join_body_make   on in joinable sessions: a joiner's lists
@@ -54,6 +57,11 @@
 
 /* ---- Records and state ---- */
 static int rid_mode, rid_installed, rid_restored, rid_sealed;
+static struct {
+    uint32_t limit, after;
+} rid_limits = {.limit = RID_LIMIT_MAX};
+#define rid_limit rid_limits.limit
+#define rid_limit_after rid_limits.after
 static uint32_t rid_base, rid_head_before, rid_cut, rid_skipped, rid_below_base;
 static rid_counts_t rid_before, rid_now;
 static uint64_t rid_original_word, rid_patched_word, rid_digest, rid_frames_done, rid_next_id;
@@ -76,6 +84,8 @@ static rid_local_t rid_local[RID_ROUTES], rid_local_now[RID_ROUTES];
 #include "determinism/creation/runtime_ids/sites.h"
 #include "determinism/creation/runtime_ids/map.h"
 #include "determinism/creation/runtime_ids/removes.h"
+#include "determinism/creation/runtime_ids/usage.h"
+#include "determinism/creation/runtime_ids/recycle.h"
 #include "determinism/creation/runtime_ids/remove.h"
 #include "determinism/creation/runtime_ids/local.h"
 #include "determinism/creation/runtime_ids/routes.h"

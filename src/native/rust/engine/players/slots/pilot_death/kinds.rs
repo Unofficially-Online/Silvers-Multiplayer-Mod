@@ -3,15 +3,24 @@ use core::ffi::c_char;
 
 use x4::c::Opaque;
 use x4::data::{event_source, event_system, object_event_condition, value};
-use x4::{Address, CText, Row, gate, image, patch};
+use x4::{Address, CText, Cell, Row, gate, image, patch};
 
 use super::types::PLAYER_SLOTS;
 use super::{c_api, x4_needs};
 
-/// Signalled, wares added or removed, and relation changed.
-pub const KINDS: u32 = 4;
+/// Signalled, wares added or removed, relation changed, and the player's answer.
+pub const KINDS: u32 = 5;
 
-/// Compare only a readable, non-null vtable with the four entries in C's table.
+/// The forwarded events' vtables, in KINDS' order (C's pvehk_now_kinds; the tests read it).
+pub static NOW_KINDS: Cell<[u32; KINDS as usize]> = Cell::new([
+    x4::data::object_signalled_event::global::VTABLE.rva,
+    x4::data::inventory_wares_added_event::global::VTABLE.rva,
+    x4::data::inventory_wares_removed_event::global::VTABLE.rva,
+    x4::data::relation_changed_event::global::VTABLE.rva,
+    x4_needs::FWD_ANSWER_EVENT,
+]);
+
+/// Compare only a readable, non-null vtable with the entries in C's table.
 pub fn kind(event: Address) -> bool {
     if event.is_null() {
         return false;
@@ -19,7 +28,8 @@ pub fn kind(event: Address) -> bool {
     let Some(table) = event.read::<Address>() else {
         return false;
     };
-    !table.is_null() && (0..KINDS).any(|i| table == image::address_in(c_api::native_base(), c_api::kind(i)))
+    !table.is_null()
+        && (0..KINDS as usize).any(|i| table == image::address_in(c_api::native_base(), NOW_KINDS.at(i)))
 }
 
 /// Use the first player match, whether seated or not. Leave only a scope opened here.

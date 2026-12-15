@@ -92,10 +92,17 @@ pub fn row_log(object: Option<Component>, level: i32, camera: i32) {
 /// The object's entry in the seen table (its own or the free one where it goes); None when the table is full.
 fn seen_find(object: Option<Component>) -> Option<usize> {
     let identity = super::attention_compute::address_of(object).value() as u64;
-    let mut at = (identity.wrapping_mul(SEEN_MULTIPLIER) >> SEEN_SHIFT) as usize & (OBJECTS_REMEMBERED - 1);
-    for _ in 0..OBJECTS_REMEMBERED {
+    let start = (identity.wrapping_mul(SEEN_MULTIPLIER) >> SEEN_SHIFT) as usize & (OBJECTS_REMEMBERED - 1);
+    probe(start, |at| {
         let seen = STATE.rows.seen.at(at).object;
-        if seen.is_none() || seen == object {
+        seen.is_none() || seen == object
+    })
+}
+
+/// A full or clustered table must not turn every diagnostic row into a scan of the whole table.
+fn probe(mut at: usize, mut accepts: impl FnMut(usize) -> bool) -> Option<usize> {
+    for _ in 0..1024 {
+        if accepts(at) {
             return Some(at);
         }
         at = (at + 1) & (OBJECTS_REMEMBERED - 1);
@@ -227,4 +234,21 @@ pub fn rows_arm() -> bool {
         STATE.rows_armed.set(true);
     }
     true
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::{OBJECTS_REMEMBERED, probe};
+
+    /// Check wraparound on the last allowed probe and reject a match one slot later.
+    #[test]
+    fn last_probe_wraps_and_the_next_slot_is_not_read() {
+        assert_eq!(probe(OBJECTS_REMEMBERED - 1, |i| i == 1022), Some(1022));
+        let mut reads = 0;
+        let found = probe(OBJECTS_REMEMBERED - 1, |i| {
+            reads += 1;
+            i == 1023
+        });
+        assert_eq!((found, reads), (None, 1024));
+    }
 }

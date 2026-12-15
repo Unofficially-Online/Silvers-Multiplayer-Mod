@@ -56,6 +56,7 @@ static int ul_arm(int mode) {
     }
     if (!ul_ring) {
         ul_ring = VirtualAlloc(NULL, sizeof(ul_row_t) * UL_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ul_ring);
     }
     if (!ul_page) {
         ul_page = ul_alloc_page();
@@ -91,6 +92,7 @@ static int ul_arm(int mode) {
     ul_restored = 0;
     ul_map_blocked = ul_map_passed = 0;
     ul_display_blocked = ul_display_passed = 0;
+    memset(ul_display_target, 0, sizeof(ul_display_target));
     ul_mode = mode;
     ul_installed = 1;
     for (unsigned i = 0; i < UL_TARGETS; i++) {

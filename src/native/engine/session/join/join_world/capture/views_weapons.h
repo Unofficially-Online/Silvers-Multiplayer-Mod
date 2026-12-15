@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: VIEWK, and version 13's small sections of weapons and views: SHOOT, ATTK, LIVEF, SPEC,
  * NAVC. Included by session/join/join_world.h only. */
 
@@ -9,7 +10,7 @@
 #define JOIN_VIEWF_ZONE_VT 0x2b66080u /* U::Zone */
 #define JOIN_VIEW_CHILDREN 0x10u
 /* join_viewk_cand: session/join/join_world/types.h */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_viewk_cand_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_viewk_cand *)a)->portable, y = ((const join_viewk_cand *)b)->portable;
     return x < y ? -1 : x > y;
@@ -83,23 +84,23 @@ static int join_viewf_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_viewf_rec *)a)->portable, y = ((const join_viewf_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- SHOOT: the weapons' shoot controllers and last shot times ---- */
 
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs shoot_weapon_vt */
 /* The weapon classes and the shoot controller classes, by primary vtable RVA. */
 static const uint32_t join_shoot_weapon_vt[] = {0x2b68278u, 0x2b6e910u, 0x2b00620u, 0x2b02988u, 0x2b5fce8u};
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static const uint32_t join_shoot_ctl_vt[] = {0x2b7fcc0u, 0x2b7d088u, 0x2b7cf68u, 0x2b7cdf8u, 0x2b7d1a8u};
-#endif /* X4MP_RUST_JOIN_WORLD */
 #define JOIN_SHOOT_LASTSHOT 0x310u
 #define JOIN_SHOOT_WFLAGS 0x30cu
 #define JOIN_SHOOT_CTL 0x318u
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs shoot_ctl_off */
 static const uint32_t join_shoot_ctl_off[5] = {0x28u, 0x40u, 0x48u, 0x50u, 0x58u};
 #define JOIN_SHOOT_AIM 0x60u
 #define JOIN_SHOOT_TOL 0x80u /* the controller's aim cone (float) */
 #define JOIN_SHOOT_CFLAGS 0x84u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static uint32_t join_shoot_rva(const unsigned char *p, const uint32_t *set, unsigned n) {
     uintptr_t vt = 0;
     if (!p || !join_read(p, &vt, 8) || vt < (uintptr_t)image || X4R(vt) >= JOIN_FLIGHT_IMAGE) {
@@ -145,11 +146,10 @@ static int join_shoot_read(unsigned char *weapon, join_shoot_rec *r, unsigned ch
     *ctlp = ctl;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The save keeps a time to four decimals: a loaded value this close to the session's exact one is the same
  * time. */
 #define JOIN_SAVE_ROUNDING 0.00006
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_save_rounded(uint64_t mine, uint64_t want) {
     double a, b;
     memcpy(&a, &mine, 8);
@@ -167,26 +167,22 @@ static int join_save_exact(uint64_t bits) {
     }
     return strtod(text, NULL) == v;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* native_gate_join_shoot_far: a weapon whose last shot time at the admission is not the save's rounding of
  * the session's gets the session's time too. The weapon load resets an engaging gun's time from the load's
  * clock, and the gun then held fire on the joiner. Kinds: 0 equal, 1 the save's rounding (always written), 2
  * far. */
 static int join_shoot_far_on;
 static uint64_t join_shoot_far_written;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_shoot_time_kind(uint64_t own, uint64_t want) {
     return own == want ? 0 : join_save_rounded(own, want) ? 1 : 2;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/state.rs */
 /* Diagnostic: SHOOT's records whose controller the joiner lacked at the admission; counted again after T+1
  * and after T+2. */
-static struct {
-    uint64_t runtime;
-    uint32_t ctl_vt;
-} *join_shoot_late;
+static join_shoot_late_rec *join_shoot_late;
 static uint32_t join_shoot_nlate, join_shoot_latecap;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static void join_shoot_late_probe(unsigned at) {
     if (at > 1u) {
         return;
@@ -199,12 +195,11 @@ static void join_shoot_late_probe(unsigned at) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ATTK: the destructibles' attack times ---- */
 
+/* in Rust: session/join/join_world/views_weapons.rs */
 /* U::Destructible and the 77 classes deriving from it, by primary vtable RVA, sorted. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
 static const uint32_t join_attk_vt[] = {
         0x2a8ce88u, 0x2a8f1f0u, 0x2a932b8u, 0x2a95528u, 0x2a97908u, 0x2a99cd0u, 0x2a9bff0u, 0x2a9e2f8u,
         0x2aa4558u, 0x2aa69e8u, 0x2aa89d8u, 0x2aaca18u, 0x2aaefb8u, 0x2ab1130u, 0x2ab3148u, 0x2ab5378u,
@@ -216,12 +211,11 @@ static const uint32_t join_attk_vt[] = {
         0x2b57900u, 0x2b59950u, 0x2b5bb40u, 0x2b5dab8u, 0x2b5fce8u, 0x2b63c18u, 0x2b68278u, 0x2b6a740u,
         0x2b6e910u, 0x2b74548u, 0x2b764d8u, 0x2b789b0u, 0x2b7d738u, 0x2b7feb8u, 0x2b82440u, 0x2b84a98u,
         0x2b99a88u, 0x2b9bff8u, 0x2ba3240u, 0x2c2ff40u, 0x2c34050u, 0x2c36278u};
-#endif /* X4MP_RUST_JOIN_WORLD */
 #define JOIN_ATTK_ATTACKER 0x298u
 #define JOIN_ATTK_METHOD 0x2a8u
 #define JOIN_ATTK_TIMES 0x2b0u /* attacktime, shipattacktime, intentionalattacktime */
 /* A destructible's attack times and attacker; 0 when it is none of the classes. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_attk_read(unsigned char *object, join_attk_rec *r) {
     uintptr_t vt = 0;
     uint64_t attacker = 0;
@@ -254,12 +248,11 @@ static int join_attk_read(unsigned char *object, join_attk_rec *r) {
     r->attacker = attacker ? join_key(attacker, &klass) : 0;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- LIVEF: the live publication bit ---- */
 
+/* in Rust: session/join/join_world/views_weapons.rs */
 /* The classes whose slot 646 is U::Positional's own, by primary vtable RVA, sorted. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
 static const uint32_t join_livef_vt[] = {
         0x2a8adf8u, 0x2a8ce88u, 0x2a8f1f0u, 0x2a932b8u, 0x2a95528u, 0x2a97908u, 0x2a99cd0u, 0x2a9bff0u,
         0x2a9e2f8u, 0x2aa0628u, 0x2aa2498u, 0x2aa4558u, 0x2aa69e8u, 0x2aa89d8u, 0x2aaca18u, 0x2aaefb8u,
@@ -276,11 +269,10 @@ static const uint32_t join_livef_vt[] = {
         0x2b902a0u, 0x2b91fe0u, 0x2b93d20u, 0x2b99a88u, 0x2b9bff8u, 0x2ba3240u, 0x2c21248u, 0x2c23018u,
         0x2c24dd8u, 0x2c26b88u, 0x2c2a1a8u, 0x2c2cee0u, 0x2c2ff40u, 0x2c321d8u, 0x2c34050u, 0x2c36278u,
         0x2c39778u, 0x2c3c598u, 0x2c40d18u, 0x2c42ac8u};
-#endif /* X4MP_RUST_JOIN_WORLD */
 #define JOIN_LIVEF_FLAGS 0x1e4u
 /* The live bit as the object's setup would compute it now (slot 646 replicated by reads) into *fresh, its
  * live flags into *live; 0 when it is none of the classes or unreadable. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_livef_read(unsigned char *object, uint32_t *fresh, uint32_t *live) {
     uintptr_t vt = 0;
     unsigned char *macro = NULL, *inner = NULL;
@@ -333,16 +325,15 @@ static void join_capture_livef(join_tables *t) {
         qsort(t->livef, t->nlivef, sizeof(*t->livef), join_livef_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- SPEC: the view cache specification entries ---- */
 
 #define JOIN_SPEC_LIST 0xd8u
 #define JOIN_SPEC_MAX 32u
 /* join_spec_entry: session/join/join_world/types.h */
+/* in Rust: session/join/join_world/views_weapons.rs */
 /* A component's specification entries, at most JOIN_SPEC_MAX, their address into *at; the count, -1 when
  * unreadable. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
 static int join_spec_read(unsigned char *object, join_spec_entry *out, unsigned char **at) {
     unsigned char *list = NULL, *entries;
     uint64_t cap = 0, count = 0;
@@ -366,12 +357,11 @@ static int join_spec_read(unsigned char *object, join_spec_entry *out, unsigned 
     *at = entries;
     return (int)count;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* An entry the joiner lacks is added through X4's AddCacheSpecification, which keeps the counts up the parent
  * chain. Only entries without an interval are carried, since the engine draws a phase for those, and not the
  * one-shot kind 7. */
 #define JOIN_SPEC_ADD 0x3d5180u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_spec_add_native(unsigned char *object, const join_spec_rec *r) {
 #ifdef JW_PLANT_R10_SPEC
     const uint32_t flags = r->kind;
@@ -381,10 +371,10 @@ static void join_spec_add_native(unsigned char *object, const join_spec_rec *r) 
     ((void (*)(void *, int, const uint32_t *, int, double))(void *)(X4P(JOIN_SPEC_ADD)))(
             object, (int)r->kind, &flags, (int)r->klass, 0.0);
 }
-#endif
 typedef void (*join_spec_add_fn)(unsigned char *, const join_spec_rec *);
+/* in Rust: session/join/join_world/state.rs */
 static join_spec_add_fn join_spec_add = join_spec_add_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 /* An engine component (its vtable in the image): the add calls engine code on it. */
 static int join_spec_engine(const unsigned char *object) {
 #ifndef JOIN_OWN_PLATFORM
@@ -428,10 +418,10 @@ static void join_capture_spec(join_tables *t) {
         qsort(t->spec, t->nspec, sizeof(*t->spec), join_spec_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- JOBS and JOBG: captured and admitted in session/join/join.h ---- */
 
+/* the C twin's only */
 static void join_capture_jobs(join_tables *t); /* by the job DB's layout */
 static void join_admit_jobs(const join_tables *s);
 static void join_capture_jobg(join_tables *t);
@@ -441,7 +431,7 @@ static void join_admit_jobg(const join_tables *s);
 
 #define JOIN_NAVC_CACHE 0x60u
 /* An object's navigation controller; NULL when it has none. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static unsigned char *join_navc_controller(unsigned char *object) {
     unsigned char *c = NULL;
     uintptr_t vt = 0;
@@ -471,11 +461,10 @@ static void join_capture_navc(join_tables *t) {
         qsort(t->navc, t->nnavc, sizeof(*t->navc), join_navc_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The ATTK and SHOOT captures: only times the save cannot hold ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/views_weapons.rs */
+/* in Rust: session/join/join_world/views_weapons.rs */
 static int join_attk_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_attk_rec *)a)->portable, y = ((const join_attk_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -518,4 +507,4 @@ static void join_capture_shoot(join_tables *t) {
         qsort(t->shoot, t->nshoot, sizeof(*t->shoot), join_shoot_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

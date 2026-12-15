@@ -28,7 +28,8 @@ static void mt_region_start(uint64_t tick) {
     memcpy(&removals, task + MT_REGION_REMOVALS, sizeof(removals));
     memcpy(&suspended, task + MT_REGION_SUSPENDED, sizeof(suspended));
     memcpy(&wake, task + MT_REGION_WAKE, sizeof(wake));
-    if ((mt_stride <= 1 || !(tick % mt_stride)) && (work || removals) && !suspended) {
+    const unsigned stride = mt_stride_now();
+    if ((stride <= 1 || !(tick % stride)) && (work || removals) && !suspended) {
         p->held = 0;
         mt_region_own_only = 0;
         started = 1;

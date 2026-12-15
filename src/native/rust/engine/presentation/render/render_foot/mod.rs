@@ -6,6 +6,7 @@ mod c_api;
 mod control_arm;
 mod frames_apply;
 mod pins_verify;
+mod pivot;
 mod players_read;
 mod rooms_compute;
 mod rows_capture;

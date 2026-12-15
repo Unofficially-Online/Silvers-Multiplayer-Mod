@@ -100,6 +100,7 @@ pub fn read_into<T: Plain>(source: *const u8, value: &mut T) -> bool {
     unsafe { bridge::x4c_read(source.cast(), (value as *mut T).cast(), size_of::<T>()) != 0 }
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn WriteProcessMemory(
         process: *mut c_void,
@@ -109,6 +110,8 @@ unsafe extern "system" {
         written: *mut usize,
     ) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{WriteProcessMemory};
 
 /// `bytes` written at `dest` as the modules' C writes X4's memory (predict_write, hitn_write, pfire_write_byte):
 /// `WriteProcessMemory(GetCurrentProcess(), dest, bytes, n, &done) && done == n`. Windows checks the range: a

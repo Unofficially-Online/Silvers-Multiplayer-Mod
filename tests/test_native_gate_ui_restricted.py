@@ -297,6 +297,29 @@ WRAPPED = {'Helper.closeMenu', 'Helper.closeMenuAndOpenNewMenu', 'InteractMenu.b
            'StationConfigurationMenu.buttonConfirmMoney', 'StationConfigurationMenu.buttonSetMoneyToEstimate'}
 
 
+
+class AlertRowsTests(unittest.TestCase):
+    def test_the_empire_page_is_made_under_the_cover(self):
+        """The alert rows' wrapper of createEmpire (native_gate_ui_inventory_core.lua) keeps a frame of ours under the
+        stock page, which reads the venture items: they answer the cover's value there, the page is made whole, and the
+        mute icons are the wrapper's. Slots 1, 2, 3 and 8."""
+        for slot in (1, 2, 3, 8):
+            for stack in (False, True):
+                lua, g = runtime(stack)
+                lua.execute(inventory.WORLD)
+                lua.execute(inventory.ALERT_WORLD)
+                lua.execute(r'''
+                  local info=menu('PlayerInfoMenu');local make=info.createEmpire
+                  info.createEmpire=function(frame) local items=env.OnlineGetUserItems();PAGE=tostring(#items);return make(frame) end
+                  ALERTS={{name='A',spaces='',muted=false}};drawn()''')
+                lua.execute(f"inv_session({slot});S.frame(41);LOCAL=1;FR={{}};OK,WHY=pcall(menu('PlayerInfoMenu').createEmpire,FR);"
+                            "FR.content[1].rows[2][3].handlers.onClick();LOCAL=0")
+                self.assertTrue(g.OK, (slot, stack, g.WHY))
+                self.assertEqual((g.PAGE, values(g.REFUSED)), ('0', []), (slot, stack))
+                self.assertIsNone(lua.eval('env.X4LAN_RESTRICTED_INSIDE'))
+                self.assertEqual([h[:2] for _, h in [(e[1], e[2]) for e in values(g.pushed)]], ['0c'], (slot, stack))
+
+
 class AllMenusGuardTests(unittest.TestCase):
     def arm(self, slot):
         lua, g = runtime(stack=False)

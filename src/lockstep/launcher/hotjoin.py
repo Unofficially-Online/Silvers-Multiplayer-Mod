@@ -28,6 +28,7 @@ native folder, and the ready file (native/join-ready.lua) names both SHA-256 for
 """
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -130,12 +131,23 @@ JOIN_TIMING = (('--join-catchup-limit', '20'), ('--join-max-pause', '180'))
 LOAD_DROP_MS = 240000   # a rejoin slot whose X4 never reaches tick 0 (as native_gate_adaptive.LOAD_DROP_S)
 
 
+def join_early_stop(environ=None):
+    """The early stop of a play session's join (relay_join_args): on unless X4LS_JOIN_EARLY_STOP is 0 / off / false."""
+    value = (os.environ if environ is None else environ).get('X4LS_JOIN_EARLY_STOP', '').strip().lower()
+    return value not in ('0', 'off', 'false', 'no')
+
+
 def relay_join_args(open_slots, savers, given=(), observe=False, rejoin=(), gone=()):
     """The relay arguments of a session with hot-joinable slots. observe (x4ls play: the session's desyncs are logged, not
     fatal): a joiner whose digest differs during its catch-up is handed over all the same, the mismatches counted and logged
     (relay --join-observe; hj8..hj13, 8-9 Nov: the joiner equal for 1 to 9 ticks, then one step apart). rejoin (a slot is a
     slot, hotjoin-1): slots played from the start that are dropped when gone and joined again; gone: the ones nobody
-    plays at the start (dropped from tick 0); a rejoin slot that never loads is dropped after LOAD_DROP_MS."""
+    plays at the start (dropped from tick 0); a rejoin slot that never loads is dropped after LOAD_DROP_MS.
+    The early stop (rejoin-6, 14 Dec; X4LS_JOIN_EARLY_STOP, default on): a play session no longer adds --join-observe on
+    its own. A join whose catch-up was already apart from T+1 ran for thousands of steps to a hand-over that was lost
+    from the start, and the split showed only after it; now the relay ends that join at the joiner's first differing
+    report, every client shows one notice (the host's Resync brings the player in), and the session plays on.
+    X4LS_JOIN_EARLY_STOP=0 restores the counted catch-up; a rig asks for --join-observe itself (given)."""
     args = ['--join', '--absent', ','.join(map(str, open_slots)), '--join-savers', ','.join(map(str, savers))]
     if rejoin:
         args += ['--rejoin', ','.join(map(str, rejoin)), '--load-drop-ms', str(LOAD_DROP_MS)]
@@ -144,7 +156,7 @@ def relay_join_args(open_slots, savers, given=(), observe=False, rejoin=(), gone
     for key, value in JOIN_TIMING:
         if key not in given:
             args += [key, value]
-    if observe and '--join-observe' not in given:
+    if observe and not join_early_stop() and '--join-observe' not in given:
         args.append('--join-observe')
     return args
 

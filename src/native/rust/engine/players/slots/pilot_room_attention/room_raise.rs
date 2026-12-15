@@ -19,9 +19,15 @@ pub fn room_attention(room: Address) -> i32 {
     });
     let level = original(room.as_c().cast());
     STATE.asked.fetch_add(1, Ordering::SeqCst);
-    if level < INROOM && holder_find::holder(room) != 0 {
-        STATE.raised.fetch_add(1, Ordering::SeqCst);
-        return INROOM;
+    if level < INROOM {
+        let holder = holder_find::holder(room);
+        if holder != 0 {
+            STATE.raised.fetch_add(1, Ordering::SeqCst);
+            if holder == 1 {
+                STATE.raised_first.fetch_add(1, Ordering::SeqCst);
+            }
+            return INROOM;
+        }
     }
     level
 }
@@ -36,13 +42,8 @@ fn is_room(component: Address) -> bool {
         .any(|i| vtable == image::address_in(c_api::image_base(), c_api::vtable_rva(i)).value())
 }
 
-/// Slot k's room when it is a hooked room below inroom that X4 recomputes (its live byte set).
-fn room_to_raise(k: u32) -> Option<Address> {
-    let player = holder_find::seated_player(k);
-    if player.is_null() {
-        return None;
-    }
-    let room = holder_find::parent_of(player)?;
+/// Only recompute live rooms whose current attention is below inroom.
+fn room_to_raise(room: Address) -> Option<Address> {
     if !is_room(room) {
         return None;
     }
@@ -54,19 +55,45 @@ fn room_to_raise(k: u32) -> Option<Address> {
     if live == 0 { None } else { Some(room) }
 }
 
-/// Each seated slot's room below inroom: X4's SetAttention(room, 1) recomputes it.
+/// Resolve SetAttention before entering a player scope, or use the synthetic test's stand-in.
+pub fn setter() -> SetFn {
+    STATE.set_override.get().unwrap_or_else(|| {
+        image::address_in(c_api::image_base(), data::component::function::SET_ATTENTION.rva)
+            .as_c_fn::<SetFn>()
+            .expect("SetAttention")
+    })
+}
+
+/// Collect the parent chain first, then raise outer rooms before their children.
+fn raise_chain(mut at: Address) {
+    let mut chain = [Address::NULL; holder_find::DEPTH as usize];
+    let mut length = 0;
+    while !at.is_null() && length < chain.len() {
+        chain[length] = at;
+        length += 1;
+        let Some(parent) = holder_find::parent_of(at) else { break };
+        at = parent;
+    }
+    for &component in chain[..length].iter().rev() {
+        let Some(room) = room_to_raise(component) else { continue };
+        let set = setter();
+        set(room.as_c().cast(), 1);
+        STATE.recomputed.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Recompute the occupied room chains in slot order, including the optional first player.
 pub fn pass() {
     if !c_api::installed() {
         return;
     }
+    raise_chain(holder_find::first_parent());
     for k in 2..=PLAYER_SLOTS as u32 {
-        let Some(room) = room_to_raise(k) else { continue };
-        let set = STATE.set_override.get().unwrap_or_else(|| {
-            image::address_in(c_api::image_base(), data::component::function::SET_ATTENTION.rva)
-                .as_c_fn::<SetFn>()
-                .expect("SetAttention")
-        });
-        set(room.as_c().cast(), 1);
-        STATE.recomputed.fetch_add(1, Ordering::SeqCst);
+        let player = holder_find::seated_player(k);
+        if !player.is_null()
+            && let Some(room) = holder_find::parent_of(player)
+        {
+            raise_chain(room);
+        }
     }
 }

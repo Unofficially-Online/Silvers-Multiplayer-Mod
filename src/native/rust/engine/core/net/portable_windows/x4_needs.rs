@@ -39,6 +39,7 @@ pub fn clock_code() -> bool {
     if !image::address(FRAME_TICK.rva).read_into(&mut tick) {
         return false;
     }
+    super::c_api::unpatch_tick(tick.as_mut_ptr(), tick.len());
     let offset = (frame::proposed::TICK_DT_PATCH_SITE - FRAME_TICK.rva) as usize;
     let branch = &mut tick[offset..offset + 2];
     if branch != FIXED_BRANCH.to_ne_bytes() {

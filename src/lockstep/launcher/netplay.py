@@ -45,7 +45,13 @@ RETRY_KINDS = ('HOST', 'JOIN', 'JOINCODE', 'JOINGAME', 'JOINLAN')   # a failed o
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART', 'OPENHOSTREPORTS')
+                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART', 'OPENHOSTREPORTS', 'GETMODS')
+# MODS|<folder>,<folder>: the Host form's mods (mods.py): the ones ticked, kept for the next games; MODS| none.
+# MOD|<folder>|on or MOD|<folder>|off: one mod turned on or off (the page's form: short, so that a spelled request of a
+# Steam-started X4, at most 200 bytes, carries it whatever the number of mods on).
+# GETMODS: a joiner's "Get this game's mods" (workshop.py): Steam subscribes the player to the game's Workshop items,
+# then X4 fetches them itself at a start with its Workshop sync (the backend's workshop_sync, else the player's start).
+MOD_FOLDER = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.\- ]{0,79}')
 # RESTART: the host's /restart after the session ended or Restart from the last save (rejoin.Watch.restart): every
 # player back in the newest save; RESTART|back=N (parse_request): /restart -N, the N-th save of the game, newest first
 # REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
@@ -115,6 +121,8 @@ class Request:
     start: str = ''         # HOST|...: the game's start (a gamestart id), every player's; '' the launcher's default
     mode: str = ''          # HOST|...: 'coop' (one shared company), 'factions' (every player's own); '' the launcher's default
     seta: str = ''          # HOST|...: SETA by vote, the session's rule ('all', 'majority', 'host', 'off'); '' the default (all)
+    others: str = ''        # HOST|...: a galaxy start's other players' start (others=<gamestart>; hoststarts.py); '' its default
+    relations: str = ''     # HOST|...: own companies' relations ('friendly', 'neutral', 'hostile'); '' the default (friendly)
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1; RESTART: /restart -N's N (0: the newest)
@@ -133,6 +141,12 @@ class Request:
         return self.kind in JOIN_KINDS
 
 
+def mod_choice(names, folder, on):
+    """The host's mods after MOD|<folder>|on|off: folder added at the end or taken out (at most 32; the rest kept)."""
+    kept = [name for name in names if name != folder]
+    return (kept + [folder])[:32] if on else kept
+
+
 def clean_name(text):
     """A game name as the master and the LAN announcement may carry it: printable, no field separator, at most 40 bytes
     of UTF-8 (cut at a character boundary)."""
@@ -145,14 +159,19 @@ COMPANY_FIELDS = {'company=shared': 'coop', 'company=own': 'factions'}   # HOST'
 COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
 SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (session/seta.h, docs/SETA.md)
 SETA_FIELDS = {f'seta={rule}': rule for rule in SETA_RULES}
+OTHERS_FIELD = re.compile(r'others=([a-z0-9_]{1,64})')   # HOST's others=<gamestart>: a galaxy start's other players' start
+RELATION_WORDS = ('friendly', 'neutral', 'hostile')   # HOST's relations=<word>: between the own companies (factions)
+RELATION_FIELDS = {f'relations={word}': word for word in RELATION_WORDS}
 
 
 def parse_host(fields):
-    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own][|seta=<rule>] without its kind;
+    """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own][|seta=<rule>][|others=<start>]
+    without its kind (others: the other players' start of a galaxy start, a game mod's own: hoststarts.py);
     None when a field is wrong. company: one shared company for the players (coop) or a company of each player's own
     (factions mode: own money, ships, stations, research and relations); without it the launcher's default (coop).
-    seta: SETA by vote, the session's rule (all players, a majority, the host alone, or off); without it all. The two
-    key fields may come in either order.
+    seta: SETA by vote, the session's rule (all players, a majority, the host alone, or off); without it all.
+    relations=friendly|neutral|hostile: between the players' own companies (with company=own; without it friendly). The
+    key fields may come in any order.
     Without drop-in slots players is 2..8; with them (1..7 more slots, joined while the game runs) the game may start
     with the host alone, and players + slots is at most 8. start: the gamestart every player starts in (hoststarts.py);
     a request without it (an older page's) hosts the launcher's default start. The page's names have no '|' (typed
@@ -161,13 +180,19 @@ def parse_host(fields):
     parts = fields.split('|', 2)
     if len(parts) != 3:
         return None
-    mode = seta = ''
-    for _ in range(2):   # the key fields at the end, in either order
+    mode = seta = others = relations = ''
+    for _ in range(4):   # the key fields at the end, in any order
         head, bar, last = parts[2].rpartition('|')
         if bar and last.strip() in COMPANY_FIELDS and not mode:
             mode, parts[2] = COMPANY_FIELDS[last.strip()], head
         elif bar and last.strip() in SETA_FIELDS and not seta:
             seta, parts[2] = SETA_FIELDS[last.strip()], head
+        elif bar and OTHERS_FIELD.fullmatch(last.strip()) and not others:
+            others, parts[2] = OTHERS_FIELD.fullmatch(last.strip()).group(1), head
+        elif bar and last.strip() in RELATION_FIELDS and not relations:
+            relations, parts[2] = RELATION_FIELDS[last.strip()], head
+    if relations and mode != 'factions':
+        return None   # relations between companies: own companies only
     named, bar, last = parts[2].rpartition('|')
     start = last.strip() if bar and START_ID.fullmatch(last.strip()) else ''
     name = named if start else parts[2]
@@ -180,7 +205,7 @@ def parse_host(fields):
     if not host_counts_valid(players, extra):
         return None
     return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode,
-                   seta=seta)
+                   seta=seta, others=others, relations=relations)
 
 
 CONTINUE_KEYS = {'slot': re.compile(r'slot=([1-8])'), 'players': re.compile(r'players=([2-8])'),
@@ -235,6 +260,12 @@ def continue_starts_text(starts):
     return ','.join(f'{slot}:{start}' for slot, start in starts)
 
 
+def game_save_head(save):
+    """The first MB of an X4 save as text (game.save_head), None when it is none."""
+    from . import game
+    return game.save_head(save) if save else None
+
+
 def host_counts_valid(players, extra):
     """players at the start and drop-in slots of a hosted game (parse_host's rule)."""
     if extra == 0:
@@ -285,6 +316,16 @@ def parse_request(text):
     if legacy_slot:
         return Request('JOINSLOT', slot=int(legacy_slot.group(1)))
     kind, _, fields = text.partition('|')
+    if kind == 'MODS':
+        names = [name.strip() for name in fields.split(',') if name.strip()]
+        if len(names) > 32 or not all(MOD_FOLDER.fullmatch(name) for name in names):
+            return None
+        return Request('MODS', text=','.join(names))
+    if kind == 'MOD':
+        folder, _, value = fields.rpartition('|')
+        if not MOD_FOLDER.fullmatch(folder) or value not in ('on', 'off'):
+            return None
+        return Request('MOD', text=folder, on=value == 'on')
     if kind == 'HOST':
         return parse_host(fields)
     if kind == 'CONTINUE':
@@ -339,7 +380,8 @@ def request_text(request):
         start = f'|{request.start}' if request.start else ''
         company = f'|{COMPANY_FIELD[request.mode]}' if request.mode in COMPANY_FIELD else ''
         seta = f'|seta={request.seta}' if request.seta in SETA_RULES else ''
-        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}'
+        relations = f'|relations={request.relations}' if request.relations in RELATION_WORDS and request.mode == 'factions' else ''
+        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}{relations}'
     if request.kind == 'CONTINUE':
         slot = f'|slot={request.slot}' if request.slot else ''
         more = (f'|players={request.players}' if request.players else '') + (f'|start={request.start}' if request.start else '')
@@ -364,6 +406,10 @@ def request_text(request):
         return f'NAME|{request.text}'
     if request.kind == 'CHATKEY':
         return f'CHATKEY|{request.text}'
+    if request.kind == 'MODS':
+        return f'MODS|{request.text}'
+    if request.kind == 'MOD':
+        return f"MOD|{request.text}|{'on' if request.on else 'off'}"
     if request.kind == 'ALLOW':
         return f'ALLOW|{request.slot}'
     if request.kind == 'RESYNC':
@@ -387,7 +433,8 @@ def describe(request):
     if request.kind == 'HOST' and request.players:
         return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
                 f'start={request.start or "(default)"} company={request.mode or "(default)"} '
-                + (f'seta={request.seta} ' if request.seta else '') + f'name={request.name!r}')
+                + (f'seta={request.seta} ' if request.seta else '') + (f'others={request.others} ' if request.others else '')
+                + (f'relations={request.relations} ' if request.relations else '') + f'name={request.name!r}')
     if request.kind == 'NAME':
         return 'NAME (the player\'s name, not logged)'
     if request.kind == 'CONTINUE':
@@ -699,6 +746,9 @@ class Cancelled(Exception):
 COMMAND_POLL_S = 0.1   # how often a job waiting for a request looks at its queue and its cancel
 LOADING_POLL_S = 0.2
 RESTART_NOTICE_S = 4   # the page shows why X4 closes this long before it quits (state field quit_after)
+# What a player does where the launcher cannot start X4's Workshop sync itself (workshop.py's text).
+MODS_BY_X4_LINE = ("X4 fetches Workshop mods itself when it starts in your own profile: close X4, start it from Steam "
+                   "(Single-player if Steam's Play starts X4 Online), wait for its Workshop sync, then join again.")
 # The Steam-started X4's notice before it restarts for a host, a join or a continue (docs/NETPLAY.md "Second X4 and
 # restart notices"): the page counts down this long with Restart now and Cancel (state fields quit_after, restart_for,
 # restart_game, restart_cancel); Cancel keeps X4 (no restart), and the helper starts nothing. 2 s since 0.26.3 (5 s before:
@@ -1429,7 +1479,12 @@ class Flow:
         self.start_auto_reports()
         self.refresh_steam()
         # The starts a game hosted here may have (the Host form's Start), read from this PC's game data in a thread.
-        self.host_starts = hoststarts.Starts(self.read_host_starts, log).start(self.show_host_starts)
+        self.host_starts = hoststarts.Starts(self.read_host_starts, log)   # assigned before it runs: show_host_starts reads it
+        self.host_starts.start(self.show_host_starts)
+        # The game's mods (mods.py): the Host form's Mods rows; a joiner's missing Workshop items (GETMODS)
+        self.mods_wanted = []
+        self.mods_busy = False
+        threading.Thread(target=self.first_host_mods, name='netplay-host-mods', daemon=True).start()
         self.idle()
         self.show_player_name()
         self.show_chat_keys()
@@ -1481,6 +1536,203 @@ class Flow:
             self.log(f'netplay: the chat keys could not be kept: {error}')
             return
         self.show_chat_keys()
+
+    # the game's mods (mods.py, docs/MODS.md): the Host form's Mods rows (state host_mods), the host's choice (MODS), a
+    # joiner's missing Workshop items and the page's "Get this game's mods" (state mods_get, GETMODS: workshop.py)
+    def x4_install(self):
+        read = getattr(self.backend, 'x4_install', None)
+        try:
+            return read() if callable(read) else None
+        except (OSError, ValueError, SystemExit):
+            return None
+
+    def show_host_mods(self):
+        """The Host form's rows: every mod installed for this PC's X4, ticked when the host chose it (none: no rows)."""
+        from . import mods
+        install = self.x4_install()
+        try:
+            rows = mods.page_rows(install, mods.chosen()) if install is not None else []
+        except OSError as error:
+            self.log(f'netplay: the mods of this PC could not be listed: {error}')
+            rows = []
+        self.state.stick(host_mods=rows or None)
+
+    def first_host_mods(self):
+        """At the launcher's start: the Host form's rows, and the mods the host chose before made active (the Start list
+        then has their game starts)."""
+        from . import mods
+        self.show_host_mods()
+        try:
+            chosen = mods.chosen()
+        except OSError:
+            chosen = []
+        if chosen:
+            self.set_host_mods(chosen)
+
+    def activate_saved_mods(self, saved):
+        """CONTINUE: the mods a saved game was made with, active for the game that goes on from it: the game's record (its
+        sidecar's recipe, savedgames.entry 'mods': the same files, by content hash), else what the save's <patches> header
+        names (a save dependency). JobFailed naming a mod this PC does not have now (or has in another version). Returns
+        the record."""
+        from . import mods
+        install = self.x4_install()
+        local = mods.installed(install) if install is not None else {}
+        wanted = saved.get('mods') or []
+        if wanted:
+            cache = mods.default_cache()
+            problems, entries = mods.compare(wanted, local, cache, stubs=mods.workshop_stubs(install))
+            cache.save()
+            if problems:
+                raise JobFailed('This saved game was made with mods this PC does not have as they were:',
+                                *[p['line'].replace('This game uses', 'It uses').replace(', then join again', '')
+                                  for p in problems][:4])
+            record = mods.activate(entries)
+            self.log('netplay: the saved game\'s mods: ' + ', '.join(f"{m['folder']} {m['version']}" for m in record))
+            return record
+        used = mods.save_mods(game_save_head(saved.get('save'))) or {}
+        if not used:
+            return mods.activate([])
+        by_id = {}
+        for entry in local.values():
+            by_id.setdefault(entry['id'], entry)
+            by_id.setdefault(entry['folder'], entry)
+        missing = sorted(name for name in used if name not in by_id)
+        if missing:
+            raise JobFailed(f"This saved game was made with the mod(s) {', '.join(missing)}, which this PC does not have now.",
+                            'Install them again, then continue the game.')
+        cache = mods.default_cache()
+        entries = []
+        for name in sorted(used):
+            entry = by_id[name]
+            if entry['folder'] not in [e['folder'] for e in entries]:
+                entries.append(mods.with_hash(entry, cache))
+        cache.save()
+        record = mods.activate(entries)
+        self.log('netplay: the saved game\'s mods: ' + ', '.join(f"{m['folder']} {m['version']}" for m in record))
+        return record
+
+    def chosen_mods(self):
+        from . import mods
+        try:
+            return mods.chosen()
+        except OSError:
+            return []
+
+    def set_host_mods(self, names):
+        """MODS|...: the host's mods, kept for the next games hosted here; the Start list is read again with them (a mod's
+        own game starts)."""
+        from . import mods
+        try:
+            mods.choose(names)
+        except OSError as error:
+            self.log(f'netplay: the host\'s mods could not be kept: {error}')
+            return
+        self.log('netplay: the host\'s mods: ' + (', '.join(names) or 'none'))
+        self.show_host_mods()
+
+        def again():
+            try:
+                self.activate_host_mods()
+            except JobFailed as error:
+                self.log(f'netplay: {error}')
+            self.host_starts = hoststarts.Starts(self.read_host_starts, self.log)
+            self.host_starts.start(self.show_host_starts)
+        threading.Thread(target=again, name='netplay-host-mods', daemon=True).start()
+
+    def activate_host_mods(self):
+        """The mods the host chose, active for the game it hosts now (mods.activate: every view, profile and the session
+        tools run them). None chosen: none active, as without mods. Returns the record."""
+        from . import mods
+        names = mods.chosen()
+        install = self.x4_install()
+        if not names or install is None:
+            return mods.activate([])
+        cache = mods.default_cache()
+        try:
+            entries, missing = mods.host_entries(install, names, cache)
+        except (OSError, mods.ModError) as error:
+            raise JobFailed('The mods chosen for this game could not be read:', str(error)[:LINE_MAX_CHARS]) from None
+        cache.save()
+        if missing:
+            self.log(f"netplay: chosen mods no longer installed (left out): {', '.join(missing)}")
+        record = mods.activate(entries)
+        self.log('netplay: this game\'s mods: ' + (', '.join(f"{m['folder']} {m['version']} {m['sha256'][:12]}"
+                                                            for m in record) or 'none'))
+        return record
+
+    def mods_missing(self, problems):
+        """A join stopped for mods (netjoin.check_mods): the Workshop items among them for the page's button (state
+        mods_get: {items: [{workshop, name, version}], text}); none (a mod from a mod site, a non-Steam X4): no button."""
+        from . import mods, workshop
+        items = [{'workshop': p['mod']['workshop'], 'name': mods.label(p['mod']), 'version': p['mod'].get('version', '')}
+                 for p in problems if p['mod'].get('workshop')]
+        install = self.x4_install()
+        if items and (install is None or mods.workshop_root(install) is None or workshop.dll_path(install) is None):
+            self.mods_wanted = []
+            self.state.stick(mods_get={'items': [], 'text': 'This X4 is not a Steam copy: get the mods by hand.'})
+            return
+        self.mods_wanted = items
+        self.state.stick(mods_get={'items': items, 'text': 'Subscribes you to these Workshop items in Steam, then X4 starts '
+                                   'once so that its Workshop sync fetches them: '
+                                   + ', '.join(item['name'] for item in items)} if items else None)
+
+    def get_mods(self):
+        """GETMODS, the player's own click every time: (1) Steam subscribes this player to the game's Workshop items
+        (workshop.run_child: a child process with the player's own steam_api64.dll; nothing is unsubscribed); (2) X4
+        fetches them ITSELF at a start with its Workshop sync (workshop.py's text: Steam never downloads X4's items): the
+        backend's workshop_sync does that where it can (the helper: the page's X4 closes, the player's own X4 starts from
+        its folder, the items are awaited in X4's extensions folder), else the page says to start X4 from Steam once.
+        Then the page offers Try again (the join)."""
+        from . import workshop
+        items = list(self.mods_wanted)
+        install = self.x4_install()
+        if not items or install is None or self.mods_busy:
+            return
+        self.mods_busy = True
+        listed = ', '.join(workshop.names(items))
+        retry = self.retry_text
+        request = parse_request(retry) if retry else None
+        again = {'retry': retry} if request is not None and request.joins else {}
+        self.state.set('preparing', (f'Steam: subscribing you to {listed}...',), progress={'what': 'mods', 'done': 0.0})
+
+        def fetching(line):
+            self.state.set('preparing', (f"Steam: subscribed. X4 is fetching the game's mods: {listed}"[:LINE_MAX_CHARS],
+                                         line[:LINE_MAX_CHARS]), progress={'what': 'mods', 'done': 0.5})
+
+        def run():
+            try:
+                try:
+                    done = workshop.run_child(install, [item['workshop'] for item in items],
+                                              on_row=lambda data: self.log(f'netplay: Workshop: {data}'))
+                except workshop.WorkshopError as error:
+                    self.state.set('error', (f"Steam did not subscribe you to the game's mods: {str(error)[:LINE_MAX_CHARS]}",
+                                             "Open the mods' Workshop pages in Steam and press Subscribe: "
+                                             + ', '.join(f"steam://url/CommunityFilePage/{item['workshop']}" for item in items),
+                                             MODS_BY_X4_LINE))
+                    return
+                self.log(f"netplay: Workshop: subscribed now {done or 'none'} (the rest were already)")
+                sync = getattr(self.backend, 'workshop_sync', None)
+                if not callable(sync):
+                    self.mods_wanted = []
+                    self.state.stick(mods_get=None)
+                    self.state.set('error', (f'Steam: subscribed to {listed}.'[:LINE_MAX_CHARS], MODS_BY_X4_LINE), **again)
+                    return
+                fetching('X4 fetches Workshop mods itself when it starts.')
+                try:
+                    sync(install, items, fetching)
+                except workshop.WorkshopError as error:
+                    self.log(f'netplay: Workshop: X4 did not fetch them: {error}')
+                    self.state.set('error', (f"X4 did not fetch the game's mods: {str(error)[:LINE_MAX_CHARS]}",
+                                             MODS_BY_X4_LINE), **again)
+                    return
+                self.log(f'netplay: Workshop: X4 installed {listed}')
+                self.mods_wanted = []
+                self.state.stick(mods_get=None)
+                self.state.set('error', (f"The game's mods are installed: {listed}."[:LINE_MAX_CHARS],
+                                         'Press Try again to join the game.' if again else 'Join the game again.'), **again)
+            finally:
+                self.mods_busy = False
+        threading.Thread(target=run, name='netplay-workshop', daemon=True).start()
 
     # saved games (savedgames.py): the page's "Continue a game", and the name a continued game matches its slots by
     def chat_name(self):
@@ -1573,27 +1825,44 @@ class Flow:
         return read(self.config.mode or 'coop') if callable(read) else None
 
     def show_host_starts(self, rows):
-        """The page's Start choices (state field host_starts, in every phase): {id, label, page, line, story, default}."""
+        """The page's Start choices (state field host_starts, in every phase): {id, label, page, line, story, default};
+        and the starts it lists greyed (host_starts_greyed: {id, label, why}: every other start of this PC's game, the
+        reason it cannot be hosted yet beside it)."""
         default = self.default_start()
-        self.state.stick(host_starts=[dict(row, default=True) if row['id'] == default else dict(row) for row in rows])
+        starts = getattr(self, 'host_starts', None)
+        greyed = starts.greyed() if isinstance(starts, hoststarts.Starts) else []
+        self.state.stick(host_starts=[dict(row, default=True) if row['id'] == default else dict(row) for row in rows],
+                         host_starts_greyed=greyed)
 
     def start_label(self, start):
         """A start's name for the page's lines: the table's label (the game's English text), else its short id."""
         row = hoststarts.find(self.host_starts.rows, start)
         return (row or {}).get('label') or hoststarts.short(start)
 
-    def host_start(self, start=''):
+    def host_start(self, start='', others=''):
         """(gamestart, story) of a HOST's start ('' the launcher's default): story True gives every slot 2..N its own
         copy of the start's story, None when this PC has no table of hostable starts (the session tool decides then).
+        A galaxy start (a game mod's own, hoststarts.py: the host's alone): slots 2..N take others (a start of the base
+        game; '' its default), named for the session tools (netkit.set_players_start), and story is that start's.
         JobFailed when the start cannot be hosted (the page offers only those that can)."""
+        from . import netkit
+        netkit.set_players_start()
         wanted = start or self.default_start()
         rows = self.host_starts.wait(HOST_STARTS_WAIT_S)
         if rows is None:
             return wanted, None
-        row = hoststarts.find(rows, wanted)
+        try:
+            row, own = hoststarts.players_start(rows, wanted, others)
+        except ValueError as error:
+            raise JobFailed(f'A game cannot be hosted with the start {wanted}:', str(error)[:LINE_MAX_CHARS]) from None
         if row is None:
             why = self.host_starts.refused.get(wanted) or "this PC's game has no such start (its DLC?)"
             raise JobFailed(f'A game cannot be hosted with the start {wanted}:', why[:LINE_MAX_CHARS])
+        if own is not None:
+            netkit.set_players_start(row['id'], own['id'])
+            self.log(f"netplay: HOST: {row['id']} is the mod {row.get('mod')}'s start, the host's alone: the other players "
+                     f"start in {own['id']}")
+            return row['id'], bool(own['story'])
         return row['id'], bool(row['story'])
 
     # requests
@@ -1620,6 +1889,18 @@ class Flow:
             return
         if request.kind == 'CHATKEY':   # any time: it counts from the next game on
             self.set_chat_keys(request.text)
+            return
+        if request.kind == 'MODS':   # the Host form's mods: kept for the next game hosted here
+            self.set_host_mods([name for name in request.text.split(',') if name])
+            return
+        if request.kind == 'MOD':    # one of them turned on or off
+            self.set_host_mods(mod_choice(self.chosen_mods(), request.text, request.on))
+            return
+        if request.kind == 'GETMODS':   # a joiner's "Get this game's mods": the player's own click, every time
+            if job is not None and not job.replaceable:
+                self.log('netplay: GETMODS while a game is being hosted or joined: Cancel first')
+                return
+            self.get_mods()
             return
         if request.kind == 'FIREWALL':
             # Windows' elevation prompt waits for the player: not in the thread that answers the page (a Steam-started
@@ -1689,6 +1970,7 @@ class Flow:
 
     def begin(self, request):
         self.restarting = False   # a new request: a restart notice before it is over
+        self.state.stick(mods_get=None)   # a join's missing mods belong to that join only
         if request.kind == 'JOINSLOT':
             self.state.set('error', ('Choosing a start of a running game needs a kit with a server.',))
             return
@@ -2947,6 +3229,19 @@ class Backend:
         """{DLC id: version} of the official DLCs this PC's X4 runs with (game.installed_dlcs), or None when unknown: a
         joiner then skips the DLC check."""
         return None
+
+    def installed_mods(self):
+        """{folder: entry} of the mods this PC has for its X4 (mods.installed), or None when unknown: a joiner of a game
+        with mods is then refused (it cannot run them)."""
+        return None
+
+    def x4_install(self):
+        """This PC's X4 folder, or None when unknown (the host's mod list is then empty)."""
+        return None
+
+    # A backend that can start X4's own Workshop sync has workshop_sync(install, items, say): the page's X4 closes, the
+    # player's own X4 starts from its folder, and it returns once every item ([{workshop, name, version}]) is in X4's
+    # extensions folder (workshop.WorkshopError else); say(line) for the page. Without it the page tells the player.
 
     def work_folder(self):
         """A folder of this run for a job's own files (the relay's allow list, the copies a host uploads)."""

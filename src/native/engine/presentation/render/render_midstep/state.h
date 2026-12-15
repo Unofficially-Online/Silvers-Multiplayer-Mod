@@ -3,7 +3,8 @@
 
 #include "presentation/render/render_midstep/c_shared.h"
 
-static int rmid_armed, rmid_installed, rmid_restored = 1, rmid_pins_checked, rmid_failed;
+/* rmid_installed is the gate's (core/gate/state.h; a Rust static when the gate is Rust). */
+static int rmid_armed, rmid_restored = 1, rmid_pins_checked, rmid_failed;
 static volatile LONG rmid_active, rmid_state, rmid_failures;
 static unsigned char *rmid_page;
 static HANDLE rmid_ready_event, rmid_flipped_event, rmid_timer;

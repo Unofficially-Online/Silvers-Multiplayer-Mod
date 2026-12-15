@@ -30,6 +30,10 @@
 #define INPUT_KIND_HYBRID 0x59u
 #define INPUT_HYBRID_VERSION 1u
 /* the sectors a player's map shows (tools/dev/native_gate_map_fresh_core.lua) */
+#define INPUT_KIND_IDS 0x49u
+#define INPUT_IDS_VERSION 1u
+#define INPUT_IDS_OK(p, n) \
+    ((n) >= 22u && ((n) - 8u) % 14u == 0 && (p)[0] == INPUT_IDS_VERSION && (p)[7] == ((n) - 8u) / 14u)
 #define INPUT_KIND_MAPVIEW 0x5au
 #define INPUT_MAPVIEW_VERSION 1u
 #define INPUT_MAPVIEW_OP 6u
@@ -39,9 +43,9 @@
      (p)[0] == INPUT_MAPVIEW_VERSION)
 typedef struct {
     const unsigned char *pilot, *hits, *orders, *octree, *stock, *ui, *ffi, *hybrid, *join, *chat, *navmesh,
-            *save, *mapview;
+            *save, *mapview, *ids;
     unsigned pilot_len, hits_len, orders_len, octree_len, stock_len, ui_len, ffi_len, hybrid_len, join_len,
-            chat_len, navmesh_len, save_len, mapview_len;
+            chat_len, navmesh_len, save_len, mapview_len, ids_len;
 } input_sections;
 
 /* ---- Hit claims ---- */

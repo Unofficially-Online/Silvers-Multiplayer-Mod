@@ -79,10 +79,30 @@ pub struct State {
     pub hidden_starts: AtomicI64,
     /// The manager's current notification cutscene refilled.
     pub refills: AtomicI64,
+    /// Temporarily select the caller's own notification when requesting speech.
+    pub line_on: Cell<c_int>,
+    /// Speech requests that borrowed a different picture.
+    pub line_swaps: AtomicI64,
+    /// Speech requests that already had the right picture.
+    pub line_kept: AtomicI64,
+    /// Unowned pictures directed to the current player scope.
+    pub present_scope: AtomicI64,
+    /// World story pictures directed to player one.
+    pub present_world: AtomicI64,
+    /// Fleet calls directed to the last ordering slot.
+    pub present_cmd: AtomicI64,
+    /// Unscoped hails from pilots with no ordering player.
+    pub present_ai: AtomicI64,
     /// Answers applied.
     pub answers: AtomicI64,
     /// Answers whose notification or question was gone.
     pub answers_gone: AtomicI64,
+    /// Answers posted while a secondary player's scope was open.
+    pub answers_scoped: AtomicI64,
+    /// Calls refused before posting, leaving the question available.
+    pub answers_refused: AtomicI64,
+    /// A different player submitted an answer to a scoped question.
+    pub answers_foreign: AtomicI64,
     /// Conversation adds seen.
     pub conv_adds: AtomicI64,
 }
@@ -123,7 +143,17 @@ pub static STATE: State = State {
     ui_shown: AtomicI64::new(0),
     hidden_starts: AtomicI64::new(0),
     refills: AtomicI64::new(0),
+    line_on: Cell::new(0),
+    line_swaps: AtomicI64::new(0),
+    line_kept: AtomicI64::new(0),
+    present_scope: AtomicI64::new(0),
+    present_world: AtomicI64::new(0),
+    present_cmd: AtomicI64::new(0),
+    present_ai: AtomicI64::new(0),
     answers: AtomicI64::new(0),
     answers_gone: AtomicI64::new(0),
+    answers_scoped: AtomicI64::new(0),
+    answers_refused: AtomicI64::new(0),
+    answers_foreign: AtomicI64::new(0),
     conv_adds: AtomicI64::new(0),
 };

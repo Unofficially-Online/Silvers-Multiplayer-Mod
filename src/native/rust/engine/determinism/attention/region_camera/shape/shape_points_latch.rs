@@ -1,7 +1,5 @@
-//! The view points' latch for the next frame's refresh intervals (C's rc_shape_latch; rc_frame's slot 6, the frame
-//! thread): the latched view points whose runtime ID still matches, with their Sector and Cluster and the hybrid
-//! owner's own index; without one, the player object's class-0x49 ancestor (or the player object). Readers on other
-//! threads see count 0 while the latch writes (the "far" answer), then the count after a full barrier.
+//! Publish valid view points with their sectors and clusters on the frame thread.
+//! Readers see zero while the latch is written and see the count after a full barrier.
 use core::sync::atomic::fence;
 
 use x4::c::Opaque;
@@ -9,27 +7,24 @@ use x4::data::{class_id, component, universe};
 use x4::{Address, Ordering};
 
 use super::super::ancestors_find::ancestor;
-use super::super::c_api::{hybrid_view_index, view_count, view_id, view_latched, view_point_object};
+use super::super::c_api::{view_count, view_id, view_latched, view_point_object};
 use super::super::state::STATE;
 use super::super::types::{PLAYER_IN_UNIVERSE, STANDINS};
 
 /// The player object's ship-level ancestor class the latch falls back to (no fact names 0x49).
 const CLASS_PLAYER_SHIP: u32 = 0x49;
 
-/// Latch the view points for the next frame (count 0 first, the points, own, a barrier, then the count).
+/// Latch the view points for the next frame (count 0 first, the points, a barrier, then the count).
 pub fn latch() {
     STATE.shape_count.swap(0, Ordering::SeqCst);
+    super::super::c_api::lift_latch(super::super::transform_get::thread_time());
     let mut n: i32 = 0;
-    let mut own: i32 = -1;
     let mut i: u32 = 0;
     while view_latched() != 0 && i < view_count() && (i as usize) < STANDINS {
         let point = view_point_object(i);
         let live = !point.is_null()
             && matches!(point.offset(component::RUNTIME_ID.offset).read::<u64>(), Some(id) if id == view_id(i));
         if live {
-            if i as i32 == hybrid_view_index() {
-                own = n;
-            }
             put(n as usize, point);
             n += 1;
         }
@@ -41,7 +36,6 @@ pub fn latch() {
         put(0, ship);
         n = 1;
     }
-    STATE.shape_own.swap(own, Ordering::SeqCst);
     fence(Ordering::SeqCst); // C's MemoryBarrier before the count
     STATE.shape_count.swap(n, Ordering::SeqCst);
 }

@@ -20,6 +20,16 @@ fn players(row: &mut Row<'_>) {
     row.u64("direct_would", STATE.stamping.direct_would.get());
     row.u64("scope_changed", STATE.stamping.scope_changed.get());
     row.keep_whole_or_clear(mark, 0);
+    let mode = STATE.walk.collect.get();
+    if mode != 0 {
+        let mark = row.mark();
+        row.uint("collect", mode);
+        row.u64("retain", STATE.walk.retained.get());
+        let saved = if mode == 1 { STATE.walk.retained.get() } else { 0 };
+        row.u64("seq_bytes_saved", saved.wrapping_mul(size_of::<super::types::Member>() as u64));
+        row.u64("collect_mismatch", STATE.walk.mismatches.get());
+        row.keep_whole_or_clear(mark, 0);
+    }
 }
 
 /// path_determinism_status: armed, mask, frames, the last frame, counters, hashes, budget, stage, timings.
@@ -63,5 +73,6 @@ pub fn status(row: &mut Row<'_>) {
     row.u64("early_refreshed", STATE.early.refreshed.get());
     if row.fits() {
         players(row);
+        crate::determinism::creation::world_identity::report(row);
     }
 }

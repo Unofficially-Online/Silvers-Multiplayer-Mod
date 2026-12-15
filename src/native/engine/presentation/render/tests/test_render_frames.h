@@ -654,6 +654,79 @@ static void test_rf_admit_adaptive(void) {
     dt_installed = saved_dt;
     fixed_dt_bits = saved_fixed;
 }
+/* Simulate the sync after every frame. Only a simulation step advances time before the kick. */
+static void test_rf_tls_sync(unsigned char *tls, double global) {
+    memcpy(tls + RF_TLS_PREVIOUS, tls + RF_TLS_TIME, 8);
+    memcpy(tls + RF_TLS_TIME, &global, 8);
+}
+static void test_rf_tls_run(unsigned frames, unsigned steps, double seen[][2]) {
+    static unsigned char tls[RF_TLS_PREVIOUS + sizeof(double)];
+    memset(tls, 0, sizeof(tls));
+    rf_tls_set = 0;
+    rf_tls_last = 0.0;
+    rf_tls_steps = rf_tls_fixed = 0;
+    const double dt = 1.0 / 30.0;
+    double global = 100.0;
+    test_rf_tls_sync(tls, global);
+    test_rf_tls_sync(tls, global); /* the loaded game's first frames */
+    for (unsigned s = 0; s < steps; s++) {
+        global += dt; /* FrameTick of the step: time advances */
+        rf_tls_step_at(tls); /* the step's pathing kick */
+        memcpy(&seen[s][0], tls + RF_TLS_TIME, 8);
+        memcpy(&seen[s][1], tls + RF_TLS_PREVIOUS, 8);
+        test_rf_tls_sync(tls, global); /* X4's sync after the kick, then the slots */
+        double now;
+        memcpy(&now, tls + RF_TLS_TIME, 8);
+        assert(now == global);
+        for (unsigned f = 0; f < frames; f++) {
+            test_rf_tls_sync(tls, global); /* render-only frames: dt 0, no kick */
+        }
+    }
+}
+static void test_rf_tls(void) {
+    const unsigned saved_fps = rf_fps;
+    /* The pure rule. */
+    assert(rf_tls_previous(2.0, 2.0, 1.9, 1) == 1.9); /* a render-only frame made them equal: put back */
+    assert(rf_tls_previous(2.0, 1.9, 1.9, 1) == 1.9); /* none ran: as it is */
+    assert(rf_tls_previous(2.0, 2.0, 1.9, 0) == 2.0); /* no step before: as it is */
+    assert(rf_tls_previous(2.0, 2.0, 2.0, 1) == 2.0); /* time stood still (a pause): as it is */
+    assert(rf_tls_previous(5.0, 5.0, 1.0, 1) == 5.0); /* a load or a long stop between: as it is */
+    assert(rf_tls_previous(1.0, 1.0, 2.0, 1) == 1.0); /* time went back (another session): as it is */
+    /* Off: nothing read or written. */
+    rf_fps = 0;
+    unsigned char block[RF_TLS_PREVIOUS + sizeof(double)];
+    memset(block, 90, sizeof(block));
+    unsigned char copy[RF_TLS_PREVIOUS + sizeof(double)];
+    memcpy(copy, block, sizeof(copy));
+    rf_tls_steps = 0;
+    rf_tls_step_at(block);
+    assert(!memcmp(block, copy, sizeof(block)) && !rf_tls_steps);
+    rf_tls_step_at(NULL);
+    /* On: 0, 1 and 3 render-only frames between steps give bit-equal words at every kick. */
+    rf_fps = 60;
+    enum {
+        STEPS = 40
+    };
+    static double none[STEPS][2], one[STEPS][2], three[STEPS][2];
+    test_rf_tls_run(0, STEPS, none);
+    assert(rf_tls_steps == STEPS && rf_tls_fixed == 0);
+    test_rf_tls_run(1, STEPS, one);
+    assert(rf_tls_steps == STEPS && rf_tls_fixed == STEPS - 1); /* the first kick has no step before */
+    test_rf_tls_run(3, STEPS, three);
+    assert(rf_tls_fixed == STEPS - 1);
+    for (unsigned s = 1; s < STEPS; s++) {
+        assert(!memcmp(none[s], one[s], sizeof(none[s])) && !memcmp(none[s], three[s], sizeof(none[s])));
+        assert(none[s][0] > none[s][1]); /* a step of 1/hz, not 0 */
+    }
+    /* Without the fix the kick after a render-only frame saw a step of 0: the case this closes. */
+    rf_fps = 0;
+    test_rf_tls_run(1, STEPS, one);
+    assert(one[5][0] == one[5][1] && none[5][0] != none[5][1]);
+    rf_fps = saved_fps;
+    rf_tls_set = 0;
+    rf_tls_last = 0.0;
+    rf_tls_steps = rf_tls_fixed = 0;
+}
 static void test_render_frames(void) {
     gate_stats saved = stats;
     char saved_secret[sizeof(secret)];
@@ -663,6 +736,7 @@ static void test_render_frames(void) {
     test_rf_frame();
     test_rf_admit();
     test_rf_admit_adaptive();
+    test_rf_tls();
     stats = saved;
     memcpy(secret, saved_secret, sizeof(secret));
     puts("render-only frames: plan and pace peek, configuration and X4's frame limit, one frame on fake engine memory (protocols 4 and 5) "

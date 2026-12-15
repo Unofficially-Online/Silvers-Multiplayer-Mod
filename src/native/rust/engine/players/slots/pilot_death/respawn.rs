@@ -1,0 +1,148 @@
+//! Preserve held state and range releases across the first player's death, then seat the replacement.
+use core::ptr;
+
+use x4::data::{input::proposed, player_controller};
+use x4::{Address, CText};
+
+use super::c_api::{self, StockEvent};
+use super::pins_verify::{event, fail};
+use super::{dying, suit_kit, x4_needs};
+
+/// State and range use separate rows of the C input bank.
+pub const STATE: u32 = 1;
+/// The range row.
+pub const RANGE: u32 = 2;
+/// Input IDs below this have a place in the bank.
+const INPUTS: u32 = 512;
+
+/// Retain the original nonzero value test on the range's raw bits.
+pub fn note(record: *const StockEvent) {
+    let kind = c_api::held_kind(record);
+    if matches!(kind, STATE | RANGE) {
+        let id = c_api::held_id(record);
+        if id < INPUTS {
+            c_api::held_set(u32::from(kind == RANGE), id, u8::from(c_api::held_value(record) != 0));
+        }
+    }
+}
+
+/// Walk each held binding only after all handlers for that ID have been accepted.
+pub fn release_held() -> bool {
+    let map = c_api::flight_input().offset(proposed::MAPPING);
+    for (row, kind) in [(0, STATE), (1, RANGE)] {
+        let header = map.offset((proposed::ACTION_MAP_SIZE * kind) as usize);
+        for id in 0..INPUTS {
+            if c_api::held(row, id) == 0 {
+                continue;
+            }
+            let mut upper = ptr::null_mut();
+            let mut node = c_api::held_first(header, id as i32, &mut upper);
+            while !node.is_null() && node != upper {
+                if c_api::held_allowed(node) == 0 {
+                    return false;
+                }
+                node = c_api::held_next(node);
+            }
+            c_api::held_release(header, kind, id as i32);
+            c_api::held_set(row, id, 0);
+        }
+    }
+    true
+}
+
+/// Retire a vanished suit, or consume a scheduled suit exactly once on its due tick.
+pub fn suit_pass(k: u32, tick: u64) -> bool {
+    if c_api::slot_in_suit(k) != 0 {
+        if c_api::seated(k) != 0 && c_api::find_ship(c_api::occupied_id(k)) != c_api::occupied_ship(k) {
+            c_api::retire(k);
+            c_api::suited_set(k, 0);
+            event(CText::of(c"nosuit"), k);
+        }
+        return true;
+    }
+    if c_api::suit_tick(k) == 0 || tick < c_api::suit_tick(k) {
+        return true;
+    }
+    c_api::suit_due_clear(k);
+    if c_api::suit_id(k) == 0 {
+        return fail(CText::of(c"suit_no_ship"));
+    }
+    let suit = c_api::find_ship(c_api::suit_id(k));
+    if suit.is_null() {
+        return fail(CText::of(c"suit_gone"));
+    }
+    suit_kit::equip(k, suit);
+    if c_api::seat_suit(k, suit) == 0 {
+        c_api::why_set(c_api::seat_why());
+        return false;
+    }
+    c_api::suited_set(k, 1);
+    event(CText::of(c"insuit"), k);
+    true
+}
+
+/// Release body and seat before retiring the suit through its original virtual call.
+fn leave_suit(k: u32) -> bool {
+    let suit = c_api::occupied_ship(k);
+    if !dying::release_body(k) || (c_api::seated(k) != 0 && !dying::release_seat(k)) {
+        return false;
+    }
+    c_api::suited_set(k, 0);
+    let mut now = 0.0;
+    if c_api::death_time(&mut now) != 0
+        && let Some(table) = suit.read::<Address>().filter(|p| !p.is_null())
+    {
+        x4_needs::remove_suit(suit, table, now);
+    }
+    true
+}
+
+/// Check the controller's back pointer before resetting the local flight switches.
+fn first_seat(controller: Address) -> bool {
+    let back = controller.offset(player_controller::proposed::CONTROLLED.offset);
+    let invalid = || back.read::<Address>().is_none_or(|p| p != c_api::pilot_object(c_api::pilot(1)));
+    if controller.is_null() || invalid() {
+        c_api::first_control_lost();
+        return fail(CText::of(c"respawn_not_in_control"));
+    }
+    c_api::first_control(controller);
+    if !release_held() {
+        return fail(CText::of(c"respawn_foreign_handler"));
+    }
+    true
+}
+
+/// Resolve and seat the new ship before recording the new life.
+pub fn seat(k: u32, controller: Address) -> bool {
+    let slot = c_api::pilot(k);
+    if c_api::respawn_id(k) == 0 {
+        return fail(CText::of(c"respawn_no_ship"));
+    }
+    if k >= 2 && c_api::slot_in_suit(k) != 0 && !leave_suit(k) {
+        return false;
+    }
+    c_api::renew(slot, c_api::respawn_id(k));
+    if c_api::resolve(slot) == 0 {
+        c_api::resolve_failed(slot);
+        return fail(CText::of(c"respawn_unresolved"));
+    }
+    if k == 1 {
+        if !first_seat(controller) {
+            return false;
+        }
+    } else {
+        c_api::frame_off(k);
+        if c_api::seat(k) == 0 {
+            c_api::why_set(c_api::seat_why());
+            return false;
+        }
+    }
+    c_api::fire_clear(k);
+    if c_api::capturing() != 0 && c_api::capture_slot() == k && c_api::local_active() == 1 {
+        c_api::record_space();
+    }
+    c_api::dead_set(c_api::dead() & !(1 << (k - 1)));
+    c_api::mark_live(k);
+    event(CText::of(c"live"), k);
+    true
+}

@@ -4,16 +4,15 @@ use x4::Ordering::SeqCst;
 use x4::c::{Opaque, c_char};
 use x4::data::{component, script_event_handler};
 use x4::guard::{self, Flow};
-use x4::{Address, Cell, image, os};
+use x4::{Address, image, os};
 
 use super::c_api;
 use super::state::STATE;
-use super::types::{ACTOR_CAPACITY, HandlerFn, LIMIT, OriginScope, PHASE_RUNNING, SCRIPT_TEXT};
+use super::types::{ACTOR_CAPACITY, HandlerFn, LIMIT, PHASE_RUNNING, SCRIPT_TEXT};
 
 /// X4's call through the swapped vtable entry from `back` (C's radar_handler): the source shown to the
 /// creation registry, then X4's own handler once inside the scope.
 pub extern "C" fn handler(context: Opaque, source: Opaque, flags: u32, back: Address) {
-    c_api::observe_chain(source);
     let original = image::address(script_event_handler::function::ON_GRAVIDAR_HAS_SCANNED.rva)
         .as_c_fn::<HandlerFn>()
         .expect("ScriptEventHandler::OnGravidarHasScanned");
@@ -22,9 +21,7 @@ pub extern "C" fn handler(context: Opaque, source: Opaque, flags: u32, back: Add
 
 /// The origin scope around X4's handler, a fixture actor's row before it (C's radar_execute): the origin left
 /// when the handler returns; a failure counted and the origin aborted when X4 unwinds through it.
-pub fn execute(original: HandlerFn, context: Opaque, source: Opaque, flags: u32, caller: usize) {
-    let origin = OriginScope(Cell::new([0; 296]));
-    c_api::origin_enter(&origin, caller, context, source, flags);
+pub fn execute(original: HandlerFn, context: Opaque, source: Opaque, flags: u32, _caller: usize) {
     let actor = if c_api::stats_active() != 0 && c_api::boot_phase() == PHASE_RUNNING {
         c_api::ai_actor(context)
     } else {
@@ -36,13 +33,11 @@ pub fn execute(original: HandlerFn, context: Opaque, source: Opaque, flags: u32,
     guard::finally_flow(
         || {
             original(context, source, flags);
-            c_api::origin_leave(&origin, 0);
             Flow::Done(())
         },
         |abnormal| {
             if abnormal {
                 STATE.failures.fetch_add(1, SeqCst);
-                c_api::origin_abort(&origin);
             }
         },
     );

@@ -218,7 +218,11 @@ capture X4.
   (fullscreen/borderless), vsync, present mode, frame limit, graphics quality and every graphics option, upscalers,
   gamma, FOV, HUD (UI) scale, cockpit camera scale, volumes, subtitles, mouse steering style, confine mouse, radar and
   HUD display options, rumble, Tobii. `inputmap*.xml` (byte for byte but SESSION_PARAMS): key, mouse and
-  joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone. Language follows Steam's (X4 takes it from Steam).
+  joystick bindings, inverted yaw/pitch/throttle/strafe/on-foot axes, sensitivities, dead zone.
+  Language follows Steam. Players may use different languages. At each start, the launcher writes
+  `x4ls-speech-lengths.bin` into the disposable profile. It counts the English text in the game's own
+  catalogs locally and stores only numbers. With `native_gate_speech_language`, every client uses those
+  lengths to determine when a spoken line ends.
   Not copied: `userdata.xml` (unlocks and progress), `uidata.xml` (menu state), saves, construction plans, loadouts.
 - **Timelines progress (5 Dec, `timelines.py`).** Of the own `userdata.xml` only the keys of X4's main-game Timelines
   rewards are read: `<scenario>_best_rating` of the eleven scenarios whose rewards the main game gives (Signal Strength,
@@ -253,10 +257,13 @@ capture X4.
   timing); the flight and combat options the replayed control path or the death path reads: `autoroll`,
   `stopshipinmenu`, `aimassist`, `collisionassist`, `toggleboost2`, `forceshootatcursor`, `emergencyeject`,
   `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`; `configversion`.
-  In `inputmap*.xml` (`ownsettings.SESSION_PARAMS`, their lines taken out): `stick_steering_adaptive`,
-  `yaw_into_roll`, `invert_steering_roll`, `invert_mouse_roll`, `invert_direct_mouse_steering_roll` (the probes below);
-  since 6 Dec `invert_mouse_yaw` and `bidirectionalthrottle`, which the probes left out: X4's simulation reads both
-  (`input+0x905b`, `+0x8e20`) and they are in the fingerprint, so a player who had changed one was out of sync at once.
+  The launcher removes `yaw_into_roll`, `invert_mouse_roll` and `invert_mouse_yaw` from the multiplayer copy of
+  `inputmap*.xml`. These are the steering settings held by `ownsettings.SESSION_PARAMS`.
+- **Throttle levers (9 Dec).** Each player keeps their own `bidirectionalthrottle` setting. A one-way lever at rest
+  previously requested full reverse. The capturing client now converts its one-way range with `(v+1)/2`. Every client
+  replays the recorded value in two-way mode and restores its local setting after the handlers return. This also covers
+  scripted axes and releases on death. A change in the options menu applies on the next lever move. The launcher
+  ignores defaults from older multiplayer profiles that had the setting removed.
 - **Adaptive mouse steering is each player's own (6 Dec).** Until then `mouse_steering_adaptive` was taken out too, so X4's
   default (on) held whatever the player had set: the sideways mouse rolled the ship instead of turning it whenever X4's
   adaptive rule said so (whole hand-test games of 6 Dec). X4 reads the switch (`input+0x912a`) only where the mouse becomes
@@ -274,7 +281,7 @@ capture X4.
   the session's: `SpawnEffect`'s placement `0xd71340` makes an effect's visible distance from it
   (`(100 + 4900 * effectdistance)` times the effect's own), and EffectObject creation `0xd717a0` skips an effect
   farther from the camera than that: effect objects are the simulation's (component IDs, RNG draws;
-  `determinism/attention/region_camera.h` 'effects'), so a different value is a desync (game 1c48af2a, 3 Dec: a player at 0.30
+  `determinism/attention/region_camera.h` 'effects'), so a different value is a desync (on 3 Dec a player at 0.30
   against the host's 0.50 split at tick 30600). The options menu writes it at any time (the slider, a graphics
   preset, restoring the defaults), so since 3 Dec the gate's effects group gives the simulation's cull 0.5 whatever
   the setting, from its arm before the session's save loads (X4's field holds 0.5 until the install, then the
@@ -306,7 +313,7 @@ capture X4.
   one own profile (another player's or source's start ignores them); 0.25.2's whole-file inputmap override is read
   as bindings plus params.
   In the game itself the options the simulation reads (6 Dec: auto roll, stop ship in menus, aim assist, collision
-  avoidance, toggle boost, shoot at the cursor, the throttle axis, inverted steering, yaw into roll, emergency eject,
+  avoidance, toggle boost, shoot at the cursor, inverted steering, yaw into roll, emergency eject,
   speak target name) go back to the session's value before the next step, with a notice on that player's screen
   (`players/input/pilot_stock.h` `pstk_settings_hold`, the probe's `settings_held`; rows `SETTINGS_HELD`).
   The session's settings stay enforced whatever was changed in a game (`SESSION_CONFIG`, `FORCED`, `SESSION_PARAMS`);
@@ -526,6 +533,19 @@ names the objects that differ at the first differing capture and in which domain
 game runs takes them from the profile, and at a desync every player's launcher sends the records around it at once
 (docs/NETPLAY.md "Problem reports", "The desync report").
 
+On Windows, the first desync also saves the latest 4,096 outer AI script
+executions that used randomness in `clientK/x4lan-script-ring.txt`. The
+gate keeps these records in memory until a split. This uses the existing
+`native_gate_desync_rings` setting. An explicit script trace takes priority
+and writes its usual rows to the log instead.
+
+Compare the same `tick`, `owner`, `name`, `detail` (entry instruction) and
+`ord` on each client. A matching `seed` with a different `draws` count can
+explain why a randomized wait ended on different steps. Look at the
+script's inputs before the wait. A missing record can mean the execution
+used no randomness or fell outside the retained window. Check the first
+and last ticks on each client before drawing conclusions.
+
 ## Soak profile and determinism findings (1 November 2026)
 
 Soak overlays (`tools/build_soak_overlay.py`) are bare: `native_gate_defaults = false`, so a soak runs
@@ -577,6 +597,11 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   hits, schedule `moved`, pathing bank) are local bookkeeping and also appear in
   passing runs. A UIElement KillEvent (no draws) can land one frame apart; it only
   changes the EVENT_RNG keyset.
+  On 11 December 2026 the drone capacity query changed. The refit menu used to show
+  zero capacity when the simulation had yet to populate the cache. The Drones block
+  then turned red and refused additions. A UI query now reads a valid total or
+  calculates capacity from the ship and its storage modules. It leaves the simulation
+  cache unchanged.
 - **First 2-hour soak with 'key' (2 November 2026):** digest mismatch at 17,700
   (9.8 min). Every drawing event row agreed to the end; the first simulation
   difference was one extra formation transform (GetTargetPositionForWingMan, a
@@ -1137,7 +1162,7 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
   journal as well, so an index can be agreed before this client's build of it is done (live, a client reports only what
   it built): while replaying, the agreed join first builds such a record inline (NAV_OCTREE status
   `replay_inline=builds:unbuilt:us`). Before that (3 Dec), a slow builder left the octree hidden for good and the replay
-  parted on its own: game 1c48af2a at tick 81 (the next lookup and its index were missing on client 2), game f29100d1 at
+  parted on its own in one session at tick 81 (the next lookup and its index were missing on client 2) and in another at
   3392 in two of three runs with two X4s on one PC. A person's local action can be put back by the overlay's probe (the
   5314 replay set player 1's course with SetGuidance at the tick of the live game's interact menu click,
   `X4LAN_REPLAY_LOCAL`). Known gap (7 Dec, the playtest game 131001, in sync live to 23,581): its replay's client 2

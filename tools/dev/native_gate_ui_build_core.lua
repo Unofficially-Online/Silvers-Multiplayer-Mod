@@ -74,6 +74,23 @@ K.GUARDS={
  end},
 }
 K.NOTICE_TICKS=90
+-- Long transfers (lockstep_ui_build.h uibuild_long, native_gate_ui_build_long): a batch of at least K.SEND_NOTICE_PARTS
+-- parts (a large station plan: one part a step) tells its sender that it is being sent, at the start and every
+-- K.SEND_NOTICE_TICKS steps with the parts arrived; a batch dropped on the way (the check, the stall sweep) tells it that
+-- nothing happened. The plan's menu wait (K.plan_wait) is kept one second longer for every K.SEND_STEPS_PER_S parts.
+K.SEND_NOTICE_PARTS=8
+K.SEND_NOTICE_TICKS=150
+K.SEND_STEPS_PER_S=5
+function K.sending_text(arrived,parts)
+ if arrived<=0 then
+  return 'Multiplayer: sending this station plan to the other players ('..parts..' parts) - it is built on every PC once all of it has arrived.'
+ end
+ return 'Multiplayer: sending this station plan to the other players: part '..arrived..' of '..parts..'.'
+end
+K.SEND_LOST='Multiplayer: the station plan did not reach the other players whole - nothing happened. Confirm it again.'
+-- Long transfers keep bounds for memory only (lockstep_ui_build.h UIBUILD_BATCH_CAP, UIBUILD_STRINGS_CAP, UIBUILD_RECORDS_CAP;
+-- lockstep_ui_construct.h UICONS_ENTRIES_CAP), far above any station: a change over them says the numbers.
+K.LONG_TOO_LARGE='Multiplayer: that station change is larger than multiplayer can send (at most 8192 modules, 16384 names, 255 calls and 512 KiB in one go) - nothing happened.'
 -- Another player's ship (a slot ship of a slot other than `slot`; p.slot_ships() -> {decimal=slot}): the native half's
 -- uibuild_other_ship for the Lua records. A value that is no component is no ship.
 function K.other_ship(p,id,slot)
@@ -133,6 +150,27 @@ function K.viewed(p,fn,...)
  if opened then p.present(false) end
  if not results[1] then error(results[2],0) end
  return results[2]
+end
+-- A stock menu function that may PAY, called from the probe's own frame, runs as this player's click (the replay core's
+-- S.click form): outside the probe's frame, in this client's presentation scope, so what it allocates is this client's
+-- and a claimed call in it is captured: one batch, applied on every client at the same tick, in the slot's order.
+-- The stock Helper.getPlotData pays a plot in space nobody owns by itself (C.PayBuildPlotSize when the plot is bigger
+-- than what was bought); run from the probe's frame it paid on the clicking client alone, inside its presentation:
+-- the MD cue of the paid plot event was refused into the slot's scope and stopped that client with 161 (12 Dec, the
+-- owner's game: player 2 placed a plot in space nobody owns and its game froze); for player 1 it would be a desync.
+-- When the call would not be captured (no local mark, inside an apply) nothing runs: true and the results, or false, why.
+function K.as_click(p,fn,...)
+ local gate=p.gate
+ if not p.local_mark or not gate or not gate.ui_replay_local then return false,'no_local_mark' end
+ p.local_mark(0)
+ local opened=p.present and p.present(true) or false
+ local results
+ if (p.own_slot or 1)>1 and not opened then results={n=2,false,'no_player_scope'}
+ elseif gate.ui_replay_local()==1 then results=X4LAN_UI_REPLAY_CORE.held(p.env or {},fn,...)
+ else results={n=2,false,'not_local'} end
+ if opened then p.present(false) end
+ p.local_mark(1)
+ return unpack(results,1,results.n)
 end
 -- A stock menu's table by name, when it is on screen.
 function K.shown_menu(p,name)
@@ -210,13 +248,82 @@ function K.applied(S,p,slot,seen)
  end
  local map=K.shown_menu(p,'MapMenu')
  if map and own and plot and plot~='0' and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function' then
-  K.viewed(p,function()
-   map.updatePlotData(p.env.ConvertStringTo64Bit(plot),true)
-   map.refreshInfoFrame()
-  end)
+  S.plot_select={slot=slot,plot=plot,menu=map,record=map.plotData}   -- selected as this player's click (K.plot_select)
  elseif map and map.infoTableMode=='plots' and (plot or other) and type(map.refreshInfoFrame)=='function' then
   map.over=true      -- the stock map's own "draw the info frame again" flag (updatePlotData sets it)
  end
+ if own and plot and not (map and plot~='0' and map.mode=='selectbuildlocation') then
+  K.plot_row(p,slot,plot,map,plot=='0' and 'no_plot' or not map and 'no_map' or 'mode_'..tostring(map.mode))
+  if plot=='0' and p.notify then pcall(p.notify,'X4 could not reserve the new plot. Choose another location and try again.') end
+ end
+end
+-- A placement that fails in the map can leave no event at all on the host. Record the
+-- local attempt separately from the later reservation. Never retry a reservation here.
+function K.watch_plot_pick(S,p,map)
+ local select_target=map.onRenderTargetSelect
+ if type(select_target)~='function' then return end
+ map.onRenderTargetSelect=function(...)
+  local d=map.plotData
+  if map.mode~='selectbuildlocation' or not (d and d.active) then return select_target(...) end
+  local results=X4LAN_UI_REPLAY_CORE.held(p.env,select_target,...)
+  local status=not results[1] and 'error' or not d.active and 'placement_ended' or 'still_active'
+  if status=='still_active' and map.holomap and map.holomap~=0 then
+   local ok,valid=pcall(function() return p.C.IsCurrentBuildMapPlotValid(map.holomap) end)
+   if ok and valid==false then status='invalid_location' end
+  end
+  p.log(string.format('UI_BUILD_PLOT_PICK tick=%s slot=%d sector=%s status=%s%s',tostring(S.tick),p.own_slot or 1,
+    tostring(d.sector),status,results[1] and '' or ' why='..tostring(results[2])))
+  if not results[1] then error(results[2],0) end
+  return unpack(results,2,results.n)
+ end
+end
+-- This player's new plot selected in the map, as the stock map selects it when ReserveBuildPlot answers: from the
+-- families' part of the probe's frame (S.frame), right after the apply that landed it, as this player's click
+-- (K.as_click: the stock plot record's own payment for space nobody owns is captured, every client pays once at its
+-- apply). Not capturable: nothing selected, said in the row (the menu's own next update selects it).
+function K.plot_select(S,p)
+ local want=S.plot_select
+ if not want then return end
+ S.plot_select=nil
+ local map=K.shown_menu(p,'MapMenu')
+ if not (map and map.mode=='selectbuildlocation' and type(map.updatePlotData)=='function') then
+  K.plot_row(p,want.slot,want.plot,map,not map and 'no_map' or 'mode_'..tostring(map.mode))
+  return
+ end
+ -- A just-created plot can exist before it has a shared identity. X4's selection
+ -- and redraw both try to pay it in unclaimed space. The build capture requires
+ -- the nonzero check in the last four bytes of the reference (uirep_check_of).
+ -- Wait for that check, without reserving again or replacing a newer selection.
+ if want.wait and (map~=want.menu or map.plotData~=want.record or (map.plotData and map.plotData.active)) then
+  K.plot_row(p,want.slot,want.plot,map,'selection_changed')
+  return
+ end
+ if p.gate and p.gate.ui_replay_ref then
+  local ref=p.gate.ui_replay_ref(want.plot)
+  if not ref or ref:sub(-8)=='00000000' then
+   want.wait=(want.wait or 0)+1
+   if want.wait<=8 then S.plot_select=want
+   else K.plot_row(p,want.slot,want.plot,map,'unmapped') end
+   return
+  end
+ end
+ local ok,why=K.as_click(p,function()
+  map.updatePlotData(p.env.ConvertStringTo64Bit(want.plot),true)
+  if type(map.refreshInfoFrame)=='function' then map.refreshInfoFrame() end
+ end)
+ K.plot_row(p,want.slot,want.plot,map,ok and 'selected' or 'unselected_'..(tostring(why):gsub('[^%w_]','_')))
+end
+-- The clicking client's row after its own new plot landed (a report of 12 Dec 2026: player 2 could not click the
+-- Buy licence button, while the host's log held no row of that player's plot menu): every input of the stock map's
+-- "Buy licence" button (menu_map.lua: active = placed and not fullypaid and isinownedspace and affordable) as this client's
+-- menu holds it, and the wallet the menu compares. Log only: nothing reaches the game.
+function K.plot_row(p,slot,plot,map,how)
+ if not p.log then return end
+ local d=map and type(map.plotData)=='table' and map.plotData or {}
+ local money=p.env and p.env.GetPlayerMoney and select(2,pcall(p.env.GetPlayerMoney))
+ p.log(string.format('UI_BUILD_PLOT slot=%d plot=%s how=%s component=%s placed=%s fullypaid=%s owned_space=%s affordable=%s price=%s money=%s',
+  slot,tostring(plot),how,tostring(d.component),tostring(d.placed),tostring(d.fullypaid),tostring(d.isinownedspace),
+  tostring(d.affordable),tostring(d.price),tostring(money)))
 end
 -- The station menu's reload of the plan after a commit (K.applied; the game of 7 Dec 2026: station building went wrong).
 -- The stock menu reloads 0.1 s after its Confirm (menu.updatePlan: ShowConstructionMap(holomap, station, "", false), the
@@ -253,7 +360,9 @@ function K.plan_wait(S,menu)
  if not (U and U.wait and base) then return end
  local task
  local w
- w=U.wait{name='station_plan',keep=K.PLAN_SETTLE_LIMIT,local_call=false,
+ -- a plan in many parts (S.sending: the session's sent()) arrives part by part: the wait is kept that much longer
+ local keep=K.PLAN_SETTLE_LIMIT+(S.sending and math.ceil(S.sending.parts/K.SEND_STEPS_PER_S) or 0)
+ w=U.wait{name='station_plan',keep=keep,local_call=false,
   -- this station's commit ran (applied; or skipped, the same on every client: the menu shows what the station holds)
   landed=function(what)
    if not what:find('^SetConstructionSequenceFromConstructionMap') then return false end
@@ -451,9 +560,30 @@ function K.session(p)
  end
  S.stock=stock
  local notice_at
+ -- this client's batch that went out (gate.ui_build_flush): one of many parts is being sent (K.SEND_NOTICE_PARTS)
+ local function sent()
+  if not gate.ui_build_sent then return end
+  local parts,seq=gate.ui_build_sent()
+  if not parts then return end
+  if parts<K.SEND_NOTICE_PARTS then return end   -- a short batch: no notice (an earlier long one keeps its own)
+  S.sending={parts=parts,seq=seq,at=S.tick or 0}
+  log('UI_BUILD_SENDING tick='..tostring(S.tick or '-')..' parts='..parts..' seq='..tostring(seq))
+  if p.notify then pcall(p.notify,K.sending_text(0,parts)) end
+ end
+ S.sent=sent
+ local function lost(tick,why)
+  log('UI_BUILD_SEND_LOST tick='..tostring(tick)..' slot='..own_slot..' why='..tostring(why))
+  S.sending=nil
+  if S.plan_waiting then S.plan_waiting.cancel();S.plan_waiting=nil end
+  if p.notify then pcall(p.notify,K.SEND_LOST) end
+ end
  local function refuse(what,why,tick)
   S.refused=S.refused+1
   log('UI_BUILD_REFUSED tick='..tostring(tick or '-')..' op='..what..' why='..tostring(why))
+  if p.long and X4LAN_UI_REPLAY_CORE.LENGTH_WHY[tostring(why)] then   -- long transfers: only the memory bounds, with their numbers
+   if p.notify then pcall(p.notify,K.LONG_TOO_LARGE) end
+   return
+  end
   if R and R.tell_length and X4LAN_UI_REPLAY_CORE.LENGTH_WHY[tostring(why)] then return R.tell_length('build',what) end   -- too large: the line for length
   if p.notify and (not notice_at or (tick or 0)-notice_at>=K.NOTICE_TICKS) then
    notice_at=tick or 0
@@ -514,6 +644,7 @@ function K.session(p)
   for global,f in pairs(saved) do env[global]=f end
   S.scope=nil
   gate.ui_build_flush()
+  sent()
   if not results[1] then error(results[2],0) end
   return unpack(results,2,results.n)
  end
@@ -524,6 +655,7 @@ function K.session(p)
    local names=type(menu)=='table' and K.SCOPES[menu.name]
    if names and not S.wrapped[menu.name] then
     S.wrapped[menu.name]=true
+    if build and menu.name=='MapMenu' then K.watch_plot_pick(S,p,menu) end
     local count=0
     for _,name in ipairs(names) do
      local orig=menu[name]
@@ -573,9 +705,17 @@ function K.session(p)
  end
  -- A part at its apply (the replay core's S.apply, every client, slot and call order): the batch runs when whole.
  function S.apply_part(slot,hex,tick)
-  local whole,why=gate.ui_build_part(slot,hex)
-  if whole==nil then log('UI_BUILD_DROPPED tick='..tick..' slot='..slot..' why='..tostring(why));return false,'dropped '..tostring(why) end
+  local whole,why=gate.ui_build_part(slot,hex,tick)   -- whole: why is then the batch's sequence
+  if whole==nil then
+   log('UI_BUILD_DROPPED tick='..tick..' slot='..slot..' why='..tostring(why))
+   if slot==own_slot and S.sending then lost(tick,why) end
+   return false,'dropped '..tostring(why)
+  end
   if whole==0 then return true,'part' end
+  if slot==own_slot and S.sending and (why==nil or why==S.sending.seq) then
+   log('UI_BUILD_SENT tick='..tick..' parts='..S.sending.parts..' seq='..tostring(S.sending.seq))
+   S.sending=nil
+  end
   S.applying=true
   local summary,ok,seen=nil,true,{}
   while true do
@@ -631,18 +771,22 @@ function K.session(p)
   S.tick=tick
   wrap_menus()
   fund(tick)
+  -- an order or another replayed call landed (a builder sent to the station, a builder fired): the open station menu
+  -- shows it a moment later, as it shows its own calls in the stock game
+  -- this player's new plot, landed in this frame's apply: selected as its click (K.plot_select)
+  local selected,swhy=pcall(K.plot_select,S,p)
+  if not selected then log('UI_BUILD_MENU_ERROR tick='..tick..' plot_select why='..tostring(swhy)) end
   -- the player's plots, fully paid or not: read once at the start, then at the tick after each burst of plot calls
   if build and not p.factions and (not S.plot_paid or (S.plot_paid_at and tick>=S.plot_paid_at)) then
    S.plot_paid_at=nil
    local checked,cwhy=pcall(K.plot_paid_check,S,p,tick)
    if not checked then S.plot_paid=S.plot_paid or {};log('UI_BUILD_MENU_ERROR tick='..tick..' plot_paid why='..tostring(cwhy)) end
   end
-  -- an order or another replayed call landed (a builder sent to the station, a builder fired): the open station menu
-  -- shows it a moment later, as it shows its own calls in the stock game
+  -- the open menus read the plot again: as this player's click too (the stock plot record may pay: K.as_click)
   if S.plot_settle and env.getElapsedTime and env.getElapsedTime()>=S.plot_settle then
    S.plot_settle=nil
-   local settled,why=pcall(K.viewed,p,K.plot_settled,S,p,env.getElapsedTime())
-   if not settled then log('UI_BUILD_MENU_ERROR tick='..tick..' plot why='..tostring(why)) end
+   local ok,settled,why=pcall(K.as_click,p,K.plot_settled,S,p,env.getElapsedTime())
+   if not ok or not settled then log('UI_BUILD_MENU_ERROR tick='..tick..' plot why='..tostring(ok and why or settled)) end
   end
   if R and R.applied_world~=S.world_seen then
    S.world_seen=R.applied_world
@@ -653,6 +797,19 @@ function K.session(p)
   if not drawn then log('UI_BUILD_MENU_ERROR tick='..tick..' overview why='..tostring(why)) end
   run_script(tick)
   gate.ui_build_flush()
+  sent()
+  -- a partial batch with no part for a long time (its player left): dropped on every client at this step
+  local swept=gate.ui_build_sweep and gate.ui_build_sweep(tick) or 0
+  if swept>0 then
+   log('UI_BUILD_SWEPT tick='..tick..' slots='..swept)
+   if S.sending and math.floor(swept/2^(own_slot-1))%2==1 then lost(tick,'stall') end
+  end
+  -- this player's own plan on the way: how much of it has arrived
+  if S.sending and tick-S.sending.at>=K.SEND_NOTICE_TICKS and tick%K.SEND_NOTICE_TICKS==0 and p.notify then
+   local arrived,parts=nil,nil
+   if gate.ui_build_transfer then arrived,parts=gate.ui_build_transfer(own_slot) end
+   pcall(p.notify,K.sending_text(arrived or 0,parts or S.sending.parts))
+  end
   local rows=gate.ui_build_refusals()
   if rows then for at,what,why in rows:gmatch('(%d+):([%w_]+):([%w_]+)') do
    refuse(what,why,tonumber(at))

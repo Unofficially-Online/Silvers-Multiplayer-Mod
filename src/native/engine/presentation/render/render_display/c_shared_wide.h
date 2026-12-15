@@ -1,6 +1,7 @@
 /* Shared display wide state. Keep one instance for C and Rust. */
 
-static int rdisp_wide_on = 0;
+/* 0 samples the camera zone, 1 also samples its chain and nearby zones, 2 only adds nearby zones. */
+static int rdisp_wide_on = 2;
 static struct {
     unsigned char *zone;
     rdisp_xf xf;

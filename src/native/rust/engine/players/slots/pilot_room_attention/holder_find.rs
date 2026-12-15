@@ -17,27 +17,44 @@ pub fn parent_of(component: Address) -> Option<Address> {
     component.offset(data::component::PARENT.offset).read::<Address>()
 }
 
-/// The seated slot 2..N whose player has `room` among its ancestors, 0 none.
+/// Read the simulation parent even if the presentation scope opens or closes during the read.
+pub fn first_parent() -> Address {
+    let player = c_api::player_one();
+    if c_api::first() == 0 || player.is_null() {
+        return Address::NULL;
+    }
+    let before = c_api::swapped() != 0;
+    let Some(parent) = parent_of(player) else { return Address::NULL };
+    if before || c_api::swapped() != 0 { c_api::saved_parent() } else { parent }
+}
+
+/// The live ancestor chain, bounded even on a cycle, stops at the first unreadable parent.
+fn chain_has(mut at: Address, room: Address) -> bool {
+    for _ in 0..DEPTH {
+        if at.is_null() {
+            break;
+        }
+        if at == room {
+            return true;
+        }
+        let Some(parent) = parent_of(at) else { break };
+        at = parent;
+    }
+    false
+}
+
+/// Return the first holder of this room. Player one takes precedence in a shared room.
 pub fn holder(room: Address) -> u32 {
     if room.is_null() {
         return 0;
     }
+    if chain_has(first_parent(), room) {
+        return 1;
+    }
     for k in 2..=PLAYER_SLOTS as u32 {
         let player = seated_player(k);
-        if player.is_null() {
-            continue;
-        }
-        let Some(mut at) = parent_of(player) else { continue };
-        let mut depth = 0;
-        while !at.is_null() && depth < DEPTH {
-            if at == room {
-                return k;
-            }
-            match parent_of(at) {
-                Some(parent) => at = parent,
-                None => break,
-            }
-            depth += 1;
+        if !player.is_null() && parent_of(player).is_some_and(|at| chain_has(at, room)) {
+            return k;
         }
     }
     0

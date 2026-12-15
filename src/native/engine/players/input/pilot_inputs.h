@@ -28,7 +28,7 @@
  *   pilot_restore()                          core/gate.c: at the stop, before the request observer's restore
  *   pilot_stop_reason()                      core/gate.c and the gate methods: the stop code of a failure
  *   pilot_stage_record(slot, bytes, now)     gate.pilot_apply: UI thread, every admitted row
- *   pilot_capture(tick, out, why)            core/gate.c, gate.pilot_capture, pilot_device: UI thread
+ *   pilot_capture(tick, out, why)            core/gate.c, gate.pilot_capture: UI thread
  *   pilot_controls_take, _check, _release    own pass; pilot_native's pass
  *   pilot_player_controller()                own; join_passes, join_pctl: X4's PlayerController or NULL
  *   pilot_quantize, _encode, _decode, _hex   the record codec, for the pilot modules and tests
@@ -59,7 +59,6 @@
  *   pilot_inputs/controls.h        parking X4's local controls
  *   pilot_native.h                 X4's input path held for stock piloting (own module)
  *   pilot_inputs/pass.h            the pass, the Steering substitution, pins, install, restore
- *   pilot_device.h                 the device sampler (own module)
  *   pilot_inputs/capture.h         this client's capture
  *   pilot_inputs/status.h          the stop reason and the status rows */
 

@@ -42,3 +42,6 @@ mod ui_half;
 pub(crate) mod ui_scope;
 
 pub use state::STATE;
+
+/// Pending replay events shared by the queue and the multipart capture paths.
+pub(crate) const QUEUE_CAPACITY: u32 = 8192;

@@ -40,6 +40,8 @@ pub const JOIN_BLOCK: u32 = 29;
 
 /// The caller table's entries (a power of two; C's diagnostic builds may take more).
 pub const CALLERS: usize = 2048;
+/// Slots for new caller keys after the main table fills.
+pub const CALLERS_LATE: usize = 256;
 /// The X4 return addresses a caller entry keeps, innermost first.
 pub const FRAMES: usize = 8;
 /// The deepest stack an allocation walks.

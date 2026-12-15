@@ -1,3 +1,4 @@
+#include "x4/ui/nav_view.h" /* the block; the C module includes it too, the Rust one exports the same calls */
 /* Check both states and reject a foreign block, even if the flag itself is valid. */
 static void test_noct_view_ask(void) {
     unsigned char *const call = X4P(NOCT_VIEW_ASK);

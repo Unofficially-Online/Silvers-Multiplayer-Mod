@@ -57,7 +57,11 @@ pub const FFI_VERSION: u8 = 1;
 pub const KIND_HYBRID: u8 = 0x59;
 /// The hybrid version.
 pub const HYBRID_VERSION: u8 = 1;
-/// The sectors a player's map shows.
+/// Protocol 3 shared ID recycling report.
+pub const KIND_IDS: u8 = 0x49;
+/// Version of the ID reconciliation report.
+pub const IDS_VERSION: u8 = 1;
+/// The map activity section kind.
 pub const KIND_MAPVIEW: u8 = 0x5a;
 /// The mapview version.
 pub const MAPVIEW_VERSION: u8 = 1;
@@ -113,6 +117,8 @@ pub struct Sections {
     pub save: Section,
     /// The mapview.
     pub mapview: Section,
+    /// Recycling report offset and length.
+    pub ids: Section,
 }
 
 /// The sections to encode, as bytes (empty: absent).
@@ -144,6 +150,8 @@ pub struct SectionBytes<'a> {
     pub save: &'a [u8],
     /// The mapview.
     pub mapview: &'a [u8],
+    /// The recycling report bytes.
+    pub ids: &'a [u8],
 }
 
 // ---- Hit claims ----

@@ -78,10 +78,45 @@ pub fn due_plan(now: i64) -> bool {
     if due > next.wrapping_sub(interval / 2) {
         return false; // too close to the next picture
     }
+    c_api::walk_clear();
+    if c_api::walk_timing() != 0 && offset == span / 2 {
+        let seen = c_api::walk_seen();
+        let lag = c_api::walk_lag(1);
+        let first = if seen >= start { seen } else { start.wrapping_add(lag) };
+        let mid = c_api::walk_lag(0);
+        let refresh = i64::from(c_api::walk_refresh());
+        let cap = if refresh > 0 { c_api::rf_freq() / (2 * refresh) } else { interval / 2 };
+        let shift = walk_shift(due, first, span / 2, mid, cap);
+        let held = due.wrapping_add(shift);
+        let capped = held > next.wrapping_sub(interval / 2);
+        if c_api::walk_plan(shift, i32::from(capped)) != 0 {
+            due = held;
+        }
+    }
     STATE.due.set(due);
     let s = due.wrapping_sub(anchor) as f64 / c_api::rdisp_unit(step) as f64;
     // C's `s < 0 ? 0 : s > 1 ? 1 : s`: clamp keeps a NaN and -0.0 as C does
     c_api::set_s(s.clamp(0.0, 1.0));
     c_api::set_present(due);
     true
+}
+
+/// Delay a midstep towards the middle of two displayed steps, up to half a refresh.
+fn walk_shift(due: i64, anchor: i64, half: i64, lag: i64, cap: i64) -> i64 {
+    let want = anchor.wrapping_add(half).wrapping_sub(lag);
+    want.wrapping_sub(due).max(0).min(cap)
+}
+
+#[cfg(test)]
+/// Synthetic timing edges from the walking clock tests.
+mod tests {
+    use super::walk_shift;
+
+    /// Never advance a picture. Subtract its measured delay and limit extra latency.
+    #[test]
+    fn walking_shift_is_bounded() {
+        assert_eq!(walk_shift(100, 0, 50, 0, 30), 0);
+        assert_eq!(walk_shift(100, 80, 50, 10, 30), 20);
+        assert_eq!(walk_shift(100, 200, 50, 0, 30), 30);
+    }
 }

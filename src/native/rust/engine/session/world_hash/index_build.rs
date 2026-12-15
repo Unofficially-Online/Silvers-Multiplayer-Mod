@@ -23,6 +23,8 @@ pub fn build_open(total: u32) {
             nav.build_capacity.set(0);
             return;
         }
+        crate::diagnostics::mem_count::buffer(&nav.build);
+        crate::diagnostics::mem_count::buffer(&nav.index);
     }
     nav.build_ok.set(i32::from(nav.build.get().is_some()));
 }

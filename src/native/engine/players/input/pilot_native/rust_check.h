@@ -9,6 +9,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_uninstall), void (vo
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_intact), int (void)), "c_api.rs function pnat_intact: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_check), int (uint8_t *controller, const uint32_t *counter, const uint8_t *contexts)), "c_api.rs function pnat_check: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_ui_hold), int (void)), "c_api.rs function pnat_ui_hold: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pnat_start_controls), int (uint64_t tick, uint64_t take, int present, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight)), "c_api.rs function pnat_start_controls: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_pass), int (uint64_t tick, uint8_t *controller, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight, uint8_t (*authority)(void *))), "c_api.rs function pnat_pass: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_restore), void (void)), "c_api.rs function pnat_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pnat_status), int (char *out, size_t capacity)), "c_api.rs function pnat_status: not the C prototype");

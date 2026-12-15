@@ -11,10 +11,219 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef GATE_CHECK_TURNS
+#define GATE_CHECK_TURNS 16u
+#endif
+#ifndef HASH_KEPT_SLOTS
+#define HASH_KEPT_SLOTS 4096u
+#endif
+#ifndef HASH_KEPT_PROBES
+#define HASH_KEPT_PROBES 32u
+#endif
+#ifndef HASH_KEPT_BYTES
+#define HASH_KEPT_BYTES (1u << 20)
+#endif
+#ifndef HASH_KEPT_TOTAL
+#define HASH_KEPT_TOTAL (32u << 20)
+#endif
+#ifndef TICK_RVA
+#define TICK_RVA 0xfa2d70u
+#endif
+#ifndef BOOT_LIMIT_MS
+#define BOOT_LIMIT_MS 600000ULL
+#endif
+#ifndef PATH_THREAD_NONE
+#define PATH_THREAD_NONE 0
+#endif
+#ifndef PATH_THREAD_MOVEWORKER
+#define PATH_THREAD_MOVEWORKER 1
+#endif
+#ifndef PATH_THREAD_MAIN
+#define PATH_THREAD_MAIN 2
+#endif
+#ifndef PATH_THREAD_PASS
+#define PATH_THREAD_PASS 3
+#endif
+#ifndef PATH_THREAD_OTHER
+#define PATH_THREAD_OTHER 4
+#endif
+#ifndef READ_LOCAL_FAST_MAX
+#define READ_LOCAL_FAST_MAX 4096u
+#endif
+#ifndef FP_VIEW_IMAGE_SPAN
+#define FP_VIEW_IMAGE_SPAN 0x6fa9000u
+#endif
+#ifndef CHECK_TURN_SINIT
+#define CHECK_TURN_SINIT 0
+#endif
+#ifndef CHECK_TURN_TZ
+#define CHECK_TURN_TZ 1
+#endif
+#ifndef CHECK_TURN_VIEW
+#define CHECK_TURN_VIEW 2
+#endif
+#ifndef CHECK_TURN_MT
+#define CHECK_TURN_MT 3
+#endif
+#ifndef CHECK_TURN_RC
+#define CHECK_TURN_RC 4
+#endif
+#ifndef CHECK_TURN_XRCP
+#define CHECK_TURN_XRCP 5
+#endif
+#ifndef CHECK_TURN_OC
+#define CHECK_TURN_OC 6
+#endif
+#ifndef CHECK_TURN_SORDER
+#define CHECK_TURN_SORDER 7
+#endif
+#ifndef CHECK_TURN_NOCT
+#define CHECK_TURN_NOCT 8
+#endif
+#ifndef CHECK_TURN_NMESH
+#define CHECK_TURN_NMESH 9
+#endif
+#ifndef CHECK_TURN_COUNT
+#define CHECK_TURN_COUNT 10
+#endif
+#ifndef CALL_RVA
+#define CALL_RVA 0x12ae9d2u
+#endif
+#ifndef WORD_RVA
+#define WORD_RVA 0x12ae9d0u
+#endif
+#ifndef TABLE_RVA
+#define TABLE_RVA 0x6cf1570u
+#endif
+#ifndef SOLVER_OPTION
+#define SOLVER_OPTION (1ULL << 50)
+#endif
+#ifndef REGISTRY_MD_BIT
+#define REGISTRY_MD_BIT (1ULL << 51)
+#endif
+
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct hash_kept_t hash_kept_t;
+typedef struct gate_released gate_released;
+typedef struct gate_stats gate_stats;
+struct hash_kept_t {
+    unsigned char *data;
+    unsigned char *bytes;
+    uint32_t length;
+    char expected[65];
+    uint8_t pad[3];
+};
+struct gate_released {
+    int done;
+    uint8_t pad[4];
+    int64_t bytes;
+    unsigned buffers;
+    uint8_t tail[4];
+};
+struct gate_stats {
+    uint64_t issued;
+    uint64_t completed;
+    uint64_t waits;
+    uint64_t report_tick;
+    double game;
+    double real;
+    double wait_game_delta;
+    double max_dt_error;
+    uint32_t active;
+    uint32_t reason;
+    uint32_t restored;
+    uint32_t slot;
+};
+
+/* ---- The module's thread-locals (zero at a thread's start), read in place by the Rust ---- */
+
+static _Thread_local unsigned crash_note_guard_depth;
+
 /* ---- State: the Rust fields under the C names ---- */
 
+SRWLOCK *x4gate_state_hash_kept_lock(void);
+#define hash_kept_lock (*x4gate_state_hash_kept_lock())
 void **x4gate_state_digest_alg(void);
 #define digest_alg (*x4gate_state_digest_alg())
+
+/* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
+
+extern _Alignas(16) gate_stats stats;
+extern _Alignas(16) unsigned char *image;
+extern _Alignas(16) unsigned char *thunk;
+extern _Alignas(16) uint64_t original_word;
+extern _Alignas(16) uint64_t patched_word;
+extern _Alignas(16) size_t connection;
+extern _Alignas(16) char secret[33];
+extern _Alignas(16) char digest[65];
+extern _Alignas(16) char proposal[9];
+extern _Alignas(16) char inputs[2][9];
+extern _Alignas(16) unsigned wire_version;
+extern _Alignas(16) unsigned wire_clients;
+extern _Alignas(16) unsigned wire_lookahead;
+extern _Alignas(16) char blob_proposal[481];
+extern _Alignas(16) char blob_staged[481];
+extern _Alignas(16) char blob_inputs[8][481];
+extern _Alignas(16) uint64_t blob_staged_tick;
+extern _Alignas(16) int blob_staged_set;
+extern _Alignas(16) unsigned long ui_thread;
+extern _Alignas(16) unsigned long main_thread;
+extern _Alignas(16) unsigned timeout_ms;
+extern _Alignas(16) unsigned first_wait_ms;
+extern _Alignas(16) int installed;
+extern _Alignas(16) int used;
+extern _Alignas(16) unsigned gate_check_stride;
+extern _Alignas(16) unsigned gate_check_turns;
+extern _Alignas(16) uint64_t gate_check_calls;
+extern _Alignas(16) double previous_game;
+extern _Alignas(16) unsigned __int128 path_original;
+extern _Alignas(16) unsigned __int128 path_patched;
+extern _Alignas(16) int path_installed;
+extern _Alignas(16) int path_restored;
+extern _Alignas(16) uint64_t path_joins;
+extern _Alignas(16) unsigned path_options;
+extern _Alignas(16) uint64_t rng_seeds;
+extern _Alignas(16) volatile long path_pass_open;
+extern _Alignas(16) int boot_mode;
+extern _Alignas(16) int boot_phase;
+extern _Alignas(16) int boot_adopted;
+extern _Alignas(16) int dt_installed;
+extern _Alignas(16) int dt_restored;
+extern _Alignas(16) uint64_t saved_dt_bits;
+extern _Alignas(16) uint64_t fixed_dt_bits;
+extern _Alignas(16) uint64_t boot_started;
+extern _Alignas(16) uint64_t boot_options;
+extern _Alignas(16) unsigned remote_port;
+extern _Alignas(16) uint32_t relay_address;
+extern _Alignas(16) volatile long rf_frame_open;
+extern _Alignas(16) volatile long rmid_open;
+extern _Alignas(16) volatile int64_t rmid_period;
+extern _Alignas(16) volatile int64_t rmid_unit;
+extern _Alignas(16) volatile int64_t rmid_unit_gap;
+extern _Alignas(16) volatile int64_t rmid_window_mean_us;
+extern _Alignas(16) double rmid_s;
+extern _Alignas(16) int64_t rmid_present;
+extern _Alignas(16) int rmid_installed;
+extern _Alignas(16) hash_kept_t hash_kept_table[HASH_KEPT_SLOTS];
+extern _Alignas(16) volatile int64_t hash_calls;
+extern _Alignas(16) volatile int64_t hash_kept_hits;
+extern _Alignas(16) volatile int64_t hash_hashed;
+extern _Alignas(16) volatile int64_t hash_kept_full;
+extern _Alignas(16) uint64_t hash_kept_bytes;
+extern _Alignas(16) int read_local_fast;
+extern _Alignas(16) int gate_play_mode;
+extern _Alignas(16) const uint8_t *volatile fp_view_image;
+extern _Alignas(16) const uint8_t *volatile fp_view_lo;
+extern _Alignas(16) const uint8_t *volatile fp_view_hi;
+extern _Alignas(16) const char *gate_unowned_detail;
+extern _Alignas(16) uint64_t path_boot_passes[3];
+extern _Alignas(16) void *(*actor_find_override)(void *, uint64_t, unsigned);
+extern _Alignas(16) volatile long gate_module_pinned;
+extern _Alignas(16) volatile long crash_note_guarded_count;
+extern _Alignas(16) gate_released released_session;
 
 /* ---- Functions ---- */
 
@@ -41,6 +250,10 @@ static inline int file_ok(void) {
 int x4gate_swap_word(uint64_t expected, uint64_t value);
 static inline int swap_word(uint64_t expected, uint64_t value) {
     return x4gate_swap_word(expected, value);
+}
+int x4gate_swap_path(unsigned __int128 expected, unsigned __int128 value);
+static inline int swap_path(unsigned __int128 expected, unsigned __int128 value) {
+    return x4gate_swap_path(expected, value);
 }
 int x4gate_swap_dt_branch(uint16_t expected, uint16_t value);
 static inline int swap_dt_branch(uint16_t expected, uint16_t value) {
@@ -146,30 +359,6 @@ void x4gate_fp_patch_view(const void *source, void *copy, size_t bytes);
 static inline void fp_patch_view(const void *source, void *copy, size_t bytes) {
     x4gate_fp_patch_view(source, copy, bytes);
 }
-int x4gate_win_cov_entry_foreign(size_t address);
-static inline int win_cov_entry_foreign(size_t address) {
-    return x4gate_win_cov_entry_foreign(address);
-}
-int x4gate_cov_in_text(size_t address);
-static inline int cov_in_text(size_t address) {
-    return x4gate_cov_in_text(address);
-}
-void x4gate_cov_flush(size_t address);
-static inline void cov_flush(size_t address) {
-    x4gate_cov_flush(address);
-}
-int x4gate_cov_page_open(size_t address);
-static inline int cov_page_open(size_t address) {
-    return x4gate_cov_page_open(address);
-}
-int x4gate_cov_pages_close(void);
-static inline int cov_pages_close(void) {
-    return x4gate_cov_pages_close();
-}
-int x4gate_cov_load(void);
-static inline int cov_load(void) {
-    return x4gate_cov_load();
-}
 void x4gate_close_connection(void);
 static inline void close_connection(void) {
     x4gate_close_connection();
@@ -214,20 +403,20 @@ void x4gate_gate_reply_texts(char *permit, char *stop);
 static inline void gate_reply_texts(char *permit, char *stop) {
     x4gate_gate_reply_texts(permit, stop);
 }
-int x4gate_st_slot_swap(void *expected, void *value);
-static inline int st_slot_swap(void *expected, void *value) {
-    return x4gate_st_slot_swap(expected, value);
-}
-int x4gate_st_hw_swap(void *expected, void *value);
-static inline int st_hw_swap(void *expected, void *value) {
-    return x4gate_st_hw_swap(expected, value);
-}
-int x4gate_st_sg_swap(void *expected, void *value);
-static inline int st_sg_swap(void *expected, void *value) {
-    return x4gate_st_sg_swap(expected, value);
-}
 int x4gate_start_gate(unsigned slot, unsigned port, const char *token, unsigned timeout, const char *initial_digest, int boot);
 static inline int start_gate(unsigned slot, unsigned port, const char *token, unsigned timeout, const char *initial_digest, int boot) {
     return x4gate_start_gate(slot, port, token, timeout, initial_digest, boot);
+}
+int x4gate_gate_release(int used, int active, int menu, int clean, char *out, size_t cap);
+static inline int gate_release(int used, int active, int menu, int clean, char *out, size_t cap) {
+    return x4gate_gate_release(used, active, menu, clean, out, cap);
+}
+int x4gate_gate_pin_module(void);
+static inline int gate_pin_module(void) {
+    return x4gate_gate_pin_module();
+}
+int x4gate_crash_note_guarded(unsigned long code);
+static inline int crash_note_guarded(unsigned long code) {
+    return x4gate_crash_note_guarded(code);
 }
 #endif /* X4_RUST_SHELL_GATE_H */

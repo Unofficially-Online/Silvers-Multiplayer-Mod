@@ -131,12 +131,6 @@ x4::c_api! {
         lua_view_points_max = lua_export::view_points_max;
     }
     imports {
-        fn hybrid_point_counts(index: c_uint, object: x4_component) -> c_int = "hyb_point_counts(index, x4_component_pointer(object))";
-        fn hybrid_latch_skip(slot_index: c_uint) -> c_int = "hyb_latch_skip(slot_index)";
-        fn hybrid_latch_own(slot_index: c_uint) -> c_int = "hyb_latch_own(slot_index)";
-        fn hybrid_latch_begin(tick: u64) -> c_int = "hyb_latch_begin(tick)";
-        fn hybrid_latch_verify() = "hyb_latch_check()";
-        fn hybrid_view_index_set(index: c_int) = "hyb_view_index_set(index)";
         fn cutscene_cameras_shown() -> c_uint = "vcam_shown";
         fn cutscene_anchors_place() = "vcam_anchors()";
         fn cutscene_shot_note(site: u32) = "vcam_note(site)";
@@ -166,6 +160,8 @@ x4::c_api! {
         fn seat_ship(slot: c_uint) -> x4_component =
             "pslots[slot].seated && pslots[slot].ship ? x4_component_from_pointer(pslots[slot].ship) : x4_component_none()";
         fn seat_runtime(slot: c_uint) -> u64 = "pslots[slot].runtime";
+        fn slot_parent(slot: c_uint) -> x4_component = "view_slot_parent(slot)";
+        fn local_slot() -> c_uint = "stats.slot";
         fn view_present() -> c_int = "pilot_view_present";
         fn view_present_set(mode: c_int) = "(pilot_view_present = mode)";
         fn runtime_of_saved(saved: u64) -> u64 = "pilot_reverse(saved)";
@@ -221,7 +217,7 @@ x4::c_api! {
     }
     layouts {
         type view_points_arming_t = Arming { patched: patched, restored: restored, stage: stage, foreign: foreign };
-        type view_points_latched_t = Before { previous: points, previous_zone: zones, previous_zone_id: zone_ids, previous_count: count, source: source, suits: suits, previous_ids: ids };
+        type view_points_latched_t = Before { previous: points, previous_zone: zones, previous_zone_id: zone_ids, previous_count: count, source: source, suits: suits, followed: followed, follow_latches: follow_latches, previous_ids: ids };
         type view_points_phantom_set_t = PhantomShips { points: ships, ids: ids, count: count };
         type view_points_counts_t = Counts { frame_calls: frame_calls, frame_evaluations: frame_evaluations, frame_differ: frame_differ, frame_levels: frame_levels, calls: calls, evaluations: evaluations, differ: differ, first_differ: first_differ, refreshes: refreshes, latches: latches, unreadable: unreadable, refreshing: refreshing };
         type view_points_sites_t = Sites { stub_page: stub, connect_on: connect_on, connect_calls: connect_calls, connect_raises: connect_raises, pin_copy: pin_copy };
@@ -238,6 +234,7 @@ x4::c_api! {
     c_includes {
         // Kept C part: the needs list the tests read (CORE-REQUESTS.md "B3i follow-up").
         "determinism/attention/view_points/c_kept.h";
+        "determinism/attention/view_points/slot_parent.h";
     }
 }
 

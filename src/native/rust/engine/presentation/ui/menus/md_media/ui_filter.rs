@@ -55,7 +55,7 @@ pub fn ui_note(id: i32, release: bool) -> i32 {
     let Some(e) = valid(picture) else {
         return 0;
     };
-    let hidden = e.owner.get() != 0 && e.owner.get() != c_api::own_slot();
+    let hidden = e.show.get() != 0 && e.show.get() != c_api::own_slot();
     if release {
         STATE.ui_releases.fetch_add(1, SeqCst);
     } else if hidden {

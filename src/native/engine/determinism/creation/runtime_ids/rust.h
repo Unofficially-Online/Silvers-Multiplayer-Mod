@@ -15,6 +15,18 @@
 
 /* ---- State: the Rust fields under the C names ---- */
 
+int *x4rid_state_rid_again_on(void);
+#define rid_again_on (*x4rid_state_rid_again_on())
+uint32_t *x4rid_state_rid_low_given(void);
+#define rid_low_given (*x4rid_state_rid_low_given())
+uint32_t *x4rid_state_rid_again_used(void);
+#define rid_again_used (*x4rid_state_rid_again_used())
+uint32_t *x4rid_state_rid_again_blocks(void);
+#define rid_again_blocks (*x4rid_state_rid_again_blocks())
+int *x4rid_state_rid_again_evict(void);
+#define rid_again_evict (*x4rid_state_rid_again_evict())
+uint32_t *x4rid_state_rid_again_evicted(void);
+#define rid_again_evicted (*x4rid_state_rid_again_evicted())
 int *x4rid_state_rid_mode(void);
 #define rid_mode (*x4rid_state_rid_mode())
 int *x4rid_state_rid_installed(void);
@@ -33,6 +45,24 @@ uint32_t *x4rid_state_rid_skipped(void);
 #define rid_skipped (*x4rid_state_rid_skipped())
 uint32_t *x4rid_state_rid_below_base(void);
 #define rid_below_base (*x4rid_state_rid_below_base())
+uint32_t *x4rid_state_rid_high(void);
+#define rid_high (*x4rid_state_rid_high())
+uint32_t *x4rid_state_rid_free_last(void);
+#define rid_free_last (*x4rid_state_rid_free_last())
+uint32_t *x4rid_state_rid_free_count(void);
+#define rid_free_count (*x4rid_state_rid_free_count())
+uint64_t *x4rid_state_rid_free_epoch(void);
+#define rid_free_epoch (*x4rid_state_rid_free_epoch())
+uint64_t *x4rid_state_rid_free_digest(void);
+#define rid_free_digest (*x4rid_state_rid_free_digest())
+uint64_t *x4rid_state_rid_free_sum(void);
+#define rid_free_sum (*x4rid_state_rid_free_sum())
+uint64_t *x4rid_state_rid_free_total(void);
+#define rid_free_total (*x4rid_state_rid_free_total())
+uint32_t *x4rid_state_rid_limit_after(void);
+#define rid_limit_after (*x4rid_state_rid_limit_after())
+uint32_t *x4rid_state_rid_limit(void);
+#define rid_limit (*x4rid_state_rid_limit())
 rid_counts_t *x4rid_state_rid_before(void);
 #define rid_before (*x4rid_state_rid_before())
 rid_counts_t *x4rid_state_rid_now(void);
@@ -99,6 +129,12 @@ rid_caller_t (*x4rid_state_rid_callers(void))[2048];
 #define rid_callers (*x4rid_state_rid_callers())
 unsigned *x4rid_state_rid_caller_count(void);
 #define rid_caller_count (*x4rid_state_rid_caller_count())
+rid_caller_t (*x4rid_state_rid_callers_late(void))[256];
+#define rid_callers_late (*x4rid_state_rid_callers_late())
+unsigned *x4rid_state_rid_caller_late_count(void);
+#define rid_caller_late_count (*x4rid_state_rid_caller_late_count())
+uint64_t *x4rid_state_rid_caller_late_replaced(void);
+#define rid_caller_late_replaced (*x4rid_state_rid_caller_late_replaced())
 int *x4rid_state_rid_ui_elements_on(void);
 #define rid_ui_elements_on (*x4rid_state_rid_ui_elements_on())
 volatile int64_t *x4rid_state_rid_ui_element_allocs(void);
@@ -155,6 +191,10 @@ static inline rid_counts_t rid_counts(unsigned char *map) {
 uint64_t x4rid_rid_next(unsigned char *map);
 static inline uint64_t rid_next(unsigned char *map) {
     return x4rid_rid_next(map);
+}
+int x4rid_rid_give_low(unsigned char *map);
+static inline int rid_give_low(unsigned char *map) {
+    return x4rid_rid_give_low(map);
 }
 int x4rid_rid_apply(unsigned char *map, uint32_t base);
 static inline int rid_apply(unsigned char *map, uint32_t base) {
@@ -334,6 +374,50 @@ int x4rid_rid_walk(unsigned char *map);
 static inline int rid_walk(unsigned char *map) {
     return x4rid_rid_walk(map);
 }
+uint64_t x4rid_rrc_key(uint32_t slot, uint32_t generation);
+static inline uint64_t rrc_key(uint32_t slot, uint32_t generation) {
+    return x4rid_rrc_key(slot, generation);
+}
+unsigned x4rid_rrc_group(uint64_t key, uint32_t round);
+static inline unsigned rrc_group(uint64_t key, uint32_t round) {
+    return x4rid_rrc_group(key, round);
+}
+uint64_t x4rid_rrc_check(uint64_t key);
+static inline uint64_t rrc_check(uint64_t key) {
+    return x4rid_rrc_check(key);
+}
+unsigned x4rid_rrc_cell_of(uint64_t key, unsigned third);
+static inline unsigned rrc_cell_of(uint64_t key, unsigned third) {
+    return x4rid_rrc_cell_of(key, third);
+}
+int x4rid_rrc_mature(uint32_t first, uint32_t wait, uint32_t round);
+static inline int rrc_mature(uint32_t first, uint32_t wait, uint32_t round) {
+    return x4rid_rrc_mature(first, wait, round);
+}
+int x4rid_rrc_share(uint64_t key, uint32_t round, uint32_t level);
+static inline int rrc_share(uint64_t key, uint32_t round, uint32_t level) {
+    return x4rid_rrc_share(key, round, level);
+}
+int x4rid_rrc_due(uint64_t tick, uint64_t hold, int joining);
+static inline int rrc_due(uint64_t tick, uint64_t hold, int joining) {
+    return x4rid_rrc_due(tick, hold, joining);
+}
+int x4rid_rid_limit_set(uint32_t after);
+static inline int rid_limit_set(uint32_t after) {
+    return x4rid_rid_limit_set(after);
+}
+void x4rid_rid_limit_seal(uint32_t head);
+static inline void rid_limit_seal(uint32_t head) {
+    x4rid_rid_limit_seal(head);
+}
+void x4rid_rid_free_note(unsigned char *map, uint32_t slot);
+static inline void rid_free_note(unsigned char *map, uint32_t slot) {
+    x4rid_rid_free_note(map, slot);
+}
+void x4rid_rid_free_close(uint64_t tick);
+static inline void rid_free_close(uint64_t tick) {
+    x4rid_rid_free_close(tick);
+}
 int x4rid_rid_seal(void);
 static inline int rid_seal(void) {
     return x4rid_rid_seal();
@@ -364,4 +448,5 @@ static inline int rid_caller_row(unsigned index, char *out, size_t capacity) {
 #include "determinism/creation/runtime_ids/c_kept_patch.h"
 #include "determinism/creation/guidance_local.h"
 #include "determinism/creation/runtime_ids/c_kept.h"
+#include "determinism/creation/runtime_ids/recycle.h"
 #endif /* X4_RUST_SHELL_RUNTIME_IDS_H */

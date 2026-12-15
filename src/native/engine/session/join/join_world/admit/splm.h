@@ -1,19 +1,8 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of version 12: SPLM; and EVQT. Included by session/join/join_world.h
  * only. */
 
 /* ---- Version 12: SPLM ---- */
-
-#ifdef X4_RUST_BRIDGE /* x4/rust_imports.h calls these helpers in every mixed build */
-/* Main-thread scratch for the unique source/type pairs removed before reposting. */
-static uintptr_t *join_admit_evqt_sources(void) {
-    static uintptr_t sources[65536];
-    return sources;
-}
-static uint32_t *join_admit_evqt_types(void) {
-    static uint32_t types[65536];
-    return types;
-}
-#endif
 
 /* SPLM, SPLME and SPLMSEG into the joiner's spline models (boot phase 3: no pass runs). The model must be the
  * session's kind with its deques empty, as the load left them. Its carried bytes are written, and each
@@ -21,7 +10,7 @@ static uint32_t *join_admit_evqt_types(void) {
  * rebuilt as the engine's push builds it, every entry's spline from the engine's allocator with vectors of
  * capacity = count. */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/steering_splines.rs */
+/* in Rust: session/join/join_world/admit/steering_splines.rs */
 /* Zeroed memory from X4's allocator; NULL: none. */
 static unsigned char *join_splm_alloc(size_t bytes) {
     unsigned char *p = join_flight_alloc(bytes);
@@ -361,4 +350,4 @@ static void join_admit_evqt(const join_tables *s, const join_tables *mine) {
 #endif
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

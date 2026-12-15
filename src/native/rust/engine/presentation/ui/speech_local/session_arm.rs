@@ -58,10 +58,14 @@ pub fn arm() -> bool {
         speaker.id.set(0);
         speaker.owner.set(0);
         speaker.kind.set(0);
+        speaker.voice.set(0);
     }
     lines.cues_noted.store(0, Ordering::SeqCst);
     lines.cues_cleared.store(0, Ordering::SeqCst);
     lines.convs_noted.store(0, Ordering::SeqCst);
+    lines.readout_asked.store(0, Ordering::SeqCst);
+    lines.readout_off_count.store(0, Ordering::SeqCst);
+    lines.voices_noted.store(0, Ordering::SeqCst);
     true
 }
 

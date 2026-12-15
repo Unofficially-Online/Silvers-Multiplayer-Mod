@@ -28,6 +28,9 @@ fn pass(row: &mut Row<'_>) {
     row.append_text(",rebuild:").append_i64(c::rebuild_tick.get());
     row.append_text("/").append_i64(c::rebuilt.get());
     row.append_text("/").append_i64(c::rebuild_networks.get());
+    row.append_text(",render:").append_i64(c::render_calls());
+    row.append_text("/").append_i64(c::render_held());
+    row.append_text("/").append_i64(c::render_full());
 }
 
 /// The quiet window and the network states exchanged during the join.

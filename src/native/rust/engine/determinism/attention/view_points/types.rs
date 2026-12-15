@@ -218,10 +218,10 @@ pub struct LatchSet {
     pub source: LatchSource,
     /// Dead slots' spacesuits among them.
     pub suits: u32,
+    /// Players in a container outside the zone of their own ship.
+    pub followed: u32,
     /// The slots nobody is at (bit k-1 = slot k).
     pub nobody: u32,
-    /// Hybrid sectors: this PC's own point, -1 none.
-    pub own_index: i32,
     /// Each point's zone.
     pub zones: [Option<Component>; POINTS_MAX],
     /// Their runtime IDs.
@@ -239,8 +239,8 @@ impl LatchSet {
         count: 0,
         source: LatchSource::NONE,
         suits: 0,
+        followed: 0,
         nobody: 0,
-        own_index: -1,
         zones: [None; POINTS_MAX],
         zone_ids: [0; POINTS_MAX],
         left: [None; POINTS_MAX],

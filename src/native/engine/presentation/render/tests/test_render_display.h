@@ -897,10 +897,11 @@ static void test_rd_far(void) {
     rf_ready_flag = 1;
     rdisp_is_a_override = test_rw_is_a;
     /* The arming: before the start either way, after it only what it is. */
-    TRW_CHECK(rdisp_wide_on == 0 && rdisp_wide_arm(1, 0) &&
-              rdisp_wide_on == 1 && /* the gate's own: off (5 Dec) */
+    TRW_CHECK(rdisp_wide_on == 2 && rdisp_wide_arm(1, 0) &&
+              rdisp_wide_on == 1 && /* the gate's own: 'far' (9 Dec) */
               rdisp_wide_arm(0, 0) && !rdisp_wide_on && rdisp_wide_arm(0, 1) && !rdisp_wide_arm(1, 1) &&
-              !rdisp_wide_arm(2, 0) && rdisp_wide_arm(1, 0) && rdisp_wide_on == 1);
+              !rdisp_wide_arm(3, 0) && !rdisp_wide_arm(-1, 0) && rdisp_wide_arm(2, 0) && rdisp_wide_on == 2 &&
+              rdisp_wide_arm(2, 1) && !rdisp_wide_arm(1, 1) && rdisp_wide_arm(1, 0) && rdisp_wide_on == 1);
     test_rd_engine();
     test_rw_engine();
     test_rd_reset(RDISP_EXTRAPOLATE, RDISP_EXTRAPOLATE);
@@ -1007,6 +1008,28 @@ static void test_rd_far(void) {
               test_rd_seen_block[TRD_OTHER] != test_rd_blocks[TRD_OTHER] && rdisp_swapped == 2 &&
               test_rw_engine_blocks() && rdisp_check());
     TRW_CHECK(rdisp_wide_status(text, sizeof(text)) && strstr(text, "on=0 zones=0 "));
+    /* Far draws the other zone's ship and leaves the camera chain's turret at its simulation pose. */
+    rdisp_wide_on = 2;
+    test_rd_engine();
+    test_rw_engine();
+    test_rd_reset(RDISP_EXTRAPOLATE, RDISP_EXTRAPOLATE);
+    test_rd_far_step(40, 1);
+    test_rd_far_step(41, 2);
+    TRW_CHECK(rdisp_item_count[rdisp_gen] == 4 && rdisp_far_count == 1 && rdisp_far_items == 1 &&
+              !rdisp_near_items && rdisp_lookup(rdisp_gen, test_rw_objects[TRF_TURRET]) < 0 &&
+              rdisp_lookup(rdisp_gen, test_rw_objects[TRF_SHIP]) >= 0);
+    test_rd_render(0.5);
+    test_rw_pose(TRF_SHIP, 2.5, &x);
+    TRW_CHECK(test_rw_seen[TRF_SHIP] != test_rw_blocks[TRF_SHIP] &&
+              test_rd_near(test_rw_seen_pose[TRF_SHIP], &x, 1e-5));
+    TRW_CHECK(test_rw_seen[TRF_TURRET] == test_rw_blocks[TRF_TURRET] &&
+              test_rw_seen[TRF_BEYOND] == test_rw_blocks[TRF_BEYOND] &&
+              test_rw_seen[TRF_AWAY_SHIP] == test_rw_blocks[TRF_AWAY_SHIP] &&
+              test_rd_seen_block[TRD_OTHER] != test_rd_blocks[TRD_OTHER]);
+    TRW_CHECK(test_rd_engine_blocks() && test_rw_engine_blocks() && rdisp_check() && !rdisp_open &&
+              !rdisp_swap_count);
+    TRW_CHECK(rdisp_wide_status(text, sizeof(text)) && strstr(text, "on=2 zones=1 ") &&
+              strstr(text, " near=0 "));
     rdisp_wide_on = saved_far;
     test_rw_on = 0;
     used = saved_used;
@@ -1845,6 +1868,136 @@ static void test_rd_smooth(void) {
     rdisp_auto_switches = 0;
     rdisp_smooth_p = 0;
 }
+/* Give gap the lower error after switching to steady, then check a pause and an unscored frame. */
+static void test_rd_best_return(int64_t step, int64_t p, double dg, double ds) {
+    /* Reversed (steady's estimates go wrong): back to gap after RBEST_DWELL more, without a rebase. */
+    for (unsigned k = 0; k < 4 * RBEST_DWELL; k++) {
+        dg += 0.5;
+        ds += (k & 1) ? 0.8 : 0.2;
+        p += step / 2;
+        const double a[2] = {dg, ds};
+        rpace_drawn_alt(ds, RPACE_KIND_STEP, 0, a);
+        rpace_present(0, p);
+        if (!rdisp_best_pick) {
+            break;
+        }
+    }
+    assert(!rdisp_best_pick && !rdisp_best_rebase && rbest_switches == 2);
+    /* A present over RPACE_GAP_MS later: no sample (the scores stay), started anew. */
+    const uint64_t scored = rbest_n;
+    const double ms0 = rbest_ms[0];
+    p += rf_freq();
+    {
+        const double a[2] = {dg + 0.5, ds + 0.5};
+        rpace_drawn_alt(dg + 0.5, RPACE_KIND_STEP, 0, a);
+        rpace_present(0, p);
+    }
+    assert(rbest_n == scored && rbest_ms[0] == ms0 && rbest_have);
+    /* A frame without the two offsets (another clock) is not scored. */
+    p += step / 2;
+    rpace_drawn(dg + 1.0, RPACE_KIND_STEP, 0);
+    rpace_present(0, p);
+    assert(rbest_n == scored);
+    char text[1024];
+    assert(rpace_status(text, sizeof(text)) && strstr(text, "clock=best ") && strstr(text, " best=0/2/") &&
+           strlen(text) < 760);
+}
+static void test_rd_best_switch(int64_t step) {
+    /* Slot 10: gap drawn, both offsets handed on; the steady clock starts at its target. */
+    double alt[2];
+    int64_t p = 1000 * step;
+    uint64_t n = 40;
+    rdisp_clock_valid = 0;
+    double s = rdisp_best(p, n, step, 0.3, alt);
+    assert(s == 0.3 && fabs(alt[0] - 40.3) < 1e-9 && alt[1] == 40.0 + RDISP_CLOCK_TARGET &&
+           rdisp_best_frames[0] == 1 && !rdisp_best_frames[1]);
+    /* Compare evenly spaced presentations with alternating gap advances of 0.3 and 0.7 steps. */
+    double dg = 100.0, ds = 100.0;
+    for (unsigned k = 0; k < RBEST_DWELL + 10; k++) {
+        dg += (k & 1) ? 0.7 : 0.3;
+        ds += 0.5;
+        p += step / 2;
+        const double a[2] = {dg, ds};
+        rpace_drawn_alt(dg, RPACE_KIND_STEP, 0, a);
+        rpace_present(0, p);
+        if (k + 1 < RBEST_DWELL) {
+            assert(!rdisp_best_pick);
+        }
+    }
+    assert(rdisp_best_pick == 1 && rdisp_best_rebase == 1 && rbest_switches == 1 && rbest_ms[1] < 1e-9 &&
+           rbest_ms[0] > 0.03 && rbest_ms[0] < 0.04);
+    /* The next picture continues from gap's offset (no jump), then the steady clock runs on. */
+    n = 60;
+    p += step / 2;
+    s = rdisp_best(p, n, step, 0.42, alt);
+    assert(fabs(s - 0.42) < 1e-5 && !rdisp_best_rebase && fabs(alt[0] - 60.42) < 1e-9 &&
+           fabs(alt[1] - 60.42) < 1e-5 && rdisp_best_frames[1] == 1);
+    p += step / 4;
+    s = rdisp_best(p, n, step, 0.9, alt);
+    assert(fabs(s - 0.67) < 0.01 && fabs(alt[0] - 60.9) < 1e-9);
+    test_rd_best_return(step, p, dg, ds);
+}
+/* The step frame includes both samples even without the display layers. */
+static void test_rd_best_queue(void) {
+    const uint64_t saved_issued = stats.issued;
+    const unsigned saved_fps = rf_fps;
+    const int saved_active = stats.active;
+    const gate_pace_state saved_pace = gate_pace;
+    test_rd_pace_reset();
+    rbest_reset();
+    rdisp_clock_valid = 0;
+    stats.active = 1;
+    rf_fps = 60;
+    stats.issued = 77;
+    rf_frame_open = 0;
+    rmid_open = 0;
+    gate_pace.origin = 0;
+    rf_interval = rf_freq() / 60;
+    rf_last_start = rf_qpc();
+    rdisp_sample();
+    assert(rpace_count == 1 && rpace_queue[rpace_head].has_alt && rpace_queue[rpace_head].alt[0] == 77.0 &&
+           rpace_queue[rpace_head].alt[1] == 77.0 + RDISP_CLOCK_TARGET && rpace_queue[rpace_head].d == 77.0 &&
+           rdisp_s_time == 0.0);
+    stats.issued = saved_issued;
+    rf_fps = saved_fps;
+    stats.active = saved_active;
+    gate_pace = saved_pace;
+    rf_interval = rf_last_start = 0;
+    rdisp_window = 0;
+    rdisp_s_time = rdisp_s_world = rdisp_s_camera = 0;
+}
+static void test_rd_best_slot(unsigned slot) {
+    unsigned saved_hz = gate_tick_hz;
+    const unsigned saved_slot = stats.slot;
+    stats.slot = slot;
+    gate_tick_hz = 20;
+    const int64_t step = rf_freq() / 20;
+    test_rd_pace_reset();
+    assert(rdisp_clock_of("best", 4) == RDISP_CLOCK_BEST && rdisp_clock_arm(RDISP_CLOCK_BEST, 0) &&
+           rdisp_clock_mode == RDISP_CLOCK_BEST);
+    assert(rdisp_clock_arm(RDISP_CLOCK_BEST, 1) && !rdisp_clock_arm(RDISP_CLOCK_GAP, 1) &&
+           !strcmp(rdisp_clock_names[rdisp_clock_mode], "best"));
+    assert(!rdisp_best_pick && !rdisp_best_rebase && !rbest_switches && !rbest_have);
+    test_rd_best_switch(step);
+    test_rd_best_queue();
+    /* Arming anew resets the pick and the scores. */
+    rdisp_best_pick = 1;
+    rbest_switches = 3;
+    assert(rdisp_clock_arm(RDISP_CLOCK_BEST, 0) && !rdisp_best_pick && !rbest_switches);
+    rdisp_clock_mode = RDISP_CLOCK_GAP;
+    rdisp_clock_valid = 0;
+    rdisp_clock_resets = 0;
+    rbest_reset();
+    test_rd_pace_reset();
+    gate_tick_hz = saved_hz;
+    stats.slot = saved_slot;
+}
+static void test_rd_best(void) {
+    static const unsigned slots[] = {1, 2, 3, 8};
+    for (unsigned i = 0; i < sizeof(slots) / sizeof(*slots); i++) {
+        test_rd_best_slot(slots[i]);
+    }
+}
 static void test_render_display(void) {
     test_rd_math();
     test_rd_offset();
@@ -1857,6 +2010,7 @@ static void test_render_display(void) {
     test_rd_clock();
     test_rd_smooth();
     test_rd_pace();
+    test_rd_best();
     puts("render display: pose arithmetic, display offset, arming (through the Lua binding before the start, image NULL: no engine "
          "read; pins on the first tick), the boot point (no camera, empty bank), extrapolate and interpolate on fake engine memory "
          "through the render wrapper (objects swapped and restored, the camera bank following camera and own ship, predictor swap and "

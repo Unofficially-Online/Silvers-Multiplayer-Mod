@@ -4,6 +4,7 @@
 //! SIMULATION-AFFECTING: the libraries' exchange, the owner answers, the credited research and its events (saves).
 //! History: docs/native/history/research_owner.md
 mod c_api;
+mod cancel_trace;
 mod kinds_resolve;
 mod libraries_apply;
 mod lists_read;

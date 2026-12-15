@@ -6,7 +6,10 @@ static float test_erng_draw(uint64_t *word, float range) {
     *word ^= 0x5555;
     return range * 0.5f;
 }
+#include "x4/tests/test_engine_attach.h"
 static void test_engine_rng(void) {
+    const uint64_t ship_id = 0x5b065, saved_id = 0x78855, unknown_id = 0x9898, attach_word = 0x7777;
+
     uint64_t saved_issued = stats.issued;
     DWORD saved_ui = ui_thread;
     uint32_t saved_active = stats.active;
@@ -20,10 +23,10 @@ static void test_engine_rng(void) {
     assert(world_identities);
     world_identity_count = 0;
     world_identity_sealed = 0;
-    assert(world_identity_record(0x5b065, 0x78855) && world_identity_record(0x5b066, 0x896ff));
+    assert(world_identity_record(ship_id, saved_id) && world_identity_record(0x5b066, 0x896ff));
     static unsigned char ship[0x40];
     memset(ship, 0, sizeof(ship));
-    *(uint64_t *)(ship + 8) = 0x5b065;
+    *(uint64_t *)(ship + 8) = ship_id;
     erng_keyed = erng_native = erng_unmapped = erng_fallback = erng_load = 0;
     /* Admitted frame: the draw runs on (tick, ship key); the thread's word is neither read nor advanced. */
     stats.active = 1;
@@ -32,27 +35,28 @@ static void test_engine_rng(void) {
     uint64_t word = 0x1111;
     float r = erng_run(test_erng_draw, &word, 2.0f, ship);
     assert(r == 1.0f && word == 0x1111 &&
-           test_erng_seen == lockstep_seed(ERNG_DOMAIN, 574, 0x78855, 0, 0, WORLD_KEY_SAVED) &&
+           test_erng_seen == lockstep_seed(ERNG_DOMAIN, 574, saved_id, 0, 0, WORLD_KEY_SAVED) &&
            erng_keyed == 1);
     word = 0x9999;
     erng_run(test_erng_draw, &word, 2.0f, ship);
-    assert(word == 0x9999 && test_erng_seen == lockstep_seed(ERNG_DOMAIN, 574, 0x78855, 0, 0,
+    assert(word == 0x9999 && test_erng_seen == lockstep_seed(ERNG_DOMAIN, 574, saved_id, 0, 0,
                                                              WORLD_KEY_SAVED)); /* independent of the word */
     *(uint64_t *)(ship + 8) = 0x5b066;
     erng_run(test_erng_draw, &word, 2.0f, ship);
     assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 574, 0x896ff, 0, 0, WORLD_KEY_SAVED));
     stats.issued = 598;
-    *(uint64_t *)(ship + 8) = 0x5b065;
+    *(uint64_t *)(ship + 8) = ship_id;
     erng_run(test_erng_draw, &word, 2.0f, ship);
-    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 598, 0x78855, 0, 0, WORLD_KEY_SAVED) &&
+    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 598, saved_id, 0, 0, WORLD_KEY_SAVED) &&
            erng_keyed == 4);
     /* Unmapped ship: (tick, its class vtable); without a vtable in the image, no ship, or a loading frame: the thread's word. */
-    *(uint64_t *)(ship + 8) = 0x9898;
-    void *vt = X4P(0x2b82440);
+    *(uint64_t *)(ship + 8) = unknown_id;
+    void *vt = X4P(X4_RVA_SHIP_MEDIUM_VTABLE);
     memcpy(ship, &vt, 8);
     word = 0x4444;
     erng_run(test_erng_draw, &word, 2.0f, ship);
-    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 598, 0, 0x2b82440, 1, WORLD_KEY_NONE) &&
+    assert(test_erng_seen ==
+                   lockstep_seed(ERNG_DOMAIN, 598, 0, X4_RVA_SHIP_MEDIUM_VTABLE, 1, WORLD_KEY_NONE) &&
            word == 0x4444 && erng_fallback == 1 && !erng_unmapped);
     memset(ship, 0, 8);
     word = 0x4444;
@@ -65,19 +69,19 @@ static void test_engine_rng(void) {
      * load stream, the class fallback likewise; the thread's word untouched. Before it (phase 1, or no boot mode): the word. */
     boot_mode = 1;
     boot_phase = 2;
-    *(uint64_t *)(ship + 8) = 0x5b065;
+    *(uint64_t *)(ship + 8) = ship_id;
     word = 0x4444;
     erng_run(test_erng_draw, &word, 2.0f, ship);
-    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 0, 0x78855, ERNG_LOAD_STREAM, 0, WORLD_KEY_SAVED) &&
+    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 0, saved_id, ERNG_LOAD_STREAM, 0, WORLD_KEY_SAVED) &&
            word == 0x4444 && erng_load == 1 && erng_keyed == 5);
-    *(uint64_t *)(ship + 8) = 0x9898;
+    *(uint64_t *)(ship + 8) = unknown_id;
     memcpy(ship, &vt, 8);
     erng_run(test_erng_draw, &word, 2.0f, ship);
-    assert(test_erng_seen ==
-                   lockstep_seed(ERNG_DOMAIN, 0, 0, 0x2b82440, 1 + ERNG_LOAD_STREAM, WORLD_KEY_NONE) &&
+    assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 0, 0, X4_RVA_SHIP_MEDIUM_VTABLE, 1 + ERNG_LOAD_STREAM,
+                                           WORLD_KEY_NONE) &&
            word == 0x4444 && erng_fallback == 2 && erng_load == 2);
     memset(ship, 0, 8);
-    *(uint64_t *)(ship + 8) = 0x5b065;
+    *(uint64_t *)(ship + 8) = ship_id;
     boot_mode = 0;
     erng_run(test_erng_draw, &word, 2.0f, ship);
     assert(test_erng_seen == 0x4444 && erng_native == 1 && erng_load == 2);
@@ -93,6 +97,55 @@ static void test_engine_rng(void) {
            *(void **)(t + 9) == (void *)erng_draw && erng_trampoline_ok(t));
     t[2] ^= 1;
     assert(!erng_trampoline_ok(t));
+    /* Before load, the initial draw has its own stream. Load and admitted frames use the listener. */
+    {
+        const uint64_t keyed = erng_keyed, native = erng_native;
+        erng_attach_keyed = 0;
+        *(uint64_t *)(ship + 8) = ship_id;
+        memset(ship, 0, 8);
+        stats.active = 1;
+        boot_mode = 1;
+        boot_phase = 1;
+        word = attach_word;
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship);
+        assert(test_erng_seen ==
+                       lockstep_seed(ERNG_DOMAIN, 0, saved_id, ERNG_ATTACH_STREAM, 0, WORLD_KEY_SAVED) &&
+               word == attach_word && erng_keyed == keyed + 1);
+        boot_phase = 0;
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship);
+        assert(test_erng_seen ==
+                       lockstep_seed(ERNG_DOMAIN, 0, saved_id, ERNG_ATTACH_STREAM, 0, WORLD_KEY_SAVED) &&
+               word == attach_word);
+        *(uint64_t *)(ship + 8) = unknown_id;
+        memcpy(ship, &vt, 8);
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship);
+        assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 0, 0, X4_RVA_SHIP_MEDIUM_VTABLE,
+                                               1 + ERNG_ATTACH_STREAM, WORLD_KEY_NONE) &&
+               word == attach_word);
+        memset(ship, 0, 8);
+        *(uint64_t *)(ship + 8) = ship_id;
+        boot_phase = 2;
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship); /* the load: the listener's load stream */
+        assert(test_erng_seen ==
+               lockstep_seed(ERNG_DOMAIN, 0, saved_id, ERNG_LOAD_STREAM, 0, WORLD_KEY_SAVED));
+        boot_phase = 3;
+        stats.issued = 601;
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship); /* an admitted frame: (tick, key) */
+        assert(test_erng_seen == lockstep_seed(ERNG_DOMAIN, 601, saved_id, 0, 0, WORLD_KEY_SAVED) &&
+               word == attach_word);
+        boot_mode = 0;
+        boot_phase = 1;
+        stats.active = 0;
+        erng_attach_run(test_erng_draw, &word, 2.0f, ship); /* no session: the word */
+        assert(test_erng_seen == attach_word && word == (attach_word ^ 0x5555) && erng_native == native + 1 &&
+               erng_attach_keyed == 6);
+        test_erng_attach_stub();
+        erng_keyed = keyed;
+        erng_native = native;
+        erng_load = 2;
+        erng_fallback = 2;
+        stats.issued = 598;
+    }
     /* Arming refusals on the zero image. */
     stats.active = 1;
     boot_mode = 1;
@@ -136,8 +189,7 @@ static void test_engine_rng(void) {
     char out[256];
     assert(erng_status(out, sizeof(out)) > 0 && strstr(out, "installed=1 ") &&
            strstr(out, " keyed=5 native=2 unmapped=2 fallback=2 ") && strstr(out, " load=2"));
-    erng_restore();
-    assert(!erng_installed && erng_restored && !erng_done && erng_state() == 0);
+    test_erng_attach_restore();
     memset(X4P(ERNG_SITE), 0, 5);
     VirtualFree(erng_page, 0, MEM_RELEASE);
     erng_page = saved_page;
@@ -210,6 +262,7 @@ static void test_engine_rng_native_image(const char *path) {
     assert(erng_pins());
     memcpy(X4P(0xea1d9b), &d, 4);
     assert(erng_pins());
+    test_erng_attach_image();
     test_engine_event_image(); /* determinism/scripts/tests/test_engine_event.h */
     erng_page = saved_page;
     assert(VirtualFree(image, 0, MEM_RELEASE));

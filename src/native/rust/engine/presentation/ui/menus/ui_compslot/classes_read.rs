@@ -4,6 +4,7 @@ use x4::guard::{self, Filter};
 use x4::{Address, data, image};
 
 use super::c_api;
+use super::parts_apply::{DOOR, TRIGGER, is_part};
 use super::state::{STATE, bump};
 use super::types::{NAME_MAX, SLOT_ONE, SLOT_OTHERS, VerdictRow};
 
@@ -35,7 +36,7 @@ pub const CLASS_BOMB_DEFUSE: u32 = data::defuse_bomb_action::global::VTABLE.rva;
 pub const CLASS_BOMB_DETACH: u32 = data::detach_bomb_action::global::VTABLE.rva;
 
 /// The classes a slot may use (uics_verdicts).
-const VERDICTS: [VerdictRow; 9] = [
+const VERDICTS: [VerdictRow; 13] = [
     VerdictRow { class: CLASS_AIRLOCK, slots: SLOT_ONE | SLOT_OTHERS, name: "CycleAirlockAction" },
     VerdictRow { class: CLASS_CONTROL, slots: SLOT_ONE, name: "ControlPositionAction" },
     // A slot 2..N: a place only (events_apply::run).
@@ -57,7 +58,20 @@ const VERDICTS: [VerdictRow; 9] = [
     },
     VerdictRow { class: CLASS_BOMB_DEFUSE, slots: SLOT_ONE | SLOT_OTHERS, name: "DefuseBombAction" },
     VerdictRow { class: CLASS_BOMB_DETACH, slots: SLOT_ONE | SLOT_OTHERS, name: "DetachBombAction" },
+    VerdictRow { class: TRIGGER, slots: SLOT_ONE | SLOT_OTHERS, name: "TriggerPartAction" },
+    VerdictRow { class: super::crate_open::CRATE, slots: SLOT_ONE | SLOT_OTHERS, name: "OpenCrateAction" },
+    VerdictRow {
+        class: super::crate_open::LOCKBOX,
+        slots: SLOT_ONE | SLOT_OTHERS,
+        name: "OpenLockboxAction",
+    },
+    VerdictRow { class: DOOR, slots: SLOT_ONE | SLOT_OTHERS, name: "OpenDoorAction" },
 ];
+
+/// Lockboxes use the normal world check and perform in the acting player's scope.
+pub fn slot_performs(class: u32) -> bool {
+    is_bomb(class) || class == super::crate_open::LOCKBOX
+}
 
 /// The class is one of a placed bomb's four actions (uics_is_bomb).
 pub fn is_bomb(class: u32) -> bool {
@@ -69,7 +83,7 @@ pub fn is_bomb(class: u32) -> bool {
 
 /// The slots that may use this class, 0 none: its verdict row's bit for this slot (uics_verdict).
 pub fn verdict(slot: u32, class: u32) -> u32 {
-    if class == 0 {
+    if class == 0 || (is_part(class) && c_api::parts_on() == 0) {
         return 0;
     }
     for row in &VERDICTS {

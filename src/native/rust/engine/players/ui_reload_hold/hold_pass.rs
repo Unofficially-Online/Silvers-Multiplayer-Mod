@@ -11,6 +11,9 @@ pub fn pass(tick: u64) -> bool {
     if STATE.armed.get() == 0 {
         return true;
     }
+    if STATE.patched.get() != 0 {
+        super::c_api::test_pass(tick);
+    }
     if STATE.patched.get() == 0 {
         if !swap(ORIGINAL, PATCHED) {
             STATE.why.set(CText::of(c"reload_hold_install"));

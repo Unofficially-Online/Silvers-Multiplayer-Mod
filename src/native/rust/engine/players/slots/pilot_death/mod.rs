@@ -3,27 +3,55 @@
 //! they belong to. Turn on: native_gate_pilot_death, _pilot_death_suit = true, _pilot_respawn = 300 ticks
 //! (session defaults). Ported in parts: here the pins, the failure and the events' text, the causes of a
 //! death, the guard with every site's install and restore, the PILOT_DEATH_STATUS row and the Lua methods;
-//! X4's numbers, the slot's death record, the whole state (pilot_join_modules, pilot_start, the view points
-//! and the tests read it by name) and the other parts stay C in both builds (pilot_death/types.h, c_shared.h,
-//! c_kept_*.h). C twin: players/slots/pilot_death.h. History: docs/native/history/pilot_death.md
+//! X4's numbers are Rust consts the generated shell gives C by name (#[c_define], numbers.rs); the slot's
+//! death record and what C neighbours and tests still read by name stay C views (pilot_death/types.h,
+//! c_shared.h, c_kept_*.h). C twin: players/slots/pilot_death.h. History: docs/native/history/pilot_death.md
 
 pub mod c_api;
 
+mod airlock;
+mod airlock_pass;
+mod airlock_seat;
+mod answers;
+mod arm;
 mod autopilot_bar;
+mod bar_sites;
+mod callbacks;
 mod cause_note;
 mod computer_forward;
+mod computer_pins;
 mod computer_sites;
+mod deliver;
+mod dock_poll;
+mod dying;
 mod entry_hooks;
 mod entry_sites;
+mod forward_calls;
 mod guard_install;
+mod hazard_sound;
 mod kinds;
 mod lua_export;
+mod md_events;
+mod menu_site;
+mod notice_sites;
+mod notices;
+mod numbers;
+mod pass;
 mod pins_verify;
+mod place;
+mod place_sites;
+mod respawn;
 mod scan;
+mod seat_events;
+mod shared_listeners;
+mod state;
 mod status_write;
+mod suit_entry;
 mod suit_kit;
 mod suit_launch;
+mod suit_state;
 mod suit_wares;
 mod types;
+mod vehicle1;
 mod x4_needs;
 mod zone;

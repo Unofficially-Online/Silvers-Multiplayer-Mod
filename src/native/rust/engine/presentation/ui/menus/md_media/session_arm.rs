@@ -42,6 +42,9 @@ pub fn arm() -> bool {
     STATE.seq.set(0);
     STATE.answers.store(0, SeqCst);
     STATE.answers_gone.store(0, SeqCst);
+    STATE.answers_scoped.store(0, SeqCst);
+    STATE.answers_refused.store(0, SeqCst);
+    STATE.answers_foreign.store(0, SeqCst);
     for counter in [
         &STATE.actions,
         &STATE.started,
@@ -59,6 +62,10 @@ pub fn arm() -> bool {
         &STATE.ui_shown,
         &STATE.hidden_starts,
         &STATE.refills,
+        &STATE.present_scope,
+        &STATE.present_world,
+        &STATE.present_cmd,
+        &STATE.present_ai,
     ] {
         counter.store(0, SeqCst);
     }

@@ -43,6 +43,8 @@ pub mod net;
 pub mod os;
 pub mod own;
 pub mod patch;
+#[cfg(not(windows))]
+pub(crate) mod platform;
 pub mod register;
 pub mod registry;
 pub mod require;

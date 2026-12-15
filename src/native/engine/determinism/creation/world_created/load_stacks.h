@@ -26,6 +26,7 @@ static int created_load_stacks_arm(uint64_t min) {
         !(created_load_stack = created_alloc(sizeof(*created_load_stack) * CREATED_LOAD_STACKS))) {
         return 0;
     }
+    SESSION_BUFFER(created_load_stack);
     created_load_stack_min = min;
     return 1;
 }

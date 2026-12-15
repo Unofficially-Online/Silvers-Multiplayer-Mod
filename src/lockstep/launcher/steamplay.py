@@ -44,6 +44,7 @@ from . import game, lobby, nethost, netjoin, netkit, netplay, netprep, progress,
 
 PREFIX = '\\\\.\\pipe\\'
 HIDDEN = 0x08000000   # CREATE_NO_WINDOW
+WORKSHOP_QUIT_S = 6   # GETMODS: the page says why X4 closes this long before it quits
 
 
 @dataclass(frozen=True)
@@ -887,7 +888,7 @@ def removal_log(path=None):
 def default_lanes():
     """The lanes folder x4ls lobby uses without --lanes: <the game's drive>\\x4ls-lanes."""
     install = game.find_install()
-    return Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    return game.lanes_root(install)
 
 
 def all_lanes(local=None, steam=None):
@@ -896,7 +897,7 @@ def all_lanes(local=None, steam=None):
     gone)."""
     out = []
     for folder in game.known_folders(steam, local):
-        lanes = Path(os.path.splitdrive(str(folder))[0] + '\\x4ls-lanes')
+        lanes = game.lanes_root(folder)
         if lanes not in out:
             out.append(lanes)
     return out
@@ -1307,6 +1308,24 @@ class HelperBackend(netplay.Backend):
         except (SystemExit, OSError, ValueError):
             return None
 
+    def installed_mods(self):
+        """{folder: entry} of the mods this PC has for its X4 (mods.installed), None when its X4 is not found."""
+        from . import mods
+        try:
+            return mods.installed(self.helper.x4_folder())
+        except (SystemExit, OSError, ValueError):
+            return None
+
+    def x4_install(self):
+        try:
+            return Path(self.helper.x4_folder())
+        except (SystemExit, OSError, ValueError):
+            return None
+
+    def workshop_sync(self, install, items, say):
+        """GETMODS' second step (netplay.Flow.get_mods): X4's own Workshop sync fetches the subscribed items."""
+        self.helper.workshop_sync(install, items, say)
+
     def host_starts(self, mode):
         """The starts the Host form offers: this PC's game data (the X4 Steam starts), read in the flow's thread."""
         return self.helper.host_starts(mode)
@@ -1641,6 +1660,39 @@ class NetHelper:
         """This PC's X4 folder: the one the helper's start found (main: game.find_install, Steam's libraries, then the
         folder the player chose), else looked for now with that finder (a helper that did not start through main)."""
         return self.install or game.find_install()
+
+    def workshop_sync(self, install, items, say, start=None, wait=None, clock=time.time, sleep=time.sleep):
+        """X4 fetches the game's Workshop items itself (workshop.py's text): the page's X4 (if one runs) closes after a
+        notice, the player's own X4 starts from its folder as Steam's Play starts it (its Workshop sync on, in the
+        player's own profile), and this returns once every item ([{workshop, name, version}]) is in X4's extensions
+        folder in the host's version. workshop.WorkshopError when the player cancelled, X4 did not close, X4 ended first
+        or the sync took too long. start, wait: a test's stand-ins for workshop.start_own_x4 and wait_installed."""
+        from . import workshop
+        listed = ', '.join(workshop.names(items))
+        if self.running():
+            self.flow.state.set('restart', (f'Steam: subscribed to {listed}.'[:netplay.LINE_MAX_CHARS],
+                                            'X4 fetches Workshop mods itself when it starts: X4 closes now and starts '
+                                            'again in your own profile, where its Workshop sync gets them.'),
+                                quit_after=WORKSHOP_QUIT_S)
+            end = clock() + 90
+            while self.running() and clock() < end:
+                if self.flow.state.phase != 'restart':   # the page's Cancel: X4 stays
+                    raise workshop.WorkshopError('cancelled: X4 stays open')
+                sleep(0.5)
+            if self.running():
+                raise workshop.WorkshopError('X4 did not close by itself: close it, then press Get this game\'s mods again')
+        self.log(f'netplay: Workshop: the player\'s own X4 starts from {install} for its Workshop sync ({listed})')
+        process = (start or workshop.start_own_x4)(install)
+        say('X4 starts in your own profile; its Workshop sync window shows the download...')
+        shown = []
+
+        def waiting(missing):
+            text = 'Waiting for X4\'s Workshop sync: ' + ', '.join(workshop.names(missing))
+            if shown != [text]:
+                shown[:] = [text]
+                say(text)
+        (wait or workshop.wait_installed)(install, items, process=process, on_wait=waiting)
+        self.log(f'netplay: Workshop: X4\'s sync installed {listed}')
 
     def game_kw(self):
         """make_session's game for the sessions made here: the folder the start found (none: new-session looks itself,

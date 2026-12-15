@@ -1,22 +1,18 @@
-//! What the nav local hold keeps, in C's statics' types: the watch (diagnostics/watches/nav_refresh_watch.h),
-//! the gate and the tests read and set them by their C names. The hold's counts are the UI thread's; the
-//! hook's flags and the watch's counters any thread's (interlocked).
+//! The hook and local hold state. The UI thread owns the bounded list of held readers.
 use x4::c::Volatile;
 use x4::{Address, AtomicI32, AtomicI64, CText, Cell, Flag};
 
-use super::types::{ROWS, SCOPES, TEXT_BYTES};
+use super::types::{ROWS, SCOPES, StepFn, TEXT_BYTES};
 
-/// The module's state (C's nrw_* / nlh_* / nst_* statics).
+/// The module's state (C's nrw_* / nlh_* statics).
 #[repr(C, align(16))]
 pub struct State {
     /// The hook on X4's refresh.
     pub hook: Hook,
     /// The hold: on, its counts and its rows.
     pub hold: Hold,
-    /// The watch's switches, window and counters (the watch arms them).
-    pub watch: Watch,
-    /// The store counts' and the store owner's switches (the watch arms them).
-    pub stores: Stores,
+    /// The preview hold: the Linear step's vtable entry.
+    pub step: Step,
 }
 
 /// The hook: installed at arming on the UI thread, restored by the gate thread.
@@ -30,6 +26,8 @@ pub struct Hook {
     pub page: Cell<Address>,
     /// 1 while X4's bytes under the patch are ours (the gate's copy helpers read it on any thread).
     pub any: AtomicI32,
+    /// A change to the entry or page stays fatal until shutdown.
+    pub failures: AtomicI64,
     /// The read selector's word in the running build (set at the install).
     pub selector: Cell<*mut Volatile<u32>>,
     /// The install's or the restore's last word ("idle", "armed", a refusal).
@@ -69,42 +67,17 @@ pub struct Hold {
     pub stage: Cell<CText>,
 }
 
-/// The watch's window and counters (diagnostics/watches/nav_refresh_watch.h arms them).
+/// The preview hold (UI thread): X4's step the entry held, installed, the calls held and the tick of the last.
 #[repr(C)]
-pub struct Watch {
-    /// 1 while the watch's window is armed (the hook may be installed for the hold alone).
-    pub watching: AtomicI32,
-    /// The window's first tick.
-    pub from: Cell<u64>,
-    /// The window's last tick (0: no window).
-    pub to: Cell<u64>,
-    /// Only this owner's calls get rows (0: every owner).
-    pub owner_only: Cell<u64>,
-    /// Calls of X4's refresh on the UI thread.
-    pub calls_ui: AtomicI64,
-    /// Calls of X4's refresh on other threads.
-    pub calls_other: AtomicI64,
-    /// Refreshes on the UI thread.
-    pub refresh_ui: AtomicI64,
-    /// Refreshes on other threads.
-    pub refresh_other: AtomicI64,
-    /// Refreshes whose cursor did not end at the selector.
-    pub lost: AtomicI64,
-    /// Rows appended.
-    pub rows: AtomicI64,
-    /// Rows that did not fit.
-    pub dropped: AtomicI64,
-    /// Tick checks that found the site changed.
-    pub failures: AtomicI64,
-}
-
-/// The store counts' and the store owner's switches.
-#[repr(C)]
-pub struct Stores {
-    /// 1 while the store counts count.
-    pub counting: AtomicI32,
-    /// 1 while only the walk's thread may refresh.
-    pub owner_on: AtomicI32,
+pub struct Step {
+    /// X4's Linear step, as the entry held it at arming (C's nlh_step_native).
+    pub native: Cell<Option<StepFn>>,
+    /// 1 while the entry holds our step (C's nlh_step_installed).
+    pub installed: Flag,
+    /// Calls held (C's nlh_steps_held).
+    pub held: Cell<u64>,
+    /// The tick of the last held call (C's nlh_step_tick).
+    pub tick: Cell<u64>,
 }
 
 /// The module's one state.
@@ -114,6 +87,7 @@ pub static STATE: State = State {
         restored: Flag::new(false),
         page: Cell::new(Address::NULL),
         any: AtomicI32::new(0),
+        failures: AtomicI64::new(0),
         selector: Cell::new(core::ptr::null_mut()),
         stage: Cell::new(CText::of(c"idle")),
     },
@@ -133,19 +107,10 @@ pub static STATE: State = State {
         text_used: Cell::new(0),
         stage: Cell::new(CText::of(c"idle")),
     },
-    watch: Watch {
-        watching: AtomicI32::new(0),
-        from: Cell::new(0),
-        to: Cell::new(0),
-        owner_only: Cell::new(0),
-        calls_ui: AtomicI64::new(0),
-        calls_other: AtomicI64::new(0),
-        refresh_ui: AtomicI64::new(0),
-        refresh_other: AtomicI64::new(0),
-        lost: AtomicI64::new(0),
-        rows: AtomicI64::new(0),
-        dropped: AtomicI64::new(0),
-        failures: AtomicI64::new(0),
+    step: Step {
+        native: Cell::new(None),
+        installed: Flag::new(false),
+        held: Cell::new(0),
+        tick: Cell::new(0),
     },
-    stores: Stores { counting: AtomicI32::new(0), owner_on: AtomicI32::new(0) },
 };

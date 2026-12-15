@@ -154,6 +154,7 @@ static int rf_close_gap(void) {
     if (!rf_gap) {
         return 1;
     }
+    stall_end_gap(); /* presentation/ui/stall_ui.h */
     int ok = rf_release_holds(1) && rf_mask_restore();
     if (!ok) {
         return rf_fail("restore");
@@ -164,6 +165,7 @@ static int rf_close_gap(void) {
 }
 /* finish(): everything back, whatever thread stops (a foreign value is never overwritten). */
 static void rf_restore(void) {
+    stall_unlisten();
     InterlockedExchange(&rf_frame_open, 0);
     int ok = rf_dt_back();
     if (!rf_release_holds(0)) {

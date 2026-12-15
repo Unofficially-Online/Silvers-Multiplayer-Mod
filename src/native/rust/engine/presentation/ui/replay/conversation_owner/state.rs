@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_uint};
 
 use x4::{Address, AtomicI64, CText, Cell, Ordering};
 
-use super::types::{DialogFn, DispatchFn, EVENTS, GRACE, MenuFn, StateFn};
+use super::types::{DialogFn, DispatchFn, EVENTS, ExecuteFn, GRACE, MenuFn, StateFn};
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -16,12 +16,28 @@ pub struct State {
     pub installed: Cell<c_int>,
     /// The conversation's owner slot, 0 nobody (cvo_owner).
     pub owner: Cell<c_uint>,
+    /// Owner for the duration of a conversation event, including late finished events.
+    pub event_slot: Cell<c_uint>,
     /// The tick the owner took it (cvo_owner_tick).
     pub owner_tick: Cell<u64>,
     /// The owner's hold while the manager stays idle (cvo_owner_grace).
     pub owner_grace: Cell<c_uint>,
     /// Takes by the owner again before anything started (cvo_again).
     pub again: AtomicI64,
+    /// Conversations assigned by the initiating MD frame.
+    pub md_taken: AtomicI64,
+    /// Requests queued inside a secondary player's MD frame.
+    pub md_queued: AtomicI64,
+    /// That frame's slot, consumed by the next unowned start.
+    pub pending: Cell<u32>,
+    /// Tick at which the request was queued.
+    pub pending_tick: Cell<u64>,
+    /// The original script action in the start vtable.
+    pub start_original: Cell<Option<ExecuteFn>>,
+    /// Our Execute wrapper holds the slot.
+    pub start_installed: Cell<i32>,
+    /// The conversation manager accessor, replaceable by the test fixture.
+    pub manager: Cell<Option<extern "C" fn() -> Address>>,
     /// The manager left idle since the owner took it (cvo_owner_left_idle).
     pub owner_left_idle: Cell<c_int>,
     /// native_gate_conversation_ends (cvo_ends_on).
@@ -85,9 +101,17 @@ pub static STATE: State = State {
     armed: Cell::new(0),
     installed: Cell::new(0),
     owner: Cell::new(0),
+    event_slot: Cell::new(0),
     owner_tick: Cell::new(0),
     owner_grace: Cell::new(GRACE),
     again: AtomicI64::new(0),
+    md_taken: AtomicI64::new(0),
+    md_queued: AtomicI64::new(0),
+    pending: Cell::new(0),
+    pending_tick: Cell::new(0),
+    start_original: Cell::new(None),
+    start_installed: Cell::new(0),
+    manager: Cell::new(None),
     owner_left_idle: Cell::new(0),
     ends_on: Cell::new(0),
     ended: Cell::new(0),

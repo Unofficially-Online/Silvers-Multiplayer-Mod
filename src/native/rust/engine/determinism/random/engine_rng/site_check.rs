@@ -8,7 +8,8 @@ use super::types::SITE_OURS;
 
 /// Not swapped, or the site calls our page and the page holds our trampoline.
 pub fn owned() -> bool {
-    STATE.done.get() == 0 || (c_api::site_state() == SITE_OURS && c_api::trampoline_ok())
+    (STATE.done.get() == 0 || (c_api::site_state() == SITE_OURS && c_api::trampoline_ok()))
+        && c_api::attach_owned()
 }
 
 /// Every gate tick on the main thread; false stops the gate (136) and stays false.
@@ -20,6 +21,8 @@ pub fn check() -> bool {
         Some(CText::of(c"site_changed"))
     } else if !c_api::pins() {
         Some(CText::of(c"block_changed"))
+    } else if c_api::attach_changed() {
+        Some(CText::of(c"attach_changed"))
     } else {
         None
     };
@@ -36,6 +39,7 @@ pub fn restore() {
     if STATE.installed.get() == 0 {
         return;
     }
+    c_api::attach_restore();
     if STATE.done.get() != 0 && c_api::site_state() == SITE_OURS && c_api::swap(false) {
         STATE.done.set(0);
     }

@@ -2,7 +2,7 @@
 //! nop and 1/hz in its dt word), the dynamic step rate's dt; then the boot's phases and the UI thread's
 //! adoption.
 //! Each write is ONE compare-and-swap: a word that is not what the gate expects (a foreign owner) is never
-//! overwritten. The pathing release's 16-byte swap (swap_path) stays C: its callers are C.
+//! overwritten, the pathing release's 16 bytes included (one 16-byte compare-and-swap).
 use x4::data::thread_state;
 use x4::{CText, image, os, patch, tls};
 
@@ -10,7 +10,7 @@ use super::c_api;
 use super::pins_check::hash_ok;
 use super::types::{
     DT_BRANCH_GAME, DT_BRANCH_NOP, DT_BRANCH_RVA, DT_GUARD_RVA, DT_PIN_LENGTH, DT_PIN_RVA, DT_PIN_SHA,
-    DT_WORD_RVA, WORD_RVA,
+    DT_WORD_RVA, PATH_WORD_RVA, WORD_RVA,
 };
 
 /// The DLL of the old fixed-tick mod, whose own dt patch ours must not race (C's L"x4lan_fixedtick_64.dll").
@@ -39,6 +39,12 @@ const fn wide<const N: usize>(text: &[u8; N]) -> [u16; N] {
 /// swap, protection back, the word's instruction cache flushed); whether it held `expected`.
 pub fn swap_word(expected: u64, value: u64) -> bool {
     patch::swap_code::<u64>(image::address(WORD_RVA), expected, value)
+}
+
+/// C's swap_path: the pathing release's 16-byte word, `value` for `expected` in ONE 16-byte compare-and-swap
+/// (protection raised, the swap, protection back, the block's cache flushed); whether it held `expected`.
+pub fn swap_path(expected: u128, value: u128) -> bool {
+    patch::swap_block(c_api::image.get(), PATH_WORD_RVA, &expected.to_le_bytes(), &value.to_le_bytes())
 }
 
 /// C's swap_dt_branch: FrameTick's 2-byte movie-capture branch, `value` for `expected`, as swap_word.

@@ -7,7 +7,7 @@ use x4::data::{entity, trigger};
 use x4::guard::{self, Filter};
 
 use super::c_api;
-use super::cylinder_resolve::in_cylinder;
+use super::cylinder_resolve::{excess, in_cylinder};
 use super::types::{BOX_FLOATS, MATRIX_FLOATS, Matrix};
 
 /// The guarded part's answer: X4's filter refused the player.
@@ -37,18 +37,23 @@ fn ask(
     c_api::identity(&mut m);
     let guarded = guard::catch(Filter::AccessViolation, || {
         if filter != 0 && c_api::filter_accepts(player, at.offset(trigger::proposed::FILTER_ARGUMENT)) == 0 {
-            return FILTERED;
+            return None;
         }
         let mine = c_api::room_of(player);
         let theirs = c_api::room_of(Address::new(component.value()));
-        if mine.is_null() || mine != theirs {
-            return OTHER_ROOM;
-        }
         c_api::relative(player, &mut m, now, component);
-        c_int::from(in_cylinder(&[m.m[0], m.m[1], m.m[2]], b))
+        Some((mine, theirs))
     });
-    // A fault leaves C's `in` at 0 (every assignment follows the calls that can fault).
-    guarded.unwrap_or(0)
+    let (mine, theirs) = match guarded {
+        Ok(Some(rooms)) => rooms,
+        Ok(None) => return FILTERED,
+        Err(_) => return 0,
+    };
+    let place = [m.m[0], m.m[1], m.m[2]];
+    let answer =
+        if mine.is_null() || mine != theirs { OTHER_ROOM } else { c_int::from(in_cylinder(&place, b)) };
+    c_api::why_guest(player, component, mine, theirs, answer, excess(&place, b));
+    answer
 }
 
 /// X4's test for a walking slot's player: 1 when it stands at the trigger (pfdoor_slot_near; C's pfdoor_slot_at).

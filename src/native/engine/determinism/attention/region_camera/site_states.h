@@ -54,10 +54,8 @@ static float rc_own_effect_distance(void) {
 }
 /* The load window: from the effects group's arm until its install X4's own field holds RC_EFFECT_DISTANCE and
  * the player's value waits in rc_effect_own. 0 when the settings cannot be read. */
-#endif
 static float rc_effect_own = -1.0f;
 static int rc_effect_held;
-#ifndef X4MP_RUST_REGION_CAMERA
 static int rc_effect_hold(void) {
     if (rc_effect_held) {
         return 1;
@@ -188,6 +186,7 @@ static int rc_jump_state(unsigned i) {
     }
     return rc_jump_form(i, code) && !memcmp(now, code, 7) ? 1 : -1;
 }
+static int rc_lt_original(unsigned rva, unsigned char *copy, unsigned size);
 /* A copy of image bytes [rva, rva+size) with every site, call and jump of ours read as the original (0 when
  * one of them holds a foreign value). Also used by the mass traffic pins over Zone::Move. */
 static int rc_read_original(unsigned rva, unsigned char *copy, unsigned size) {
@@ -222,7 +221,7 @@ static int rc_read_original(unsigned rva, unsigned char *copy, unsigned size) {
         }
         memcpy(copy + (at - rva), RC_JUMP_ORIGINAL(i), 7);
     }
-    return 1;
+    return rc_lt_original(rva, copy, size); /* X4MP_LOAD_TRAFFIC_ONCE's word (below) */
 }
 /* The pins of the given groups; sites, calls and jumps inside a pin read as the originals. */
 static int rc_pins_ok(unsigned groups) {
@@ -250,5 +249,84 @@ static int rc_cas4(unsigned at, int32_t expected, int32_t value) {
     memcpy(e, &expected, 4);
     memcpy(v, &value, 4);
     return view_cas_bytes(at, e, v, 4);
+}
+/* X4MP_LOAD_TRAFFIC_ONCE (default ON, =0 off; perf branch b51062d79; Rust twin load_traffic.rs):
+ * during a snapshot load X4's mass-traffic
+ * switch-on pass (0x82ed50, a policy pin) retries the same network until its 30 s budget while the navigation builder
+ * waits for our first-join snapshot signal; the JE at +0x31a becomes a JMP to the same exit from the load request to
+ * the first join (or a stop), so each network gets one attempt and the rest switch on in play. Both pinned builds hold
+ * the same bytes there. Pins read the patched word as X4's. */
+#define RC_LT_SITE (0x82ed50u + 0x31au)
+static int rc_lt_prepared, rc_lt_patched;
+static uint64_t rc_lt_patches, rc_lt_restores, rc_lt_failures, rc_lt_calls;
+/* the last load request's outcome: 0 none, 1 off, 2 not at a boot load, 3 no armed policy group, 4 patched, 5 the
+ * word not X4's */
+static int rc_lt_why;
+static const unsigned char rc_lt_cond[2] = {0x74u, 0x50u}, rc_lt_once[2] = {0xebu, 0x50u};
+
+/* Inside a pin copy [rva, rva+size): our exact replacement reads as X4's JE; 0 for any other word while we own it. */
+static int rc_lt_original(unsigned rva, unsigned char *copy, unsigned size) {
+    if (!rc_lt_patched || RC_LT_SITE < rva || RC_LT_SITE + 2u > rva + size) {
+        return 1;
+    }
+    unsigned char *word = copy + (RC_LT_SITE - rva);
+    if (word[0] != 0xebu || word[1] != 0x50u) {
+        return 0; /* only our exact replacement */
+    }
+    word[0] = 0x74u;
+    return 1;
+}
+/* Latched when the policy group arms (before the load); rc_lt_begin acts once at the load request
+ * (gate.load_requested, ui thread, boot phase 1) with the policy group armed, else the load runs as X4's. */
+static void rc_lt_prepare(void) {
+    char value[4];
+    rc_lt_prepared = /* default ON (15 Dec); X4MP_LOAD_TRAFFIC_ONCE=0 turns it off */
+            !(GetEnvironmentVariableA("X4MP_LOAD_TRAFFIC_ONCE", value, sizeof(value)) == 1 && value[0] == '0');
+}
+static void rc_lt_begin(void) {
+    ++rc_lt_calls;
+    if (!rc_lt_prepared) {
+        rc_lt_why = 1;
+        return;
+    }
+    rc_lt_prepared = 0;
+    if (!stats.active || !boot_mode || boot_phase != 1 || GetCurrentThreadId() != ui_thread ||
+        rc_lt_patched) {
+        rc_lt_why = 2;
+        return;
+    }
+    /* The policy group's pins (this pass among them) were checked when it armed; other modules' patches inside the
+     * pass since then (the traffic signal's) would fail a whole-pin check here, so only the exact word is compared. */
+    if (!rc_installed || !(rc_armed_groups & (1u << RC_POLICY))) {
+        rc_lt_why = 3;
+        return;
+    }
+    if (!view_cas_bytes(RC_LT_SITE, rc_lt_cond, rc_lt_once, 2)) {
+        ++rc_lt_failures;
+        rc_lt_why = 5;
+        return;
+    }
+    rc_lt_patched = 1;
+    ++rc_lt_patches;
+    rc_lt_why = 4;
+}
+/* The first join (rc_join_point / rc_join_install) or a stop (rc_remove_patches): X4's retry condition back. */
+static int rc_lt_finish(void) {
+    if (!rc_lt_patched) {
+        return 1;
+    }
+    if (!view_cas_bytes(RC_LT_SITE, rc_lt_once, rc_lt_cond, 2)) {
+        ++rc_lt_failures;
+        return rc_fail("traffic_load_restore");
+    }
+    rc_lt_patched = 0;
+    ++rc_lt_restores;
+    return 1;
+}
+/* The REGION_CAMERA row's load_traffic tail (snprintf's answer). */
+static int rc_lt_text(char *out, size_t capacity) {
+    return snprintf(out, capacity, " load_traffic=%d/%d/%llu/%llu/%llu why=%d/%llu", rc_lt_prepared,
+                    rc_lt_patched, (unsigned long long)rc_lt_patches, (unsigned long long)rc_lt_restores,
+                    (unsigned long long)rc_lt_failures, rc_lt_why, (unsigned long long)rc_lt_calls);
 }
 #endif

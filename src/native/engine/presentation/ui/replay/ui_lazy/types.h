@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* UI lazy, part: the constants and types of every part. */
 
 /* ---- Constants and types ---- */

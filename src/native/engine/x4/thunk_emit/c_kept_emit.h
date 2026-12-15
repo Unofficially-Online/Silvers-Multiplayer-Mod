@@ -35,15 +35,6 @@ static int thunk_emit_slot_at(unsigned char *out, const thunk_recipe *r, unsigne
             out[2] = 0xcf;
             thunk_absolute_jump(out + 3, r->target);
             break;
-        case THUNK_ROTATION_FORWARD:
-            out[0] = 0x4c;
-            out[1] = 0x8b;
-            out[2] = 0xc7; /* R8 = Agent RDI. */
-            out[3] = 0x4d;
-            out[4] = 0x8b;
-            out[5] = 0xcd; /* R9 = movement XML R13. */
-            thunk_absolute_jump(out + 6, r->target);
-            break;
         case THUNK_DEADLINE:
             return npc_deadline_stub(out, r->size, r->target, X4P(0x563e93), X4P(0x563f71), X4P(0x563f58)) ==
                    247;

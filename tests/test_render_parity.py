@@ -553,7 +553,7 @@ class Gate(unittest.TestCase):
         gate = native_text.module(ROOT / 'src/native/engine/core/gate.c')
         self.assertIn('#include "diagnostics/census/render_stats.h"', gate)
         self.assertIn('METHOD(render_stats);', gate)
-        module = (ROOT / 'src/native/engine/diagnostics/census/render_stats.h').read_text(encoding='utf-8')
+        module = native_text.module(ROOT / 'src/native/engine/diagnostics/census/render_stats.h')   # with its parts
         code = module.split('*/', 1)[1]                    # the code after the header comment: reads only
         for call in ('VirtualProtect', 'WriteProcessMemory', 'memset(', 'install', 'patch'):
             self.assertNotIn(call, code)

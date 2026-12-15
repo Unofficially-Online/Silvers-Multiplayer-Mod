@@ -557,17 +557,9 @@ static void test_pilot_aim(void) {
         paim_fold_note(0, 0, PAIM_PATH_POINT, 1, pt, 0.5f);
         paim_fold_note(PILOT_SLOTS + 1, 0, PAIM_PATH_POINT, 1, pt, 0.5f);
         assert(!paim_receipt_take());
-        /* a hybrid slot's private aims stay out of the receipt */
         {
-            const int active = hyb_active;
-            const unsigned owned = hyb_owned;
-            hyb_active = 1;
-            hyb_owned = 1u << 1;
-            assert(TEST_PAIM_GUN(c2a, gun2) == 1 && !paim_receipt_take());
             paim_fold_note(1, 0, PAIM_PATH_POINT, 1, pt, 0.5f);
             assert(paim_receipt_take() == s1);
-            hyb_active = active;
-            hyb_owned = owned;
         }
         /* the edges: a cone test near the cone keeps its inputs for the status row, one far from it does not */
         {

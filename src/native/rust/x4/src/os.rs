@@ -31,6 +31,7 @@ pub(crate) unsafe fn VirtualFree(address: *mut c_void, size: usize, kind: u32) -
     unsafe { crate::bridge::x4c_virtual_free(address, size, kind) }
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetCurrentThreadId() -> u32;
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
@@ -68,6 +69,10 @@ unsafe extern "system" {
     ) -> *mut c_void;
     fn SetLastError(code: u32);
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetCurrentThreadId, GetModuleHandleW, GetLastError, SetLastError};
+#[cfg(not(windows))]
+pub(crate) use crate::platform::win32::{FlushInstructionCache, GetCurrentProcess, RtlCaptureStackBackTrace, InitializeCriticalSection, EnterCriticalSection, LeaveCriticalSection, TryEnterCriticalSection, AddVectoredExceptionHandler, SetUnhandledExceptionFilter, QueryPerformanceCounter, QueryPerformanceFrequency, RaiseException, RtlCaptureContext, RtlLookupFunctionEntry, RtlVirtualUnwind};
 
 /// This thread's id.
 #[inline]
@@ -140,6 +145,7 @@ pub fn current_process() -> crate::thread::Handle {
     crate::thread::Handle::from_raw(raw).unwrap_or_else(crate::thread::current)
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetTickCount() -> u32;
     fn GetTickCount64() -> u64;
@@ -165,6 +171,8 @@ unsafe extern "system" {
         bytes: usize,
     ) -> *mut u8;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetTickCount, GetTickCount64, FlushProcessWriteBuffers, OpenProcess, GetActiveProcessorGroupCount, GetProcessAffinityMask, GetLogicalProcessorInformationEx, CreateFileMappingW, MapViewOfFile};
 
 /// C's `GetCurrentProcessId()`.
 pub fn process_id() -> u32 {
@@ -321,6 +329,7 @@ pub fn capture_rtl(skip: u32, frames: &mut [*mut c_void]) -> usize {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetModuleHandleA(name: *const core::ffi::c_char) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void;
@@ -331,6 +340,8 @@ unsafe extern "system" {
     fn GetCurrentProcessId() -> u32;
     fn MapVirtualKeyW(code: u32, map: u32) -> u32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetModuleHandleA, GetProcAddress, LoadLibraryW, GetAsyncKeyState, GetForegroundWindow, GetWindowThreadProcessId, GetCurrentProcessId, MapVirtualKeyW};
 
 /// The CPU's time-stamp counter (rdtsc).
 #[inline(always)]
@@ -394,6 +405,7 @@ const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
 /// STORAGE_QUERY_TYPE's PropertyStandardQuery.
 const PROPERTY_STANDARD_QUERY: u32 = 0;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn IsProcessorFeaturePresent(feature: u32) -> i32;
     fn GetSystemInfo(info: *mut SystemInfo);
@@ -453,6 +465,8 @@ unsafe extern "system" {
         overlapped: *mut c_void,
     ) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{IsProcessorFeaturePresent, GetSystemInfo, GetProcessHeap, HeapAlloc, HeapFree, HeapReAlloc, MultiByteToWideChar, CreateFileW, WriteFile, CloseHandle, ReadFile, GetFileSizeEx, FlushFileBuffers, MoveFileExW, SetFilePointerEx, DeleteFileW, CreateDirectoryW, GetFileAttributesW, GetVolumePathNameW, GetDiskFreeSpaceExW, DeviceIoControl};
 
 /// Windows' SYSTEM_INFO (x64 layout, 48 bytes).
 #[repr(C)]
@@ -670,6 +684,14 @@ impl File {
     pub fn open_read(path: &[u16], sequential: bool) -> Option<File> {
         let scan = if sequential { FILE_FLAG_SEQUENTIAL_SCAN } else { 0 };
         File::open_with(path, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | scan)
+    }
+
+    /// C's `CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+    /// OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL)`: a read that lets another process replace or delete the file
+    /// meanwhile (the launcher's early-start file); None when it failed or `path` has no terminating 0.
+    pub fn open_read_shared(path: &[u16]) -> Option<File> {
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        File::open_with(path, GENERIC_READ, share, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL)
     }
 
     /// C's `CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
@@ -902,9 +924,12 @@ pub(crate) struct MemoryBasicInformation {
     pub(crate) kind: u32,
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, length: usize) -> usize;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{VirtualQuery};
 
 /// Keep the byte count as well as the region. The code writer requires a full record, the page checks
 /// and the audit only require a nonzero answer.
@@ -1026,6 +1051,7 @@ pub struct UtcTime {
     pub milliseconds: u16,
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut u8, size: u32) -> i32;
     fn GlobalMemoryStatusEx(status: *mut u8) -> i32;
@@ -1045,6 +1071,8 @@ unsafe extern "system" {
     fn GetModuleFileNameW(module: usize, name: *mut u16, size: u32) -> u32;
     fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{K32GetProcessMemoryInfo, GlobalMemoryStatusEx, GetProcessIoCounters, GetProcessTimes, GetSystemTimeAsFileTime, FileTimeToSystemTime, K32EnumProcessModules, K32GetModuleBaseNameA, GetModuleHandleExW, GetModuleFileNameW, GetExitCodeProcess};
 
 /// A little-endian u64 of a Windows record.
 fn u64_at(bytes: &[u8], at: usize) -> u64 {

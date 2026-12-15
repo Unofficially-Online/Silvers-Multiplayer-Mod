@@ -52,6 +52,9 @@ static int ppar_map_get(const unsigned char *agent, uint32_t *task) {
     }
     return 0;
 }
+#include "determinism/navigation/path_parallel/c_kept_dock.h"
+#include "determinism/navigation/path_parallel/dock_group.h"
+
 /* UpdateBatch's visit order: from the cursor (+0x18), the sentinel (+0x10) skipped, for the member count
  * (+8); a node's next at +8, its agent at +0x10. N full updates, then cheap (a kind 1 batch: never before
  * index 0x65); the cursor goes to the agent after the one where the rule turned. The lists are walked one
@@ -212,6 +215,7 @@ static int ppar_keys_range(uint32_t lo, uint32_t hi) {
                 h->next = h->prev = h;
                 k->list.head = h;
                 k->list.size = 0;
+                pdock_key(i, k->agent);
                 if (ppass_manager) {
                     ppass_agent(k);
                 }
@@ -324,6 +328,7 @@ static int ppar_walk_finish(void) {
     }
     ppar_last_members = members;
     ppar_last_full = full;
+    pdock_merge(t);
     /* Groups: each root's tasks in the inline order (task index order), linked first..last. */
     uint32_t g = 0;
     for (uint32_t i = 0; i < t; i++) {

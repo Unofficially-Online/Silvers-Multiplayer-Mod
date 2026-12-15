@@ -85,8 +85,6 @@ x4::c_api! {
         lua_agent = lua_export::agent;
     }
     imports {
-        fn registry_observe(agent: Address) =
-            "registry_observe_owner(agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_AGENT)";
         fn actor_seed(domain: u64, tick: u64, actor: c_uint, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "actor_seed(domain, tick, actor, stream, ordinal, detail)";
         fn actor_component(slot: c_uint) -> Address = "actor_components[slot]";

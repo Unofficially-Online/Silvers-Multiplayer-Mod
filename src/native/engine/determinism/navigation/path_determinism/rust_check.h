@@ -85,8 +85,6 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_reuses), uint64_
 _Static_assert(_Generic(&(path_det_reuses), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state path_det_reuses: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_seq_valid), int), "c_api.rs state path_det_seq_valid: not the C type");
 _Static_assert(_Generic(&(path_det_seq_valid), volatile int *: 1, default: 0) == 0, "c_api.rs state path_det_seq_valid: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(path_det_set_on), volatile long), "c_api.rs state path_det_set_on: not the C type");
-_Static_assert(_Generic(&(path_det_set_on), volatile long *: 1, default: 0) == 1, "c_api.rs state path_det_set_on: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_skipped), uint64_t), "c_api.rs state path_det_skipped: not the C type");
 _Static_assert(_Generic(&(path_det_skipped), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state path_det_skipped: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_sort_us), uint64_t), "c_api.rs state path_det_sort_us: not the C type");
@@ -126,8 +124,6 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_refresh_frame), 
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_restamp_arm), int (void)), "c_api.rs function path_det_restamp_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_restore), void (void)), "c_api.rs function path_det_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_saved), uint64_t (const path_det_member *e, unsigned generation, const uint8_t *agent, const uint8_t *object, uint64_t runtime, unsigned *klass, uint64_t *lookups, uint64_t *hits, uint8_t *sealed_miss)), "c_api.rs function path_det_saved: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(path_det_set_has), int (size_t controller)), "c_api.rs function path_det_set_has: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(path_det_set_publish), void (const path_det_item *items, unsigned n)), "c_api.rs function path_det_set_publish: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_sort_items), void (path_det_item *items, unsigned n)), "c_api.rs function path_det_sort_items: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(path_det_status), int (char *out, size_t capacity)), "c_api.rs function path_det_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_path_determinism), int(lua_State *)), "c_api.rs lua lua_path_determinism: not a Lua method");

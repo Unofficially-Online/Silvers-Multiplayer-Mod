@@ -4,16 +4,6 @@
  * every module's plain counter (each set to its own value first), the flight and shape init totals with the
  * docks' calls and this thread's RNG word. The record is "key=value" lines, numbers as %.17g. Each case puts
  * back what it set. */
-#define TEST_GATE_POLL_MD(X)    \
-    X(registry_pending_count)   \
-    X(registry_md_installed)    \
-    X(registry_md_restored)     \
-    X(registry_md_count)        \
-    X(registry_md_failures)     \
-    X(registry_md_order)        \
-    X(registry_md_open)         \
-    X(registry_md_restore_open) \
-    X(registry_md_peak)
 #define TEST_GATE_POLL_PATHS_A(X) \
     X(path_joins)                 \
     X(path_restored)              \
@@ -120,14 +110,6 @@
     X(world_identity_failures)     \
     X(world_identity_restored)     \
     X(interrupt_step_restored)     \
-    X(damage_restored)             \
-    X(damage_calls)                \
-    X(damage_failures)             \
-    X(contact_restored)            \
-    X(contact_calls)               \
-    X(contact_failures)            \
-    X(contact_properties_calls)    \
-    X(contact_properties_restored) \
     X(shape_lifetime_calls)        \
     X(agent_restored)              \
     X(agent_calls)                 \
@@ -154,9 +136,6 @@
     X(attention_calls)             \
     X(attention_failures)          \
     X(attention_inits)             \
-    X(mass_restored)               \
-    X(mass_calls)                  \
-    X(mass_failures)               \
     X(death_restored)              \
     X(death_calls)                 \
     X(death_failures)              \
@@ -180,11 +159,8 @@
     X(snapshot_prepared)            \
     X(snapshot_enrolled)            \
     X(snapshot_failures)
-#define TEST_GATE_POLL_LAST(X) \
-    X(registry_failures)       \
-    X(shape_forced_refreshes)
+#define TEST_GATE_POLL_LAST(X) X(shape_forced_refreshes)
 #define TEST_GATE_POLL_PLAIN(X) \
-    TEST_GATE_POLL_MD(X)        \
     TEST_GATE_POLL_SNAPSHOTS(X) \
     TEST_GATE_POLL_PATHS_A(X)   \
     TEST_GATE_POLL_PATHS_B(X) TEST_GATE_POLL_MODULES(X) TEST_GATE_POLL_SHAPES(X) TEST_GATE_POLL_LAST(X)
@@ -328,38 +304,16 @@ static void test_gate_poll(void) {
     assert(test_gate_poll_run(lua_poll, NULL, test_gate_poll_record, &test_gate_poll_record_length) == 1);
     assert(seen->nils == 1 && seen->tables == 0 && test_gate_poll_record_length == 0);
     ui_thread = self;
-    /* Every plain counter its own value; the gate's counters; two dynamic ships, the second with a first
-     * navigation update; the snapshot's attempt; the init totals; a dock's extra record. */
     TEST_GATE_POLL_PLAIN(TEST_GATE_POLL_SAVE)
     unsigned value = 0;
     TEST_GATE_POLL_PLAIN(TEST_GATE_POLL_SET)
     const gate_stats saved_stats = stats;
     stats = (gate_stats){11, 12, 13, 14, 0.5, 1.25, -0.125, 0.0625, 1, 3, 1, 2};
-    const int saved_origin_enabled = registry_origin_enabled, saved_origin_closing = registry_origin_closing;
-    const LONG64 saved_origin[4] = {registry_origin_open, registry_origin_restore_open,
-                                    registry_origin_failures, registry_origin_peak};
-    registry_origin_enabled = 1;
-    registry_origin_closing = 0;
-    registry_origin_open = 21;
-    registry_origin_restore_open = 22;
-    registry_origin_failures = 23;
-    registry_origin_peak = 24;
     const __typeof__(path_boot_passes[0]) saved_passes[3] = {path_boot_passes[0], path_boot_passes[1],
                                                              path_boot_passes[2]};
     path_boot_passes[0] = 31;
     path_boot_passes[1] = 32;
     path_boot_passes[2] = 33;
-    const unsigned saved_count = dynamic_ship_count;
-    dynamic_ship saved_ships[2];
-    nav_sample saved_nav[2];
-    memcpy(saved_ships, dynamic_ships, sizeof(saved_ships));
-    memcpy(saved_nav, registry_first_nav, sizeof(saved_nav));
-    dynamic_ship_count = 2;
-    memset(dynamic_ships, 0, sizeof(saved_ships));
-    memset(registry_first_nav, 0, sizeof(saved_nav));
-    dynamic_ships[0] = (dynamic_ship){161, 41, 42, 43, 44, 1, 2, "ship_m_a", "argon"};
-    dynamic_ships[1] = (dynamic_ship){45763, 51, 0, 0, 0, 0, 0, "ship_s_b", "teladi"};
-    registry_first_nav[1] = (nav_sample){61, 62, 99, 100, 101, 102, 103, 1};
     const char *saved_stage = snapshot_prepare_stage;
     const unsigned saved_attempt[5] = {snapshot_attempt_actor, snapshot_attempt_ui, snapshot_attempt_main,
                                        snapshot_attempt_view, snapshot_attempt_model};
@@ -408,21 +362,6 @@ static void test_gate_poll(void) {
     test_gate_poll_expected_length = 0;
     seen->out = test_gate_poll_expected;
     seen->length = &test_gate_poll_expected_length;
-    test_gate_poll_expect("creation_trace_schema", 2);
-    test_gate_poll_expect("creation_rng_schema", 1);
-    test_gate_poll_expect("creation_rng_ack_schema", 1);
-    test_gate_poll_expect("creation_rng_ack2_schema", 2);
-    test_gate_poll_expect("registry_creation_schema", 1);
-    test_gate_poll_expect("registry_origin_schema", 1);
-    test_gate_poll_expect("registry_origin_identity_schema", 1);
-    test_gate_poll_expect("registry_origin_enabled", 1);
-    test_gate_poll_expect("registry_origin_closed", 0);
-    test_gate_poll_expect("registry_origin_open", 21);
-    test_gate_poll_expect("registry_origin_restore_open", 22);
-    test_gate_poll_expect("registry_origin_failures", 23);
-    test_gate_poll_expect("registry_origin_peak", 24);
-    test_gate_poll_expect("registry_md_schema", 2);
-    TEST_GATE_POLL_MD(TEST_GATE_POLL_EXPECT)
     test_gate_poll_run(NULL, push_inputs, test_gate_poll_expected, &test_gate_poll_expected_length);
     seen->out = test_gate_poll_expected;
     seen->length = &test_gate_poll_expected_length;
@@ -432,15 +371,6 @@ static void test_gate_poll(void) {
     test_gate_poll_expect("report_tick", 14);
     test_gate_poll_expect("game", 0.5);
     test_gate_poll_expect("real", 1.25);
-    test_gate_poll_expect("registry_count", 2);
-    test_gate_poll_expect("registry_failures", (double)registry_failures);
-    test_gate_poll_text("registry_manifest",
-                        "15/00000000000000a1/ship_m_a/argon,16/000000000000b2c3/ship_s_b/teladi");
-    test_gate_poll_text("registry_evidence",
-                        "15/00000000000000a1/41/42/43/44/1/2,16/000000000000b2c3/51/0/0/0/0/0");
-    test_gate_poll_text("registry_navigation",
-                        "16/000000000000b2c3/61/62/1/0000000000000063/0000000000000064/"
-                        "0000000000000065/0000000000000066/0000000000000067");
     TEST_GATE_POLL_SNAPSHOTS(TEST_GATE_POLL_EXPECT)
     char boundary[512];
     snprintf(boundary, sizeof(boundary),
@@ -487,16 +417,7 @@ static void test_gate_poll(void) {
     /* Put back. */
     TEST_GATE_POLL_PLAIN(TEST_GATE_POLL_RESTORE)
     stats = saved_stats;
-    registry_origin_enabled = saved_origin_enabled;
-    registry_origin_closing = saved_origin_closing;
-    registry_origin_open = saved_origin[0];
-    registry_origin_restore_open = saved_origin[1];
-    registry_origin_failures = saved_origin[2];
-    registry_origin_peak = saved_origin[3];
     memcpy(path_boot_passes, saved_passes, sizeof(saved_passes));
-    dynamic_ship_count = saved_count;
-    memcpy(dynamic_ships, saved_ships, sizeof(saved_ships));
-    memcpy(registry_first_nav, saved_nav, sizeof(saved_nav));
     snapshot_prepare_stage = saved_stage;
     snapshot_attempt_actor = saved_attempt[0];
     snapshot_attempt_ui = saved_attempt[1];

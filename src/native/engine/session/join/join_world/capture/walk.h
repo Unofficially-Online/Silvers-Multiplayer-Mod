@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the capture's timing and the object walk. Included by session/join/join_world.h only. */
 
 /* ---- The capture's timing ---- */
@@ -5,11 +6,12 @@
 /* Where the world side table's capture spends its time at the saver's stop: the object walk, its sorts, each
  * section after it. The JOIN status row shows the eight slowest parts in ms (cap_world=). */
 #define JCW_MAX 96u
+/* in Rust: session/join/join_world/state.rs */
 static const char *jcw_name[JCW_MAX];
 static uint64_t jcw_us[JCW_MAX];
 static unsigned jcw_n;
 static LARGE_INTEGER jcw_last;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/capture/pool.rs */
+/* in Rust: session/join/join_world/capture/pool.rs */
 static void jcw_begin(void) {
     jcw_n = 0;
     QueryPerformanceCounter(&jcw_last);
@@ -25,9 +27,9 @@ static void jcw_mark(const char *name) {
     }
     jcw_last = now;
 }
-#endif
+/* the C twin's only */
 #define JCW_MARK(n) jcw_mark(#n)
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
+/* in Rust: session/join/join_world/status_write.rs */
 static void jcw_text(char *out, size_t cap) {
     unsigned used[JCW_MAX] = {0};
     size_t at = 0;
@@ -54,18 +56,15 @@ static void jcw_text(char *out, size_t cap) {
         snprintf(out, cap, "-");
     }
 }
-#endif
 
 /* ---- The object walk ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* BUPD's class test per vtable, once a capture: the test hashes the class stub, and once per object it took a
  * good part of the walk's time on a late game. The main thread's walk only. */
-static struct {
-    uintptr_t vtable;
-    int bupd;
-} join_bupd_seen[512];
+static join_bupd_seen_rec join_bupd_seen[512];
 static unsigned join_bupd_seen_n;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/capture/walk.rs */
+/* in Rust: session/join/join_world/capture/walk.rs */
 static int join_bupd_class_once(uintptr_t vtable) {
     for (unsigned i = 0; i < join_bupd_seen_n; i++) {
         if (join_bupd_seen[i].vtable == vtable) {

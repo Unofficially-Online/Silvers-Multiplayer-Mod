@@ -624,8 +624,22 @@ fn navigation(o: Address) -> bool {
     c_api::reader().read::<usize>(c).map(c_api::canonical_vtable) == Some(image::address(NAV_VTABLE).value())
 }
 
-/// Apply the Agent command block to pilot slots and optionally to navigation ships.
+/// Apply the Agent command block to pilot slots and optionally to navigation ships; with JOIN_FLAG_PROBE_ROLES the
+/// probe banks by role into this client's banks, targets mapped, the last vector left (NAV or PBNK restore it).
 pub fn admit_agcb(s: Tables, mine: Tables) {
+    let roles = s.flags() & FLAG_PROBE_ROLES != 0;
+    if s.agcb().is_empty() {
+        return;
+    }
+    let read = if roles {
+        let Some((read, _)) = route_capture::param_selectors() else {
+            c_api::agcb_missing.set(c_api::agcb_missing.get().wrapping_add(s.agcb().len() as u64));
+            return;
+        };
+        read
+    } else {
+        0
+    };
     for r in s.agcb() {
         let Some((o, agent)) = local_agent(mine, r.portable) else {
             add(&c_api::agcb_missing);
@@ -634,7 +648,15 @@ pub fn admit_agcb(s: Tables, mine: Tables) {
         if navigation(o) && c_api::agcb_nav_on.get() == 0 {
             continue;
         }
-        let changed = c_api::poke(agent.offset(AGCB_AT), &r.block);
+        let mut local = r.block;
+        let block: &[u8] = if roles {
+            agent_state::probe_order(&mut local, read);
+            agent_state::probe_targets(&mut local, Some(mine));
+            &local[..agent_state::PROBE_BYTES]
+        } else {
+            &r.block
+        };
+        let changed = c_api::poke(agent.offset(AGCB_AT), block);
         add(if changed != 0 { &c_api::agcb_written } else { &c_api::agcb_equal });
     }
 }

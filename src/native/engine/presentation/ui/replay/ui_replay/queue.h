@@ -12,6 +12,7 @@ static uirep_q_alias uirep_q_aliases[UIREP_Q_ALIASES];
 static unsigned uirep_q_alias_count;
 static uint64_t uirep_q_pending_ctl[UIREP_Q_PENDING];
 static uint32_t uirep_q_pending_seq[UIREP_Q_PENDING], uirep_q_captured_creates, uirep_q_applied[PILOT_SLOTS];
+static void mpp_cmd_note(unsigned slot, uint64_t runtime);
 static volatile LONG64 uirep_q_captured, uirep_q_calls, uirep_q_mapped, uirep_q_moved, uirep_q_creates,
         uirep_q_skipped;
 static uint32_t (*uirep_num_orders_override)(uint64_t); /* tests */
@@ -278,6 +279,7 @@ static int uirep_queue_run(unsigned slot, const unsigned char *data, unsigned n,
     if (!gone) {
         result = uirep_forward(data[0], a);
         InterlockedIncrement64(&uirep_q_calls);
+        mpp_cmd_note(slot, ctl);
     } else {
         InterlockedIncrement64(&uirep_q_skipped);
     }

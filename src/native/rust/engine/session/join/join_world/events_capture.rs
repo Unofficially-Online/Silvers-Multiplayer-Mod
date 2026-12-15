@@ -2,7 +2,7 @@
 //! job hold during the joiner's load imports), EVQ (the census of the events waiting in their sources), EVQT
 //! (every waiting event as a record, with an NPC created event's NPC and an animation tick's listener as
 //! PAYLOAD records beside it) and ANIT's listener list. Every X4 read goes through the join's reader. Kept C,
-//! reached by import: the job switch and the synthetic test objects, the event queue's header (join_evq_at),
+//! reached by import: the synthetic object, job switch and schedule pointers,
 //! the class's type ID (tests replace it), the listener table reads (LSTN), the Path order walk (PORD) and
 //! every counter (the JOIN status row reads them by name).
 use x4::Address;
@@ -11,7 +11,10 @@ use x4::c::*;
 use x4::image::{self, IMAGE_SPAN};
 
 use super::c_api::{self, Tables};
+use super::nav_capture::nav_key;
+use super::objects_reset::BAYS_VT;
 use super::records::*;
+use super::x4_needs::LSTN_TABLE;
 
 /// JOBE bits: the engine enabled (C's JOIN_JOBE_ENABLED) ...
 pub const JOBE_ENABLED: u32 = 1;
@@ -52,6 +55,26 @@ pub const ANIT_LISTENER_FLAG: usize = 0x20;
 pub const ANIT_FENCE_VT: u32 = 0x2c7_a628;
 /// U::Animation::CockpitStateListener (C's JOIN_ANIT_COCKPIT_VT).
 pub const ANIT_COCKPIT_VT: u32 = 0x2c7_8290;
+/// native_gate_join_fence_ticks: a PAYLOAD index bit marking a first tick whose event key is the sole fence
+/// listener's (C's JOIN_ANIT_MATCHED_FENCE).
+pub const ANIT_MATCHED_FENCE: u32 = 0x100;
+/// The event key of an animation tick.
+const ANIT_EVENT_KEY: usize = 0x18;
+/// native_gate_join_storage_ticks: a bay's ship storage listener (C's JOIN_ANIT_STORE_VT) ...
+pub const ANIT_STORE_VT: u32 = 0x2c7_dbe8;
+/// ... and its retrieval listener (C's JOIN_ANIT_RETRIEVE_VT).
+pub const ANIT_RETRIEVE_VT: u32 = 0x2c7_edd0;
+/// The storage listeners' vtable slots checked on each build, by index: the destructor (store, retrieve), the
+/// dispatch, the state key, the part name and the release (store, retrieve), as 9.00 RVAs.
+const ANIT_STORAGE_SLOTS: [(usize, u32, u32); 5] = [
+    (0, 0x116_da30, 0x7c_7c50),
+    (332, 0x116_ebc0, 0x116_ebc0),
+    (566, 0x116_e820, 0x116_e820),
+    (567, 0x38_7f10, 0x38_7f10),
+    (569, 0x116_e8e0, 0x116_e930),
+];
+/// A docking bay's state word.
+const BAY_STATE: usize = 0x368;
 /// The most sources one walk visits ...
 const EVQ_SOURCES: u64 = 200_000;
 /// ... and the most events of one source.
@@ -388,6 +411,220 @@ pub fn anit_listeners(source: Address, out: &mut [Address]) -> u32 {
     n as u32
 }
 
+/// native_gate_join_fence_ticks: the first tick of a source whose event key is its sole fence listener's
+/// (C's join_anit_first_fence). Every other tick keeps the old pairing.
+pub fn anit_first_fence(event: Address, listener: Address, cls: u32, ticks: usize, heard: usize) -> bool {
+    c_api::fence_ticks_on.get() != 0
+        && ticks == 0
+        && heard == 1
+        && cls == ANIT_FENCE_VT
+        && !event.is_null()
+        && !listener.is_null()
+        && c_api::reader()
+            .read::<u64>(event.offset(ANIT_EVENT_KEY))
+            .is_some_and(|key| key != 0 && c_api::anit_key_c(listener) == key)
+}
+
+// A storage animation and a fence can both wait on one bay, and the delivery checks the state key, not the
+// listener's place in the list. The inspection keeps the whole type-19 list, unknown classes included, and reads the
+// fields of the known listener layouts only.
+/// native_gate_join_storage_ticks: a ship storage or retrieval listener class (C's join_anit_storage_class).
+pub fn anit_storage_class(cls: u32) -> bool {
+    cls == ANIT_STORE_VT || cls == ANIT_RETRIEVE_VT
+}
+
+/// Both storage classes select the same state, take any part name and release different bay fields: their slots
+/// against the image at `base` (C's join_anit_storage_layout).
+pub fn anit_storage_layout(cls: u32, base: Address) -> bool {
+    if !anit_storage_class(cls) {
+        return false;
+    }
+    let reader = c_api::reader();
+    let vt = image::address(cls);
+    ANIT_STORAGE_SLOTS.iter().all(|&(slot, store, retrieve)| {
+        let want = image::address_in(base, if cls == ANIT_STORE_VT { store } else { retrieve });
+        reader.read::<usize>(vt.offset(slot * 8)) == Some(want.value())
+    })
+}
+
+/// One listener reference's portable key; the runtime ID kept for the ship (bit 1) and the storage (bit 2)
+/// (C's join_anit_target).
+fn anit_target(l: Address, off: usize, bit: u32, r: &mut AnitListener) -> u64 {
+    let Some(id) = c_api::reader().read::<u64>(l.offset(off)) else {
+        r.missing |= bit;
+        return 0;
+    };
+    let key = nav_key(id);
+    if id != 0 && key == 0 {
+        r.missing |= bit;
+    }
+    if bit == 1 {
+        r.ship_id = id;
+    }
+    if bit == 2 {
+        r.storage_id = id;
+    }
+    key
+}
+
+/// A source's type-19 listeners in order (at most ANIT_LIMIT, else partial) and a bay's state (C's
+/// join_anit_inspect).
+pub fn anit_inspect(source: Address, list: &mut AnitList) {
+    let reader = c_api::reader();
+    *list = AnitList::default();
+    let head = if source.is_null() {
+        None
+    } else {
+        reader
+            .read::<usize>(source)
+            .and_then(|vt| Some((vt, reader.read::<usize>(source.offset(LSTN_TABLE))?)))
+    };
+    let Some((srcvt, table)) = head else {
+        list.partial = 1;
+        return;
+    };
+    if srcvt == image::address(BAYS_VT).value() {
+        match reader.read::<u32>(source.offset(BAY_STATE)) {
+            Some(state) => list.bay_state = state,
+            None => list.partial = 1,
+        }
+    }
+    if table == 0 {
+        return;
+    }
+    let mut v = [0usize; 2];
+    let mut lv = [0usize; 2];
+    if !c_api::lstn_table(source, &mut v) {
+        list.partial = 1;
+        return;
+    }
+    let mut p = v[0];
+    while p < v[1] {
+        let mut kind = 0u32;
+        if !c_api::lstn_entry(p, &mut kind, &mut lv) {
+            list.partial = 1;
+            return;
+        }
+        if kind != ANIT_TYPE {
+            p = p.wrapping_add(0x28);
+            continue;
+        }
+        let mut q = lv[0];
+        while q < lv[1] {
+            let listener = if (list.count as usize) < ANIT_LIMIT {
+                reader.read::<usize>(Address::new(q)).filter(|&l| l != 0).map(Address::new)
+            } else {
+                None
+            };
+            let vt = listener.and_then(|l| reader.read::<usize>(l)).filter(|&vt| {
+                vt >= image::base() as usize && image::rva900_of(Address::new(vt)) < IMAGE_SPAN as usize
+            });
+            let (Some(l), Some(vt)) = (listener, vt) else {
+                list.partial = 1;
+                return;
+            };
+            let r = &mut list.item[list.count as usize];
+            list.count += 1;
+            r.cls = image::rva900_of(Address::new(vt)) as u32;
+            q = q.wrapping_add(8);
+            if !anit_class(r.cls) && !anit_storage_layout(r.cls, Address::new(image::base() as usize)) {
+                continue;
+            }
+            r.key = c_api::anit_key_c(l);
+            if r.cls == ANIT_RETRIEVE_VT {
+                r.bay = anit_target(l, 0x18, 4, r);
+            } else {
+                r.target = anit_target(l, 0x18, 1, r);
+                if r.cls == ANIT_STORE_VT {
+                    r.storage = anit_target(l, 0x20, 2, r);
+                    r.bay = anit_target(l, 0x28, 4, r);
+                }
+            }
+        }
+        return;
+    }
+}
+
+/// A runtime ID's 1-based place in the session's IDS table (sorted by runtime ID at the capture) when it holds
+/// this portable key, else 0 (C's join_anit_ref).
+fn anit_ref(s: Tables, runtime: u64, portable: u64) -> u32 {
+    if runtime == 0 || portable == 0 {
+        return 0;
+    }
+    let n = s.id_count();
+    let (mut lo, mut hi) = (0u32, n);
+    while lo < hi {
+        let m = lo + (hi - lo) / 2;
+        if s.id(m).0 < runtime {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    if lo < n && s.id(lo) == (runtime, portable) { lo + 1 } else { 0 }
+}
+
+/// The bay states a storage (5) or retrieval (3, 4) listener waits in (C's join_anit_bay_state).
+pub fn anit_bay_state(cls: u32, state: u32) -> bool {
+    match cls {
+        ANIT_STORE_VT => state == 5,
+        ANIT_RETRIEVE_VT => state == 3 || state == 4,
+        _ => false,
+    }
+}
+
+// Storage listeners do not pair by ordinal with the fence and cockpit listeners. Carry at most one, on its own
+// bay, with exactly one matching key; a second tick also needs a verified earlier fence at the admission. Its type
+// and index are 1-based ship and storage places in the session's IDS table, both 0 for a retrieval; the admission
+// maps their portable keys to its own runtime IDs.
+/// native_gate_join_storage_ticks: the storage PAYLOAD beside a tick whose event key is a storage or retrieval
+/// listener's (C's join_anit_storage_payload).
+pub fn anit_storage_payload(
+    s: Tables,
+    tick: &EvqtRecord,
+    key: u64,
+    ordinal: usize,
+    ls: &AnitList,
+) -> Option<EvqtRecord> {
+    if c_api::storage_ticks_on.get() == 0
+        || s.flags() & FLAG_STORAGE_TICKS == 0
+        || key == 0
+        || tick.cls != ANIT_EVENT
+        || tick.portable == 0
+        || tick.flags != 0
+        || ls.partial != 0
+        || ordinal > 1
+        || ls.count as usize != ordinal + 1
+        || (ordinal != 0 && c_api::fence_ticks_on.get() == 0)
+    {
+        return None;
+    }
+    let mut found: Option<&AnitListener> = None;
+    for l in &ls.item[..ls.count as usize] {
+        if l.key == 0 || l.missing != 0 {
+            return None;
+        }
+        if l.key == key {
+            if found.is_some() || l.bay != tick.portable || !anit_bay_state(l.cls, ls.bay_state) {
+                return None;
+            }
+            found = Some(l);
+        } else if l.cls != ANIT_FENCE_VT || l.target != tick.portable {
+            return None;
+        }
+    }
+    let found = found?;
+    let mut p = EvqtRecord { cls: found.cls, flags: EVQT_PAYLOAD, event_type: 0, index: 0, ..*tick };
+    if found.cls == ANIT_STORE_VT {
+        p.event_type = anit_ref(s, found.ship_id, found.target);
+        p.index = anit_ref(s, found.storage_id, found.storage);
+        if p.event_type == 0 || p.index == 0 || p.event_type == p.index {
+            return None;
+        }
+    }
+    Some(p)
+}
+
 // Each record: the source's portable key (else its runtime ID, else UNMAPPED), class, type ID, place and time;
 // an NPC created event's NPC and an animation tick's listener (a source's k-th tick with its k-th fence or cockpit
 // listener) as PAYLOAD records beside it. A table that cannot grow ends the capture unsorted, as C's.
@@ -396,6 +633,7 @@ pub fn anit_listeners(source: Address, out: &mut [Address]) -> u32 {
 pub fn capture_evqt(t: Tables) {
     let reader = c_api::reader();
     let mut cap = 0u32;
+    let mut observed = AnitList::default();
     c_api::pord_capture();
     let Some((count, mut node)) = evq_first() else {
         return;
@@ -447,15 +685,29 @@ pub fn capture_evqt(t: Tables) {
                     }
                 }
                 if r.cls == ANIT_EVENT && r.flags & EVQT_UNMAPPED == 0 {
+                    // native_gate_join_storage_ticks: a storage or retrieval listener keyed to this tick
+                    if c_api::storage_ticks_on.get() != 0 {
+                        if nheard.is_none() {
+                            anit_inspect(source, &mut observed);
+                        }
+                        let state = reader.read::<u64>(event.offset(ANIT_EVENT_KEY)).unwrap_or(0);
+                        if let Some(p) = anit_storage_payload(t, &r, state, ticks, &observed)
+                            && !push_evqt(t, &mut cap, &p)
+                        {
+                            return;
+                        }
+                    }
                     let heard_n = *nheard.get_or_insert_with(|| anit_listeners(source, &mut heard) as usize);
                     if ticks < heard_n
                         && let Some(lvt) = reader.read::<usize>(heard[ticks])
                         && let Some(flag) = reader.read::<u8>(heard[ticks].offset(ANIT_LISTENER_FLAG))
                     {
+                        let cls = image::rva900_of(Address::new(lvt)) as u32;
+                        let matched = anit_first_fence(event, heard[ticks], cls, ticks, heard_n);
                         let p = EvqtRecord {
-                            cls: image::rva900_of(Address::new(lvt)) as u32,
+                            cls,
                             event_type: ANIT_TYPE,
-                            index: u32::from(flag),
+                            index: u32::from(flag) | if matched { ANIT_MATCHED_FENCE } else { 0 },
                             flags: r.flags | EVQT_PAYLOAD,
                             ..r
                         };
@@ -486,4 +738,16 @@ fn push_evqt(t: Tables, cap: &mut u32, r: &EvqtRecord) -> bool {
         return false;
     }
     true
+}
+
+/// Prefer the test switch, otherwise use the build's global job switch.
+pub fn jobe_switch() -> Address {
+    let switch = c_api::jobe_switch_test_c();
+    if switch.is_null() { image::address(x4::data::job_engine::global::JOBS_ENABLED.rva) } else { switch }
+}
+
+/// Only the synthetic schedule uses an offset relative to the 9.00 root.
+pub fn evq_at(rva: u32) -> Address {
+    let head = c_api::evq_head_test_c();
+    if head.is_null() { image::address(rva) } else { head.offset(rva.wrapping_sub(EVQ_ROOT) as usize) }
 }

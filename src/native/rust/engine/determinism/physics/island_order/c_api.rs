@@ -10,11 +10,11 @@ use x4::c::{Volatile, flag, row};
 use x4::hook::Code;
 use x4::patch::{CodePage, CodeWriter};
 
-use super::hook_arm::{arm, trace_arm};
+use super::hook_arm::arm;
 use super::hook_restore::restore;
 use super::lua_export;
 use super::site_verify::{check, owned, site_rva};
-use super::sort_hook::{sort, trace_actor};
+use super::sort_hook::sort;
 use super::state::{STATE, SortFn};
 use super::status_write::write_status;
 use super::types::{ARRAY, POINT, POINTS, STOP_REASON, STRIDE, STUB_SIZE};
@@ -42,11 +42,6 @@ pub fn identity_key(runtime: u64) -> u64 {
     world_identity_key(runtime, &mut klass)
 }
 
-/// An address C passed.
-fn at(pointer: *const u8) -> Address {
-    Address::new(pointer as usize)
-}
-
 x4::c_api! {
     module "determinism/physics/island_order" prefix x4iorder;
     state {
@@ -67,9 +62,7 @@ x4::c_api! {
     }
     functions {
         #[hook] fn iorder_sort(begin: *mut u32, end: *mut u32, manager: *mut c_void) = sort(begin, end, manager);
-        fn iorder_trace_actor(body: *const u8) -> c_uint = trace_actor(at(body));
         fn iorder_arm() -> c_int = flag(arm());
-        fn iorder_trace_arm() -> c_int = flag(trace_arm());
         fn iorder_owned() -> c_int = flag(owned());
         fn iorder_check() -> c_int = flag(check());
         fn iorder_restore() = restore();
@@ -89,18 +82,6 @@ x4::c_api! {
         fn identities_installed() -> c_int = "world_identity_installed";
         fn world_identity_key(runtime: u64, klass: &mut c_uint) -> u64 = "world_identity_key(runtime, klass)";
         fn view_cas_bytes(rva: c_uint, expected: *const u8, value: *const u8, n: c_uint) -> c_int = "view_cas_bytes(rva, expected, value, n)";
-        fn trace_on() -> c_int = "ctrace_on";
-        fn trace_capture(begin: *mut u32, end: *mut u32, array: *mut u8, tick: u64) = "ctrace_capture(begin, end, array, tick)";
-        fn trace_failed() = "(void)InterlockedIncrement64(&ctrace_failures)";
-        fn trace_failures() -> i64 = "InterlockedCompareExchange64(&ctrace_failures, 0, 0)";
-        fn trace_start() = "(void)(ctrace_actor = iorder_trace_actor, ctrace_on = 1)";
-        fn trace_stop() = "(void)(ctrace_on = 0)";
-        fn actor_capacity() -> c_uint = "ACTOR_CAPACITY";
-        fn actor_component(i: c_uint) -> usize = "(uintptr_t)actor_components[i]";
-        fn actor_id(i: c_uint) -> u64 = "actor_ids[i]";
-        fn motion_watch_count() -> c_uint = "motion_watch_count";
-        fn motion_watch_max() -> c_uint = "MOTION_WATCH_MAX";
-        fn motion_watch_saved(k: c_uint) -> u64 = "motion_watch_saved[k]";
     }
     constants {
         IORDER_STRIDE = STRIDE;

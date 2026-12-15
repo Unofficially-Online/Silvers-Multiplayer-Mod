@@ -2,6 +2,37 @@
 //! sites (from the facts), the list limits and the receipt's hash.
 use x4::data::{player, production_module as module};
 
+/// Checked production cancellation type getter, vtable entry after the destructor.
+pub const CANCEL_GETTER: u32 = x4::data::production_cancelled_event::proposed::rva::TYPE_GETTER;
+/// Number of cancellation snapshots in the status row.
+pub const CANCEL_KEEP: usize = 4;
+/// Return addresses from the running image per snapshot.
+pub const CANCEL_FRAMES: usize = 8;
+/// The release probe accepts relative addresses below 128 MiB.
+pub const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
+
+/// A cancellation as observed just before PostEvent consumes the pending owner.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CancelRecord {
+    /// Issued lockstep tick.
+    pub tick: u64,
+    /// Active player scope.
+    pub scope: u32,
+    /// Currently exchanged library.
+    pub open: u32,
+    /// Answer of the last owner query.
+    pub pending: u32,
+    /// Frame thread (u) or other thread (o).
+    pub thread: u8,
+    /// Return addresses relative to the current build, padded with zeros.
+    pub frames: [u32; CANCEL_FRAMES],
+}
+
+/// Unused history slot.
+pub const EMPTY_CANCEL: CancelRecord =
+    CancelRecord { tick: 0, scope: 0, open: 0, pending: 0, thread: 0, frames: [0; CANCEL_FRAMES] };
+
 /// A slot's faction not known yet (RSCH_UNKNOWN).
 pub const KIND_UNKNOWN: u8 = 0;
 /// A slot with its own faction (RSCH_OWN).
@@ -48,6 +79,16 @@ pub const OWNER_CALL_BYTES: usize = 6;
 pub const USE_CALL_BYTES: usize = 5;
 /// The library's bytes (the blueprints' vector, then the research's).
 pub const LIBRARY_BYTES: usize = player::proposed::LIBRARY_SIZE as usize;
+/// The library type 'researchables' (RSCH_KNOWN_TYPE; asked of X4's name lookup at arm).
+pub const KNOWN_TYPE: u32 = player::proposed::KNOWN_RESEARCHABLES;
+/// One known list's bytes, {begin, end, capacity} (RSCH_KNOWN_VECTOR).
+pub const KNOWN_LIST_BYTES: usize = player::proposed::KNOWN_LIST_SIZE as usize;
+/// The researchables list in a player (RSCH_KNOWN_AT): (type + 0x499) * 0x18 = 0x7170, before the library.
+pub const KNOWN_AT: usize = ((player::proposed::KNOWN_FIRST + KNOWN_TYPE) * player::proposed::KNOWN_LIST_SIZE) as usize;
+/// Where the known read's compared bytes start, after its one call (RSCH_KNOWN_READ_TAIL).
+pub const KNOWN_READ_TAIL: u32 = 0x1a;
+/// How many bytes are compared (RSCH_KNOWN_READ_TAIL_SIZE; the table rsch_known_read_tail in c_shared.h).
+pub const KNOWN_READ_TAIL_BYTES: usize = 31;
 
 /// One site: the owner question's call, the call after it, that call's target and which use it is.
 #[derive(Clone, Copy)]

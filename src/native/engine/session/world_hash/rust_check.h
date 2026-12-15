@@ -41,8 +41,6 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(world_class_count), unsig
 _Static_assert(_Generic(&(world_class_count), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state world_class_count: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_hash_member_note), void (*)(uint64_t, const world_hash_item *, uint8_t *)), "c_api.rs state world_hash_member_note: not the C type");
 _Static_assert(_Generic(&(world_hash_member_note), void (*volatile (*))(uint64_t, const world_hash_item *, uint8_t *): 1, default: 0) == 0, "c_api.rs state world_hash_member_note: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(world_hash_after_item), void (*)(uint64_t, const world_hash_item *, uint8_t *)), "c_api.rs state world_hash_after_item: not the C type");
-_Static_assert(_Generic(&(world_hash_after_item), void (*volatile (*))(uint64_t, const world_hash_item *, uint8_t *): 1, default: 0) == 0, "c_api.rs state world_hash_after_item: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_hash_find_raw), void *(*)(void *, uint64_t, unsigned)), "c_api.rs state world_hash_find_raw: not the C type");
 _Static_assert(_Generic(&(world_hash_find_raw), void *(*volatile (*))(void *, uint64_t, unsigned): 1, default: 0) == 0, "c_api.rs state world_hash_find_raw: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_health_find), void *(*)(void *, uint64_t, unsigned)), "c_api.rs state world_health_find: not the C type");
@@ -143,6 +141,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_prefix_lengt
 _Static_assert(_Generic(&(world_record_prefix_length), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state world_record_prefix_length: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_keep), unsigned), "c_api.rs state world_record_keep: not the C type");
 _Static_assert(_Generic(&(world_record_keep), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state world_record_keep: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(world_record_writes), uint64_t), "c_api.rs state world_record_writes: not the C type");
+_Static_assert(_Generic(&(world_record_writes), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state world_record_writes: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_last_rows), uint64_t), "c_api.rs state world_record_last_rows: not the C type");
 _Static_assert(_Generic(&(world_record_last_rows), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state world_record_last_rows: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_last_bytes), uint64_t), "c_api.rs state world_record_last_bytes: not the C type");
@@ -167,6 +167,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(world_static_add), int (u
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_static_banks), void (uint8_t *object, char *out, size_t capacity)), "c_api.rs function world_static_banks: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_arm), int (const char *prefix, unsigned keep)), "c_api.rs function world_record_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_write), int (uint64_t tick)), "c_api.rs function world_record_write: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(world_record_first_whole), int (void)), "c_api.rs function world_record_first_whole: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_status), int (char *out, size_t capacity)), "c_api.rs function world_record_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_text), size_t (char *out, size_t capacity, unsigned *rows)), "c_api.rs function world_record_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(world_record_join), void (void)), "c_api.rs function world_record_join: not the C prototype");
@@ -205,6 +206,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_capture_spread)
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_spread_status), int(lua_State *)), "c_api.rs lua lua_world_spread_status: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_record), int(lua_State *)), "c_api.rs lua lua_world_record: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_record_write), int(lua_State *)), "c_api.rs lua lua_world_record_write: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_record_first_whole), int(lua_State *)), "c_api.rs lua lua_world_record_first_whole: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_record_status), int(lua_State *)), "c_api.rs lua lua_world_record_status: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_capture_nav_v2), int(lua_State *)), "c_api.rs lua lua_world_capture_nav_v2: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_world_nav_hash), int(lua_State *)), "c_api.rs lua lua_world_nav_hash: not a Lua method");

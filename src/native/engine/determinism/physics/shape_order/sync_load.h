@@ -62,30 +62,37 @@ static uint64_t sorder_request_with(sorder_request_fn original, const sorder_loa
         ++sorder_resident;
         return original(cache, desc, r8, r9, a5, a6, a7);
     } /* loaded, not in the cache: nothing to wait for */
-    if (!loader->lock || !loader->done) {
-        sorder_fail("loader");
-        return original(cache, desc, r8, r9, a5, a6, a7);
-    }
     LARGE_INTEGER start, now, frequency;
     QueryPerformanceCounter(&start);
     QueryPerformanceFrequency(&frequency);
-    EnterCriticalSection(loader->lock);
-    uint64_t at = key;
-    DWORD waited = WAIT_FAILED;
-    InterlockedExchange64(&sorder_waiting, (LONG64)key); /* the step watch names it (sorder_hang_text) */
-    if (loader->queue(loader->manager, &at, SORDER_SYNC_FLAGS) & 0xffu) {
-        waited = WaitForSingleObject(loader->done, timeout_ms);
+    if (loader->direct) {
+        const uint32_t request[4] = {(uint32_t)key, (uint32_t)(key >> 32), SORDER_SYNC_FLAGS,
+                                     SORDER_DIRECT_QUEUE};
+        loader->direct(loader->manager, request);
+        ++sorder_direct;
+    } else {
+        if (!loader->lock || !loader->done) {
+            sorder_fail("loader");
+            return original(cache, desc, r8, r9, a5, a6, a7);
+        }
+        EnterCriticalSection(loader->lock);
+        uint64_t at = key;
+        DWORD waited = WAIT_FAILED;
+        InterlockedExchange64(&sorder_waiting, (LONG64)key); /* step watch */
+        if (loader->queue(loader->manager, &at, SORDER_SYNC_FLAGS) & 0xffu) {
+            waited = WaitForSingleObject(loader->done, timeout_ms);
+        }
+        InterlockedExchange64(&sorder_waiting, 0);
+        LeaveCriticalSection(loader->lock);
+        if (waited != WAIT_OBJECT_0) {
+            sorder_fail(waited == WAIT_TIMEOUT ? "sync_timeout" : "sync_queue");
+            return original(cache, desc, r8, r9, a5, a6, a7);
+        }
     }
-    InterlockedExchange64(&sorder_waiting, 0);
-    LeaveCriticalSection(loader->lock);
     QueryPerformanceCounter(&now);
     uint64_t us = frequency.QuadPart
                           ? (uint64_t)((now.QuadPart - start.QuadPart) * 1000000 / frequency.QuadPart)
                           : 0;
-    if (waited != WAIT_OBJECT_0) {
-        sorder_fail(waited == WAIT_TIMEOUT ? "sync_timeout" : "sync_queue");
-        return original(cache, desc, r8, r9, a5, a6, a7);
-    }
     sorder_load_us += us;
     if (us > sorder_load_max_us) {
         sorder_load_max_us = us;
@@ -105,21 +112,31 @@ static uint64_t sorder_request_with(sorder_request_fn original, const sorder_loa
     return original(cache, desc, r8, r9, a5, a6, a7);
 }
 static sorder_loader sorder_native_loader(void) {
-    sorder_loader loader = {(sorder_queue_fn)(void *)(X4P(SORDER_QUEUE)), NULL,
-                            (CRITICAL_SECTION *)(X4P(SORDER_SYNC_LOCK)), NULL, X4P(SORDER_ASSET_LIMITS)};
+    sorder_loader loader = {(sorder_queue_fn)(void *)(X4P(SORDER_QUEUE)),
+                            NULL,
+                            (CRITICAL_SECTION *)(X4P(SORDER_SYNC_LOCK)),
+                            NULL,
+                            X4P(SORDER_ASSET_LIMITS),
+                            NULL};
     read_local(X4P(SORDER_ASSET_MANAGER), &loader.manager, 8);
     read_local(X4P(SORDER_SYNC_DONE), &loader.done, 8);
     return loader;
 }
+static sorder_loader sorder_shape_loader(void) {
+    sorder_loader loader = sorder_native_loader();
+    loader.direct = sorder_direct_allowed() ? sorder_direct_target() : NULL;
+    return loader;
+}
+
 static uint64_t sorder_shape_request(void *cache, void *desc, void *r8, void *r9, uint64_t a5, uint64_t a6,
                                      uint64_t a7) {
-    sorder_loader loader = sorder_native_loader();
+    sorder_loader loader = sorder_shape_loader();
     return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_SHAPE_REQUEST)), &loader, cache, desc,
                                0x28u, 0x30u, r8, r9, a5, a6, a7, SORDER_WAIT_MS);
 }
 static uint64_t sorder_mesh_request(void *cache, void *desc, void *r8, void *r9, uint64_t a5, uint64_t a6,
                                     uint64_t a7) {
-    sorder_loader loader = sorder_native_loader();
+    sorder_loader loader = sorder_shape_loader();
     return sorder_request_with((sorder_request_fn)(void *)(X4P(SORDER_MESH_REQUEST)), &loader, cache, desc,
                                0x20u, 0x70u, r8, r9, a5, a6, a7, SORDER_WAIT_MS);
 }

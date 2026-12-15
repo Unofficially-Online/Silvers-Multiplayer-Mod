@@ -309,6 +309,65 @@ class SyncView(unittest.TestCase):
         self.M.update()
         self.assertTrue(self.M.shown)
 
+    def test_stall_feedback_draws_on_a_frozen_clock_and_clears_on_admission(self):
+        self.lua.execute('''
+          X4LAN_CHAT = {section = {name_of = function(slot) return 'Pilot ' .. slot end}}
+          gate.stall_view = function() if picture then return unpack(picture) end end
+          picture = {2100, 0, 0, 0, 0, 0, 1200}
+        ''')
+        self.g.sync_text = TOKEN_FREE + '1194|0|-|0|||5|7|||a|||b,1195,1'
+        self.M.update()
+        self.assertFalse(self.M.on)
+        self.assertTrue(self.M.shown)
+        self.assertEqual(self.M.frame.tables[1].rows[1][1].shown, 'Waiting for Pilot 1 (busy)')
+        self.lua.execute('picture = {2300, 1, 7, 0.5, 0.5, 12, 1200}')
+        self.M.update()
+        self.assertEqual(self.M.frame.tables[1].rows[2][1].shown, '[ Left click ]')
+        self.assertTrue(self.M.frame.properties.playerControls)
+        self.assertFalse(self.M.frame.properties.enableDefaultInteractions)
+        self.assertTrue(any('target=1 press=1 serial=7 age_ms=12 rows=2' in s for s in lua_list(self.g.logs)))
+        self.lua.execute('picture = {2850, 0, 0, 0, 0, 0, 1200}')
+        self.M.update()
+        self.assertEqual(self.M.ROWS, 1)
+        self.g.picture = None
+        self.M.update()
+        self.assertFalse(self.M.shown)
+        self.assertFalse(self.M.on)
+        self.assertEqual(self.g.clock, 0)
+
+    def test_stall_ignores_unknown_stale_or_own_slot_and_restores_an_open_box(self):
+        self.on()
+        self.lua.execute('gate.stall_view = function() return 2400, 0, 0, 0, 0, 0, 1200 end')
+        for bad in ('', '|b,1194,2', '|b,1194,1,2', '|b,1194,3', '|b,1194,1,', '|b,1100,1', '|b,1201,1'):
+            self.g.sync_text = TOKEN_FREE + '1194|0|-|0|||5|7' + bad
+            self.M.update()
+            self.assertEqual(self.M.row_text(1), 'Waiting for the session', bad)
+        self.assertIsNone(self.M.waiting_slot('age_ms=2401 view=0|b,1194,1', 2400, 1200))
+        self.assertIsNone(self.M.waiting_slot('age_ms=2900 view=0|b,1194,1', 8000, 1200))
+        self.lua.execute('gate.stall_view = function() end')
+        self.M.update()
+        self.assertTrue(self.M.shown)
+        self.assertGreaterEqual(self.M.ROWS, self.M.MIN_ROWS)
+        self.assertNotIn('Waiting for', self.M.row_text(1))
+
+    def test_stall_menu_echo_is_independent_of_the_notice_and_the_sync_toggle(self):
+        self.lua.execute('''
+          X4LAN_SYNCVIEW.start{cfg = {native_gate_sync_view = false, native_gate_stall_notice = false},
+            gate = gate, slot = 1, clients = 2}
+          gate.stall_view = function() return 2300, 4, 1, -1, -1, 9, 1200 end
+        ''')
+        self.M.update()
+        self.assertEqual(self.M.ROWS, 1)
+        self.assertEqual(self.M.row_text(1), '[ Esc ]')
+        self.M.cfg.native_gate_stall_echo = False
+        self.M.update()
+        self.assertFalse(self.M.shown)
+        self.M.cfg.native_gate_stall_notice = True
+        self.g.sync_text = TOKEN_FREE + '1194|0|-|0|||5|7|||a|||b,1195,2'
+        self.M.update()
+        self.assertEqual(self.M.row_text(1), 'Waiting for Player 2 (busy)')
+        self.assertEqual(self.M.ROWS, 1)
+
     def test_the_shown_box_is_updated_when_its_lines_change(self):
         # X4 reads a function cell when its frame is updated: 0.24.1's box kept its first frame's numbers (live 2 Dec)
         self.g.clock = 0

@@ -56,22 +56,36 @@ static void test_vsc_views(unsigned a, unsigned b, unsigned c, unsigned d) {
     rc_view_sector58 = rc_ancestor(x4_component_pointer(view_points[0]), 0x58);
 }
 /* Stand-ins for the constructor, the anchor call, Scene::Step and slot 943's natives. */
-static unsigned test_vsc_ctors;
-static char test_vsc_name[16];
-static uint64_t test_vsc_name_size, test_vsc_name_cap, test_vsc_ctor_unused;
-static uint32_t test_vsc_ctor_counts[3];
-static int test_vsc_ctor_fail;
+static struct {
+    unsigned ctors;
+    char name[16];
+    uint64_t name_size, name_cap, ctor_unused;
+    uint32_t ctor_counts[3];
+    int ctor_fail;
+    __declspec(align(16)) unsigned char more_store[VSC_EXTRA][0x80];
+    unsigned more_next;
+    unsigned anchor_calls;
+    unsigned char anchor_rebase;
+    void *anchor_scene;
+    LONG anchor_count;
+    void *steps[8];
+    double step_time;
+    unsigned step_count;
+    void *native_answer;
+    unsigned native_calls;
+} vsc_mock;
+
 static void *test_vsc_ctor(void *self, void *name, uint64_t unused, uint32_t a, uint32_t b, uint32_t c) {
     const vsc_name_t *n = name;
-    memcpy(test_vsc_name, n->text, 16);
-    test_vsc_name_size = n->size;
-    test_vsc_name_cap = n->capacity;
-    test_vsc_ctor_unused = unused;
-    test_vsc_ctor_counts[0] = a;
-    test_vsc_ctor_counts[1] = b;
-    test_vsc_ctor_counts[2] = c;
-    ++test_vsc_ctors;
-    if (test_vsc_ctor_fail) {
+    memcpy(vsc_mock.name, n->text, 16);
+    vsc_mock.name_size = n->size;
+    vsc_mock.name_cap = n->capacity;
+    vsc_mock.ctor_unused = unused;
+    vsc_mock.ctor_counts[0] = a;
+    vsc_mock.ctor_counts[1] = b;
+    vsc_mock.ctor_counts[2] = c;
+    ++vsc_mock.ctors;
+    if (vsc_mock.ctor_fail) {
         return NULL;
     }
     memset(self, 0, 0x50);
@@ -82,38 +96,41 @@ static void *test_vsc_allocate(size_t size) {
     assert(size == 0x50);
     return test_vsc_scene_store[(next++) % 2u + 1u];
 }
-static __declspec(align(16)) unsigned char test_vsc_more_store[VSC_EXTRA][0x80];
-static unsigned test_vsc_more_next;
 static void *test_vsc_allocate_more(size_t size) {
-    assert(size == 0x50 && test_vsc_more_next < VSC_EXTRA);
-    return test_vsc_more_store[test_vsc_more_next++];
+    assert(size == 0x50 && vsc_mock.more_next < VSC_EXTRA);
+    return vsc_mock.more_store[vsc_mock.more_next++];
 }
-static unsigned test_vsc_anchor_calls;
-static unsigned char test_vsc_anchor_rebase;
-static void *test_vsc_anchor_scene;
-static LONG test_vsc_anchor_count;
+/* Use byte copies for the pointers in the synthetic scene and character records. */
+static unsigned char *test_vsc_pointer(const unsigned char *field) {
+    unsigned char *value;
+    memcpy(&value, field, sizeof(value));
+    return value;
+}
+
+static void test_vsc_put(unsigned char *field, const void *value) {
+    memcpy(field, &value, sizeof(value));
+}
+
+static unsigned char *test_vsc_anchor_zone(const unsigned char *scene) {
+    return test_vsc_pointer(scene + X4_OFF_PHYSICS_SCENE_ANCHOR);
+}
 static void test_vsc_anchor(void *scene, void **zone, unsigned char rebase) {
     /* The engine's: the zone held across the call, its own reference on the anchor. */
-    test_vsc_anchor_count = *(LONG *)((unsigned char *)*zone + 0x40);
+    vsc_mock.anchor_count = *(LONG *)((unsigned char *)*zone + 0x40);
     memcpy((unsigned char *)scene + 0x40, zone, 8);
     InterlockedIncrement((volatile LONG *)((unsigned char *)*zone + 0x40));
-    test_vsc_anchor_scene = scene;
-    test_vsc_anchor_rebase = rebase;
-    ++test_vsc_anchor_calls;
+    vsc_mock.anchor_scene = scene;
+    vsc_mock.anchor_rebase = rebase;
+    ++vsc_mock.anchor_calls;
 }
 static void test_vsc_anchor_noref(void *scene, void **zone, unsigned char rebase) {
     (void)rebase;
     memcpy((unsigned char *)scene + 0x40, zone, 8);
 }
-static void *test_vsc_steps[8];
-static double test_vsc_step_time;
-static unsigned test_vsc_step_count;
 static void test_vsc_step(void *scene, double time) {
-    test_vsc_steps[test_vsc_step_count++ % 8u] = scene;
-    test_vsc_step_time = time;
+    vsc_mock.steps[vsc_mock.step_count++ % 8u] = scene;
+    vsc_mock.step_time = time;
 }
-static void *test_vsc_native_answer;
-static unsigned test_vsc_native_calls;
 /* A fresh table: three scenes of our own (B, C, D), no sector, nothing pinned; A is `a`. */
 static void test_vsc_fresh(void *a) {
     static __declspec(align(16)) unsigned char scenes[3][0x80];
@@ -128,8 +145,116 @@ static void test_vsc_fresh(void *a) {
 }
 static void *test_vsc_native(void *zone) {
     (void)zone;
-    ++test_vsc_native_calls;
-    return test_vsc_native_answer;
+    ++vsc_mock.native_calls;
+    return vsc_mock.native_answer;
+}
+/* Sample a distant walker's actual scene. A camera rebase changes the float round trip. */
+static int test_vsc_walk_time(double *now) {
+    *now = 100.0;
+    return 1;
+}
+static void test_vsc_walk_pose(void *self, float *out, double time, unsigned char overwrite) {
+    unsigned char *wrapper = *(unsigned char **)((unsigned char *)self + VSC_FPC_CHARACTER);
+    unsigned char *scene = *(unsigned char **)(wrapper + 8);
+    unsigned char *zone = test_vsc_anchor_zone(scene);
+    assert(time == 100.0 && overwrite && (zone == test_vsc_zones[2] || zone == test_vsc_zones[4]));
+    const float origin = zone == test_vsc_zones[2] ? 65536.0f : 0.0f;
+    out[1] = (origin - 0.709f) - origin;
+    out[4] = out[9] = out[14] = 1.0f;
+}
+static void test_vsc_compare_walk(unsigned char *a, unsigned char *c, unsigned char *fpc,
+                                  unsigned char *wrapper, double clock_start, uint64_t moves,
+                                  uint64_t rebases) {
+    for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
+        pfslot_slot *f = &pfslots[k];
+        pslot_mask = 1u << (k - 1);
+        f->fpc = fpc;
+        f->walking = 1;
+        /* The quiet walking bank after pfslot_bank_start(1). No mouse event on either switch. */
+        memcpy(f->bank + (0x38f4e70u - PFOOT_BANK), &clock_start, 8);
+        f->bank[PFOOT_ACTIVE - PFOOT_BANK] = 1;
+        char row[2][40];
+        uint64_t bank[2], pose[2];
+        for (unsigned client = 0; client < 2; client++) {
+            void *z = test_vsc_zones[4];
+            test_vsc_put(wrapper + 8, a);
+            if (client) {
+                vsc_anchor_call(c, &z, 1);
+            }
+            vsc_fpc_rescene(fpc);
+            assert(test_vsc_pointer(wrapper + 8) == c);
+            pfslot_frame();
+            assert(pfslot_frame_text(row[client], sizeof(row[client])) && f->frame_state == 1);
+            bank[client] = f->frame_bank;
+            pose[client] = f->frame_pose;
+            vsc_anchors();
+        }
+        if (k == 2) {
+            assert(bank[0] == 0x4b3bb1aa0c83c90aULL && !strncmp(row[0], "|W2:1:", 6));
+        }
+        assert(bank[0] == bank[1] && pose[0] == pose[1] && !strcmp(row[0], row[1]));
+        assert(vsc_moves == moves && vsc_rebases == rebases);
+        f->walking = 0;
+    }
+}
+static void test_vsc_walk_clients(unsigned char *a, unsigned char *fpc, unsigned char *wrapper) {
+    /* Only the walker switches view. Compare the two clients before a latch can hide a camera move. */
+    test_vsc_fresh(a);
+    test_vsc_world();
+    test_vsc_views(0, 1, 2, 3);
+    view_count = 3;
+    vsc_latch_home(520, test_vsc_sectors[0]);
+    unsigned char *const c = vsc_entries[1].scene;
+    assert(vsc_entries[1].sector == test_vsc_sectors[2]);
+    test_vsc_link(test_vsc_zones[4], test_vsc_sectors[2]);
+    test_vsc_place(0, 2);
+    test_vsc_place(1, 4);
+    view_count = 2;
+    vsc_latch_home(521, test_vsc_sectors[2]);
+    vsc_anchors();
+    assert(vsc_entries[1].view == 0 && vsc_zone_scene(test_vsc_zones[4]) == c &&
+           test_vsc_anchor_zone(c) == test_vsc_zones[2]);
+    test_vsc_put(c + VSC_SCENE_SYSTEM, c);
+    test_vsc_put(fpc + VSC_FPC_OWNER, test_vsc_ships[1]);
+    const unsigned mask = pslot_mask;
+    const int armed = pfslot_armed;
+    const pfslot_fns saved_fn = pfslot_fn;
+    int (*const saved_time)(double *) = pnat_fn.time;
+    pfslot_slot saved[PILOT_SLOTS + 1];
+    memcpy(saved, pfslots, sizeof(saved));
+    memset(pfslots, 0, sizeof(pfslots));
+    pfslot_armed = 1;
+    pnat_fn.time = test_vsc_walk_time;
+    pfslot_fn.pose = test_vsc_walk_pose;
+    const uint64_t moves = vsc_moves, rebases = vsc_rebases, held = vsc_table_camera;
+    const double clock_start = -1.0;
+    test_vsc_compare_walk(a, c, fpc, wrapper, clock_start, moves, rebases);
+    assert(vsc_table_camera == held + PILOT_SLOTS - 1 && vsc_table_camera_tick == stats.issued);
+    /* A real zone change by the shared view point still moves C. */
+    test_vsc_place(0, 4);
+    vsc_anchors();
+    assert(test_vsc_anchor_zone(c) == test_vsc_zones[4] && vsc_rebases > rebases);
+    /* Released B stays managed. Foreign scenes and stopped hooks pass through. */
+    unsigned char other[0x80] = {0};
+    void *z = test_vsc_zones[2];
+    const unsigned calls = vsc_mock.anchor_calls;
+    assert(!vsc_entries[0].sector && vsc_entries[0].released == 521);
+    vsc_anchor_call(vsc_entries[0].scene, &z, 0);
+    assert(vsc_mock.anchor_calls == calls);
+    vsc_anchor_call(other, &z, 0);
+    assert(vsc_mock.anchor_calls == calls + 1 && vsc_mock.anchor_scene == other);
+    InterlockedExchange(&vsc_active, 0);
+    vsc_anchor_call(c, &z, 1);
+    InterlockedExchange(&vsc_active, 1);
+    assert(vsc_mock.anchor_calls == calls + 2 && test_vsc_anchor_zone(c) == z);
+    memcpy(pfslots, saved, sizeof(saved));
+    pslot_mask = mask;
+    pfslot_armed = armed;
+    pfslot_fn = saved_fn;
+    pnat_fn.time = saved_time;
+    test_vsc_put(wrapper + 8, a);
+    test_vsc_fresh(a);
+    test_vsc_world();
 }
 static void test_view_scenes(void) {
     const int saved_latch = vsc_anchor_latch;
@@ -161,17 +286,17 @@ static void test_view_scenes(void) {
     {
         void *none = NULL;
         memcpy(X4P(VSC_SCENE_B), &none, 8);
-        assert(!vsc_create() && !test_vsc_ctors);
+        assert(!vsc_create() && !vsc_mock.ctors);
         memcpy(X4P(VSC_SCENE_B), &b, 8);
-        test_vsc_ctor_fail = 1;
-        assert(!vsc_create() && test_vsc_ctors == 1);
-        test_vsc_ctor_fail = 0;
-        test_vsc_ctors = 0;
-        assert(vsc_create() && test_vsc_ctors == 2 && vsc_created);
-        assert(!memcmp(test_vsc_name, "Cutscene\0", 9) && test_vsc_name_size == 8 &&
-               test_vsc_name_cap == 15 && !test_vsc_ctor_unused);
-        assert(test_vsc_ctor_counts[0] == 0x10000 && test_vsc_ctor_counts[1] == 0x10000 &&
-               test_vsc_ctor_counts[2] == 0x10000);
+        vsc_mock.ctor_fail = 1;
+        assert(!vsc_create() && vsc_mock.ctors == 1);
+        vsc_mock.ctor_fail = 0;
+        vsc_mock.ctors = 0;
+        assert(vsc_create() && vsc_mock.ctors == 2 && vsc_created);
+        assert(!memcmp(vsc_mock.name, "Cutscene\0", 9) && vsc_mock.name_size == 8 &&
+               vsc_mock.name_cap == 15 && !vsc_mock.ctor_unused);
+        assert(vsc_mock.ctor_counts[0] == 0x10000 && vsc_mock.ctor_counts[1] == 0x10000 &&
+               vsc_mock.ctor_counts[2] == 0x10000);
         assert(vsc_entries[0].scene == b && vsc_entries[1].scene && vsc_entries[2].scene &&
                vsc_entries[1].scene != vsc_entries[2].scene && vsc_entries[1].scene != b);
         assert(vsc_extra[0] == vsc_entries[1].scene && vsc_extra[1] == vsc_entries[2].scene);
@@ -325,19 +450,19 @@ static void test_view_scenes(void) {
         e->point = test_vsc_ships[1];
         test_vsc_place(1, 4); /* sector 4, cluster 1 */
         vsc_anchor(e);
-        assert(test_vsc_anchor_calls == 1 && test_vsc_anchor_scene == sb && !test_vsc_anchor_rebase &&
-               *(void **)((unsigned char *)sb + 0x40) == test_vsc_zones[4]);
-        assert(test_vsc_anchor_count == before + 1 && *(LONG *)(test_vsc_zones[4] + 0x40) == before + 1 &&
+        assert(vsc_mock.anchor_calls == 1 && vsc_mock.anchor_scene == sb && !vsc_mock.anchor_rebase &&
+               test_vsc_anchor_zone(sb) == test_vsc_zones[4]);
+        assert(vsc_mock.anchor_count == before + 1 && *(LONG *)(test_vsc_zones[4] + 0x40) == before + 1 &&
                vsc_moves == 1 && !vsc_rebases); /* the scene's reference stays, ours went */
         vsc_anchor(e);
-        assert(test_vsc_anchor_calls == 1);
+        assert(vsc_mock.anchor_calls == 1);
         test_vsc_place(1, 3);
         vsc_anchor(e);
-        assert(test_vsc_anchor_calls == 2 && test_vsc_anchor_rebase == 1 &&
+        assert(vsc_mock.anchor_calls == 2 && vsc_mock.anchor_rebase == 1 &&
                vsc_rebases == 1); /* sector 3: cluster 1 */
         test_vsc_place(1, 2);
         vsc_anchor(e);
-        assert(test_vsc_anchor_calls == 3 && !test_vsc_anchor_rebase &&
+        assert(vsc_mock.anchor_calls == 3 && !vsc_mock.anchor_rebase &&
                vsc_rebases == 1); /* sector 2: cluster 0 */
         /* A zone in state 1 goes to 2 while held, as the native call site does. */
         *(LONG *)(test_vsc_zones[1] + 0x44) = 1;
@@ -358,36 +483,36 @@ static void test_view_scenes(void) {
     /* A whole frame: creation once, the table, an anchor per held scene; a failed creation fails the frame. */
     {
         vsc_created = 0;
-        test_vsc_ctor_fail = 1;
+        vsc_mock.ctor_fail = 1;
         InterlockedExchange(&vsc_active, 0);
         assert(!vsc_frame(200) && !vsc_active);
-        test_vsc_ctor_fail = 0;
-        test_vsc_ctors = 0;
+        vsc_mock.ctor_fail = 0;
+        vsc_mock.ctors = 0;
         memset(test_vsc_scene_store, 0, sizeof(test_vsc_scene_store));
         vsc_releases = 0;
         test_vsc_views(0, 1, 2, 3);
         test_vsc_place(1, 1);
-        test_vsc_anchor_calls = 0;
-        assert(vsc_frame(201) && vsc_active == 1 && test_vsc_ctors == 2 && test_vsc_anchor_calls == 3);
-        assert(*(void **)((unsigned char *)vsc_entries[0].scene + 0x40) == test_vsc_zones[1] &&
-               *(void **)((unsigned char *)vsc_entries[1].scene + 0x40) == test_vsc_zones[2] &&
-               *(void **)((unsigned char *)vsc_entries[2].scene + 0x40) == test_vsc_zones[3]);
-        assert(vsc_frame(202) && test_vsc_ctors == 2 && test_vsc_anchor_calls == 3); /* nothing moved */
+        vsc_mock.anchor_calls = 0;
+        assert(vsc_frame(201) && vsc_active == 1 && vsc_mock.ctors == 2 && vsc_mock.anchor_calls == 3);
+        assert(test_vsc_anchor_zone(vsc_entries[0].scene) == test_vsc_zones[1] &&
+               test_vsc_anchor_zone(vsc_entries[1].scene) == test_vsc_zones[2] &&
+               test_vsc_anchor_zone(vsc_entries[2].scene) == test_vsc_zones[3]);
+        assert(vsc_frame(202) && vsc_mock.ctors == 2 && vsc_mock.anchor_calls == 3); /* nothing moved */
     }
     /* The view points' latch asks before its refresh: the table and the anchors at once, for a sector the table did not
      * hold a moment ago; not before the scenes exist, not while stopped, not without view point 1. */
     {
         const uint64_t pre = vsc_pre, follows = vsc_follows;
-        const unsigned anchors = test_vsc_anchor_calls;
+        const unsigned anchors = vsc_mock.anchor_calls;
         vsc_armed = 1;
         test_vsc_place(2, 4);
         vsc_before_refresh(203);
         assert(vsc_pre == pre + 1 && vsc_follows == follows + 1 &&
-               vsc_entries[1].sector == test_vsc_sectors[4] && test_vsc_anchor_calls == anchors + 1);
-        assert(*(void **)((unsigned char *)vsc_entries[1].scene + 0x40) == test_vsc_zones[4] &&
+               vsc_entries[1].sector == test_vsc_sectors[4] && vsc_mock.anchor_calls == anchors + 1);
+        assert(test_vsc_anchor_zone(vsc_entries[1].scene) == test_vsc_zones[4] &&
                vsc_zone_scene(test_vsc_zones[4]) == vsc_entries[1].scene);
         assert(vsc_frame(203) && vsc_follows == follows + 1 &&
-               test_vsc_anchor_calls == anchors + 1); /* the frame's own call: nothing left to do */
+               vsc_mock.anchor_calls == anchors + 1); /* the frame's own call: nothing left to do */
         test_vsc_place(2, 2);
         vsc_created = 0;
         vsc_before_refresh(204);
@@ -456,32 +581,31 @@ static void test_view_scenes(void) {
             memcpy(scene_a + 0x40, &anchor, 8);
         }
         {
-            const unsigned calls = test_vsc_anchor_calls;
+            const unsigned calls = vsc_mock.anchor_calls;
             const uint64_t pins = vsc_pins, skips = vsc_anchor_skips;
             const LONG64 stubbed = rc_stub_calls[RC_VIEW_ANCHOR_CALL];
             z = test_vsc_zones[4];
             vsc_anchor_call(scene_a, &z, 0);
             assert(vsc_a.sector == test_vsc_sectors[0] && vsc_a.point == test_vsc_ships[3] &&
                    vsc_a.view == 3 && vsc_pins == pins + 1 && vsc_anchor_skips == skips + 1);
-            assert(test_vsc_anchor_calls == calls && *(void **)(scene_a + 0x40) == test_vsc_zones[0] &&
+            assert(vsc_mock.anchor_calls == calls && test_vsc_anchor_zone(scene_a) == test_vsc_zones[0] &&
                    rc_stub_calls[RC_VIEW_ANCHOR_CALL] == stubbed + 1);
             /* Pinned: X4's later calls for A are skipped too; another scene's call is X4's. */
             z = test_vsc_zones[3];
             vsc_anchor_call(scene_a, &z, 1);
-            assert(test_vsc_anchor_calls == calls && vsc_anchor_skips == skips + 2 && vsc_pins == pins + 1);
+            assert(vsc_mock.anchor_calls == calls && vsc_anchor_skips == skips + 2 && vsc_pins == pins + 1);
             z = test_vsc_zones[2];
             vsc_anchor_call(sc, &z, 0);
-            assert(test_vsc_anchor_calls == calls + 1 &&
-                   *(void **)((unsigned char *)sc + 0x40) == test_vsc_zones[2]);
+            assert(vsc_mock.anchor_calls == calls + 1 && test_vsc_anchor_zone(sc) == test_vsc_zones[2]);
         }
         /* Slot 943 while A is pinned: its sector answers A; where X4 would answer A (view point 1's new sector), a
          * table scene is made at once when a view point is there; not in a client's presentation scope; nobody there: none. */
         {
             const uint64_t lazy = vsc_lazy, assigns = vsc_assigns;
-            const unsigned calls = test_vsc_anchor_calls;
-            test_vsc_native_answer = scene_a;
-            test_vsc_native_calls = 0;
-            assert(vsc_zone_scene(test_vsc_zones[0]) == scene_a && !test_vsc_native_calls);
+            const unsigned calls = vsc_mock.anchor_calls;
+            vsc_mock.native_answer = scene_a;
+            vsc_mock.native_calls = 0;
+            assert(vsc_zone_scene(test_vsc_zones[0]) == scene_a && !vsc_mock.native_calls);
             assert(!vsc_zone_scene(test_vsc_zones[4]) && vsc_lazy == lazy); /* nobody in sector 4 yet */
             test_vsc_place(0, 4);
             InterlockedExchange(&pres_open, 1);
@@ -491,31 +615,30 @@ static void test_view_scenes(void) {
                    vsc_assigns == assigns + 1);
             assert(vsc_entries[2].sector == test_vsc_sectors[4] && vsc_entries[2].view == 0 &&
                    vsc_entries[2].point == test_vsc_ships[0]);
-            assert(test_vsc_anchor_calls == calls + 1 &&
-                   *(void **)((unsigned char *)e2 + 0x40) == test_vsc_zones[4]);
+            assert(vsc_mock.anchor_calls == calls + 1 && test_vsc_anchor_zone(e2) == test_vsc_zones[4]);
             assert(vsc_zone_scene(test_vsc_zones[4]) == e2 &&
                    vsc_lazy == lazy + 1); /* the table's from now on */
-            test_vsc_native_answer = sb;
+            vsc_mock.native_answer = sb;
             assert(!vsc_zone_scene(test_vsc_zones[3])); /* X4's B is still none */
-            test_vsc_native_answer = NULL;
+            vsc_mock.native_answer = NULL;
             assert(!vsc_zone_scene(test_vsc_zones[3]));
         }
         /* The latch: A's holder is the view point in its sector, view point 1 holds its table scene; both anchored. */
         {
             const uint64_t unpins = vsc_unpins;
-            const unsigned calls = test_vsc_anchor_calls;
+            const unsigned calls = vsc_mock.anchor_calls;
             vsc_latch_home(216, test_vsc_sectors[4]);
             vsc_anchors();
             assert(vsc_a.sector == test_vsc_sectors[0] && vsc_a.point == test_vsc_ships[3] &&
                    vsc_a.view == 3 && vsc_unpins == unpins);
             assert(vsc_entries[2].sector == test_vsc_sectors[4] && vsc_entries[2].view == 0 &&
                    vsc_releases == releases + 1 && !vsc_blocked_now);
-            assert(test_vsc_anchor_calls == calls); /* nothing moved */
+            assert(vsc_mock.anchor_calls == calls); /* nothing moved */
             /* Nobody is left in A's sector: A is X4's own again. */
             test_vsc_place(3, 3);
             vsc_latch_home(217, test_vsc_sectors[4]);
             assert(!vsc_a.sector && vsc_unpins == unpins + 1 && vsc_blocked_now == 1);
-            test_vsc_native_answer = scene_a;
+            vsc_mock.native_answer = scene_a;
             assert(vsc_zone_scene(test_vsc_zones[0]) == scene_a);
             /* View point 1 back in A's sector: X4's own again as well. */
             vsc_a.sector = test_vsc_sectors[0];
@@ -543,14 +666,14 @@ static void test_view_scenes(void) {
     {
         void *const s_b = vsc_entries[0].scene, *const s_c = vsc_entries[1].scene,
                     *const main = (void *)0x1234;
-        test_vsc_native_calls = 0;
-        test_vsc_native_answer = main;
+        vsc_mock.native_calls = 0;
+        vsc_mock.native_answer = main;
         assert(vsc_zone_scene(test_vsc_zones[1]) == s_b && vsc_zone_scene(test_vsc_zones[2]) == s_c &&
-               vsc_highway_scene(test_vsc_zones[1]) == s_b && !test_vsc_native_calls);
-        assert(vsc_zone_scene(test_vsc_zones[0]) == main && test_vsc_native_calls == 1);
-        test_vsc_native_answer = s_b;
+               vsc_highway_scene(test_vsc_zones[1]) == s_b && !vsc_mock.native_calls);
+        assert(vsc_zone_scene(test_vsc_zones[0]) == main && vsc_mock.native_calls == 1);
+        vsc_mock.native_answer = s_b;
         assert(!vsc_zone_scene(test_vsc_zones[4]) && !vsc_highway_scene(test_vsc_zones[4]));
-        test_vsc_native_answer = NULL;
+        vsc_mock.native_answer = NULL;
         assert(!vsc_zone_scene(test_vsc_zones[4]));
         /* No scene from X4, or its B, for a sector a view point has just entered (before the latch): that sector's table scene
          * at once when one is free, not in a presentation scope; none free: no scene. View point 4 (ship 3) goes to sector 4;
@@ -561,7 +684,7 @@ static void test_view_scenes(void) {
                            assigns = vsc_assigns;
             void *const s_d = vsc_entries[2].scene;
             test_vsc_place(3, 4);
-            test_vsc_native_answer = native;
+            vsc_mock.native_answer = native;
             assert(!vsc_zone_scene(test_vsc_zones[4]) && vsc_lazy == lazy); /* every scene held */
             vsc_entries[2].sector = NULL;
             vsc_entries[2].point = NULL;
@@ -575,7 +698,7 @@ static void test_view_scenes(void) {
                          : (vsc_lazy_none == lazy_none + 1 && vsc_lazy_b == lazy_b));
             assert(vsc_entries[2].sector == test_vsc_sectors[4] && vsc_entries[2].view == 3 &&
                    vsc_entries[2].point == test_vsc_ships[3] &&
-                   *(void **)((unsigned char *)s_d + 0x40) == test_vsc_zones[4]);
+                   test_vsc_anchor_zone(s_d) == test_vsc_zones[4]);
             assert(vsc_highway_scene(test_vsc_zones[4]) == s_d &&
                    vsc_lazy == lazy + 1); /* the table's from now on */
             /* The latch keeps it for view point 4 */
@@ -596,19 +719,19 @@ static void test_view_scenes(void) {
                 void *anchor = test_vsc_zones[3];
                 memcpy((unsigned char *)s_d + 0x40, &anchor, 8);
             }
-            test_vsc_native_answer = NULL;
+            vsc_mock.native_answer = NULL;
         }
         /* Nobody in the sector: none, as X4 answers. */
         assert(!vsc_zone_scene(test_vsc_zones[4]));
     }
     /* The step: B, then C and D, at B's time. */
     {
-        test_vsc_step_count = 0;
+        vsc_mock.step_count = 0;
         vsc_steps = 0;
         LONG64 stubbed = rc_stub_calls[RC_VIEW_STEP_CALL];
         vsc_step(sb, 12.5);
-        assert(test_vsc_step_count == 3 && test_vsc_steps[0] == sb && test_vsc_steps[1] == vsc_extra[0] &&
-               test_vsc_steps[2] == vsc_extra[1] && test_vsc_step_time == 12.5 && vsc_steps == 2);
+        assert(vsc_mock.step_count == 3 && vsc_mock.steps[0] == sb && vsc_mock.steps[1] == vsc_extra[0] &&
+               vsc_mock.steps[2] == vsc_extra[1] && vsc_mock.step_time == 12.5 && vsc_steps == 2);
         assert(rc_stub_calls[RC_VIEW_STEP_CALL] == stubbed + 1);
     }
     /* Status names the slots, the anchors' IDs and the counters. */
@@ -624,31 +747,32 @@ static void test_view_scenes(void) {
     assert(vsc_extra[0] && vsc_extra[1]);
     /* The vtable entries: installed by compare and swap, a foreign value refused and reported, back at the end. */
     {
-        *(void **)(X4P(VSC_ZONE_SLOT)) = X4P(VSC_ZONE);
-        *(void **)(X4P(VSC_HIGHWAY_SLOT)) = X4P(VSC_HIGHWAY);
+        test_vsc_put(X4P(VSC_ZONE_SLOT), X4P(VSC_ZONE));
+        test_vsc_put(X4P(VSC_HIGHWAY_SLOT), X4P(VSC_HIGHWAY));
         assert(vsc_slots_native() && vsc_install() && vsc_installed && vsc_owned() && !vsc_slots_native());
-        assert(*(void **)(X4P(VSC_ZONE_SLOT)) == (void *)vsc_zone_scene &&
-               *(void **)(X4P(VSC_HIGHWAY_SLOT)) == (void *)vsc_highway_scene);
-        *(void **)(X4P(VSC_ZONE_SLOT)) = (void *)1;
+        assert(test_vsc_pointer(X4P(VSC_ZONE_SLOT)) == (void *)vsc_zone_scene &&
+               test_vsc_pointer(X4P(VSC_HIGHWAY_SLOT)) == (void *)vsc_highway_scene);
+        test_vsc_put(X4P(VSC_ZONE_SLOT), (void *)1);
         assert(!vsc_owned() && !vsc_remove() && vsc_installed);
-        *(void **)(X4P(VSC_ZONE_SLOT)) = (void *)vsc_zone_scene;
-        *(void **)(X4P(VSC_HIGHWAY_SLOT)) = (void *)vsc_highway_scene;
+        test_vsc_put(X4P(VSC_ZONE_SLOT), (void *)vsc_zone_scene);
+        test_vsc_put(X4P(VSC_HIGHWAY_SLOT), (void *)vsc_highway_scene);
         assert(vsc_owned());
         assert(vsc_remove() && !vsc_installed && vsc_slots_native() && vsc_remove());
-        *(void **)(X4P(VSC_HIGHWAY_SLOT)) = (void *)1;
-        assert(!vsc_install() && !vsc_installed && *(void **)(X4P(VSC_ZONE_SLOT)) == (void *)(X4P(VSC_ZONE)));
-        *(void **)(X4P(VSC_HIGHWAY_SLOT)) = X4P(VSC_HIGHWAY);
+        test_vsc_put(X4P(VSC_HIGHWAY_SLOT), (void *)1);
+        assert(!vsc_install() && !vsc_installed &&
+               test_vsc_pointer(X4P(VSC_ZONE_SLOT)) == (void *)(X4P(VSC_ZONE)));
+        test_vsc_put(X4P(VSC_HIGHWAY_SLOT), X4P(VSC_HIGHWAY));
     }
     /* A stop: nothing steps C or D any more, slot 943 answers natively even with the table still there. The scenes stay alive for teardown. */
     {
         void *const scene_c = vsc_extra[0];
         InterlockedExchange(&vsc_active, 0);
-        test_vsc_step_count = 0;
+        vsc_mock.step_count = 0;
         vsc_step(sb, 13.0);
-        assert(test_vsc_step_count == 1 && test_vsc_steps[0] == sb);
-        test_vsc_native_answer = sd;
-        test_vsc_native_calls = 0;
-        assert(vsc_zone_scene(test_vsc_zones[1]) == sd && test_vsc_native_calls == 1);
+        assert(vsc_mock.step_count == 1 && vsc_mock.steps[0] == sb);
+        vsc_mock.native_answer = sd;
+        vsc_mock.native_calls = 0;
+        assert(vsc_zone_scene(test_vsc_zones[1]) == sd && vsc_mock.native_calls == 1);
         assert(vsc_extra[0] == scene_c && vsc_entries[0].sector);
         (void)sc;
     }
@@ -672,12 +796,12 @@ static void test_view_scenes(void) {
         memset(vsc_entries, 0, sizeof(vsc_entries));
         memset((void *)vsc_extra, 0, sizeof(vsc_extra));
         vsc_created = 0;
-        test_vsc_ctors = 0;
-        test_vsc_more_next = 0;
-        memset(test_vsc_more_store, 0, sizeof(test_vsc_more_store));
-        assert(vsc_extra_count() == 3 && vsc_create() && test_vsc_ctors == 3 && vsc_entries[0].scene == b);
+        vsc_mock.ctors = 0;
+        vsc_mock.more_next = 0;
+        memset(vsc_mock.more_store, 0, sizeof(vsc_mock.more_store));
+        assert(vsc_extra_count() == 3 && vsc_create() && vsc_mock.ctors == 3 && vsc_entries[0].scene == b);
         for (unsigned k = 1; k <= 3; k++) {
-            assert(vsc_entries[k].scene == test_vsc_more_store[k - 1] &&
+            assert(vsc_entries[k].scene == vsc_mock.more_store[k - 1] &&
                    vsc_extra[k - 1] == vsc_entries[k].scene);
         }
         for (unsigned k = 4; k < VSC_ENTRIES; k++) {
@@ -694,19 +818,19 @@ static void test_view_scenes(void) {
             assert(!vsc_entries[k].sector);
         }
         InterlockedExchange(&vsc_active, 1);
-        test_vsc_step_count = 0;
+        vsc_mock.step_count = 0;
         vsc_steps = 0;
         vsc_step(sb, 14.0);
         InterlockedExchange(&vsc_active, 0);
-        assert(test_vsc_step_count == 4 && test_vsc_steps[0] == sb && test_vsc_steps[3] == vsc_extra[2] &&
+        assert(vsc_mock.step_count == 4 && vsc_mock.steps[0] == sb && vsc_mock.steps[3] == vsc_extra[2] &&
                vsc_steps == 3);
         pilot_slot_count = 4;
         memset(vsc_entries, 0, sizeof(vsc_entries));
         memset((void *)vsc_extra, 0, sizeof(vsc_extra));
         vsc_created = 0;
-        test_vsc_ctors = 0;
-        test_vsc_more_next = 0;
-        assert(vsc_create() && test_vsc_ctors == 2 && !vsc_entries[3].scene);
+        vsc_mock.ctors = 0;
+        vsc_mock.more_next = 0;
+        assert(vsc_create() && vsc_mock.ctors == 2 && !vsc_entries[3].scene);
         vsc_assigns = 0;
         vsc_blocked_now = 0;
         vsc_latch(2);
@@ -732,25 +856,79 @@ static void test_view_scenes(void) {
             void *anchor = test_vsc_zones[0];
             memcpy(latch_a + 0x40, &anchor, 8);
         }
-        const unsigned calls = test_vsc_anchor_calls;
+        const unsigned calls = vsc_mock.anchor_calls;
         const uint64_t camera = vsc_anchor_camera, home = vsc_anchor_home, pins = vsc_pins;
         void *z = test_vsc_zones[3];
         vsc_anchor_call(latch_a, &z, 0); /* the camera looks into zone 3 */
-        assert(test_vsc_anchor_calls == calls && vsc_anchor_camera == camera + 1 &&
-               *(void **)(latch_a + 0x40) == test_vsc_zones[0]);
+        assert(vsc_mock.anchor_calls == calls && vsc_anchor_camera == camera + 1 &&
+               test_vsc_anchor_zone(latch_a) == test_vsc_zones[0]);
         vsc_anchors();
-        assert(test_vsc_anchor_calls == calls && vsc_anchor_home == home); /* view point 1 still in zone 0 */
+        assert(vsc_mock.anchor_calls == calls && vsc_anchor_home == home); /* view point 1 still in zone 0 */
         test_vsc_place(0, 2);
         vsc_anchors(); /* it moves on: A goes along */
-        assert(test_vsc_anchor_calls == calls + 1 && *(void **)(latch_a + 0x40) == test_vsc_zones[2] &&
+        assert(vsc_mock.anchor_calls == calls + 1 && test_vsc_anchor_zone(latch_a) == test_vsc_zones[2] &&
                vsc_anchor_home == home + 1 && !vsc_a.sector);
         test_vsc_place(0, 4);
         vsc_anchors(); /* ship 2 stays in sector 2: pinned */
         assert(vsc_a.sector == test_vsc_sectors[2] && vsc_a.point == test_vsc_ships[2] &&
-               vsc_pins == pins + 1 && *(void **)(latch_a + 0x40) == test_vsc_zones[2]);
+               vsc_pins == pins + 1 && test_vsc_anchor_zone(latch_a) == test_vsc_zones[2]);
         char text[512];
         vsc_status(text, sizeof(text));
         assert(strstr(text, ",anchor:latch/"));
+        InterlockedExchange(&vsc_active, 0);
+    }
+    /* X4LS_SCENE_A_KEEP (release 667be88be, 15 Dec): view point 1 (ship 5) and view point 2 (ship 2) in sector 0, A
+     * anchored there. View point 1 leaves within the tick; before the latch X4 answers B for sector 0 (its player
+     * gone). On: A, no table scene, and the latch pins A to sector 0. Off (the old way): a lazy table scene for sector
+     * 0 and no pin (the live fall through a station's floor). */
+    for (int on = 1; on >= 0; on--) {
+        static __declspec(align(16)) unsigned char keep_a[0x80];
+        memset(keep_a, 0, sizeof(keep_a));
+        test_vsc_fresh(keep_a);
+        test_vsc_world();
+        test_vsc_views(5, 1, 2, 3);
+        vsc_anchor_latch = 1;
+        InterlockedExchange(&vsc_active, 1);
+        test_vsc_place(2, 0);
+        {
+            void *anchor = test_vsc_zones[0];
+            memcpy(keep_a + 0x40, &anchor, 8);
+        }
+        vsc_latch_home(320, test_vsc_sectors[0]);
+        vsc_anchors();
+        assert(!vsc_a.sector);
+        for (unsigned k = 0; k < VSC_ENTRIES; k++) {
+            assert(vsc_entries[k].sector != test_vsc_sectors[0]);
+        }
+        vsc_a_keep_on = on;
+        const uint64_t keeps = vsc_a_keeps, lazy = vsc_lazy, pins = vsc_pins;
+        vsc_mock.native_answer = vsc_entries[0].scene;
+        void *const answer = vsc_zone_scene(test_vsc_zones[0]);
+        InterlockedExchange(&pres_open, 1);
+        vsc_a_keep_on = 1;
+        assert(!vsc_a_keeps_sector(test_vsc_sectors[0])); /* never in a presentation scope */
+        vsc_a_keep_on = on;
+        InterlockedExchange(&pres_open, 0);
+        assert(!vsc_a_keeps_sector(test_vsc_sectors[3])); /* not A's sector */
+        test_vsc_place(5, 4);
+        vsc_latch_home(321, test_vsc_sectors[4]);
+        vsc_anchors();
+        if (on) {
+            assert(answer == keep_a && vsc_a_keeps == keeps + 1 && vsc_lazy == lazy);
+            assert(vsc_a.sector == test_vsc_sectors[0] && vsc_a.point == test_vsc_ships[2] &&
+                   vsc_pins == pins + 1 && test_vsc_anchor_zone(keep_a) == test_vsc_zones[0]);
+            for (unsigned k = 0; k < VSC_ENTRIES; k++) {
+                assert(vsc_entries[k].sector != test_vsc_sectors[0]);
+            }
+            char text[700];
+            vsc_status(text, sizeof(text));
+            assert(strstr(text, ",akeep:1/"));
+        } else {
+            assert(answer && answer != keep_a && vsc_a_keeps == keeps && vsc_lazy == lazy + 1 &&
+                   !vsc_a.sector && vsc_pins == pins);
+        }
+        vsc_mock.native_answer = NULL;
+        vsc_a_keep_on = 1;
         InterlockedExchange(&vsc_active, 0);
     }
     /* 'latch', the latch's order (3 Dec): view point 1 leaves a sector another view point stays in. The latch pins A to
@@ -785,13 +963,13 @@ static void test_view_scenes(void) {
         assert(vsc_entries[2].sector == test_vsc_sectors[4] && vsc_entries[2].view == 0 &&
                vsc_assigns == assigns + 1); /* view point 1's: a table scene */
         {
-            const unsigned calls = test_vsc_anchor_calls;
+            const unsigned calls = vsc_mock.anchor_calls;
             vsc_anchors();
-            assert(*(void **)(latch_a + 0x40) == test_vsc_zones[0] &&
-                   *(void **)((unsigned char *)vsc_entries[2].scene + 0x40) == test_vsc_zones[4] &&
-                   test_vsc_anchor_calls == calls + 1);
+            assert(test_vsc_anchor_zone(latch_a) == test_vsc_zones[0] &&
+                   test_vsc_anchor_zone(vsc_entries[2].scene) == test_vsc_zones[4] &&
+                   vsc_mock.anchor_calls == calls + 1);
         }
-        test_vsc_native_answer = latch_a;
+        vsc_mock.native_answer = latch_a;
         assert(vsc_zone_scene(test_vsc_zones[0]) == latch_a &&
                vsc_zone_scene(test_vsc_zones[4]) == vsc_entries[2].scene);
         vsc_latch_home(302, test_vsc_sectors[4]);
@@ -818,7 +996,7 @@ static void test_view_scenes(void) {
             void *const s = vsc_zone_scene(test_vsc_zones[4]);
             assert(s && s != latch_a && vsc_a.sector == test_vsc_sectors[0] &&
                    vsc_a.point == test_vsc_ships[2] && vsc_pins_ask == pins2 + 1 && vsc_lazy == lazy + 1);
-            assert(*(void **)((unsigned char *)s + 0x40) == test_vsc_zones[4]);
+            assert(test_vsc_anchor_zone(s) == test_vsc_zones[4]);
             vsc_latch_home(311, test_vsc_sectors[4]);
             vsc_anchors();
             assert(vsc_a.sector == test_vsc_sectors[0] && vsc_zone_scene(test_vsc_zones[4]) == s &&
@@ -851,18 +1029,18 @@ static void test_view_scenes(void) {
         vsc_anchors();
         {
             const uint64_t moved = vsc_anchor_ask;
-            const unsigned calls = test_vsc_anchor_calls;
+            const unsigned calls = vsc_mock.anchor_calls;
             test_vsc_place(0, 4);
             test_vsc_place(2, 4);
             assert(vsc_zone_scene(test_vsc_zones[4]) == latch_a && !vsc_a.sector &&
                    vsc_pins_ask == pins2 + 1);
-            assert(*(void **)(latch_a + 0x40) == test_vsc_zones[4] && vsc_anchor_ask == moved + 1 &&
-                   test_vsc_anchor_calls == calls + 1 && !test_vsc_anchor_rebase);
+            assert(test_vsc_anchor_zone(latch_a) == test_vsc_zones[4] && vsc_anchor_ask == moved + 1 &&
+                   vsc_mock.anchor_calls == calls + 1 && !vsc_mock.anchor_rebase);
             assert(vsc_zone_scene(test_vsc_zones[4]) == latch_a &&
                    vsc_anchor_ask == moved + 1); /* there already: nothing */
             vsc_latch_home(331, test_vsc_sectors[4]);
             vsc_anchors();
-            assert(test_vsc_anchor_calls == calls + 1 && !vsc_a.sector);
+            assert(vsc_mock.anchor_calls == calls + 1 && !vsc_a.sector);
             for (unsigned k = 0; k < VSC_ENTRIES; k++) {
                 assert(vsc_entries[k].sector != test_vsc_sectors[4]);
             }
@@ -874,7 +1052,7 @@ static void test_view_scenes(void) {
         vsc_latch_home(321, test_vsc_sectors[4]);
         assert(!vsc_a.sector && vsc_pins_latch == latched + 1);
         vsc_anchor_latch = 1;
-        test_vsc_native_answer = NULL;
+        vsc_mock.native_answer = NULL;
         InterlockedExchange(&vsc_active, 0);
     }
     /* The pure lookup and the FPC's character (vsc_scene_of, vsc_fpc_rescene): the table, pinned A or X4's A; the character
@@ -896,12 +1074,12 @@ static void test_view_scenes(void) {
         void *const sys_a = (void *)0xa5a50000, *const sys_b = (void *)0xb5b50000;
         memcpy(fa + 0x20, &sys_a, 8);
         memcpy(sb + 0x20, &sys_b, 8);
-        test_vsc_native_answer = fa;
+        vsc_mock.native_answer = fa;
         assert(vsc_scene_of(test_vsc_zones[1]) == sb && vsc_scene_of(test_vsc_zones[0]) == fa &&
                !vsc_scene_of(NULL));
-        test_vsc_native_answer = sb;
+        vsc_mock.native_answer = sb;
         assert(!vsc_scene_of(test_vsc_zones[4]));
-        test_vsc_native_answer = fa; /* X4's B: none */
+        vsc_mock.native_answer = fa; /* X4's B: none */
         vsc_a.sector = test_vsc_sectors[0];
         assert(vsc_scene_of(test_vsc_zones[0]) == fa && !vsc_scene_of(test_vsc_zones[4]));
         vsc_a.sector = NULL;
@@ -923,31 +1101,31 @@ static void test_view_scenes(void) {
         }
         const LONG64 moved = vsc_fpc_moved, inner = vsc_fpc_inner, none = vsc_fpc_none;
         vsc_fpc_rescene(fpc);
-        assert(*(void **)(wrapper + 8) == sb && *(void **)(character + 0x18) == sys_b &&
+        assert(test_vsc_pointer(wrapper + 8) == sb && test_vsc_pointer(character + 0x18) == sys_b &&
                vsc_fpc_moved == moved + 1);
         vsc_fpc_rescene(fpc);
         assert(vsc_fpc_moved == moved + 1); /* there already */
         test_vsc_place(1, 0);
         *(uint32_t *)(character + 0x180) = 7u;
         vsc_fpc_rescene(fpc); /* an inner body: left where it is */
-        assert(*(void **)(wrapper + 8) == sb && *(void **)(character + 0x18) == sys_b &&
+        assert(test_vsc_pointer(wrapper + 8) == sb && test_vsc_pointer(character + 0x18) == sys_b &&
                vsc_fpc_inner == inner + 1);
         *(uint32_t *)(character + 0x180) = UINT32_MAX;
         vsc_fpc_rescene(fpc);
-        assert(*(void **)(wrapper + 8) == fa && *(void **)(character + 0x18) == sys_a &&
+        assert(test_vsc_pointer(wrapper + 8) == fa && test_vsc_pointer(character + 0x18) == sys_a &&
                vsc_fpc_moved == moved + 2);
         test_vsc_place(1, 4);
-        test_vsc_native_answer = NULL;
+        vsc_mock.native_answer = NULL;
         vsc_fpc_rescene(fpc); /* no scene for sector 4: counted, kept */
-        assert(*(void **)(wrapper + 8) == fa && vsc_fpc_none == none + 1);
+        assert(test_vsc_pointer(wrapper + 8) == fa && vsc_fpc_none == none + 1);
         test_vsc_place(1, 1);
         fpc[0x81] = 0;
         vsc_fpc_rescene(fpc);
-        assert(*(void **)(wrapper + 8) == fa);
+        assert(test_vsc_pointer(wrapper + 8) == fa);
         fpc[0x81] = 1; /* no character yet */
         InterlockedExchange(&vsc_active, 0);
         vsc_fpc_rescene(fpc);
-        assert(*(void **)(wrapper + 8) == fa);
+        assert(test_vsc_pointer(wrapper + 8) == fa);
         InterlockedExchange(&vsc_active, 1);
         vsc_fpc_rescene(NULL);
         /* X4's answer in slot 2's scope (g_Universe+0x230 is P_2 there; 6 Dec): asked for a zone of view point 1's sector X4
@@ -972,12 +1150,12 @@ static void test_view_scenes(void) {
             vsc_scoped_home = vsc_scoped_other = 0;
             const uint64_t lazy = vsc_lazy, assigns = vsc_assigns, none_before = vsc_lazy_none;
             pstk_scope_slot = 2;
-            test_vsc_native_answer = NULL;
+            vsc_mock.native_answer = NULL;
             assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_highway_scene(test_vsc_zones[0]) == fa &&
                    vsc_scoped_home == 2);
-            test_vsc_native_answer = s2;
+            vsc_mock.native_answer = s2;
             assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_scoped_home == 3); /* X4's B */
-            test_vsc_native_answer = fa;
+            vsc_mock.native_answer = fa;
             assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_scoped_home == 3); /* A already */
             assert(vsc_zone_scene(test_vsc_zones[1]) == s2); /* the table's first */
             assert(vsc_lazy == lazy && vsc_assigns == assigns && vsc_lazy_none == none_before &&
@@ -991,21 +1169,87 @@ static void test_view_scenes(void) {
                 fpc[0x81] = 1;
             }
             const LONG64 walked = vsc_fpc_moved;
-            test_vsc_native_answer = NULL;
+            vsc_mock.native_answer = NULL;
             vsc_fpc_rescene(fpc);
-            assert(vsc_fpc_moved == walked && *(void **)(wrapper + 8) == fa &&
+            assert(vsc_fpc_moved == walked && test_vsc_pointer(wrapper + 8) == fa &&
                    vsc_scene_of(test_vsc_zones[0]) == fa);
             /* P_2 has gone to sector 4, which the table does not hold yet: X4's A (P_2's sector) is not the answer, a table scene is */
             test_vsc_place(1, 4);
-            test_vsc_native_answer = fa;
+            vsc_mock.native_answer = fa;
             void *const made = vsc_zone_scene(test_vsc_zones[4]);
             assert(made && made != fa && made != s2 && vsc_scoped_other == 1 && vsc_lazy == lazy + 1 &&
                    vsc_lazy_none == none_before + 1);
             assert(!vsc_scene_of(test_vsc_zones[3]) && vsc_scoped_other == 2); /* nobody there: none */
+            /* A teleport's arrival: P_2 is put into a room of sector 3 inside the tick, its view point (ship 1)
+             * still latched in sector 1. Switch off: nobody latched there, none (the bug). On: sector 3's table
+             * scene at once, anchored at the room's zone, for slot 2's view index; the latch (view point 2 now in
+             * sector 3) keeps it and forgets the arrival. A slot without a view point: as before. */
+            {
+                static __declspec(align(16)) unsigned char room[0x200];
+                test_vsc_link(room, test_vsc_zones[3]);
+                const unsigned char saved_slots[4] = {view_slots[0], view_slots[1], view_slots[2],
+                                                      view_slots[3]};
+                view_slots[0] = 1;
+                view_slots[1] = 2;
+                view_slots[2] = 3;
+                view_slots[3] = 4;
+                test_vsc_fresh(fa);
+                test_vsc_world();
+                test_vsc_views(0, 1, 0, 0);
+                vsc_latch_home(530, test_vsc_sectors[0]);
+                assert(vsc_entries[0].sector == test_vsc_sectors[1] && !vsc_entries[1].sector &&
+                       !vsc_arrival_room);
+                const uint64_t other_before = vsc_scoped_other;
+                const uint64_t lazy2 = vsc_lazy, notes = vsc_arrivals, made2 = vsc_arrival_made;
+                vsc_mock.native_answer = fa;
+                vsc_arrival_on = 0;
+                vsc_arrival_note(2, room);
+                assert(!vsc_arrival_room && vsc_arrivals == notes);
+                assert(!vsc_zone_scene(test_vsc_zones[3]) && vsc_lazy == lazy2); /* the bug: none */
+                vsc_arrival_on = 1;
+                vsc_arrival_note(5, room);
+                assert(!vsc_arrival_room && vsc_lazy == lazy2); /* no view point */
+                InterlockedExchange(&pres_open, 1);
+                vsc_arrival_note(2, room);
+                InterlockedExchange(&pres_open, 0); /* never from a client's */
+                assert(vsc_arrivals == notes + 1 && vsc_lazy == lazy2 &&
+                       !vsc_entries[1].sector); /* own display */
+                /* the scene at once, before anything asks slot 943 (the walking character's rescene does not) */
+                vsc_arrival_note(2, room);
+                assert(vsc_arrival_room == room && vsc_arrival_view == 1 && vsc_arrivals == notes + 2);
+                void *const at = vsc_scene_of(test_vsc_zones[3]);
+                assert(at && at == vsc_entries[1].scene && vsc_entries[1].sector == test_vsc_sectors[3] &&
+                       vsc_entries[1].view == 1 && vsc_entries[1].point == room && vsc_lazy == lazy2 + 1 &&
+                       vsc_arrival_made == made2 + 1 &&
+                       test_vsc_pointer((unsigned char *)at + 0x40) == test_vsc_zones[3]);
+                assert(!vsc_zone_scene(test_vsc_zones[4]) &&
+                       vsc_lazy == lazy2 + 1); /* another sector: none */
+                vsc_arrival_note(2, room);
+                assert(vsc_lazy == lazy2 + 1 && vsc_arrivals == notes + 3); /* held: nothing new */
+                assert(vsc_zone_scene(test_vsc_zones[3]) == at && vsc_scene_of(test_vsc_zones[3]) == at &&
+                       vsc_lazy == lazy2 + 1); /* the table's now */
+                test_vsc_views(0, 3, 0, 0);
+                vsc_latch_home(531, test_vsc_sectors[0]); /* view point 2 followed */
+                assert(vsc_entries[1].sector == test_vsc_sectors[3] &&
+                       vsc_entries[1].point == test_vsc_ships[3] && vsc_entries[1].view == 1 &&
+                       !vsc_arrival_room);
+                {
+                    char text[1024];
+                    vsc_status(text, sizeof(text));
+                    assert(strstr(text, ",arrival:"));
+                }
+                memcpy(view_slots, saved_slots, sizeof(saved_slots));
+                vsc_arrivals = vsc_arrival_made = 0;
+                vsc_scoped_other = other_before;
+                test_vsc_fresh(fa);
+                test_vsc_world();
+                test_vsc_views(0, 1, 0, 0);
+                vsc_latch_home(500, test_vsc_sectors[0]);
+            }
             /* slot 1's scope number and no scope: X4's own answer, as before */
             for (unsigned k = 0; k < 2; k++) {
                 pstk_scope_slot = k;
-                test_vsc_native_answer = fa;
+                vsc_mock.native_answer = fa;
                 assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_scene_of(test_vsc_zones[0]) == fa);
             }
             assert(vsc_scoped_home >= 3 && vsc_scoped_other == 2);
@@ -1014,7 +1258,7 @@ static void test_view_scenes(void) {
             {
                 const uint64_t id = view_ids[0], home = vsc_scoped_home;
                 view_ids[0] = id + 1;
-                test_vsc_native_answer = (void *)0x1234;
+                vsc_mock.native_answer = (void *)0x1234;
                 assert(vsc_zone_scene(test_vsc_zones[0]) == (void *)0x1234 && vsc_scoped_home == home);
                 view_ids[0] = id;
             }
@@ -1035,13 +1279,44 @@ static void test_view_scenes(void) {
                 assert(vsc_ask_text(rows, 64) == 0);
                 vsc_ask_count = vsc_ask_read = 0;
             }
+            /* Boarding: slot 1's suit is detached, slot 2 still in its zone, both floors in A.
+             * Ask before the next latch, then latch once while detached and once back on the ship. */
+            test_vsc_fresh(fa);
+            test_vsc_world();
+            test_vsc_place(1, 0);
+            test_vsc_views(0, 1, 1, 1);
+            vsc_latch_home(510, test_vsc_sectors[0]);
+            vsc_anchors();
+            memset(test_vsc_ships[0] + 0x70, 0, 8);
+            assert(!rc_ancestor(x4_component_pointer(view_points[0]), 0x58));
+            const uint64_t assigned = vsc_assigns;
+            vsc_mock.native_answer = fa;
+            assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_scene_of(test_vsc_zones[0]) == fa);
+            vsc_mock.native_answer = NULL;
+            assert(vsc_highway_scene(test_vsc_zones[0]) == fa);
+            vsc_latch_home(511, NULL);
+            vsc_anchors();
+            assert(!vsc_entries[0].sector && vsc_assigns == assigned && !vsc_a.sector);
+            test_vsc_place(0, 0);
+            vsc_latch_home(512, test_vsc_sectors[0]);
+            vsc_anchors();
+            vsc_fpc_rescene(fpc);
+            assert(vsc_assigns == assigned && vsc_fpc_moved == walked && test_vsc_pointer(wrapper + 8) == fa);
+            /* A real move wins over the old anchor. A pinned to another player is never a fallback. */
+            test_vsc_place(0, 4);
+            vsc_latch_home(513, test_vsc_sectors[4]);
+            vsc_anchors();
+            assert(vsc_a.sector == test_vsc_sectors[0] && !vsc_home_sector(NULL));
+            assert(vsc_zone_scene(test_vsc_zones[0]) == fa && vsc_zone_scene(test_vsc_zones[4]) != fa);
+            vsc_ask_count = vsc_ask_read = 0;
             pstk_scope_slot = saved_scope;
             pslots[2].player = saved_player;
             vsc_scoped_home = vsc_scoped_other = 0;
-            test_vsc_native_answer = NULL;
+            vsc_mock.native_answer = NULL;
             test_vsc_fresh(fa);
             test_vsc_world();
         }
+        test_vsc_walk_clients(fa, fpc, wrapper);
         /* The frame stub, run: rsi = the FPC; rbx = its character's scene, A's global when it has none (or no scene). */
         {
             unsigned char *code =
@@ -1085,15 +1360,15 @@ static void test_view_scenes(void) {
             memcpy(X4P(VSC_SCENE_A), &saved_a, 8);
             assert(VirtualFree(code, 0, MEM_RELEASE));
         }
-        char text[512];
+        char text[420];
         vsc_status(text, sizeof(text));
-        assert(strstr(text, ",pin:") && strstr(text, ",fpc:"));
-        test_vsc_native_answer = NULL;
+        assert(strstr(text, ",pin:") && strstr(text, ",fpc:") && strstr(text, ",table_camera:8/"));
+        vsc_mock.native_answer = NULL;
         InterlockedExchange(&vsc_active, 0);
         vsc_armed = 0;
     }
     vsc_anchor_latch = saved_latch;
-    vsc_anchor_camera = vsc_anchor_home = 0;
+    vsc_anchor_camera = vsc_anchor_home = vsc_table_camera = vsc_table_camera_tick = 0;
     vsc_ctor_native = NULL;
     vsc_anchor_native = NULL;
     vsc_step_native = NULL;

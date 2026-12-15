@@ -21,6 +21,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_checked), volatile 
 _Static_assert(_Generic(&(rwalk_checked), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state rwalk_checked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_bad), volatile int64_t), "c_api.rs state rwalk_bad: not the C type");
 _Static_assert(_Generic(&(rwalk_bad), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state rwalk_bad: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_known_count), volatile int64_t), "c_api.rs state rwalk_known_count: not the C type");
+_Static_assert(_Generic(&(rwalk_known_count), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state rwalk_known_count: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_asked), volatile int64_t), "c_api.rs state rwalk_asked: not the C type");
+_Static_assert(_Generic(&(rwalk_asked), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state rwalk_asked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_lean_pinned), int), "c_api.rs state rwalk_lean_pinned: not the C type");
+_Static_assert(_Generic(&(rwalk_lean_pinned), volatile int *: 1, default: 0) == 0, "c_api.rs state rwalk_lean_pinned: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_failures), uint64_t), "c_api.rs state rwalk_failures: not the C type");
 _Static_assert(_Generic(&(rwalk_failures), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state rwalk_failures: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_grow_test), void (*)(rwalk_vector *, void **, void **)), "c_api.rs state rwalk_grow_test: not the C type");
@@ -31,6 +37,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_bank_test), int), "
 _Static_assert(_Generic(&(rwalk_bank_test), volatile int *: 1, default: 0) == 0, "c_api.rs state rwalk_bank_test: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_entry), void (void *component, rwalk_vector *out, void *accept, rwalk_descend *descend, uint8_t clear)), "c_api.rs function rwalk_entry: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_ask), uint8_t (void *filter, void *object)), "c_api.rs function rwalk_ask: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rwarm_search), void (unsigned char *worker, unsigned char *objects, size_t n, unsigned char *counts)), "c_api.rs function rwarm_search: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_bank), size_t (void)), "c_api.rs function rwalk_bank: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rwalk_status), int (char *out, size_t capacity)), "c_api.rs function rwalk_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_radar_walk), int(lua_State *)), "c_api.rs lua lua_radar_walk: not a Lua method");

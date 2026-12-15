@@ -104,6 +104,7 @@ static void interrupt_end(interrupt_sample *s, void *context, uint64_t *rng) {
 static uintptr_t interrupt_observe_native(interrupt_fn original, uint64_t *rng, void *exec, void *program,
                                           uint64_t begin, uint64_t end, unsigned char mode,
                                           uintptr_t caller) {
+    (void)caller;
     npc_pilot_scope pilot;
     int pilot_entered = npc_pilot_begin(&pilot, exec, NULL, 2, rng, begin, end, mode);
     if (pilot_entered == 1) {
@@ -119,9 +120,6 @@ static uintptr_t interrupt_observe_native(interrupt_fn original, uint64_t *rng, 
         value >= X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE) {
         context = (void *)(value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE);
     }
-    registry_origin_scope origin;
-    registry_origin_enter(&origin, REGISTRY_ORIGIN_RANGE, caller, exec, context, program, begin, end, mode,
-                          registry_origin_tls(), rng);
     interrupt_sample *s = context ? interrupt_begin(context, 1, rng) : NULL;
     uint64_t saved = rng ? *rng : 0;
     int restore_rng = 0;
@@ -165,7 +163,6 @@ static uintptr_t interrupt_observe_native(interrupt_fn original, uint64_t *rng, 
             }
             SetLastError(error);
         }
-        registry_origin_leave(&origin, result);
         npc_pilot_end(&pilot, pilot_entered, rng);
     } __finally {
         interrupt_current = previous;
@@ -174,7 +171,6 @@ static uintptr_t interrupt_observe_native(interrupt_fn original, uint64_t *rng, 
             if (keyed && !interrupt_seeded) {
                 InterlockedIncrement64(&interrupt_failures);
             }
-            registry_origin_abort(&origin);
         }
     }
     return result;
@@ -203,21 +199,17 @@ static __attribute__((noinline)) uintptr_t interrupt_run(void *exec, void *progr
 
 static void interrupt_event_observe_native(interrupt_event_fn original, uint64_t *rng, void *context,
                                            uintptr_t caller) {
+    (void)caller;
     npc_pilot_scope pilot;
     int pilot_entered = npc_pilot_begin(&pilot, NULL, context, 3, rng, 0, 0, 0);
-    registry_origin_scope origin;
-    registry_origin_enter(&origin, REGISTRY_ORIGIN_EVENT, caller, NULL, context, NULL, 0, 0, 0,
-                          registry_origin_tls(), rng);
     interrupt_sample *s = interrupt_begin(context, 0, rng);
     __try {
         original(context);
         interrupt_end(s, context, rng);
-        registry_origin_leave(&origin, 0);
         npc_pilot_end(&pilot, pilot_entered, rng);
     } __finally {
         if (AbnormalTermination()) {
             interrupt_fault(IFAULT_EVENT_UNWIND, s ? s->actor : 0, s ? s->pc : 0, 0, s ? s->script : NULL);
-            registry_origin_abort(&origin);
         }
     }
 }

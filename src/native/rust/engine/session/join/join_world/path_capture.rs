@@ -8,6 +8,7 @@ use x4::crt::CBlock;
 use x4::image;
 
 use super::c_api::{self, Tables};
+use super::health_read::read_in_place;
 use super::records::*;
 use super::shapes_flight::{self, PATH_BATCHES_MAX, PATH_LIST_MAX};
 
@@ -165,6 +166,22 @@ fn batch_read(at: usize) -> Option<Batch> {
         sentinel: reader.read::<usize>(at.offset(0x10))?,
         cursor: reader.read::<usize>(at.offset(0x18))?,
     })
+}
+
+/// A batch's fields read into `batch` in order, each in place, stopping at the first that fails (the admission
+/// reports the fields as far as they were read); true when all four were read.
+pub fn batch_read_into(at: usize, batch: &mut Batch) -> bool {
+    let reader = c_api::reader();
+    let at = Address::new(at);
+    read_in_place(reader, at, &mut batch.flag)
+        && read_in_place(reader, at.offset(8), &mut batch.count)
+        && read_in_place(reader, at.offset(0x10), &mut batch.sentinel)
+        && read_in_place(reader, at.offset(0x18), &mut batch.cursor)
+}
+
+/// AVDC walks the same batches without requiring a complete ring or a valid cursor.
+pub fn batch_members(at: usize) -> Option<(usize, u64)> {
+    batch_read(at).map(|batch| (batch.sentinel, batch.count))
 }
 
 /// One PATH record appended; false with the note "memory".

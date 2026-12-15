@@ -5,6 +5,7 @@
  * Limits: read only. Simulation thread only. At most 8192 distinct pairs; more only raise `full`.
  * History: docs/native/history/border_census.md */
 
+#ifndef X4MP_RUST_BORDER_CENSUS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * The keyed script RNG calls bord_note for every script scope it enters on the simulation thread. Each scope
  * gets a kind by who caused it and in which sectors both are. A script's sector is the first sector up its
@@ -23,34 +24,10 @@
  *   Stop reason: none.
  *   Status: bord_status, the row border_census_status; bord_row_text, one row per pair. */
 
-/* ---- Kinds and rows ---- */
-
-#define BORD_ROWS 8192u
-enum {
-    BORD_AI_SAME,  /* a script's handler run at once inside another script's, both in one sector */
-    BORD_AI_OTHER, /* the same in two sectors: a write across a border inside a step */
-    BORD_AI_NONE,  /* the same, one of them in no sector */
-    BORD_MD_AI,    /* MD inside a script's run */
-    BORD_AI_MD,    /* a script inside MD's */
-    BORD_MD_MD,    /* MD inside MD's */
-    BORD_EV_SAME,  /* an event X4 delivers, its first object in the handler's sector */
-    BORD_EV_OTHER, /* the same in another sector: a message across a border */
-    BORD_EV_NONE,  /* the same with no object or no sector */
-    BORD_EV_MD,    /* an MD cue's event */
-    BORD_RUN,      /* a script's own timed run */
-    BORD_KINDS
-};
+#include "diagnostics/census/border_census/types.h"
 static const char *const bord_names[BORD_KINDS] = {"ai_same", "ai_other", "ai_none", "md_ai",
                                                    "ai_md",   "md_md",    "ev_same", "ev_other",
                                                    "ev_none", "ev_md",    "run"};
-#define BORD_SECTOR_VT 0x2b1ea48u /* U::Sector's vtable */
-/* One pair of the table: kind, event keyword and both scripts' names. */
-typedef struct {
-    uint64_t key, count, first;
-    uint32_t keyword;
-    uint8_t kind;
-    char from[48], to[48];
-} bord_row;
 
 /* ---- State ---- */
 
@@ -240,3 +217,6 @@ static int bord_row_text(unsigned i, char *out, size_t capacity) {
     status_text(&row, "to", r->to[0] ? r->to : "-");
     return status_end(&row);
 }
+#else
+#include "diagnostics/census/border_census/rust.h"
+#endif

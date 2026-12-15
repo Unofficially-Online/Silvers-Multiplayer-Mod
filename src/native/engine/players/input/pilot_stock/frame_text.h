@@ -2,12 +2,8 @@
 
 /* ---- The receipt part ---- */
 
-/* determinism/attention/hybrid.h: an owner's ship belongs to its sector's state */
-static int hyb_slot_private(unsigned slot);
 /* The declared-state receipt of this tick: PSTOCK_1:tick:events:hash:flight:settings, then
- * |S<k>:events:hash:flight per stock slot 2..N ('h' for the flight of a slot whose ship is its sector's,
- * native_gate_hybrid), then the other modules' parts. Never reorder: the receipt is compared byte for
- * byte. */
+ * |S<k>:events:hash:flight per stock slot 2..N, then the other modules' parts. */
 static int pstk_frame_text(char *out, size_t capacity) {
     int n = snprintf(out, capacity, "PSTOCK_1:%llu:%u:%016llx:%u:%016llx",
                      (unsigned long long)pstk_frame_tick, pstk_frame_events,
@@ -18,12 +14,8 @@ static int pstk_frame_text(char *out, size_t capacity) {
             continue;
         }
         int fresh = f->tick == pstk_frame_tick;
-        int more = hyb_slot_private(k)
-                           ? snprintf(out + n, capacity - (size_t)n, "|S%u:%u:%016llx:h", k,
-                                      fresh ? f->r.count : 0u, (unsigned long long)(fresh ? f->hash : 0))
-                           : snprintf(out + n, capacity - (size_t)n, "|S%u:%u:%016llx:%u", k,
-                                      fresh ? f->r.count : 0u, (unsigned long long)(fresh ? f->hash : 0),
-                                      f->flight);
+        int more = snprintf(out + n, capacity - (size_t)n, "|S%u:%u:%016llx:%u", k, fresh ? f->r.count : 0u,
+                            (unsigned long long)(fresh ? f->hash : 0), f->flight);
         if (more < 0) {
             return 0;
         }

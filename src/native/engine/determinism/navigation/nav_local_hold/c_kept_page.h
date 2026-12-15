@@ -145,7 +145,7 @@ static int nrw_switch(int install) {
     }
     return 0;
 }
-/* The entry hook for either user (the watch, the hold): UI thread, before the first admitted frame; once. */
+/* The entry hook: UI thread, before the first admitted frame; once. */
 static int nrw_install(void) {
     if (nrw_installed) {
         return 1;

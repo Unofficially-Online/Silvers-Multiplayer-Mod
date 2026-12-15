@@ -166,6 +166,11 @@ static int uirep_run_native(unsigned slot, unsigned op, const unsigned char *dat
             InterlockedIncrement64(&uirep_calls_applied);
             break;
         }
+        case UIPEV_OP:
+            if (!uipev_run(slot, data, why)) {
+                return 0;
+            }
+            break;
         case UICS_OP:
             if (!uics_run(slot, data, why)) {
                 return 0;

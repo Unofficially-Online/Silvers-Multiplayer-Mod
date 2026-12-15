@@ -224,11 +224,9 @@ static void tfpd_script(uint64_t c, pstk_record *r) {
         e->value = plan[i].value;
     }
 }
-static void tfpd_capture(uint64_t c) {
-    pstk_record r;
+static void tfpd_stage(uint64_t c, const pstk_record *r) {
     unsigned char bytes[PSTK_BYTES_MAX];
-    tfpd_script(c, &r);
-    const unsigned n = pstk_encode(&r, bytes);
+    const unsigned n = pstk_encode(r, bytes);
     pstk_local *l = &pstk_locals[c % PSTK_RING];
     memset(l, 0, sizeof(*l));
     l->capture = c;
@@ -242,6 +240,11 @@ static void tfpd_capture(uint64_t c) {
     e->length = n;
     memcpy(e->bytes, bytes, n);
     e->present = 1;
+}
+static void tfpd_capture(uint64_t c) {
+    pstk_record r;
+    tfpd_script(c, &r);
+    tfpd_stage(c, &r);
 }
 static void tfpd_reset(unsigned slot, unsigned lag, int mode) {
     memset(&tfpd_w, 0, sizeof(tfpd_w));
@@ -1027,6 +1030,129 @@ static void tfpd_drawn(const unsigned char before1[64]) {
     rdisp_xf_from(f1, &m1);
     assert(test_rd_near(test_rft_seen_entries[1], &m1, 1e-7));
 }
+/* A guest camera scope must not consume another slice. */
+static void tfpd_spread_draw(void *self) {
+    if (tfpd_slot == 1) {
+        test_rft_original(self);
+        return;
+    }
+    static pslot_slot walker;
+    walker.walking = 1;
+    unsigned char *saved;
+    memcpy(&saved, test_rd_camera + PWCAM_CHAIN, sizeof(saved));
+    const unsigned pictures = fpred_slots[tfpd_slot].spread.pictures;
+    pwcam_enter(test_rd_camera, &walker);
+    unsigned char *head;
+    memcpy(&head, test_rd_camera + PWCAM_CHAIN, sizeof(head));
+    assert(pwcam_open && !head);
+    test_rft_original(self);
+    pwcam_leave();
+    memcpy(&head, test_rd_camera + PWCAM_CHAIN, sizeof(head));
+    assert(!pwcam_open && head == saved && fpred_slots[tfpd_slot].spread.pictures == pictures);
+}
+static void tfpd_spread_frame(unsigned t, unsigned slot, const rdisp_xf *cam) {
+    const fpred_slot *p = &fpred_slots[slot];
+    pstk_record r = {0};
+    r.capture16 = (uint16_t)t;
+    if (t == 12 || t == 13 || t == 15) {
+        const float look[2] = {t == 13 ? -9.0f : 12.0f, t == 15 ? -400.0f : -6.0f};
+        for (unsigned a = 0; a < 2; ++a) {
+            pstk_event *event = &r.events[r.count++];
+            event->kind = PSTK_RANGE;
+            event->id = (uint16_t)(7 + a);
+            memcpy(&event->value, &look[a], 4);
+        }
+    }
+    tfpd_stage(t, &r);
+    stats.issued = t;
+    tfpd_bank(cam);
+    const pstk_local *record = &pstk_locals[t % PSTK_RING];
+    unsigned char wire[PSTK_BYTES_MAX], before[5][64];
+    const unsigned length = pstk_encode(&r, wire);
+    for (unsigned i = 0; i < 5; ++i) {
+        memcpy(before[i], test_rd_entry(i), 64);
+    }
+    rdisp_camera_mode = t == 14 ? RDISP_INTERPOLATE : RDISP_EXTRAPOLATE;
+    fpred_raw_yes[0] = 100;
+    const unsigned pictures = t == 12 ? 2 : t == 13 ? 4 : t == 15 ? 1 : 3;
+    for (unsigned k = 0; k < pictures; ++k) {
+        if (k) {
+            test_rd_timing(k / 3.0);
+        }
+        volatile uint64_t word = 1;
+        InterlockedExchange(&rf_frame_open, k != 0);
+        render_rng_execute(tfpd_spread_draw, NULL, &word, NULL);
+        InterlockedExchange(&rf_frame_open, 0);
+        for (unsigned i = 0; i < 5; ++i) {
+            assert(!memcmp(test_rd_entry(i), before[i], 64));
+        }
+        assert(record->length == length && !memcmp(record->bytes, wire, length));
+        if (t < 12) {
+            continue;
+        }
+        assert(p->spread.expected == 3 && p->spread.pictures == k + 1 && !p->live && !fpred_live_now);
+        const double f = k < 3 ? (k + 1) / 3.0 : 1.0;
+        const double yaw = t == 12   ? 0.048 * f
+                           : t == 13 ? 0.032 - 0.020 * f
+                           : t == 14 ? 0.012
+                                     : 0.012 + 0.048 * f;
+        const double pitch = t == 12   ? 0.024 * f
+                             : t == 13 ? 0.016 + 0.032 * f
+                             : t == 14 ? 0.048
+                                       : 0.048 + (FPRED_PITCH_FLOOR - 0.048) * f;
+        rdisp_xf seen;
+        rdisp_xf_from(test_rft_seen_entries[2], &seen);
+        assert(fabs(tfpd_yaw_of(&seen) - yaw) < 1e-6 && fabs(asin(seen.r[7]) - pitch) < 1e-6);
+        assert(fpred_distance(seen.t, cam->t) < 1e-5);
+    }
+}
+static void tfpd_spread(unsigned slot) {
+    tfpd_reset(slot, 1, FPRED_PRESENT);
+    assert(pflook_arm(5, 0));
+    pfoot_state = PFOOT_WALKING;
+    const int on = pwcam_on, published = peye_published;
+    unsigned char *walk = peye_walk_fpc, *vt = pwcam_vtables[0], *head;
+    const pwcam_detach_fn detach = pwcam_detach;
+    memcpy(&head, test_rd_camera + PWCAM_CHAIN, sizeof(head));
+    static unsigned char link[256];
+    if (slot > 1) {
+        pfslots[slot].walking = 1;
+        pfslots[slot].fpc = test_rft_fpc[slot];
+        peye_walk_fpc = pfslots[slot].fpc;
+        peye_published = 1;
+        pwcam_on = 1;
+        pwcam_detach = NULL;
+        pwcam_vtables[0] = link;
+        memcpy(link, &pwcam_vtables[0], 8);
+        memcpy(test_rd_camera + PWCAM_CHAIN, &pwcam_vtables[0], 8);
+    }
+    fpred_raw_test = tfpd_raw_read;
+    tfpd_raw_now[0] = 40;
+    tfpd_raw_now[1] = 0;
+    const fpred_slot *p = &fpred_slots[slot];
+    rdisp_xf cam;
+    tfpd_camera(&tfpd_w, &cam);
+    for (unsigned t = 1; t <= 15; ++t) {
+        tfpd_spread_frame(t, slot, &cam);
+    }
+    assert(pflook.pictures == 6 && pflook.carried == 1 && pflook.early && pflook.late && p->spread.left[0]);
+    pfoot_state = PFOOT_SEATED;
+    if (slot > 1) {
+        pfslots[slot].walking = 0;
+    }
+    stats.issued = 16;
+    tfpd_bank(&cam);
+    test_rft_slot10(0);
+    assert(!fpred_frame_valid && !p->spread.expected && !p->spread.left[0] && !p->spread.left[1]);
+    fpred_raw_test = NULL;
+    assert(pflook_arm(0, 0));
+    memcpy(test_rd_camera + PWCAM_CHAIN, &head, sizeof(head));
+    pwcam_vtables[0] = vt;
+    pwcam_detach = detach;
+    pwcam_on = on;
+    peye_published = published;
+    peye_walk_fpc = walk;
+}
 static void tfpd_through_stage2(void) {
     unsigned saved_fps = rf_fps;
     int saved_mode = render_rng_mode, saved_foot = pfoot_armed, saved_pfslot = pfslot_armed;
@@ -1106,6 +1232,9 @@ static void tfpd_through_stage2(void) {
     test_rft_slot10(0);
     assert(!fpred_frame_valid && fpred_resets[FPRED_RESET_WALK] == 1 &&
            !memcmp(test_rft_seen_entries[2], test_rd_entry(2), 64));
+    tfpd_spread(1);
+    tfpd_spread(2);
+    tfpd_spread(8);
     test_rft_walk_bank = 0;
     pfoot_armed = saved_foot;
     pfoot_state = saved_state;

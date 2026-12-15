@@ -17,3 +17,8 @@ mod status_write;
 mod types;
 
 pub use state::{STATE, TABLES};
+
+/// Apply this client's new setting at a completed step.
+pub(crate) fn phase(mode: u32) {
+    state::STATE.direct.set(mode);
+}

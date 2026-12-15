@@ -143,6 +143,21 @@ static int mpp_active_set(unsigned k, uint64_t id) {
                mpp_active_foreign(k, id))) {
         return 0;
     }
+    if (id && mpp_is_course(id)) {
+        InterlockedIncrement64(&mpp_active_courses);
+        if (!mpp_active_set(k, 0)) {
+            return 0;
+        }
+        if (mpp_local_slot() == k) {
+            mpp_course[k] = id;
+            mpp_course_base[k] = 0;
+            if (k == 1 && !mpp_active_open) {
+                mpp_active_put(m, id);
+                mpp_a1_left = id;
+            }
+        }
+        return 1;
+    }
     if (k == 1) {
         if (!m && !(m = uimis_manager(UIMIS_MISSION_MANAGER))) {
             return 0;
@@ -192,7 +207,11 @@ static int mpp_active_repair(char *out, size_t cap) {
     if (mpp_armed && !mpp_a1_open) {
         for (unsigned k = 1; k <= PILOT_SLOTS; k++) {
             uint64_t id = 0;
-            if (!mpp_active_of(k, &id) || !id || !mpp_active_foreign(k, id) || !mpp_active_set(k, 0)) {
+            if (!mpp_active_of(k, &id) || !id) {
+                continue;
+            }
+            const int course = mpp_is_course(id);
+            if ((!course && !mpp_active_foreign(k, id)) || !mpp_active_set(k, course ? id : 0)) {
                 continue;
             }
             InterlockedIncrement64(&mpp_active_repaired);

@@ -3,6 +3,7 @@ use x4::CText;
 
 use super::super::c_api;
 use super::super::passes_check::passes_idle;
+use super::super::state::PARTS;
 use super::super::types::{INSTALL_WAITS, group};
 
 /// The sound sites can run before the first admitted frame.
@@ -36,13 +37,13 @@ fn early(tick: u64, mask: u32) -> Option<u32> {
         return Some(mask);
     }
     if c_api::worker_parked() == 0 {
-        c_api::count_early_wait();
+        PARTS.early_waits.bump();
         return Some(mask);
     }
     if !install(mask & EARLY) {
         return None;
     }
-    c_api::set_early_tick(tick);
+    PARTS.early_tick.set(tick);
     let rest = mask & !EARLY;
     if rest == 0 {
         installed(tick);
@@ -52,6 +53,9 @@ fn early(tick: u64, mask: u32) -> Option<u32> {
 
 /// After the usual traffic join, allow a bounded wait for the worker and the armed passes.
 pub fn point(tick: u64) -> i32 {
+    if !super::super::load_traffic::finish() {
+        return 0;
+    }
     let mask = pending();
     if c_api::installed() == 0 || mask == 0 {
         return 1;
@@ -78,22 +82,25 @@ pub fn point(tick: u64) -> i32 {
 
 /// Hot join admission runs before the first normal join point. Count either obstruction without waiting.
 pub fn admission(tick: u64) -> i32 {
+    if !super::super::load_traffic::finish() {
+        return 0;
+    }
     let mask = pending();
     if mask == 0 {
         return 1;
     }
     if c_api::worker_parked() == 0 {
-        c_api::count_not_parked();
+        PARTS.join_not_parked.bump();
         return 1;
     }
     if !passes_idle() {
-        c_api::count_join_busy();
+        PARTS.join_busy.bump();
         return 1;
     }
     if !install(mask) {
         return c_api::fail(CText::of(c"cas"));
     }
     installed(tick);
-    c_api::count_join_install();
+    PARTS.join_installs.bump();
     1
 }

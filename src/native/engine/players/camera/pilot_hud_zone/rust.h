@@ -50,6 +50,14 @@ unsigned char *x4phz_phz_zone_of(unsigned char *p);
 static inline unsigned char *phz_zone_of(unsigned char *p) {
     return x4phz_phz_zone_of(p);
 }
+unsigned char *x4phz_phz_next(unsigned char *node);
+static inline unsigned char *phz_next(unsigned char *node) {
+    return x4phz_phz_next(node);
+}
+uint64_t x4phz_phz_id(const uint8_t *component);
+static inline uint64_t phz_id(const uint8_t *component) {
+    return x4phz_phz_id(component);
+}
 int x4phz_phz_is(unsigned char *component, int klass);
 static inline int phz_is(unsigned char *component, int klass) {
     return x4phz_phz_is(component, klass);

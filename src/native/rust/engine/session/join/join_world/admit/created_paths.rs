@@ -93,6 +93,38 @@ fn shield_id(row: &mut Row<'_>, key: u64) {
     row.append_text("shield side=joiner id=").append_hex64(key);
 }
 
+/// The joiner's shield group of `object` and its parameters, keyed as the session's record; None with a shape row
+/// when no group reads or the modifiers' presence differs (flags of an unread group print 0: FOUND-BUGS).
+fn shield_match(object: Address, r: &ShieldRecord, rows: &mut u32) -> Option<(Address, ShieldRecord)> {
+    let mut group = Address::NULL;
+    let (mut value, mut changed, mut maximum, mut count, mut full) = (0, 0, 0, 0, 0);
+    let found = ShieldRead {
+        group: &mut group,
+        value: &mut value,
+        changed: &mut changed,
+        maximum: &mut maximum,
+        count: &mut count,
+        full: &mut full,
+    };
+    let mut now = ShieldRecord::default();
+    let read = health_read::shield_read(object, found, None) && !group.is_null();
+    if read
+        && health_read::shield_params(group, &mut now)
+        && now.flags & SHIELD_MODS_PRESENT == r.flags & SHIELD_MODS_PRESENT
+    {
+        now.portable = r.portable;
+        return Some((group, now));
+    }
+    c_api::count_shield_shape_c();
+    world_row(rows, |row| {
+        shield_id(row, r.portable);
+        row.append_text(" why=shape group=").append_int(i32::from(!group.is_null()));
+        row.append_text(" mods=").append_uint(now.flags & SHIELD_MODS_PRESENT);
+        row.append_text("/").append_uint(r.flags & SHIELD_MODS_PRESENT);
+    });
+    None
+}
+
 /// Write all three independent fields in C order, leaving modifier factors alone.
 fn place_shield(mine: Tables, r: ShieldRecord, rows: &mut u32) -> bool {
     let runtime = runtime_of(mine, r.portable);
@@ -107,7 +139,7 @@ fn place_shield(mine: Tables, r: ShieldRecord, rows: &mut u32) -> bool {
         });
         return false;
     }
-    let Some((group, now)) = c_api::shield_match(object, &r, rows) else {
+    let Some((group, now)) = shield_match(object, &r, rows) else {
         return false;
     };
     let wrote = c_api::poke(group.offset(health_read::SHIELD_DELAY), &r.delay.to_le_bytes())

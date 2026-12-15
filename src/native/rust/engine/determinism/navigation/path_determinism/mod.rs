@@ -8,7 +8,6 @@ mod batches_read;
 mod budget_restore;
 mod budget_set;
 mod c_api;
-mod controllers_find;
 mod hashes_compute;
 mod items_compute;
 mod keys_resolve;
@@ -19,5 +18,11 @@ mod status_write;
 mod types;
 mod walk_arm;
 
+pub(super) use hashes_compute::mix;
 pub use stamps_write::{frame, refresh_frame};
 pub use state::{STATE, TABLES};
+
+/// Apply this client's new setting at a completed step.
+pub(crate) fn phase(mode: u32) {
+    state::STATE.walk.collect.set(mode);
+}

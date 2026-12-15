@@ -98,8 +98,6 @@ uint64_t *x4pdet_state_path_det_reuses(void);
 #define path_det_reuses (*x4pdet_state_path_det_reuses())
 int *x4pdet_state_path_det_seq_valid(void);
 #define path_det_seq_valid (*x4pdet_state_path_det_seq_valid())
-volatile long *x4pdet_state_path_det_set_on(void);
-#define path_det_set_on (*x4pdet_state_path_det_set_on())
 uint64_t *x4pdet_state_path_det_skipped(void);
 #define path_det_skipped (*x4pdet_state_path_det_skipped())
 uint64_t *x4pdet_state_path_det_sort_us(void);
@@ -186,14 +184,6 @@ static inline void path_det_restore(void) {
 uint64_t x4pdet_path_det_saved(const path_det_member *e, unsigned generation, const uint8_t *agent, const uint8_t *object, uint64_t runtime, unsigned *klass, uint64_t *lookups, uint64_t *hits, uint8_t *sealed_miss);
 static inline uint64_t path_det_saved(const path_det_member *e, unsigned generation, const uint8_t *agent, const uint8_t *object, uint64_t runtime, unsigned *klass, uint64_t *lookups, uint64_t *hits, uint8_t *sealed_miss) {
     return x4pdet_path_det_saved(e, generation, agent, object, runtime, klass, lookups, hits, sealed_miss);
-}
-int x4pdet_path_det_set_has(size_t controller);
-static inline int path_det_set_has(size_t controller) {
-    return x4pdet_path_det_set_has(controller);
-}
-void x4pdet_path_det_set_publish(const path_det_item *items, unsigned n);
-static inline void path_det_set_publish(const path_det_item *items, unsigned n) {
-    x4pdet_path_det_set_publish(items, n);
 }
 void x4pdet_path_det_sort_items(path_det_item *items, unsigned n);
 static inline void path_det_sort_items(path_det_item *items, unsigned n) {

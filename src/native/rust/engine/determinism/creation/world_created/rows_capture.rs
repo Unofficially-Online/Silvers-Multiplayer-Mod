@@ -23,7 +23,7 @@ pub fn capture_rows(finder: &Finder, items: &mut [CaptureItem], count: &mut u32)
             if *count >= capacity {
                 return false;
             }
-            items[*count as usize] = CaptureItem::of(entry.runtime, entry.created);
+            items[*count as usize] = CaptureItem::row(entry.runtime, entry.created);
             *count += 1;
             entry.captured = 1;
             live.set_at(i, entry);
@@ -69,7 +69,7 @@ pub fn take_rows(keys: &[u64], items: &mut [CaptureItem], count: &mut u32) -> i3
                 added = -1;
                 break;
             }
-            items[*count as usize] = CaptureItem::of(entry.runtime, entry.created);
+            items[*count as usize] = CaptureItem::row(entry.runtime, entry.created);
             *count += 1;
             entry.captured = 1;
             live.set_at(position as usize - 1, entry);

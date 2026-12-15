@@ -248,8 +248,8 @@ function M.ahead(which)
  return true,'ahead'
 end
 -- /resync: the host's Resync from the chat, as the session page's button (X4LAN_RESYNC_UI of the probe: host only); out
--- of sync, and in sync as well (10 Dec, the owner, stuck by a view bug in a game in sync: "/resync should work even if
--- the game is in sync": a way out of a stuck game; no second word, the answer says what happens). A second /resync while
+-- of sync, and in sync as well (10 Dec, the owner, stuck by a view bug in a game in sync, asked for /resync to work
+-- in a game in sync too: a way out of a stuck game; no second word, the answer says what happens). A second /resync while
 -- one is under way is ignored with a short text. '/resync earlier' takes the launcher's offer of the last earlier save
 -- while X4 refuses the resync's save. Anyone else is told to ask the host. Nothing of it reaches the simulation but the
 -- host's save ask.
@@ -286,8 +286,8 @@ function M.resync(rest)
   or 'Resync: the game is saved and restarted for everyone, about 3 minutes.')
  return true,'resync'
 end
--- /restart (10 Dec, the owner: "for /restart it should take a save immediately", "for /restart -1 or -2 it should go back
--- a save", "no confirm step"; host only, it acts on the first typing):
+-- /restart (10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back
+-- a save, no confirm step; host only, it acts on the first typing):
 --   /restart     a running session: the game is saved now and everyone restarts from that save: the resync's own steps
 --                (X4LAN_RESYNC_UI.start('restart'): the save asked of every client at one step, the launcher's RESYNC|restart);
 --                out of sync the host's save is the one continued, as for /resync. A session that cannot save any more
@@ -329,7 +329,10 @@ function M.saves_list(s)
 end
 -- The line every player sees (the host's /me); without the chat's wire (busy, not started) this client's notice alone.
 function M.restart_say(from)
- local text=M.RESTART_ME..from..': X4 closes and comes back by itself, about 3 minutes.'
+ -- a game that changes in place (native_gate_inplace_left: gate DLL copies left, the probe's mp_menu.inplace_words): X4 stays open
+ local inplace=(tonumber(cfg and cfg.native_gate_inplace_left) or 0)>=1
+ local text=M.RESTART_ME..from..': '..(inplace and 'X4 stays open and loads the game again by itself' or 'X4 closes and comes back by itself')..
+  ', about 3 minutes.'
  local ok=M.started and M.section and not M.ended and M.section.say('me',text,M.name)
  if ok then log('RESTART_SAID text='..K.pct(text)) else M.notice('You restart the game for everyone from '..from..'.','text_warning') end
 end
@@ -398,6 +401,49 @@ function M.restart(rest)
  M.restart_say('a save taken now (step '..tostring(tick or '?')..(flagged and "; the games differ, so the host's game is kept" or '')..')')
  return true,'restart_now'
 end
+-- /unstuck: this client's own controls back, presentation only (13 Dec: a player on foot whose FIRST_PERSON keys
+-- never came back after a stand-up; players/on_foot/pilot_foot.h K1_FP_STALE). On the next frame, after Enter has closed
+-- the box: this client's own menus are closed as Escape closes them (Helper.closeMenu; the Ship Interactions menu too,
+-- not the HUD's top bar). An own pending conversation choice is ended by the stock cancel (CancelConversation, the
+-- conversation family's own path). The gate reruns its walking refresh once with the count rebuilt from this client's
+-- own slot (gate.pilot_unstuck). Nothing hashed and nothing replayed beyond what the closes and the cancel already
+-- are. One chat line back.
+function M.unstuck(rest)
+ if rest~='' then M.notice('Type /unstuck on its own.');return false,'arguments' end
+ if not (M.gate and M.gate.pilot_unstuck) then M.notice('Controls reset is unavailable.');return false,'unavailable' end
+ M.unstuck_due=true
+ return true,'unstuck'
+end
+local UNSTUCK_KEEP={TopLevelMenu=true}
+function M.unstuck_run()
+ local closed={}
+ local H=type(Helper)=='table' and Helper or nil
+ for _,m in ipairs(type(Menus)=='table' and Menus or {}) do
+  if type(m)=='table' and m.shown and not UNSTUCK_KEEP[m.name] and H and type(H.closeMenu)=='function' then
+   if pcall(H.closeMenu,m,'close') then closed[#closed+1]=tostring(m.name) end
+  end
+ end
+ local info=M.gate.pilot_unstuck()
+ local ended=false
+ if type(info)=='string' and info:match('choices=1') and type(CancelConversation)=='function' then ended=pcall(CancelConversation) end
+ log('UNSTUCK frame='..M.frames..' closed='..(#closed>0 and table.concat(closed,',') or '-')..' conversation='..tostring(ended)..' '..tostring(info))
+ local parts={}
+ if #closed>0 then parts[#parts+1]='closed '..table.concat(closed,', ') end
+ if ended then parts[#parts+1]='ended the conversation' end
+ M.notice('Controls reset.'..(#parts>0 and (' ('..table.concat(parts,'; ')..')') or ''))
+ return closed,ended,info
+end
+-- Every frame: this client's own menu count to the gate (the chat box counts as one), its K1_FP_STALE rows to the log,
+-- and a due /unstuck once the box is closed.
+function M.poll_controls()
+ local g=M.gate
+ if not (g and g.pilot_foot_menus) then return end
+ local rows=g.pilot_foot_menus(M.menus_shown()+(M.input and 1 or 0))
+ if type(rows)=='string' then
+  for row in (rows..' | '):gmatch('(.-) | ') do if row~='' then log(row) end end
+ end
+ if M.unstuck_due and not M.input then M.unstuck_due=nil;M.unstuck_run() end
+end
 -- What the edit box sends: a line, or a command.
 function M.submit(text)
  text=K.clean(text)
@@ -411,11 +457,18 @@ function M.submit(text)
  if command=='flight' then return M.flight(rest) end
  if command=='ahead' then return M.ahead(rest) end
  if command=='resync' then return M.resync(rest) end
+ if command=='unstuck' then return M.unstuck(rest) end
  if command=='restart' then return M.restart(rest) end
+ if command=='talk' or command=='transporter' then
+  -- Consume locally, after Enter has closed the edit box. No player, room or destination from chat.
+  if rest~='' then M.notice('Type /'..command..' on its own.');return false,'arguments' end
+  if not M.station_command then M.notice('Station actions are unavailable.');return false,'unavailable' end
+  return M.station_command(command)
+ end
  -- a test session's test missions (tools/dev/native_gate_test_missions.lua; absent in a player's session)
  if (command=='testmission' or command=='tm') and X4LAN_TEST_MISSIONS and X4LAN_TEST_MISSIONS.chat then return X4LAN_TEST_MISSIONS.chat(rest,M) end
  if command=='help' or command=='?' or command=='' then
-  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /chatkey <key> (the key that opens the chat), /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
+  M.notice('Chat: Enter sends, Esc closes. /me <action>, /name <your name>, /chatkey <key> (the key that opens the chat), /talk beside someone, /transporter on a station pad, /unstuck when your keys stop moving you, /resync (the host: saves and restarts the game for everyone), /restart (the host: saves now and restarts everyone from it; /restart -1, -2: back to an earlier save).')
   return true,'help'
  end
  M.notice('Unknown command /'..command..'. Try /help.')
@@ -731,7 +784,6 @@ function M.keys_hex()
  return table.concat(t,',')
 end
 -- The answer key never equals a chat key (the chat key opens the box).
-M.ANSWER_KEY=0x46            -- 'F'
 function M.fix_answer_key()
  for _,vk in ipairs(M.chat_keys or {}) do if M.answer_key==vk then M.answer_key=nil end end
 end
@@ -861,6 +913,14 @@ local function watch_view()
  end
 end
 local HUD_MENUS={TopLevelMenu=true,DockedMenu=true}
+-- This client's own menus shown, without the HUD bars (the K1 count's report, gate.pilot_foot_menus).
+function M.menus_shown()
+ local n=0
+ for _,m in ipairs(type(Menus)=='table' and Menus or {}) do
+  if type(m)=='table' and m.shown and not HUD_MENUS[m.name] then n=n+1 end
+ end
+ return n
+end
 local function a_menu_open()
  for _,m in ipairs(type(Menus)=='table' and Menus or {}) do
   if type(m)=='table' and m.shown and not HUD_MENUS[m.name] then return true end
@@ -891,6 +951,42 @@ function M.poll_key()
   M.typing_elsewhere=nil
  end
  return M.open_input('key')
+end
+
+-- The answer key of the target monitor's question (11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed
+-- "Press F" on the host and F did nothing: no action reached X4's dispatch, no answer reached the gate). A mission's
+-- picture with a question is the simulation's (presentation/ui/menus/md_media.h): its answer travels as the notification's sequence
+-- (RaisePlayerInteractionEvent, captured by the conversation family, raised on every client at the apply). Here the key
+-- itself (X4's INPUT_ACTION_EXECUTE_NOTIFICATION, F in every default profile; native_gate_chat.answer_key, false: off)
+-- answers the question this client's monitor shows (gate.md_media_question(1): its own player's or everybody's, never
+-- another player's hidden call), as X4's key would: in the window that has the focus, no menu open, the chat box shut,
+-- without Ctrl or Alt, once per question. When X4's own key works too, the apply raises one answer only (mdv_answer).
+-- Row CHAT_ANSWER.
+M.ANSWER_KEY=0x46            -- 'F'
+function M.poll_answer()
+ local g=M.gate
+ if not M.answer_key or type(g)~='table' or type(g.md_media_question)~='function' then return false end
+ local s=key_state(M.answer_key)
+ local down=s<0 or (s%65536)>=32768
+ local tapped=s%2==1
+ local was=M.answer_down
+ M.answer_down=down
+ if was==nil then return false end   -- the first read only primes the state
+ if not ((down and not was) or (tapped and not down and not was)) then return false end
+ if M.input or a_menu_open() then return false end   -- typing in the box; a menu's own F (the map's context menu)
+ if not (M.keys or M.key_api=='gate' or focused()) then return false end
+ local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
+ if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
+ local ok,id,owner=pcall(g.md_media_question,1)
+ id=ok and tonumber(id) or 0
+ if id<=0 or id==M.answered then return false end
+ local raise=M.raise or RaisePlayerInteractionEvent
+ if type(raise)~='function' then log('CHAT_ANSWER id='..id..' ok=false why=no_function');M.answered=id;return false end
+ M.answered=id
+ local done,err=pcall(raise,id)
+ log('CHAT_ANSWER id='..id..' owner='..tostring(tonumber(owner) or '-')..' ok='..tostring(done)..
+  (done and '' or ' why='..K.pct(tostring(err))))
+ return done
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -1088,6 +1184,9 @@ function M.join_aborted(k,reason)
  if M.started and reason=='dropped' and not M.dropped[k] and k~=M.slot then
   M.dropped[k]=true
   M.notice(name_of(k)..' dropped out of the game.','text_lowlight','dropped')
+ elseif M.started and reason=='mismatch' and k~=M.slot then
+  -- the early stop (native_gate_join.py): a joiner apart from the session at its join step is not brought in
+  M.notice(name_of(k)..' was out of sync at the join and did not join. The host can press Resync to bring them in.','text_warning','join_out_of_sync')
  end
 end
 
@@ -1305,7 +1404,9 @@ function M.update()
   if M.hint then M.notice('Press '..M.keys_text()..' to chat with the other players.') end
  end
  M.poll_key()
+ M.poll_answer()
  M.poll_foreground()
+ M.poll_controls()
  if M.frames%M.DROP_FRAMES==0 then
   M.poll_drops()
   if M.delay_line and M.section.applied>0 then M.poll_delay() end

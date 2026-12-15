@@ -1,0 +1,216 @@
+/* Sensor entry layout, code sites and the instruction stub used by the area range correction. */
+#define ARNG_FN 0x5230d0u
+#define ARNG_SITE 0x5231f3u
+#define ARNG_SIZE 7u
+#define ARNG_TOLERANCE 0x3a800000u     /* 2^-10 */
+static const unsigned char arng_head[ARNG_SIZE] = {0xf3, 0x41, 0x0f, 0x10, 0x74, 0x24, 0xc0};
+static const unsigned char arng_pin_vector[14] = {0x4c, 0x8b, 0xb8, 0xc8, 0x06, 0x00, 0x00,
+                                                  0x48, 0x8b, 0x80, 0xd0, 0x06, 0x00, 0x00};
+static const unsigned char arng_pin_r12[9] = {0x4d, 0x8d, 0x67, 0x60, 0xbb, 0x02, 0x00, 0x00, 0x00};
+static const unsigned char arng_pin_site[0x40] = {
+        0x48, 0x8b, 0x16, 0x48, 0x8b, 0xce, 0xff, 0x92, 0x28, 0x1d, 0x00, 0x00, 0x8b, 0xd8, 0xf3, 0x41,
+        0x0f, 0x10, 0x74, 0x24, 0xc0, 0x48, 0x89, 0xb5, 0xa0, 0x00, 0x00, 0x00, 0xb8, 0x01, 0x00, 0x00,
+        0x00, 0xba, 0x02, 0x00, 0x00, 0x00, 0xf0, 0x0f, 0xb1, 0x56, 0x44, 0xb9, 0x01, 0x00, 0x00, 0x00,
+        0xf0, 0x0f, 0xc1, 0x4e, 0x40, 0x83, 0x8d, 0x90, 0x00, 0x00, 0x00, 0x01, 0x48, 0x8b, 0x4e, 0x60};
+static const unsigned char arng_pin_call[14] = {0x0f, 0x28, 0xde, 0x4c, 0x8d, 0x85, 0xa0,
+                                                0x00, 0x00, 0x00, 0x49, 0x8b, 0xce, 0xe8};
+static const unsigned char arng_pin_stride[8] = {0x49, 0x83, 0xc7, 0x70, 0x49, 0x83, 0xc4, 0x70};
+static const unsigned char arng_pin_push[32] = {
+        0x41, 0x0f, 0x10, 0x00, 0x48, 0x8d, 0x4a, 0x30, 0x0f, 0x11, 0x02, 0x41, 0x0f, 0x10, 0x48, 0x10,
+        0x0f, 0x11, 0x4a, 0x10, 0x41, 0x0f, 0x10, 0x40, 0x20, 0x0f, 0x57, 0xc9, 0x0f, 0x11, 0x42, 0x20};
+static const unsigned char arng_pin_block[14] = {0x48, 0x8b, 0x41, 0x10, 0x48, 0x85, 0xc0,
+                                                 0x74, 0x05, 0x48, 0x83, 0xc0, 0x40, 0xc3};
+static const unsigned char arng_pin_formula[46] = {
+        0x0f, 0x10, 0x16, 0x48, 0x8b, 0x5c, 0x24, 0x30, 0x0f, 0x59, 0xd2, 0x0f, 0x28, 0xca, 0x0f, 0x28,
+        0xc2, 0x0f, 0xc6, 0xca, 0x02, 0x0f, 0xc6, 0xc2, 0x01, 0xf3, 0x0f, 0x58, 0xc1, 0xf3, 0x0f, 0x58,
+        0xd0, 0xf3, 0x0f, 0x52, 0xd2, 0xf3, 0x0f, 0x53, 0xd2, 0xf3, 0x0f, 0x11, 0x56, 0x20};
+static const struct {
+    uint32_t rva;
+    unsigned size;
+    const unsigned char *bytes;
+} arng_pins[] = {{0x52316cu, sizeof(arng_pin_vector), arng_pin_vector},
+                 {0x5231aau, sizeof(arng_pin_r12), arng_pin_r12},
+                 {0x5231e5u, sizeof(arng_pin_site), arng_pin_site},
+                 {0x52324cu, sizeof(arng_pin_call), arng_pin_call},
+                 {0x52353cu, sizeof(arng_pin_stride), arng_pin_stride},
+                 {0x529909u, sizeof(arng_pin_push), arng_pin_push},
+                 {0x886790u, sizeof(arng_pin_block), arng_pin_block},
+                 {0x7af512u, sizeof(arng_pin_formula), arng_pin_formula}};
+#define ARNG_PINS ((unsigned)(sizeof(arng_pins) / sizeof(*arng_pins)))
+#define ARNG_CALL_END 0x52325eu        /* the end of call 0x87b860 (its rel32 before) */
+#define ARNG_SENSOR 0x87b860u
+#define ARNG_PUSH_CALL 0x529135u       /* call 0x5298f0 (the push) */
+#define ARNG_PUSH 0x5298f0u
+#define ARNG_PAGE 0x1000u
+typedef struct {
+    uint32_t absmask[4];               /* andps operand: 16-byte aligned (the data page's start) */
+    uint32_t tolerance, pad[3];
+    volatile uint64_t calls, applied, changed, refused;
+    void *back;
+} arng_data;
+static unsigned char *arng_page;
+static arng_data *arng_live;
+static unsigned char arng_patched[ARNG_SIZE];
+static volatile LONG arng_any;
+static int arng_installed, arng_restored, arng_intact;
+static unsigned arng_busy, arng_code_size;
+static uint64_t arng_failures;
+static const char *arng_stage = "idle";
+static int arng_overlaps(const void *source, size_t bytes) {
+    if (!*(volatile LONG *)&arng_any || !image || !source || !bytes) {
+        return 0;
+    }
+    const unsigned char *p = source, *at = X4P(ARNG_SITE);
+    return p < at + ARNG_SIZE && p + bytes > at;
+}
+static void arng_unpatch_copy(const void *source, void *copy, size_t bytes) {
+    if (!arng_overlaps(source, bytes)) {
+        return;
+    }
+    const unsigned char *p = source, *at = X4P(ARNG_SITE);
+    const size_t lo = at < p ? (size_t)(p - at) : 0,
+                 hi = at + ARNG_SIZE > p + bytes ? (size_t)(p + bytes - at) : ARNG_SIZE;
+    unsigned char *c = (unsigned char *)copy + (at + lo - p);
+    if (!memcmp(c, arng_patched + lo, hi - lo)) {
+        memcpy(c, arng_head + lo, hi - lo);
+    }
+}
+/* rel32 of a RIP-relative operand at p, `tail` bytes of the instruction after it. */
+static unsigned char *arng_rel(unsigned char *p, const void *target, unsigned tail) {
+    const int32_t d = (int32_t)((intptr_t)target - (intptr_t)(p + 4 + tail));
+    memcpy(p, &d, 4);
+    return p + 4;
+}
+static unsigned char *arng_put(unsigned char *p, const char *bytes, unsigned n) {
+    memcpy(p, bytes, n);
+    return p + n;
+}
+static unsigned char *arng_inc(unsigned char *p, volatile uint64_t *counter) {
+    p = arng_put(p, "\xf0\x48\xff\x05", 4);
+    return arng_rel(p, (const void *)counter, 0);
+}
+static void arng_land(unsigned char *jump, const unsigned char *here) {
+    *jump = (unsigned char)(here - (jump + 1));
+}
+/* The stub at code (r12 = entry+0x60), its data at d; returns its size. */
+static unsigned arng_write(unsigned char *code, arng_data *d) {
+    unsigned char *p = code, *refuse, *same;
+    p = arng_put(p, (const char *)arng_head, ARNG_SIZE); /* movss xmm6,[r12-0x40]: X4's value */
+    p = arng_put(p, "\x41\x0f\x10\x44\x24\xa0", 6); /* movups xmm0,[r12-0x60]: the size max */
+    p = arng_put(p, "\x0f\x59\xc0", 3); /* mulps xmm0,xmm0 */
+    p = arng_put(p, "\x0f\x28\xc8\x0f\xc6\xc8\x02", 7); /* xmm1 = z*z */
+    p = arng_put(p, "\x0f\x28\xd0\x0f\xc6\xd0\x01", 7); /* xmm2 = y*y */
+    p = arng_put(p, "\xf3\x0f\x58\xd1", 4); /* addss xmm2,xmm1: y*y + z*z */
+    p = arng_put(p, "\xf3\x0f\x58\xc2", 4); /* addss xmm0,xmm2: x*x + (y*y + z*z) */
+    p = arng_put(p, "\xf3\x0f\x51\xc0", 4); /* sqrtss xmm0,xmm0 */
+    p = arng_inc(p, &d->calls);
+    p = arng_put(p, "\x0f\x28\xce\xf3\x0f\x5c\xc8", 7); /* xmm1 = stored - exact */
+    p = arng_put(p, "\x0f\x54\x0d", 3);
+    p = arng_rel(p, d->absmask, 0); /* andps xmm1,[absmask] */
+    p = arng_put(p, "\x0f\x28\xd0", 3); /* xmm2 = exact */
+    p = arng_put(p, "\xf3\x0f\x59\x15", 4);
+    p = arng_rel(p, &d->tolerance, 0); /* mulss xmm2,[2^-10] */
+    p = arng_put(p, "\x0f\x2f\xd1\x72", 4);
+    refuse = p++; /* comiss xmm2,xmm1; jb (or unordered): refuse */
+    p = arng_put(p, "\x0f\x2e\xf0\x74", 4);
+    same = p++; /* ucomiss xmm6,xmm0; je */
+    p = arng_put(p, "\xf3\x0f\x10\xf0", 4); /* movss xmm6,xmm0 */
+    p = arng_inc(p, &d->changed);
+    arng_land(same, p);
+    p = arng_inc(p, &d->applied);
+    p = arng_put(p, "\xff\x25", 2);
+    p = arng_rel(p, &d->back, 0);
+    arng_land(refuse, p);
+    p = arng_inc(p, &d->refused);
+    p = arng_put(p, "\xff\x25", 2);
+    p = arng_rel(p, &d->back, 0);
+    return (unsigned)(p - code);
+}
+static unsigned char *arng_alloc(void) {
+    const uintptr_t base = (uintptr_t)(X4P(ARNG_FN)) & ~(uintptr_t)65535;
+    for (uintptr_t distance = 65536; distance < 0x70000000; distance += 65536) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            unsigned char *p = VirtualAlloc((void *)(sign < 0 ? base - distance : base + distance),
+                                            2 * ARNG_PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+            if (!p) {
+                continue;
+            }
+            const intptr_t d = (intptr_t)p - (intptr_t)(X4P(ARNG_FN));
+            if (d > INT32_MIN + 0x20000 && d < INT32_MAX - 0x20000) {
+                return p;
+            }
+            VirtualFree(p, 0, MEM_RELEASE);
+        }
+    }
+    return NULL;
+}
+/* 1 when every pin holds X4's bytes (through the original-byte view) at the running build's
+ * addresses, the call goes to the sensor maker and the push is the copy pinned. */
+static int arng_pins_ok(void) {
+    for (unsigned i = 0; i < ARNG_PINS; i++) {
+        unsigned char now[0x40];
+        if (!read_local(X4P(arng_pins[i].rva), now, arng_pins[i].size) ||
+            memcmp(now, arng_pins[i].bytes, arng_pins[i].size)) {
+            pin_failed_rva = arng_pins[i].rva;
+            return 0;
+        }
+        if (X4P(arng_pins[i].rva) + arng_pins[i].size - 1u !=
+            X4P(arng_pins[i].rva + arng_pins[i].size - 1u)) {
+            pin_failed_rva = arng_pins[i].rva;
+            return 0;
+        }
+    }
+    int32_t d;
+    unsigned char call[5];
+    if (X4P(ARNG_SITE) != X4P(0x5231e5u) + 0xe) {
+        pin_failed_rva = ARNG_SITE;
+        return 0;
+    }
+    if (!read_local(X4P(ARNG_CALL_END - 4u), &d, 4) || X4REL(ARNG_CALL_END, d) != ARNG_SENSOR) {
+        pin_failed_rva = ARNG_CALL_END;
+        return 0;
+    }
+    if (!read_local(X4P(ARNG_PUSH_CALL), call, 5) || call[0] != 0xe8) {
+        pin_failed_rva = ARNG_PUSH_CALL;
+        return 0;
+    }
+    memcpy(&d, call + 1, 4);
+    if (X4REL(ARNG_PUSH_CALL + 5u, d) != ARNG_PUSH || X4P(ARNG_PUSH) + 0x19 != X4P(0x529909u)) {
+        pin_failed_rva = ARNG_PUSH_CALL;
+        return 0;
+    }
+    /* no other module's patch over the site: the raw bytes are what the view shows */
+    return !memcmp(X4P(ARNG_SITE), arng_head, ARNG_SIZE) || (pin_failed_rva = ARNG_SITE, 0);
+}
+static int arng_switch(const unsigned char *from, const unsigned char *to) {
+    for (unsigned attempt = 0; attempt < 200; attempt++) {
+        if (!pmath_freeze()) {
+            return 0;
+        }
+        unsigned char *at = X4P(ARNG_SITE);
+        int clear = 1;
+        for (unsigned t = 0; t < pmath_frozen_count && clear; t++) {
+            CONTEXT c;
+            memset(&c, 0, sizeof(c));
+            c.ContextFlags = CONTEXT_CONTROL;
+            clear = GetThreadContext(pmath_frozen[t], &c) &&
+                    !(c.Rip > (uintptr_t)at && c.Rip < (uintptr_t)at + ARNG_SIZE);
+        }
+        if (!clear) {
+            pmath_thaw();
+            ++arng_busy;
+            Sleep(1);
+            continue;
+        }
+        DWORD old, ignored;
+        int ok = 0;
+        if (!memcmp(at, from, ARNG_SIZE) && VirtualProtect(at, ARNG_SIZE, PAGE_EXECUTE_READWRITE, &old)) {
+            memcpy(at, to, ARNG_SIZE);
+            ok = VirtualProtect(at, ARNG_SIZE, old, &ignored) &&
+                 FlushInstructionCache(GetCurrentProcess(), at, ARNG_SIZE);
+        }
+        pmath_thaw();
+        return ok;
+    }
+    return 0;
+}

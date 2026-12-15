@@ -87,6 +87,8 @@ def plans():
     out.append(identity.build_plan(2, 'factions', starts=STARTS))
     out.append(identity.build_plan(2, 'coop', starts=[dict(STARTS[0], sector='cluster_01_sector001_macro')]))
     out.append(identity.build_plan(3, 'coop', creates={3: CREATE}, starts=[dict(STARTS[0], object=S1)]))
+    out.append(identity.build_plan(3, 'factions', companies={3: 2}, relation='allied'))   # a group: slots 2 and 3
+    out.append(identity.build_plan(4, 'factions', companies={2: 1, 4: 3}))   # two groups: the player's and slot 3's
     return out
 
 
@@ -159,7 +161,8 @@ class PlanTests(unittest.TestCase):
                (slot(base, 1, create=CREATE), 'slot_source'), (slot(base, 1, ship=None), 'slot_source'),
                (slot(base, 1, ship='0' * 16), 'ship_invalid'), (slot(base, 1, ship=S1.upper()), 'ship_invalid'),
                (slot(base, 1, ship=S1), 'ship_duplicate'), (slot(base, 1, faction='x4lan_player3'), 'faction_invalid'),
-               (slot(base, 1, faction='player'), 'faction_duplicate'), (slot(base, 1, colour=1), 'key_unknown'),
+               # slot 2 in slot 1's company (a group): the plan's pair 1-2 is now within one company
+               (slot(base, 1, faction='player'), 'relation_pair'), (slot(base, 1, colour=1), 'key_unknown'),
                (slot(coop, 1, faction='x4lan_player2'), 'faction_mode'),
                (slot(base, 2, ship=None, create=dict(CREATE, macro='Ship')), 'macro_invalid'),
                (slot(base, 2, ship=None, create=dict(CREATE, seed=-1)), 'seed_invalid'),
@@ -188,6 +191,37 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(str(caught.exception), reason)
                 self.assertEqual(lua_validate(lua, K, plan)[1], reason)
         self.assertEqual(lua_validate(lua, K, None)[1], 'plan_invalid')
+
+    def test_a_group_of_players_shares_one_company(self):
+        lua, K = lua_core()
+        plan = identity.build_plan(4, 'factions', companies={3: 2, 4: 2}, relation='allied')
+        P = identity.validate(plan)
+        self.assertEqual([s['faction'] for s in P['slots']], ['player', 'x4lan_player2', 'x4lan_player2', 'x4lan_player2'])
+        self.assertEqual([(r['a'], r['b']) for r in P['relations']], [(1, 2)])   # one pair: two companies
+        steps = identity.steps(P)
+        self.assertEqual([s['slot'] for s in steps if s['step'] == 'faction'], [2])   # the company is made once
+        self.assertEqual([s['text'].split()[1] for s in steps if s['step'] == 'ship'],
+                         ['source=saved'] * 4)
+        self.assertIsNone(lua_validate(lua, K, plan)[1])
+        # a member's own start kit is refused (one start per company: its leader's); the builder drops it
+        kit = {'slot': 3, 'gamestart': 'x4ep1_gamestart_tutorial1', 'money': 1}
+        bad = json.loads(json.dumps(plan))
+        bad['kits'] = [kit]
+        for check in (identity.validate, lambda p: (_ for _ in ()).throw(identity.Refused(lua_validate(lua, K, p)[1]))):
+            with self.assertRaises(identity.Refused) as caught:
+                check(bad)
+            self.assertEqual(str(caught.exception), 'kit_member')
+        # a slot joins only an EARLIER slot's company; the relation rows name the leaders
+        later = json.loads(json.dumps(plan))
+        later['slots'][1]['faction'] = 'x4lan_player3'
+        self.assertEqual(lua_validate(lua, K, later)[1], 'faction_invalid')
+        member_pair = json.loads(json.dumps(plan))
+        member_pair['relations'] = [{'a': 1, 'b': 3, 'relation': 'allied'}]
+        self.assertEqual(lua_validate(lua, K, member_pair)[1], 'relation_pair')
+        with self.assertRaises(ValueError):
+            identity.build_plan(3, 'coop', companies={3: 2})
+        with self.assertRaises(ValueError):
+            identity.build_plan(3, 'factions', companies={2: 3})
 
     def test_result_rows_fail_closed_on_count_order_and_refusals(self):
         lua, K = lua_core()
@@ -567,7 +601,8 @@ class MdScriptTests(unittest.TestCase):
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',
                                                        'aiscripts/lib.target.selection.xml', 'aiscripts/masstraffic.generic.xml',
                                                        'aiscripts/masstraffic.police.xml', 'aiscripts/masstraffic.watchdog.xml',
-                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
+                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml',
+                                                       'extensions/ego_dlc_mini_01/md/story_hyperion.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
                                                        'md/lib_generic.xml', 'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/rml_barterwares.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
         cues = {'md/playerreputation.xml': "/mdscript/cues/cue[@name='TrackPlayerReputation']/cues/cue[@name='Base']/conditions",
                 'md/notifications.xml': "/mdscript/cues/cue[@name='Init']/cues/cue[@name='PlayerDiscountCommission']/conditions"}
@@ -593,7 +628,10 @@ class MdScriptTests(unittest.TestCase):
                           ('add', keeper % ('PlayerControlledChanged', 'actions'), None),
                           ('replace', achievement % ('DestroyShips_ExternalViewAchievement_ShipDestroyed', 'player.camera.external'), None),
                           ('replace', achievement % ('ZoomedIn_EnemyDestroyedAchievement', 'player.camera.zoom gt 1.0'), None),
-                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None)])
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues", None),
+                          # hyperion-2: each player's own mentor time beside the shared one (story_hyperion's quiet rule)
+                          ('add', "/mdscript/cues/cue[@name='Start']/cues/cue[@name='LastSpeak_Manager']/cues/cue[@name='AddStoryMentor']"
+                                  "/cues/cue[@name='LastSpeak_Update']/actions", None)])
         self.assertEqual([(e.tag, e.get('name')) for e in groups[0]], [('library', 'X4LAN_PlayerGroups'), ('cue', 'X4LAN_PlayerGroupsPlayers')])
         for e in groups[3:6]:
             self.assertEqual([(a.tag, a.get('ref')) for a in e], [('include_actions', 'X4LAN_PlayerGroups')])
@@ -720,10 +758,11 @@ class MdScriptTests(unittest.TestCase):
         for name, source in defaults.MD_PATCHES.items():
             if name in ('md/tutorial_global.xml', 'md/setup.xml', 'aiscripts/build.shiptrader.xml', 'md/guidance.xml',
                         'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/genericmissions.xml', 'md/npc_instantiation.xml', 'md/signal_leaks.xml',
-                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml') or name in COMBAT_AI_PATCHES:
+                        'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml',
+                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml') or name in COMBAT_AI_PATCHES:
                 # the combat AI's: test_native_gate_player_combat_ai.py; md/cover.xml's: test_native_gate_cover_slots.py (npc_instantiation: _npc_spaces;
                 # encounters: _encounter_players; lib_generic: _approach_players; conversations: _player_askway;
-                # rml_barterwares: test_native_gate_barter_throttle.py)
+                # rml_barterwares: test_native_gate_barter_throttle.py; story_hyperion: test_native_gate_hyperion_quiet.py)
                 continue
             diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
             self.assertEqual(diff.tag, 'diff')
@@ -784,7 +823,11 @@ class MdScriptTests(unittest.TestCase):
     def test_every_stock_patch_selects_one_node(self):
         import native_gate_defaults as defaults
         for name, source in defaults.MD_PATCHES.items():
-            stock = etree.parse(str(RE / 'gamescripts/resolved/base' / name))
+            # an extension's script (extensions/<ext>/...): x4-re keeps it resolved under resolved/<ext>/...
+            parts = name.split('/')
+            where = (RE / 'gamescripts/resolved' / parts[1] / '/'.join(parts[2:]) if parts[0] == 'extensions'
+                     else RE / 'gamescripts/resolved/base' / name)
+            stock = etree.parse(str(where))
             for op in etree.parse(str(DEV / source)).getroot():
                 if isinstance(op.tag, str):
                     self.assertEqual(len(stock.xpath(op.get('sel'))), 1, '%s: %s' % (name, op.get('sel')))

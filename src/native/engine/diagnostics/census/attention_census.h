@@ -5,6 +5,7 @@
  * Limits: read only, a few tens of ms per count. Full tables are counted, never fail the gate.
  * History: docs/native/history/attention_census.md */
 
+#ifndef X4MP_RUST_ATTENTION_CENSUS /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * Every N ticks one walk of the component registry, by slot as session/join/join_world.h reads it, visits
  * every live component. Each is counted by class (its vtable) and level, by sector and level, and for the
@@ -24,33 +25,7 @@
  *   Status: acen_status, one row (ATTENTION_CENSUS); acen_row, the rows ATTENTION_CENSUS_ROW that
  *   tools/dev/perf_far.py reads by their keys. */
 
-/* ---- Tables ---- */
-
-#define ACEN_REGISTRY 0x6cf1500u   /* the component registry's map */
-#define ACEN_BLOCKS 0x58u          /* its 32 block pointers */
-#define ACEN_SECTOR_VT 0x2b1ea48u  /* U::Sector's vtable */
-#define ACEN_LEVELS 12u            /* attention levels 0..11 */
-#define ACEN_CLASSES 2048u   /* powers of two */
-#define ACEN_SECTORS 1024u
-#define ACEN_PAIRS 16384u
-#define ACEN_PAIR_FIRST 5u   /* pairs count the levels from here up */
-#define ACEN_PAIR_LEVELS (ACEN_LEVELS - ACEN_PAIR_FIRST)
-#define ACEN_CACHE 8192u     /* parents whose sector is known */
-typedef struct {
-    uintptr_t vtable;
-    uint32_t levels[ACEN_LEVELS];
-} acen_class;
-typedef struct {
-    const unsigned char *sector;
-    uint64_t runtime;
-    uint32_t levels[ACEN_LEVELS];
-    int used;
-} acen_sector;
-typedef struct {
-    uint32_t sector;
-    uintptr_t vtable;
-    uint32_t levels[ACEN_PAIR_LEVELS];
-} acen_pair;
+#include "diagnostics/census/attention_census/types.h"
 
 /* ---- State (UI thread: arming, counting and rows) ---- */
 
@@ -389,3 +364,6 @@ static int acen_row(unsigned index, char *out, size_t capacity) {
     }
     return 0;
 }
+#else
+#include "diagnostics/census/attention_census/rust.h"
+#endif

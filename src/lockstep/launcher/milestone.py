@@ -1037,6 +1037,20 @@ def start_catalog(log=print, root=None, install=None):
     return session_start.gamestarts.Catalog(root, root, tuple(game.extra_folders()))
 
 
+def game_start_for_new(first, catalog):
+    """The game's own start for its new players: the session's base start, or, when that start gives no player a copy of
+    it (a galaxy start, a game mod's own: hoststarts.py, the host's alone), the start its slot 2 took."""
+    _, _, _, session_start = tools()
+    base = first['base_start']
+    try:
+        rec = catalog.record(base)
+        copyable = not session_start.gamestarts.per_player_refusal(rec, world=True, galaxy=session_start.gamestarts.galaxy_of(rec))
+    except session_start.gamestarts.CatalogError:
+        copyable = False
+    second = ((first.get('slots') or {}).get('2') or {}).get('gamestart') if isinstance(first.get('slots'), dict) else None
+    return base if copyable or not second else second
+
+
 def late_slots(first, players, start, catalog):
     """{slot: session slot} of late slots first['players']+1..players: the start's own ship, place, loadout and kit as in a
     fresh game of that start (session_start.build_spec, ship-only form), offset along x by the slot as if every slot 2..N
@@ -1048,19 +1062,22 @@ def late_slots(first, players, start, catalog):
     _, _, _, session_start = tools()
     n, mode = int(first['players']), first['mode']
     new = list(range(n + 1, players + 1))
+    own = game_start_for_new(first, catalog)
     if isinstance(start, dict):
         if set(start) - set(new):
             raise ContinueError(f"--new-start names slot(s) {', '.join(map(str, sorted(set(start) - set(new))))}: the new players "
                                 f"are {', '.join(map(str, new))}")
-        starts = {k: start.get(k) or first['base_start'] for k in new}
+        starts = {k: start.get(k) or own for k in new}
     else:
-        starts = {k: start or first['base_start'] for k in new}
+        starts = {k: start or own for k in new}
     keys = list(range(2, players + 1))
     omit = {k: ['world'] + (list(COOP_LATE_OMIT) if mode == 'coop' else []) for k in keys}
     specs = {}
     for one in sorted(set(starts.values())):   # each start's slots as if every slot took it (each hull apart as before)
         try:
-            story = keys if session_start.gamestarts.template(catalog, one, world=True).get('story') else ()
+            gs = session_start.gamestarts
+            story = keys if gs.template(catalog, one, world=True,
+                                        galaxy=gs.galaxy_of(catalog.record(first['base_start']))).get('story') else ()
             specs[one] = session_start.build_spec(catalog, first['base_start'], players, mode, {k: one for k in keys}, omit, story=story)
         except (session_start.SessionError, session_start.gamestarts.CatalogError) as error:
             raise ContinueError(f'new players cannot start with {one}: {error}') from None

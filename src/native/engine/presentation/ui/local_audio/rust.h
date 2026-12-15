@@ -52,6 +52,18 @@ volatile int64_t *x4laud_state_laud_collect_dropped(void);
 #define laud_collect_dropped (*x4laud_state_laud_collect_dropped())
 volatile int64_t *x4laud_state_laud_collect_own(void);
 #define laud_collect_own (*x4laud_state_laud_collect_own())
+int *x4laud_state_laud_alert_on(void);
+#define laud_alert_on (*x4laud_state_laud_alert_on())
+volatile int64_t *x4laud_state_laud_alert_own(void);
+#define laud_alert_own (*x4laud_state_laud_alert_own())
+volatile int64_t *x4laud_state_laud_alert_dropped(void);
+#define laud_alert_dropped (*x4laud_state_laud_alert_dropped())
+volatile int64_t *x4laud_state_laud_alert_other(void);
+#define laud_alert_other (*x4laud_state_laud_alert_other())
+volatile int64_t *x4laud_state_laud_alert_runs(void);
+#define laud_alert_runs (*x4laud_state_laud_alert_runs())
+volatile int64_t *x4laud_state_laud_alert_x4(void);
+#define laud_alert_x4 (*x4laud_state_laud_alert_x4())
 laud_fns *x4laud_state_laud_fn(void);
 #define laud_fn (*x4laud_state_laud_fn())
 unsigned (*(*x4laud_state_laud_thread_test(void)))(void);
@@ -85,6 +97,18 @@ uint64_t x4laud_laud_collect_sound(void *manager, void *id, void *emitter, uint6
 #define laud_collect_sound x4laud_laud_collect_sound
 void *x4laud_laud_collect_take(void *drop, void *collector);
 #define laud_collect_take x4laud_laud_collect_take
+int x4laud_laud_alert_keep(unsigned char *player);
+static inline int laud_alert_keep(unsigned char *player) {
+    return x4laud_laud_alert_keep(player);
+}
+int x4laud_laud_alert_enabled(void);
+static inline int laud_alert_enabled(void) {
+    return x4laud_laud_alert_enabled();
+}
+void x4laud_laud_attack_alert(unsigned char *ship, double now);
+static inline void laud_attack_alert(unsigned char *ship, double now) {
+    x4laud_laud_attack_alert(ship, now);
+}
 int x4laud_laud_check(void);
 static inline int laud_check(void) {
     return x4laud_laud_check();
@@ -105,6 +129,8 @@ static inline int laud_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "presentation/ui/local_audio/c_kept_pin.h"
+#include "x4/ui/audio_alert_sites.h"
+#include "x4/ui/audio_alert_calls.h"
 #include "presentation/ui/local_audio/c_kept_entry.h"
 #include "presentation/ui/local_audio/c_kept.h"
 #endif /* X4_RUST_SHELL_LOCAL_AUDIO_H */

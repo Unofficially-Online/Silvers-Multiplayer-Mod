@@ -3,6 +3,7 @@
  * Turn on: native_gate_sample_profile = period in ms, 1..50 (diagnostic, off by default).
  * Module: diagnostics/census/sample_profile.h. History: docs/native/history/sample_profile.md */
 
+#ifndef X4MP_RUST_SAMPLE_PROFILE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
 static int lua_sample_profile(lua_State *L) {
@@ -98,3 +99,9 @@ static int lua_sample_profile_thread(lua_State *L) {
     p_lua_pushnumber(L, name && n < 16 && sprof_thread_arm(name));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/census/sample_profile/rust_check.h"
+#endif
+#else
+#include "diagnostics/census/sample_profile/rust_lua.h"
+#endif

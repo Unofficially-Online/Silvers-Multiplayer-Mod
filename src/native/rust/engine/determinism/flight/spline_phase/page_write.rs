@@ -6,8 +6,8 @@ use x4::image::address;
 
 use super::c_api::{self, ENTRY_RVAS, RESUME_RVAS, STUBS, hook_code};
 use super::state::STATE;
+use super::types::STEER_TRAMP;
 use super::types::{ABSOLUTE_JUMP_HEAD, CODE, ENTRIES, INT3, ORIGINAL, PAGE, REACH_MARGIN, TRAMP};
-use super::types::{STEER_TRAMP, XFORM_SITES, XFORM_STRIDE, XFORM_STUB};
 
 /// `jmp [rip+0]; dq target` at `at` of `out` (safe_pos_order's spo_jump_to).
 fn put_jump(out: &mut [u8; CODE], at: u32, target: usize) {
@@ -24,16 +24,12 @@ fn put_trampoline(out: &mut [u8; CODE], at: u32, resume: Address) {
     put_jump(out, (at + ORIGINAL.len()) as u32, resume.value());
 }
 
-/// The page's code: int3 everywhere, the route stub and trampoline, the transform stubs, the steering stub and
+/// The page's code: int3 everywhere, the route stub and trampoline, the steering stub and
 /// trampoline, in C's order (C's scw_code).
 pub fn page_code() -> [u8; CODE] {
     let mut out = [INT3; CODE];
     put_jump(&mut out, STUBS[0], hook_code(false).address().value());
     put_trampoline(&mut out, TRAMP, address(RESUME_RVAS[0]));
-    for i in 0..XFORM_SITES {
-        let hook = c_api::xform_hook_code(i as u32).map_or(0, |code| code.address().value());
-        put_jump(&mut out, XFORM_STUB + XFORM_STRIDE * i as u32, hook);
-    }
     put_jump(&mut out, STUBS[1], hook_code(true).address().value());
     put_trampoline(&mut out, STEER_TRAMP, address(RESUME_RVAS[1]));
     out

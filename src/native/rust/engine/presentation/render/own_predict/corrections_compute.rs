@@ -53,6 +53,51 @@ pub fn smooth(c: &mut Offset, continuation: &Pose, next: &Pose, bands: &Bands) -
     false
 }
 
+/// The jump less the part that survives shrinking. The remainder is drawn over one step.
+pub fn band_part(continuation: &Pose, next: &Pose, position: f64, angle: f64) -> Offset {
+    let mut e = [0.0; 9];
+    let mut jump = Offset::ZERO;
+    c_api::mul_transposed(&continuation.r, &next.r, &mut e);
+    c_api::log(&e, &mut jump.r);
+    for i in 0..3 {
+        jump.p[i] = continuation.p[i] - next.p[i];
+    }
+    let mut excess = jump;
+    shrink(&mut excess.p, position);
+    shrink(&mut excess.r, angle);
+    for i in 0..3 {
+        jump.p[i] -= excess.p[i];
+        jump.r[i] -= excess.r[i];
+    }
+    jump
+}
+
+/// The last frame before the step has its full correction. By offset zero the band is gone.
+pub fn ramp(c: &mut Offset, band: &Offset, offset: f64) {
+    if offset < 0.0 {
+        for i in 0..3 {
+            c.p[i] -= offset * band.p[i];
+            c.r[i] -= offset * band.r[i];
+        }
+    }
+}
+
+/// A correction disappears at the step boundary and stays absent during extrapolation.
+#[test]
+fn band_fades_out_during_interpolation_only() {
+    let mut band = Offset::ZERO;
+    band.p[0] = 0.3;
+    band.r[1] = 0.002;
+    for (offset, fraction) in [(-1.0, 1.0), (-0.5, 0.5), (0.0, 0.0), (0.5, 0.0)] {
+        let mut c = Offset::ZERO;
+        c.p[2] = 0.4;
+        ramp(&mut c, &band, offset);
+        assert!((c.p[0] - fraction * 0.3).abs() < 1e-12);
+        assert!((c.r[1] - fraction * 0.002).abs() < 1e-12);
+        assert!((c.p[2] - 0.4).abs() < 1e-12);
+    }
+}
+
 /// The next cap (C's opred_cap_step): free, it follows the lead (a step above it); near, it comes down to the lead
 /// position bound; either way by half a step of the ship's own motion per step, the least move at least.
 pub fn cap_step(cap: f64, lead: f64, free: bool, step: f64) -> f64 {

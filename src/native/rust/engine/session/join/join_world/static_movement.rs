@@ -4,8 +4,7 @@
 //! controller and of every part under a decelerating parent, sorted by C's qsort and kept once per key. The
 //! admission writes the transform into the joiner's static controller; where the object has none it builds
 //! one as X4's constructor does and hands it to the object's own setter. Every X4 read goes through the
-//! join's reader. Kept C, reached by import: the joiner's write (join_poke), the pins' check of X4's
-//! allocator and constructor (join_smov_pins, with the tests' allocator), the call of the setter, the
+//! join's reader. C owns the byte writer, the replaceable allocator, the setter, the
 //! refusal's text and every counter (the JOIN status row reads them by name).
 use x4::Address;
 use x4::c::*;
@@ -157,7 +156,7 @@ fn setter(o: Address) -> Option<usize> {
 /// A controller made for `o` with `r`'s transform and handed to its setter (the part's flag byte at 0 around
 /// the call); refusals counted as other with their reason.
 fn smov_create(o: Address, r: &SmovRecord) {
-    if !c_api::smov_pins() {
+    if !movement_pins() {
         c_api::smov_why(c"pins");
         add(&c_api::smov_other);
         return;
@@ -225,4 +224,21 @@ pub fn admit_smov(s: Tables, mine: Tables) {
         let written = c_api::poke(c.offset(SMOV_XF), &r.xf) != 0;
         add(if written { &c_api::smov_written } else { &c_api::smov_equal });
     }
+}
+
+/// Publish the allocator only after all checks pass. A test allocator takes precedence on every call.
+pub fn movement_pins() -> bool {
+    static DONE: x4::Flag = x4::Flag::new(false);
+    static OK: x4::Flag = x4::Flag::new(false);
+    if c_api::smov_pinned_c() != 0 {
+        return true;
+    }
+    if !DONE.is_set() {
+        DONE.set(true);
+        OK.set(super::x4_needs::movement_pins_match());
+        if OK.is_set() {
+            c_api::bind_smov_allocator_c();
+        }
+    }
+    OK.is_set()
 }

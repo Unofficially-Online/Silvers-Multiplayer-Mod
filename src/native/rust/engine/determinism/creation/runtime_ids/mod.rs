@@ -1,6 +1,6 @@
 //! Runtime IDs: X4 hands out the same runtime component IDs on every client, from the snapshot load on. Right
 //! before LoadGame the free list of X4's ID map starts at an agreed slot and is cut after block 0; Remove's entry
-//! is patched so nothing recycles; two lists in the map's own blocks (31 ui, 30 view) take what only this client's
+//! is patched so shared frees wait for agreement; two lists in the map's own blocks (31 ui, 30 view) take what only this client's
 //! view asks for, chosen by the allocation's stack. Each gate boundary folds the next shared ID into a digest.
 //! Turn on: native_gate_runtime_ids = true (slot 65536; 'observe' only reports), on in every session.
 //! History: docs/native/history/runtime_ids.md
@@ -12,10 +12,12 @@ mod frames_read;
 mod head_apply;
 mod lists_apply;
 mod lua_export;
+mod map_again;
 mod map_read;
 mod names_read;
 mod patch_restore;
 mod pins_verify;
+mod recycle;
 mod remove_apply;
 mod removes_log;
 mod routes_resolve;
@@ -27,5 +29,7 @@ mod state;
 mod status_write;
 mod types;
 mod ui_locks;
+mod usage;
+mod x4_needs;
 
 pub use state::STATE;

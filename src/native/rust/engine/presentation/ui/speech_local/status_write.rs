@@ -82,4 +82,10 @@ pub fn status(row: &mut Row) {
     row.int("site_muted", STATE.answer.site_muted.get());
     row.u64("flips", STATE.answer.flips.get());
     row.i64("convs", count(&STATE.lines.convs_noted));
+    row.int("readout", i32::from(STATE.lines.readout_off.get() == 0));
+    row.append_text("/");
+    row.append_i64(count(&STATE.lines.readout_asked));
+    row.append_text("/");
+    row.append_i64(count(&STATE.lines.readout_off_count));
+    row.i64("voices", count(&STATE.lines.voices_noted));
 }

@@ -17,7 +17,7 @@ pub fn delete_later(raw: &[u16]) {
     };
     copy.with_mut(|room| room[..raw.len()].copy_from_slice(raw));
     STATE.raw_deletes.fetch_add(1, SeqCst);
-    match thread::start(0, c_api::raw_delete_entry, c_api::block_address(copy), 0) {
+    match crate::diagnostics::mem_count::start(0, c_api::raw_delete_entry, c_api::block_address(copy), 0) {
         Some(handle) => {
             handle.close();
         }

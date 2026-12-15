@@ -230,6 +230,7 @@ fn call_run(
         STATE.own_scopes.fetch_add(1, SeqCst);
     }
     let float_call = c_api::claim_spec(id).contains(&b'f');
+    let expected = if plan { 0 } else { c_api::expect_push(slot, claim.name) };
     let ran = catch(Filter::AccessViolation, || {
         if plan {
             // X4's commit path with the carried plan
@@ -248,6 +249,9 @@ fn call_run(
         Ok(Some(result)) => (result, false),
         Ok(None) | Err(_) => (0, true),
     };
+    if expected != 0 && (fault || result & 0xff == 0) {
+        c_api::expect_cancel(expected);
+    }
     if own {
         let left = match STATE.own_leave.get() {
             Some(leave) => leave(slot),
@@ -272,6 +276,11 @@ fn call_run(
     x.ran[record] = 1;
     fold(rx, receipt_value(claim.pred, value), 1);
     STATE.records_ran.fetch_add(1, SeqCst);
+    for (&kind, &runtime) in c_api::claim_spec(id).iter().zip(a) {
+        if matches!(kind, b'I' | b'i') {
+            c_api::command_note(slot, runtime);
+        }
+    }
     let mut text = [0u8; REASON_TEXT];
     let length = reason.map_or(0, |reason| {
         for (out, &byte) in text.iter_mut().zip(reason) {

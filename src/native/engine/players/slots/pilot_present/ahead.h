@@ -7,6 +7,8 @@ static int pres_enter(void);
 static void pres_leave(void);
 static void scl_present_enter(unsigned char *p1, unsigned k, double now);
 static void scl_present_leave(unsigned char *p1); /* presentation/ui/scan_long.h */
+static void scm_present_enter(unsigned char *p1, unsigned k);
+static void scm_present_leave(unsigned char *p1);
 static void rsch_view_enter(unsigned k);
 static void rsch_view_leave(unsigned k); /* players/factions/research_owner.h */
 /* faction_present.h: the slot's own faction in the player faction's place for the length of the scope

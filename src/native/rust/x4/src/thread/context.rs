@@ -25,10 +25,13 @@ const RIP: usize = 0xf8;
 /// CONTEXT.FltSave.MxCsr (the XMM_SAVE_AREA32 at 0x100, its MxCsr at 0x18).
 const SAVE_MXCSR: usize = 0x118;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetThreadContext(thread: *mut c_void, context: *mut c_void) -> i32;
     fn SetThreadContext(thread: *mut c_void, context: *const c_void) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetThreadContext, SetThreadContext};
 
 /// A thread's CONTEXT (16-aligned, as Windows wants it), zeroed but for the parts asked for.
 #[repr(C, align(16))]

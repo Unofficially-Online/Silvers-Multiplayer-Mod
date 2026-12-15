@@ -26,7 +26,7 @@ pub struct State {
     pub site_patched: Cell<[u8; 5]>,
     /// The tick of the last walking update X4 called.
     pub update_tick: Cell<u64>,
-    /// "off", "armed", "live", "walking", "released", "hook_left" or "failed".
+    /// "off", "armed", "early", "live", "walking", "released", "hook_left" or "failed".
     pub stage: Cell<CText>,
     /// X4's calls of the re-pointed update.
     pub hook_calls: AtomicI64,
@@ -36,6 +36,10 @@ pub struct State {
     pub getups_claimed: AtomicI64,
     /// Walking updates skipped because the walker's ship was dying.
     pub dying_skips: AtomicI64,
+    /// Walking updates with the input bank reset before the window.
+    pub early: AtomicI64,
+    /// Stock controllers released after undocking, before a slot takes the seat.
+    pub giveback_drops: AtomicI64,
     /// Takes after an undocking.
     pub dock_takes: AtomicI64,
     /// Sit-downs at a docked ship.
@@ -110,6 +114,8 @@ pub static STATE: State = State {
     late: AtomicI64::new(0),
     getups_claimed: AtomicI64::new(0),
     dying_skips: AtomicI64::new(0),
+    early: AtomicI64::new(0),
+    giveback_drops: AtomicI64::new(0),
     dock_takes: AtomicI64::new(0),
     dock_sits: AtomicI64::new(0),
     dock_getups: AtomicI64::new(0),

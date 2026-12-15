@@ -10,12 +10,14 @@ use x4::{Address, mem};
 use super::controls_apply::{self, Controls};
 use super::presence_resolve as presence;
 use super::proposal_read;
+use super::state::STATE;
 use super::types::DOMAIN;
 use super::types::{
     ASSIST, BOOST, BYTES, HANDOVER_LEAD, KNOWN, Packet, Record, SLOTS, TICK_MAX, TRAVEL, UNMAPPED, VERSION,
 };
 use super::types::{DELAY_MAX, DELAY_MIN, SCRIPT, SUPPRESS_LEAD, WIRE};
 use super::types::{LOCAL_RING, RING};
+use super::types::{PilotLocal, PilotSlot, PilotStaged};
 use super::window_arm::{self, Window};
 use super::{entry_install, entry_restore};
 use super::{handover_apply, presence_write, record_decode, record_encode, script_compute, targets_compute};
@@ -128,6 +130,14 @@ pub fn write_packet(entry: usize, index: usize, packet: &Packet) {
 pub struct Slot(*mut PilotSlot);
 
 impl Slot {
+    /// Bind a new player's hull without changing the manifest's portable key.
+    pub fn made(self, runtime: u64) {
+        self.bind(runtime);
+        mark_renewed(self.0);
+        self.reason(c"made");
+        count_made();
+    }
+
     /// Clear only this pass's fields, including the previous registry result.
     pub fn begin(self) {
         clear_flight(self.0);
@@ -439,12 +449,6 @@ pub fn saved_text(text: CText) -> Saved {
     Saved(text.as_ptr())
 }
 
-/// A zero-length device status invalidates the combined row.
-pub fn device_row(out: &mut [u8]) -> i32 {
-    let n = device_status_c(out.as_mut_ptr().cast(), out.len());
-    if n == 0 { -1 } else { n }
-}
-
 /// A zero-length native status invalidates the combined row.
 pub fn native_row(out: &mut [u8]) -> i32 {
     let n = native_status_c(out.as_mut_ptr().cast(), out.len());
@@ -466,8 +470,115 @@ pub fn case_head() -> [u8; 6] {
     get(case_bytes().cast())
 }
 
+/// C's PILOT_SLOTS by its C name (an array length).
+const PILOT_SLOTS: usize = SLOTS as usize;
+/// C's PILOT_RING by its C name (an array length).
+const PILOT_RING: usize = RING as usize;
+/// C's PILOT_LOCAL_RING by its C name (an array length).
+const PILOT_LOCAL_RING: usize = LOCAL_RING;
+
 x4::c_api! {
     module "players/input/pilot_inputs" prefix x4pinput;
+    state {
+        pilot_slots: [PilotSlot; PILOT_SLOTS] = STATE.slots;
+        pilot_ring: [PilotStaged; PILOT_RING] = STATE.ring;
+        pilot_locals: [PilotLocal; PILOT_LOCAL_RING] = STATE.locals;
+        pilot_slot_count: c_uint = STATE.window.slot_count;
+        pilot_source: c_uint = STATE.window.source;
+        pilot_delay: c_uint = STATE.window.delay;
+        pilot_suppress: c_uint = STATE.window.suppress;
+        pilot_delay_of: Option<extern "C" fn(u64) -> c_uint> = STATE.window.delay_of;
+        pilot_quiet_of: Option<extern "C" fn(u64) -> c_int> = STATE.window.quiet_of;
+        pilot_held: c_int = STATE.window.held;
+        pilot_start: u64 = STATE.window.start;
+        pilot_stop: u64 = STATE.window.stop;
+        pilot_frames: u64 = STATE.window.frames;
+        pilot_frame_tick: u64 = STATE.window.frame_tick;
+        pilot_original_word: u64 = STATE.window.original_word;
+        pilot_patched_word: u64 = STATE.window.patched_word;
+        pilot_armed: c_int = STATE.window.armed;
+        pilot_installed: c_int = STATE.window.installed;
+        pilot_restored: c_int = STATE.window.restored;
+        pilot_controls_owned: c_int = STATE.parking.owned;
+        pilot_capture_checked: c_int = STATE.window.capture_checked;
+        pilot_suppress_checked: c_int = STATE.window.suppress_checked;
+        pilot_controls_base: u32 = STATE.parking.base;
+        pilot_controls_seen: u32 = STATE.parking.seen;
+        pilot_controls_contexts: c_uint = STATE.parking.contexts;
+        pilot_controls_flight: c_uint = STATE.parking.flight;
+        pilot_controls_authority: c_uint = STATE.parking.authority;
+        pilot_controls_retakes: i64 = STATE.parking.retakes;
+        pilot_controls_ui_passes: i64 = STATE.parking.ui_passes;
+        pilot_controls_refreshes: i64 = STATE.parking.refreshes;
+        pilot_neutral: i64 = STATE.parking.neutral;
+        pilot_controls_counter_ptr: *mut u32 = STATE.parking.counter;
+        pilot_controls_present: c_int = STATE.parking.present;
+        pilot_live: Volatile<c_long> = STATE.window.live;
+        pilot_failures: Volatile<i64> = STATE.counters.failures;
+        pilot_open: Volatile<i64> = STATE.counters.open;
+        pilot_restore_open: Volatile<i64> = STATE.counters.restore_open;
+        pilot_calls: Volatile<i64> = STATE.counters.calls;
+        pilot_frame_applied: Volatile<i64> = STATE.counters.frame_applied;
+        pilot_frame_receipt: Volatile<i64> = STATE.counters.frame_receipt;
+        pilot_applied: Volatile<i64> = STATE.counters.applied;
+        pilot_receipt: Volatile<i64> = STATE.counters.receipt;
+        pilot_missing: Volatile<i64> = STATE.counters.missing;
+        pilot_late: Volatile<i64> = STATE.counters.late;
+        pilot_unresolved: Volatile<i64> = STATE.counters.unresolved;
+        pilot_no_solver: Volatile<i64> = STATE.counters.no_solver;
+        pilot_bad_limits: Volatile<i64> = STATE.counters.bad_limits;
+        pilot_forced: Volatile<i64> = STATE.counters.forced;
+        pilot_staged_count: Volatile<i64> = STATE.counters.staged;
+        pilot_captures: Volatile<i64> = STATE.counters.captures;
+        pilot_stage: *const c_char = STATE.window.stage;
+        pilot_stock_slots: c_uint = STATE.window.stock_slots;
+        pslot_failed: c_int = STATE.neighbours.slots_failed;
+        pres_failed: c_int = STATE.neighbours.present_failed;
+        pchair_failed: c_int = STATE.neighbours.chair_failed;
+        phelm_failed: c_int = STATE.neighbours.helm_failed;
+        ptele_failed: c_int = STATE.neighbours.teleport_failed;
+        pdeath_armed: c_int = STATE.neighbours.death_armed;
+        pdeath_failed: c_int = STATE.neighbours.death_failed;
+        pdeath_dead: c_uint = STATE.neighbours.death_dead;
+        #[c_typedef = "pilot_find_fn"]
+        pdeath_find: Option<extern "C" fn(Opaque, u64, c_uint) -> Opaque> = STATE.neighbours.death_find;
+        pdeath_map: *mut c_void = STATE.neighbours.death_map;
+        pdeath_player: *const c_void = STATE.neighbours.death_player;
+        uirep_armed: c_int = STATE.neighbours.replay_armed;
+        uirep_failed: c_int = STATE.neighbours.replay_failed;
+        uirep_families: c_uint = STATE.neighbours.replay_families;
+        uirep_ui_depth: Volatile<c_long> = STATE.neighbours.replay_ui_depth;
+        pilot_absent: c_uint = STATE.presence.absent;
+        pilot_rejoin: c_uint = STATE.presence.rejoin;
+        pilot_from: [u64; PILOT_SLOTS] = STATE.presence.from;
+        pilot_until: [u64; PILOT_SLOTS] = STATE.presence.until;
+        pilot_enroll: [u64; PILOT_SLOTS] = STATE.presence.enroll;
+        pilot_absent_skips: Volatile<i64> = STATE.presence.absent_skips;
+        pilot_dropped: c_uint = STATE.presence.dropped;
+        pilot_drop_from: [u64; PILOT_SLOTS] = STATE.presence.drop_from;
+        pilot_drop_skips: Volatile<i64> = STATE.presence.drop_skips;
+        pilot_view_present: c_int = STATE.presence.view_present;
+        pjoin_park_tick: u64 = STATE.join.park_tick;
+        pjoin_last_park: u64 = STATE.join.last_park;
+        pjoin_parks: Volatile<i64> = STATE.join.parks;
+        pjoin_controls: [c_char; 192] = STATE.join.controls;
+        pjoin_in_window_diag: c_int = STATE.join.in_window_diag;
+        pjoin_resume_pending: c_int = STATE.join.resume_pending;
+        pjoin_resume_done: c_int = STATE.join.resume_done;
+        pjoin_slotk_quats: c_int = STATE.join.slotk_quats;
+        pjoin_slotk_mask: c_uint = STATE.join.slotk_mask;
+        pilot_early: c_int = STATE.window.early;
+        pilot_highway_ticks: Volatile<i64> = STATE.counters.highway_ticks;
+        pilot_highway_first: u64 = STATE.highway.first;
+        pilot_highway_slot: c_uint = STATE.highway.slot;
+        pilot_slots_made: Volatile<i64> = STATE.counters.made;
+        pilot_bare: Volatile<i64> = STATE.counters.bare;
+        pmag_feedback_test: Option<extern "C" fn(c_int)> = STATE.magnet.feedback_test;
+        pmag_own: Volatile<i64> = STATE.magnet.own;
+        pmag_kept: Volatile<i64> = STATE.magnet.kept;
+        pmag_plain: Volatile<i64> = STATE.magnet.plain;
+        pmag_pins_state: c_int = STATE.magnet.pins_state;
+    }
     functions {
         fn pmag_text(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, magnet_apply::report);
         fn pmag_call_target(site: c_uint) -> u32 = x4_needs::magnet_target(site);
@@ -505,6 +616,8 @@ x4::c_api! {
             request_apply::dispatch(Request { original, receiver, value, axis, epsilon }, caller);
         fn pilot_player_controller() -> *mut u8 = x4_needs::player_controller().as_c();
         fn pilot_before_release() -> c_int = flag(release_apply::before_release(x4_needs::pass()));
+        fn pilot_controls_withdraw(refresh: Option<extern "C" fn(c_char)>, contexts: *const u8,
+            present: c_int) = controls(refresh, core::ptr::null_mut(), contexts, present).withdraw();
         fn pilot_controls_take(refresh: Option<extern "C" fn(c_char)>, count: *mut u32,
             contexts: *const u8, present: c_int) -> c_int =
             flag(controls(refresh, count, contexts, present).take());
@@ -521,6 +634,7 @@ x4::c_api! {
             controls_apply::note(side, tick, Address::new(count as usize), Address::new(contexts as usize),
                 Address::new(flight as usize), Authority(authority, controller));
         fn pilot_reverse(id: u64) -> u64 = reverse(id);
+        fn pilot_slot_made(k: c_uint, runtime: u64) -> c_int = flag(slot_resolve::made(k, runtime));
         fn pilot_resolve(s: *mut PilotSlot, find: Option<extern "C" fn(Opaque, u64, c_uint) -> Opaque>,
             map: Opaque, player: *const c_void) -> c_int =
             flag(slot_resolve::resolve(Slot(s), Registry(find, map), Address::new(player as usize)));
@@ -590,6 +704,7 @@ x4::c_api! {
         lua_pilot_slots_max = lua_export::slots_max;
         lua_pilot_native_capture = lua_export::native_capture;
         lua_pilot_why = lua_export::why;
+        lua_arm_early = lua_export::arm_early;
     }
     imports {
         fn native_base() -> Address = "pnat_base";
@@ -637,7 +752,6 @@ x4::c_api! {
         fn join_text() -> CText = "pjoin_controls";
         fn resume_why() -> CText = "pjoin_resume_why";
         fn drop_skips() -> i64 = "pilot_drop_skips";
-        fn device_status_c(out: *mut c_char, capacity: usize) -> c_int = "pilot_device_status(out, capacity)";
         fn native_status_c(out: *mut c_char, capacity: usize) -> c_int = "pnat_status(out, capacity)";
         fn refusal_text_c(out: *mut c_char, capacity: usize) -> c_int = "pslot_refusal_text(out, capacity)";
         fn native_failed() -> c_int = "pnat_failed";
@@ -697,9 +811,6 @@ x4::c_api! {
         fn is_player(i: usize) -> c_uint = "pilot_slots[i].player";
         fn requests(tick: u64, limits: &[f32; 8], r: &mut Record) =
             "pnat_request_record(tick, *limits, r)";
-        fn device_armed() -> c_int = "pilot_device_armed";
-        fn device_throttle() -> f32 = "pilot_device_mem.throttle";
-        fn device_capture(tick: u64, r: &mut Record) -> c_int = "pilot_device_capture(tick, r)";
         fn count_neutral() = "InterlockedIncrement64(&pilot_neutral)";
         fn count_capture() = "InterlockedIncrement64(&pilot_captures)";
         fn set_capture(i: usize, tick: u64) = "(pilot_locals[i].capture = tick)";
@@ -754,6 +865,8 @@ x4::c_api! {
         fn count_refresh() = "InterlockedIncrement64(&pilot_controls_refreshes)";
         fn count_ui_pass() = "InterlockedIncrement64(&pilot_controls_ui_passes)";
         fn reverse(id: u64) -> u64 = "world_identity_reverse(id)";
+        fn mark_renewed(s: *mut PilotSlot) = "(s->renewed = 1)";
+        fn count_made() = "InterlockedIncrement64(&pilot_slots_made)";
         fn identity(id: u64) -> u64 = "world_identity_lookup(id)";
         fn clear_flight(s: *mut PilotSlot) = "(s->object = s->agent = s->solver = NULL)";
         fn clear_resolution(s: *mut PilotSlot) = "(s->resolved = s->player = 0)";
@@ -823,7 +936,7 @@ x4::c_api! {
         fn clear_drop_ticks() = "memset(pilot_drop_from, 0, sizeof(pilot_drop_from))";
         fn clear_drop_skips() = "(pilot_drop_skips = 0)";
         fn clear_highway_ticks() = "(pilot_highway_ticks = 0)";
-        fn clear_provider() = "(pilot_delay_of = NULL)";
+        fn clear_provider() = "(void)(pilot_delay_of = NULL, pilot_quiet_of = NULL)";
         fn set_stage(value: CText) = "(pilot_stage = value)";
         fn issued() -> u64 = "stats.issued";
         fn clear_skips() = "(pilot_absent_skips = 0)";
@@ -927,9 +1040,15 @@ x4::c_api! {
         PILOT_MODE_KNOWN = KNOWN;
     }
     layouts {
-        type pilot_record = Record { mode: mode, buttons: buttons, capture16: capture16, q: q, target: target };
-    }
-    opaque {
-        type pilot_slot = PilotSlot;
+        #[c_typedef] type pilot_record = Record {
+            mode: mode, buttons: buttons, capture16: capture16, q: q, pad: pad, target: target
+        };
+        #[c_typedef] type pilot_slot = PilotSlot {
+            saved: saved, runtime: runtime, object: object, agent: agent, solver: solver, record: record,
+            resolved: resolved, driving: driving, player: player, reversed: reversed, seen: seen, dead: dead,
+            renewed: renewed, bare: bare, why: why, bare_why: bare_why, found: found, applied: applied
+        };
+        #[c_typedef] type pilot_staged = PilotStaged { tick: tick, present: present, bytes: bytes };
+        #[c_typedef] type pilot_local = PilotLocal { capture: capture, apply: apply, used: used, bytes: bytes };
     }
 }

@@ -13,6 +13,8 @@
 #endif
 #include <assert.h>
 #include <xmmintrin.h>
+#include "x4/tests/views/rust.h"
+#include "x4/tests/views/rust_check.h"
 
 int x4_guard_copy(unsigned char *dest, const unsigned char *source, size_t n);
 uint64_t x4_guard_bench(const unsigned char *source, uint64_t count);
@@ -1022,6 +1024,27 @@ static void test_rs_b3h(void) {
            n);
 }
 
+static uint32_t test_views_increment(uint32_t word) {
+    return word + 1u;
+}
+
+static void test_rs_views(void) {
+    assert(x4_rust_shell_checks() == 9);
+    assert(strcmp(X4_VIEWS_LABEL, "two  words") == 0 && strcmp(X4_VIEWS_PIN, "abc123") == 0);
+    static const unsigned char bytes[2] = {5u, 6u};
+    static uintptr_t words[1] = {9u};
+    const x4_views_row row = {7u, {1, 2, 3}, test_views_increment, bytes, words, test_views_increment};
+    const x4_views_step_fn step = row.step;
+    assert(row.bytes[1] == 6u && row.words[0] == 9u && step(row.id) == 8u);
+    x4_views_fn *slot = &x4_views_visit;
+    assert(*slot == NULL && x4_views_call(row.id) == 7u);
+    *slot = row.visit;
+    assert(x4_views_call(row.id) == 8u && x4_views_visit(row.tag[0]) == 2u);
+    x4_views_visit = NULL;
+    assert(!*slot && x4_views_call(row.id) == 7u);
+    printf("rust shell strings, record layout and callback state PASS\n");
+}
+
 /* Core B3i: a c_api constant whose Rust const carries the C name answers the value (FAQ S30); floats
  * answer their bits; a needs list in c_api `state` is C's `const x4_function *const [N]` (view_points). */
 static void test_rs_b3i(void) {
@@ -1418,6 +1441,7 @@ int main(void) {
     test_rs_call_at();
     test_rs_b3h();
     test_rs_b3i();
+    test_rs_views();
     test_rs_hot();
     test_rs_threads();
     test_rs_os();

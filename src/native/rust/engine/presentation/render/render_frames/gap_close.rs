@@ -44,6 +44,8 @@ pub fn close() -> bool {
     if STATE.gap.get() == 0 {
         return true;
     }
+    // The waiting HUD (presentation/ui/stall_ui.h, C only).
+    c_api::stall_end_gap();
     let ok = passes_hold::release(true) && table_mask::restore();
     if !ok {
         return fail(CText::of(c"restore"));
@@ -55,6 +57,7 @@ pub fn close() -> bool {
 
 /// finish(): everything back, whatever thread stops (a foreign value is never overwritten).
 pub fn restore() {
+    c_api::stall_unlisten();
     c_api::frame_open_swap(0);
     let mut ok = dt_back();
     if !passes_hold::release(false) {

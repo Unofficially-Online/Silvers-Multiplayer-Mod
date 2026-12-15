@@ -102,6 +102,13 @@ pub fn seal() -> bool {
             if STATE.mode.get() == MODE_SET && ok {
                 ok = walk(map);
             }
+            if STATE.mode.get() == MODE_SET {
+                super::usage::seal(STATE.now.get().head);
+                let head = STATE.now.get().head;
+                if super::c_api::recycle_on() == 0 || head > STATE.high.get() {
+                    STATE.high.set(head);
+                }
+            }
         });
     } else {
         ok = fail(c"map");

@@ -1,6 +1,5 @@
 //! The radar row, X4's handler type and the registry origin's scope record (C's radar/types.h; the tests read
 //! the rows field by field).
-use x4::Cell;
 use x4::c::{Opaque, c_char};
 
 /// Rows between drains (C's RADAR_EVENT_LIMIT).
@@ -38,7 +37,3 @@ impl RadarEvent {
     pub const ZERO: RadarEvent =
         RadarEvent { tick: 0, ordinal: 0, actor: 0, source: 0, flags: 0, script: [0; SCRIPT_TEXT] };
 }
-
-/// The registry origin's scope record on our stack, by size only (S34): registry_origin.h links and fills it.
-#[repr(C, align(8))]
-pub struct OriginScope(pub Cell<[u8; 296]>);

@@ -7,6 +7,8 @@ use super::types::{COUNT, JUMP_BYTES, PIN_COPY};
 /// Portable math's state (C's pmath_* variables).
 #[repr(C, align(16))]
 pub struct State {
+    /// The optional float result cache, shared by the hooked threads.
+    pub trig: super::trig_compute::Cache,
     /// The entries hold our jumps.
     pub installed: Flag,
     /// The last restore put every entry back.
@@ -39,6 +41,7 @@ pub struct State {
 
 /// The one state.
 pub static STATE: State = State {
+    trig: super::trig_compute::Cache::new(),
     installed: Flag::new(false),
     restored: Flag::new(false),
     fma3: Cell::new(-1),

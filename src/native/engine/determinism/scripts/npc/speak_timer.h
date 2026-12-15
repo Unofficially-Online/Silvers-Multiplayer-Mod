@@ -3,7 +3,7 @@
  * PCs. The jump to the sound's path becomes two nops, so every line ends at start + text duration on the game
  * ticker; the sound still plays. A second site keeps a lipsync's length from replacing the duration.
  * Turn on: native_gate_speak_timer (on in every session); a changed site or pin stops the gate (reason 139).
- * Limits: every client needs the same language, as the duration uses its factor.
+ * With native_gate_speech_language, the line length comes from a shared English code point count.
  * History: docs/native/history/speak_timer.md */
 
 #ifndef X4MP_RUST_SPEAK_TIMER /* the C module; Rust: src/native/rust/engine */
@@ -22,6 +22,8 @@
 static int speak_timer_installed, speak_timer_restored, speak_timer_patched, speak_lipsync_patched;
 static volatile LONG64 speak_timer_failures;
 static const char *speak_timer_stage = "idle";
+/* Only the exact duration call registered by speech_language can be normalized in the block. */
+static speak_timer_site_t speak_duration_site;
 
 /* ---- Pins ---- */
 
@@ -31,6 +33,13 @@ static int speak_timer_block_ok(void) {
     uint16_t site;
     if (!read_local(X4P(SPEAK_TIMER_BLOCK), copy, sizeof(copy))) {
         return 0;
+    }
+    if (speak_duration_site.on) {
+        unsigned char *at = copy + (SPEAK_DURATION_SITE - SPEAK_TIMER_BLOCK);
+        if (memcmp(at, speak_duration_site.patched, 5)) {
+            return 0;
+        }
+        memcpy(at, speak_duration_site.original, 5);
     }
     memcpy(&site, copy + (SPEAK_TIMER_SITE - SPEAK_TIMER_BLOCK), 2);
     if (site != SPEAK_TIMER_ORIGINAL && site != SPEAK_TIMER_PATCHED) {
@@ -166,11 +175,12 @@ static int speak_timer_check(void) {
     if (InterlockedCompareExchange64(&speak_timer_failures, 0, 0)) {
         return 0;
     }
-    const char *why = speak_timer_site() != SPEAK_TIMER_PATCHED ? "site_changed"
-                      : speak_lipsync_patched && speak_lipsync_site() != SPEAK_LIPSYNC_PATCHED
-                              ? "lipsync_changed"
-                      : !speak_timer_pins() ? "block_changed"
-                                            : NULL;
+    const char *why =
+            speak_timer_site() != SPEAK_TIMER_PATCHED                                ? "site_changed"
+            : speak_lipsync_patched && speak_lipsync_site() != SPEAK_LIPSYNC_PATCHED ? "lipsync_changed"
+            : speak_duration_site.on && !speak_duration_matches(speak_duration_site.patched) ? "duration_site"
+            : !speak_timer_pins()                                                            ? "block_changed"
+                                                                                             : NULL;
     if (why) {
         speak_timer_stage = why;
         InterlockedIncrement64(&speak_timer_failures);

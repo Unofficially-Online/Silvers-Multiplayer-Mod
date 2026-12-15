@@ -1,32 +1,20 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the T+1 probe; AGTT, AGCB, PBNK, PEND and ARES, the Agent's other state. Included by
  * session/join/join_world.h only. */
 
 /* ---- The T+1 probe ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* Both sides list the linear models FLIGHT covers and read them again after the step of T+1: stepped (a full
  * update), newleg (its leg started then), pending (a SetState since its leg started), retarget (another
  * target than at T). The two sides' counts show whether the joiner's Agents re-targeted. Status
  * t1=listed:probed:stepped:newleg:pending:retarget:missing. */
-typedef struct {
-    uint64_t runtime;
-    unsigned char target[0x40];
-} join_t1_item;
-static struct {
-    join_t1_item *items;
-    uint32_t n, cap, listed;
-    int armed;
-    uint64_t tick, probed, stepped, newleg, pending, retarget, missing;
-} join_t1;
+static join_t1_state join_t1;
+/* in Rust: session/join/join_world/state.rs */
 /* The steering and spline models at the same probe: one row per Agent whose solver SOLVER carries as active
  * (gate.join_t1_row): what the model asked for, its avoidance cache and the solver's clock. A ship that
  * differs at T+1 with equal rows differs inside the solver. */
-#define JOIN_T1X 32u
-static struct {
-    uint64_t runtime[JOIN_T1X], portable[JOIN_T1X];
-    unsigned n, nrows;
-    char rows[JOIN_T1X][300];
-} join_t1x;
-#ifndef X4MP_RUST_JOIN_WORLD
+static join_t1x_rows join_t1x;
 static void join_t1x_add(uint64_t runtime, uint64_t portable) {
 #ifdef JW_PLANT_R5LIMIT
     if (join_t1x.n + 1u < JOIN_T1X) {
@@ -61,10 +49,9 @@ static void join_t1_arm(uint64_t tick) {
     join_t1.armed = join_t1.n != 0 || join_t1x.n != 0;
 }
 
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* ---- AGTT, AGCB, PBNK, PEND, ARES: the Agent's other state ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/agent_state.rs */
+/* in Rust: session/join/join_world/agent_state.rs */
 /* An object's navigation Agent, NULL without one: a NavigationController's, or a pilot slot ship's (X4's
  * PlayerController or a slot's copy of it, players/slots/pilot_slots.h). */
 static unsigned char *join_nav_agent(const unsigned char *object) {
@@ -81,12 +68,13 @@ static unsigned char *join_nav_agent(const unsigned char *object) {
     }
     return agent;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* the Agent's motion solver (0: it never stepped a steering or spline model) */
 #define JOIN_AGENT_SOLVER 0xf80u
 /* AGTT: the Agent's times its load resets and AGENT does not carry: its load time, its last travel mode
  * decision and the last one it posted. A loaded Agent decided at once. Status agtt=written:equal:missing. */
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs agtt_at */
 static const unsigned join_agtt_at[JOIN_AGTT_FIELDS] = {0x658u, 0xf40u, 0xf38u};
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_agtt_written, join_agtt_equal, join_agtt_missing;
 static uint32_t join_agtt_capn;
 /* AGCB: a pilot slot ship's Agent command and probe block, which a load leaves zero; raw, written at the
@@ -96,8 +84,54 @@ static uint32_t join_agcb_capn;
 /* native_gate_join_agcb_nav: the saver records every navigation ship's block too, and the joiner writes them
  * only with the switch. A block the session computed shortly before T differs after a load. */
 static int join_agcb_nav_on;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/agent_state.rs */
-/* AGCB's record of a controller's Agent: 1 recorded or nothing to record, 0 out of memory. */
+/* native_gate_join_probe_roles (default off). A probe that is not due copies the read bank to the write bank.
+ * With opposite selectors, restoring both banks by address lets the first step copy an older hit. Order the
+ * vectors, cached hit target and target-relative position by role. Stop before the first pathing vector,
+ * which NAV or PBNK already restores by role. Leave the engine selectors alone. join_probe_trace: the
+ * JOIN_AVDC_FRAME and JOIN_AVDC_PROBE rows beside each JOIN_AVDC_DOCK row (avoidance.h). */
+/* in Rust: c_api.rs constants */
+#define JOIN_PROBE_COUNT 18u
+#define JOIN_PROBE_BANK 0x120u
+#define JOIN_PROBE_VECTORS 0x50u
+#define JOIN_PROBE_TARGET 0x3b0u
+#define JOIN_PROBE_POINT 0x3c0u
+#define JOIN_PROBE_BYTES 0x3f0u
+_Static_assert(JOIN_PROBE_BANK == JOIN_PROBE_COUNT * 16u && JOIN_PROBE_BYTES == JOIN_AGCB_BYTES - 16u,
+               "a probe bank holds its vectors");
+_Static_assert(JOIN_PROBE_POINT + 32u == JOIN_NAV_PROBE_DUE && JOIN_AGCB_AT + JOIN_PROBE_BYTES == 0xad0u,
+               "AGCB ends at the pathing banks");
+/* in Rust: session/join/join_world/state.rs */
+static int join_probe_roles_on, join_probe_trace;
+/* in Rust: session/join/join_world/agent_state.rs */
+static void join_probe_swap(unsigned char *pair, size_t stride) {
+    unsigned char tmp[JOIN_PROBE_BANK];
+    memcpy(tmp, pair, stride);
+    memcpy(pair, pair + stride, stride);
+    memcpy(pair + stride, tmp, stride);
+}
+/* The same permutation packs physical to role order and unpacks role to physical order. */
+static void join_probe_order(unsigned char *block, unsigned read) {
+    if (!read) {
+        return;
+    }
+    join_probe_swap(block + JOIN_PROBE_VECTORS, JOIN_PROBE_BANK);
+    join_probe_swap(block + JOIN_PROBE_TARGET, 8);
+    join_probe_swap(block + JOIN_PROBE_POINT, 16);
+}
+/* No raw runtime ID may name an unrelated object on the other client. Zero means no target. */
+static void join_probe_targets(unsigned char *block, const join_tables *mine) {
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned char *slot = block + JOIN_PROBE_TARGET + 8 * i;
+        uint64_t id;
+        memcpy(&id, slot, 8);
+        if (!id) {
+            continue;
+        }
+        id = mine ? join_runtime_of(mine, id) : join_nav_key(id);
+        memcpy(slot, &id, 8);
+    }
+}
+/* AGCB's record of a controller's Agent: 1 recorded or nothing to record, 0 on failure. */
 static int join_capture_agcb(join_tables *t, const unsigned char *controller, uint64_t portable) {
     unsigned char *agent = NULL;
     join_agcb_rec *c = calloc(1, sizeof(*c));
@@ -105,8 +139,19 @@ static int join_capture_agcb(join_tables *t, const unsigned char *controller, ui
         return join_note("memory");
     }
     c->portable = portable;
+    const size_t bytes = join_probe_roles_on ? JOIN_PROBE_BYTES : JOIN_AGCB_BYTES;
     const int ok = join_read(controller + 0x40, &agent, 8) && agent &&
-                   join_read(agent + JOIN_AGCB_AT, c->block, JOIN_AGCB_BYTES);
+                   join_read(agent + JOIN_AGCB_AT, c->block, bytes);
+    if (ok && join_probe_roles_on) {
+        unsigned read, write;
+        if (!join_param_selectors(&read, &write)) {
+            free(c);
+            return join_note("agcb,check=selectors");
+        }
+        join_probe_order(c->block, read);
+        join_probe_targets(c->block, NULL);
+        t->flags |= JOIN_FLAG_PROBE_ROLES;
+    }
     if (ok && !JOIN_PUSH(t->agcb, t->nagcb, join_agcb_capn, *c)) {
         free(c);
         return join_note("memory");
@@ -114,7 +159,6 @@ static int join_capture_agcb(join_tables *t, const unsigned char *controller, ui
     free(c);
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* PBNK: a pilot slot ship's Agent's pathing banks, which NAV and NAVT carry for navigation controllers only;
  * by role as in NAV, relative to the joiner's selectors at the admission. */
 static uint64_t join_pbnk_written, join_pbnk_equal, join_pbnk_missing, join_pbnk_unmapped;
@@ -125,10 +169,11 @@ static uint32_t join_pbnk_capn;
  * pend=on:written:equal:unposed:missing. */
 /* view 0's pose pointer (JOIN_VIEW_SLOTS + JOIN_VIEW_POSE); view 1's is one stride further */
 #define JOIN_PEND_VIEW_POSE 0x108u
+/* in Rust: session/join/join_world/state.rs */
 static int join_pend_on;
 static uint64_t join_pend_written, join_pend_equal, join_pend_unposed, join_pend_missing;
 static uint32_t join_pend_capn;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/agent_state.rs */
+/* in Rust: session/join/join_world/agent_state.rs */
 static int join_pend_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_pend_rec *)a)->portable, y = ((const join_pend_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -217,16 +262,18 @@ static int join_agtt_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_agtt_rec *)a)->portable, y = ((const join_agtt_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* ARES (native_gate_join_ares): the Agent result banks, which a load leaves empty, so escorts took fresh
  * splines. Captured with AGTT, written at the admission by role through each side's read selector. Status
  * ares=on:written:equal:missing:unmapped. */
 #define JOIN_ARES_AT 0xe10u
 #define JOIN_ARES_BANK 0x60u
+/* the C twin's only */
 #define JOIN_READ_SELECTOR 0x38f4ee4u /* g_PathingStateBufferIndex */
+/* in Rust: session/join/join_world/state.rs */
 static int join_ares_on;
 static uint64_t join_ares_written, join_ares_equal, join_ares_missing, join_ares_unmapped;
 static uint32_t join_ares_capn;
+/* in Rust: native_calls.rs */
 static uint32_t join_read_selector_native(void) {
     uint32_t sel = 2;
     if (!join_read(X4P(JOIN_READ_SELECTOR), &sel, 4)) {
@@ -235,7 +282,7 @@ static uint32_t join_read_selector_native(void) {
     return sel;
 }
 static uint32_t (*join_read_selector)(void) = join_read_selector_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/agent_state.rs */
+/* in Rust: session/join/join_world/agent_state.rs */
 static int join_ares_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_ares_rec *)a)->portable, y = ((const join_ares_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -278,13 +325,12 @@ static int join_agtt_push(join_tables *t, const unsigned char *agent, uint64_t p
     return JOIN_PUSH(t->agtt, t->nagtt, join_agtt_capn, r) &&
            join_ares_push(t, agent, portable); /* ARES with it */
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The T+1 probe's rows ---- */
 
 #define JOIN_SPLINE_VTABLE 0x2c4f480u /* U::Path::SplineFlightControlModel */
 #define JOIN_SPLINE_STATE 0x218u /* the spline model's state word (8: no route, it brakes) */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/agent_state.rs */
+/* in Rust: session/join/join_world/agent_state.rs */
 static void join_t1x_probe(void) {
     for (unsigned i = 0; i < join_t1x.n; i++) {
         unsigned char *object = join_object(join_t1x.runtime[i]),
@@ -370,4 +416,4 @@ static void join_t1_probe(uint64_t completed, double now) {
     join_t1.n = join_t1.cap = 0;
     join_t1.armed = 0; /* once (a later tick: nothing probed) */
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

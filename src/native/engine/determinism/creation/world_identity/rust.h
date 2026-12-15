@@ -14,25 +14,25 @@
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern world_identity_entry *world_identities;
-extern volatile int64_t world_identity_calls;
-extern volatile int64_t world_identity_count;
-extern volatile int64_t world_identity_failures;
-extern volatile int64_t world_identity_late;
-extern volatile int64_t world_identity_sealed_writes;
-extern volatile long world_identity_sealed;
-extern uint64_t world_identity_original_word;
-extern uint64_t world_identity_patched_word;
-extern int world_identity_installed;
-extern int world_identity_restored;
-extern volatile int64_t world_identity_rev_builds;
-extern volatile int64_t world_identity_rev_hits;
-extern volatile int64_t world_identity_rev_walks;
-extern volatile int64_t world_identity_rev_build_us;
-extern uint32_t world_identity_rev_n;
-extern volatile int64_t world_id_epoch;
-extern volatile long world_portable_created;
-extern volatile int64_t world_created_generation;
+extern _Alignas(16) world_identity_entry *world_identities;
+extern _Alignas(16) volatile int64_t world_identity_calls;
+extern _Alignas(16) volatile int64_t world_identity_count;
+extern _Alignas(16) volatile int64_t world_identity_failures;
+extern _Alignas(16) volatile int64_t world_identity_late;
+extern _Alignas(16) volatile int64_t world_identity_sealed_writes;
+extern _Alignas(16) volatile long world_identity_sealed;
+extern _Alignas(16) uint64_t world_identity_original_word;
+extern _Alignas(16) uint64_t world_identity_patched_word;
+extern _Alignas(16) int world_identity_installed;
+extern _Alignas(16) int world_identity_restored;
+extern _Alignas(16) volatile int64_t world_identity_rev_builds;
+extern _Alignas(16) volatile int64_t world_identity_rev_hits;
+extern _Alignas(16) volatile int64_t world_identity_rev_walks;
+extern _Alignas(16) volatile int64_t world_identity_rev_build_us;
+extern _Alignas(16) uint32_t world_identity_rev_n;
+extern _Alignas(16) volatile int64_t world_id_epoch;
+extern _Alignas(16) volatile long world_portable_created;
+extern _Alignas(16) volatile int64_t world_created_generation;
 
 /* ---- Functions ---- */
 

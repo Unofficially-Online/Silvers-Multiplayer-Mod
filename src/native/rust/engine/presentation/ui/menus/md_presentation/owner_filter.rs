@@ -7,7 +7,7 @@ use x4::{Address, gate};
 
 use super::c_api;
 use super::state::STATE;
-use super::types::{HELP_LAST, OPEN_MENU};
+use super::types::{FADE, HELP_LAST, OPEN_MENU};
 
 /// The rules may decide now: armed, a session runs, on the frame thread.
 fn deciding() -> bool {
@@ -15,7 +15,7 @@ fn deciding() -> bool {
 }
 
 /// This call is inside an MD frame of a cue another player owns (C: mdp_foreign).
-fn foreign() -> bool {
+pub fn foreign() -> bool {
     if !deciding() {
         return false;
     }
@@ -30,13 +30,10 @@ fn help_owner() -> u32 {
     if (1..=c_api::PLAYER_SLOTS).contains(&scope) { scope } else { 1 }
 }
 
-/// The conversation manager open_menu would cancel for `node`, or none (the menu by name's branch, as pilot_death
-/// takes it) (C: mdp_menu_cancels).
-fn menu_cancels(node: Address) -> Address {
-    match node.offset(script_node::proposed::TYPE).read::<u32>() {
-        Some(kind) if kind != script_node::proposed::TYPE_CONVERSATION_MENU => c_api::conversation_running(),
-        _ => Address::new(0),
-    }
+/// Only named menus can belong to an event. The conversation menu updates the manager on every client.
+fn menu_owner(cue: u32, event: u32, kind: Option<u32>) -> (u32, bool) {
+    let named = kind.is_some_and(|value| value != script_node::proposed::TYPE_CONVERSATION_MENU);
+    if cue == 0 && named { (event, true) } else { (cue, named) }
 }
 
 /// Count a skip of row `i`; false (the action does not run).
@@ -48,8 +45,12 @@ fn skip(i: usize) -> bool {
 /// Whether action `i`'s call on `node` runs X4's own function here; counted (C: mdp_run's rules).
 pub fn keep(i: usize, node: Address) -> bool {
     if i == OPEN_MENU && STATE.menu_on.get() != 0 && deciding() {
-        let owner_of_cue = c_api::show_slot();
-        let manager = if owner_of_cue != 0 { menu_cancels(node) } else { Address::new(0) };
+        let cue = c_api::show_slot();
+        let event = if cue == 0 { c_api::event_slot() } else { 0 };
+        let offset = script_node::proposed::TYPE;
+        let kind = if cue != 0 || event != 0 { node.offset(offset).read() } else { None };
+        let (owner_of_cue, named) = menu_owner(cue, event, kind);
+        let manager = if named { c_api::conversation_running() } else { Address::new(0) };
         if !manager.is_null() {
             // C asks the conversation's owner twice when it has one
             let owner = if c_api::conversation_owner() != 0 { c_api::conversation_owner() } else { 1 };
@@ -63,11 +64,15 @@ pub fn keep(i: usize, node: Address) -> bool {
                 return skip(i);
             }
         }
+        if cue == 0 && owner_of_cue != 0 && owner_of_cue != c_api::own_slot() {
+            STATE.menu_talk_held.fetch_add(1, Ordering::SeqCst);
+            return skip(i);
+        }
     }
     if foreign() {
         return skip(i);
     }
-    if i <= HELP_LAST
+    if (i <= HELP_LAST || i == FADE)
         && STATE.help_on.get() != 0
         && deciding()
         && c_api::show_slot() == 0
@@ -78,4 +83,20 @@ pub fn keep(i: usize, node: Address) -> bool {
     }
     STATE.runs.fetch_add(1, Ordering::SeqCst);
     true
+}
+
+/// Menu ownership at the conversation boundary.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Conversation manager actions and owned frames must keep their usual rules.
+    #[test]
+    fn only_unowned_named_menus_inherit_an_event_slot() {
+        let conversation = script_node::proposed::TYPE_CONVERSATION_MENU;
+        assert_eq!(menu_owner(0, 2, Some(0x123)), (2, true));
+        assert_eq!(menu_owner(1, 2, Some(0x123)), (1, true));
+        assert_eq!(menu_owner(0, 2, Some(conversation)), (0, false));
+        assert_eq!(menu_owner(0, 2, None), (0, false));
+    }
 }

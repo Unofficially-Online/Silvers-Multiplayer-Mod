@@ -1,7 +1,7 @@
 /* Gate, part: the frame: X4's FrameTick once (gate_original_once) and the pathing pass's release
  * (path_release). */
-static void dclk_main_restore(void); /* presentation/render/display_clock.h */
 #ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (steps_run) */
+static void dclk_main_restore(void); /* presentation/render/display_clock.h */
 /* X4's FrameTick, once: for an admitted step and for every frame the gate does not hold. */
 static void gate_original_once(tick_fn original, void *frame, unsigned char loading) {
     rmid_draw_due(1); /* FrameTick flips the lists: a midstep picture still waiting is drawn first */
@@ -69,6 +69,7 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
         gate_sim_begin();
         join_entered = gate_sim_started;
         pre_at[0] = join_entered;
+        rf_tls_step();
     }
     if (valid && wlay_armed && !wlay_check()) {
         finish(WLAY_STOP_REASON);
@@ -147,9 +148,6 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
     if (valid && stats.active && vpl_armed && !vpl_pass(stats.issued)) {
         finish(VPS_STOP_REASON);
         return ReleaseSemaphore(semaphore, count, previous);
-    }
-    if (valid && stats.active) {
-        co_before_release();
     }
     QueryPerformanceCounter(&pre_at[5]);
     /* Tempzone order: RunPass's slot clear, then the slot parked for the pass. */
@@ -264,10 +262,6 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
         finish(79);
     }
     QueryPerformanceCounter(&post_at[4]);
-    /* After the stamping: its refreshes post transition and waypoint events too. */
-    if (stats.active) {
-        co_after_join(InterlockedCompareExchange(&tsnap_active, 0, 0) != 0);
-    }
     QueryPerformanceCounter(&post_at[5]);
     /* SPLINE_PHASE: the routes the pass's spline updates requested, while nothing else moves the world. */
     if (stats.active && !scw_phase_drain(1)) {
@@ -281,6 +275,7 @@ static BOOL WINAPI path_release(HANDLE semaphore, LONG count, LPLONG previous) {
     travel_pre_timing(pre_at);
     /* A midstep frame (render_midstep.h): after the join, before slot 3, nothing else running. */
     rmid_after_join();
+    mt_late_finish(0); /* X4MP_TRAFFIC_NOWAIT=1 (determinism/physics/mass_traffic.h): last tick's passes */
     uif_step_note(); /* presentation/ui/ui_frames.h: slot 3 (the step's own map update) starts now */
     return result;
 }

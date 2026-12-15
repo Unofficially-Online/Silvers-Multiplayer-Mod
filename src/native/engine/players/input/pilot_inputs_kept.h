@@ -12,7 +12,6 @@
 #include "players/input/pilot_inputs/controls.h"
 #include "players/input/pilot_native.h"
 #include "players/input/pilot_inputs/pass.h"
-#include "players/input/pilot_device.h"
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: proposal_read.rs */
 #include "players/input/pilot_inputs/capture.h"
 #endif

@@ -613,6 +613,52 @@ class CompanyNameTests(unittest.TestCase):
 
 
 class HudTests(unittest.TestCase):
+    def test_unstuck_resets_this_clients_controls_only(self):
+        """13 Dec (stuck-1): /unstuck is local: it closes this client's own menus (not the HUD's top bar), ends an own
+        pending conversation choice by the stock cancel, asks the gate to rerun its walking refresh once, and says so in
+        one line. Nothing goes into the shared chat section. Every frame the chat tells the gate its own menu count and
+        logs the gate's K1_FP_STALE rows."""
+        x = FakeX4(self, slot=2)
+        x.run("""
+          menus_told={};unstuck_calls=0;closed={};cancels=0;stale_rows='K1_FP_STALE tick=5 slot=2 count=2 left=1 seat=1 talk=0 requested=0 overrode=fp_request'
+          gate.pilot_foot_menus=function(n) menus_told[#menus_told+1]=n local r=stale_rows stale_rows=nil return r end
+          gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=1 count=2 requested=0' end
+          Menus={{name='TopLevelMenu',shown=true},{name='MapMenu',shown=true},{name='DockedMenu',shown=true},{name='PlayerInfoMenu',shown=false}}
+          Helper=Helper or {}
+          Helper.closeMenu=function(m,how) closed[#closed+1]=m.name..':'..how m.shown=false end
+          CancelConversation=function() cancels=cancels+1 end
+        """)
+        x.update()
+        self.assertEqual(x.lua.eval('menus_told[1]'), 1)   # the map; neither HUD bar
+        self.assertTrue(any('K1_FP_STALE tick=5 slot=2' in line for line in x.logs()))
+        x.run("X4LAN_CHAT.submit('/unstuck now')")
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 0)
+        self.assertIn('Type /unstuck on its own.', ' '.join(x.plain()))
+        x.run("X4LAN_CHAT.submit('/UNSTUCK')")
+        self.assertEqual(x.lua.eval('unstuck_calls'), 0)   # the next frame, after Enter closed the box
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 1)
+        self.assertEqual(x.lua.eval("table.concat(closed,',')"), 'MapMenu:close,DockedMenu:close')
+        self.assertEqual(x.lua.eval('cancels'), 1)
+        self.assertIn('Controls reset. (closed MapMenu, DockedMenu; ended the conversation)', x.plain()[-1])
+        self.assertTrue(any('UNSTUCK frame=' in line and 'closed=MapMenu,DockedMenu conversation=true slot=2 walks=1' in line for line in x.logs()))
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 1)   # once
+        self.assertEqual(x.lua.eval('#section.pending'), 0)
+        x.run("gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=0 count=1 requested=1' end")
+        x.run("X4LAN_CHAT.submit('/unstuck')")
+        x.update()
+        self.assertEqual(x.lua.eval('cancels'), 1)
+        self.assertTrue(x.plain()[-1].rstrip().endswith('Controls reset.'))
+        x.run("X4LAN_CHAT.submit('/help')")
+        x.update()
+        self.assertIn('/unstuck when your keys', ' '.join(x.plain()))
+        y = FakeX4(self, slot=2)   # an older gate without the call: said so, nothing else
+        y.run("X4LAN_CHAT.submit('/unstuck')")
+        y.update()
+        self.assertIn('Controls reset is unavailable.', ' '.join(y.plain()))
+
     def test_a_line_shows_on_the_hud_low_on_the_left_fades_and_goes(self):
         x = FakeX4(self)
         x.update()
@@ -732,6 +778,65 @@ class HudTests(unittest.TestCase):
         self.assertIn('Chat: Enter sends, Esc closes.', ' '.join(texts))
         self.assertTrue(any('CHAT_LOCAL kind=notice' in line for line in x.logs()))
 
+    def test_station_commands_are_local_and_do_not_take_ids(self):
+        x = FakeX4(self, slot=2)
+        x.run("""
+          choices={}
+          X4LAN_CHAT.station_command=function(action) choices[#choices+1]=action;return true end
+          X4LAN_CHAT.submit('/talk')
+          X4LAN_CHAT.submit('/TRANSPORTER')
+          X4LAN_CHAT.submit('/talk 338')
+          X4LAN_CHAT.submit('/transporter 90 pad')
+        """)
+        self.assertEqual(x.lua.eval("table.concat(choices,',')"), 'talk,transporter')
+        self.assertEqual(x.lua.eval('#section.pending'), 0)
+
+    def test_unstuck_resets_this_clients_controls_only(self):
+        """13 Dec (stuck-1): /unstuck is local: it closes this client's own menus (not the HUD's top bar), ends an own
+        pending conversation choice by the stock cancel, asks the gate to rerun its walking refresh once, and says so in
+        one line. Nothing goes into the shared chat section. Every frame the chat tells the gate its own menu count and
+        logs the gate's K1_FP_STALE rows."""
+        x = FakeX4(self, slot=2)
+        x.run("""
+          menus_told={};unstuck_calls=0;closed={};cancels=0;stale_rows='K1_FP_STALE tick=5 slot=2 count=2 left=1 seat=1 talk=0 requested=0 overrode=fp_request'
+          gate.pilot_foot_menus=function(n) menus_told[#menus_told+1]=n local r=stale_rows stale_rows=nil return r end
+          gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=1 count=2 requested=0' end
+          Menus={{name='TopLevelMenu',shown=true},{name='MapMenu',shown=true},{name='DockedMenu',shown=true},{name='PlayerInfoMenu',shown=false}}
+          Helper=Helper or {}
+          Helper.closeMenu=function(m,how) closed[#closed+1]=m.name..':'..how m.shown=false end
+          CancelConversation=function() cancels=cancels+1 end
+        """)
+        x.update()
+        self.assertEqual(x.lua.eval('menus_told[1]'), 1)   # the map; neither HUD bar
+        self.assertTrue(any('K1_FP_STALE tick=5 slot=2' in line for line in x.logs()))
+        x.run("X4LAN_CHAT.submit('/unstuck now')")
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 0)
+        self.assertIn('Type /unstuck on its own.', ' '.join(x.plain()))
+        x.run("X4LAN_CHAT.submit('/UNSTUCK')")
+        self.assertEqual(x.lua.eval('unstuck_calls'), 0)   # the next frame, after Enter closed the box
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 1)
+        self.assertEqual(x.lua.eval("table.concat(closed,',')"), 'MapMenu:close,DockedMenu:close')
+        self.assertEqual(x.lua.eval('cancels'), 1)
+        self.assertIn('Controls reset. (closed MapMenu, DockedMenu; ended the conversation)', x.plain()[-1])
+        self.assertTrue(any('UNSTUCK frame=' in line and 'closed=MapMenu,DockedMenu conversation=true slot=2 walks=1' in line for line in x.logs()))
+        x.update()
+        self.assertEqual(x.lua.eval('unstuck_calls'), 1)   # once
+        self.assertEqual(x.lua.eval('#section.pending'), 0)
+        x.run("gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=0 count=1 requested=1' end")
+        x.run("X4LAN_CHAT.submit('/unstuck')")
+        x.update()
+        self.assertEqual(x.lua.eval('cancels'), 1)
+        self.assertTrue(x.plain()[-1].rstrip().endswith('Controls reset.'))
+        x.run("X4LAN_CHAT.submit('/help')")
+        x.update()
+        self.assertIn('/unstuck when your keys', ' '.join(x.plain()))
+        y = FakeX4(self, slot=2)   # an older gate without the call: said so, nothing else
+        y.run("X4LAN_CHAT.submit('/unstuck')")
+        y.update()
+        self.assertIn('Controls reset is unavailable.', ' '.join(y.plain()))
+
     def test_resync_from_the_chat_the_host_only(self):
         """9 Dec: the host resyncs without leaving the game: /resync does what the session page's Resync does; a player
         is told to ask the host; /resync earlier takes the offered earlier save."""
@@ -767,8 +872,8 @@ class HudTests(unittest.TestCase):
             self.assertIn(said, texts)
 
     def test_restart_the_host_only_at_once(self):
-        """10 Dec, the owner: "for /restart it should take a save immediately", "for /restart -1 or -2 it should go back a
-        save", "no confirm step". The host's /restart acts on the first typing: a running session saves now through the
+        """10 Dec, the owner's ask: /restart takes a save at once, /restart -1 or -2 goes back a
+        save, no confirm step. The host's /restart acts on the first typing: a running session saves now through the
         resync's own steps (X4LAN_RESYNC_UI.start('restart')); a session that cannot save (ended, or saves nothing) takes
         the newest save there is (X4LAN_RESTART_UI.start()); /restart -N the N-th save (start(N)); the host's chat tells
         every player once (a /me line). A player is told to ask the host; anything but /restart or /restart -<digits>
@@ -838,6 +943,30 @@ class HudTests(unittest.TestCase):
         self.assertEqual(list(x.g.calls.values()), ['resync:restart', 'restart:nil'])
         self.assertIn('from the save of 19:42 (step 1998) (this game cannot be saved now)', said(x))
 
+    def test_the_hosts_restart_line_in_a_game_that_changes_in_place(self):
+        """The host's /restart line says X4 stays open when the game changes in place (native_gate_inplace_left, as
+        the probe's mp_menu.inplace_words); without it, the words as before."""
+        from urllib.parse import unquote
+        stub = '''rstate = {host = true, kind = 'chat', saves = {{hhmm = '19:42', tick = 1998, at = 1}}, count = 1}
+          calls = {}; rsync = {slot = 1}
+          X4LAN_RESTART_UI = {state = function() return rstate end,
+            when = function(e) return e.hhmm .. ' (step ' .. e.tick .. ')' end,
+            start = function(back) calls[#calls + 1] = 'restart:' .. tostring(back) return true end}
+          X4LAN_RESYNC_UI = {state = function() return rsync end,
+            start = function(f) calls[#calls + 1] = 'resync:' .. tostring(f) return true, 'restart', 1998 end}'''
+        for left, words in ((None, 'X4 closes and comes back by itself, about 3 minutes.'),
+                            (1, 'X4 stays open and loads the game again by itself, about 3 minutes.')):
+            cfg = {'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False}}
+            if left is not None:
+                cfg['native_gate_inplace_left'] = left
+            x = FakeX4(self, slot=1, cfg=cfg)
+            x.run(stub)
+            x.run("X4LAN_CHAT.submit('/restart')")
+            self.assertEqual(list(x.g.calls.values()), ['resync:restart'])
+            lines = ' '.join(unquote(line) for line in x.logs() if 'RESTART_SAID' in line or 'CHAT_LOCAL' in line)
+            self.assertIn(words, lines)
+            self.assertNotIn('closes' if left else 'stays open', lines)
+
     def test_the_hosts_restart_line_leaves_the_probes_notices_out(self):
         """Every client hears the host's /restart line at the same step (the chat's wire); the probe's own notices of that
         restart are left out for a minute (M.restart_said). The same words from another player do not count."""
@@ -851,7 +980,7 @@ class HudTests(unittest.TestCase):
         self.assertFalse(x.run('return X4LAN_CHAT.restart_said()'))
 
     def test_resync_in_sync_the_host_only_once(self):
-        """10 Dec, the owner (stuck by a view bug in a game in sync): "/resync should work even if the game is in sync". The
+        """10 Dec, the owner (stuck by a view bug in a game in sync) asked for /resync to work in a game in sync too. The
         host's /resync in sync starts the resync and says what happens; a player's is refused; a second one while the
         first is under way (the probe's start says running) is ignored with a short text; a launch without resync says so."""
         stub = '''rstate = {}; calls = {}
@@ -1034,6 +1163,18 @@ class HudTests(unittest.TestCase):
         self.assertEqual(x.plain()[-1] if False else x.lua.eval("X4LAN_CHAT.lines[#X4LAN_CHAT.lines].segments[1][1]"),
                          'The session has ended: nobody receives this.')
 
+    def test_a_join_out_of_sync_is_told_once_to_the_others(self):
+        # the early stop (native_gate_join.py): ABORT reason mismatch; the joiner itself is stopped by the relay
+        x = FakeX4(self, slot=1, cfg={'native_gate_tick_hz': 30, 'lobby': {'session': True}, 'native_gate_chat': {'hint': False}})
+        x.run("X4LAN_CHAT.join_aborted(3,'mismatch')")
+        x.run("X4LAN_CHAT.join_aborted(1,'mismatch')")   # its own slot: no line
+        x.run("X4LAN_CHAT.join_aborted(3,'busy')")       # a refused save: no line
+        x.update()
+        texts = x.lua.eval('''(function() local o={} for _,l in ipairs(X4LAN_CHAT.lines) do
+          local s={} for _,p in ipairs(l.segments) do s[#s+1]=p[1] end o[#o+1]=table.concat(s) end return o end)()''')
+        mine = [t for t in items(texts) if 'out of sync' in t]
+        self.assertEqual(mine, ['Player 3 was out of sync at the join and did not join. The host can press Resync to bring them in.'])
+
     def test_the_key_through_the_gate(self):
         x = FakeX4(self)
         x.run('''
@@ -1050,6 +1191,93 @@ class HudTests(unittest.TestCase):
         x.update()
         self.assertTrue(x.M.input)
         self.assertTrue(any('CHAT_INPUT open by=key' in line for line in x.logs()))
+
+    def answer_x4(self, slot=1, cfg=None):
+        x = FakeX4(self, slot=slot, cfg=cfg)
+        x.run('''
+          raised={} asked={}
+          question,question_owner=0,0
+          gate.md_media_question=function(here) asked[#asked+1]=tostring(here) return question,question_owner end
+          X4LAN_CHAT.raise=function(id) raised[#raised+1]=id end''')
+        return x
+
+    def press(self, x, vk=0x46):
+        x.g.keystate[vk] = -32768
+        x.update()
+        x.g.keystate[vk] = 0
+        x.update()
+
+    def test_f_answers_the_question_this_monitor_shows_once(self):
+        # 11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed "Press F" on the host and F did nothing
+        x = self.answer_x4()
+        self.assertEqual(x.M.answer_key, 0x46)
+        x.update()                          # the first read primes the key
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [])   # no question: nothing
+        x.run('question,question_owner=0x5001,1')
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [0x5001])
+        self.assertIn('1', items(x.g.asked))      # only a question this client's monitor shows
+        self.assertTrue(any('CHAT_ANSWER id=20481 owner=1 ok=true' in line for line in x.logs()))
+        x.g.keystate[0x46] = -32768
+        for _ in range(5):
+            x.update()                      # held: one press
+        x.g.keystate[0x46] = 0
+        x.update()
+        self.press(x)                       # the same question again: answered once
+        self.assertEqual(items(x.g.raised), [0x5001])
+        x.run('question,question_owner=0x5002,0')
+        x.g.keystate[0x46] = 1              # a tap between two frames (the low bit)
+        x.update()
+        self.assertEqual(items(x.g.raised), [0x5001, 0x5002])
+        self.assertFalse(x.M.input)         # F is not the chat key
+
+    def test_f_answers_nothing_in_a_menu_in_the_chat_box_or_with_ctrl_or_alt(self):
+        x = self.answer_x4()
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        x.run("Menus={{name='MapMenu',shown=true}}")   # the map's own F (its context menu)
+        self.press(x)
+        x.run("Menus={{name='TopLevelMenu',shown=true}}")   # the HUD's menus do not count
+        x.M.open_input('test')
+        self.press(x)                       # typing 'f' in the chat box
+        x.M.close_input('test')
+        for vk in (0x11, 0x12):
+            x.g.keystate[vk] = -32768
+            self.press(x)
+            x.g.keystate[vk] = 0
+        self.assertEqual(items(x.g.raised), [])
+        self.press(x)
+        self.assertEqual(items(x.g.raised), [0x5001])
+
+    def test_f_off_by_config_and_never_the_chat_key(self):
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': False}})
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        self.press(x)
+        self.assertIsNone(x.M.answer_key)
+        self.assertEqual(items(x.g.raised), [])
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'key': 'G', 'answer_key': 'G'}})
+        self.assertIsNone(x.M.answer_key)
+        x = self.answer_x4(cfg={'native_gate_tick_hz': 30, 'native_gate_chat': {'hint': False, 'answer_key': 'H'}})
+        x.run('question,question_owner=0x5001,1')
+        x.update()
+        self.press(x, 0x48)
+        self.assertEqual(items(x.g.raised), [0x5001])
+
+    def test_f_without_the_gate_question_or_the_function(self):
+        x = FakeX4(self, slot=1)
+        x.update()
+        self.press(x)                       # a gate without md_media_question: nothing, no error
+        x.run('''gate.md_media_question=function() return 7 end
+          X4LAN_CHAT.raise=nil RaisePlayerInteractionEvent=nil''')
+        x.update()                          # the first read primes the key
+        self.press(x)
+        self.assertTrue(any('CHAT_ANSWER id=7 ok=false why=no_function' in line for line in x.logs()))
+        x.run('RaisePlayerInteractionEvent=function(id) error("boom") end')
+        x.run('X4LAN_CHAT.answered=nil')
+        self.press(x)
+        self.assertTrue(any('CHAT_ANSWER id=7 owner=- ok=false why=' in line for line in x.logs()))
 
     def test_a_notice_while_the_window_is_not_the_active_one(self):
         x = FakeX4(self)

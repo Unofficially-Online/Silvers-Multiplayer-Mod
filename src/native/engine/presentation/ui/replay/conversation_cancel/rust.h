@@ -27,9 +27,41 @@ volatile int64_t *x4cvc_state_cvc_refused(void);
 #define cvc_refused (*x4cvc_state_cvc_refused())
 volatile int64_t *x4cvc_state_cvc_passed(void);
 #define cvc_passed (*x4cvc_state_cvc_passed())
+volatile int64_t *x4cvc_state_cvc_sent(void);
+#define cvc_sent (*x4cvc_state_cvc_sent())
+volatile int64_t (*x4cvc_state_cvc_site_hits(void))[CVC_SITES];
+#define cvc_site_hits (*x4cvc_state_cvc_site_hits())
+volatile int64_t (*x4cvc_state_cvc_phase_hits(void))[CVC_PHASES];
+#define cvc_phase_hits (*x4cvc_state_cvc_phase_hits())
+volatile int64_t (*x4cvc_state_cvc_dialog(void))[12];
+#define cvc_dialog (*x4cvc_state_cvc_dialog())
+volatile int64_t *x4cvc_state_cvc_skip_applied(void);
+#define cvc_skip_applied (*x4cvc_state_cvc_skip_applied())
+volatile int64_t *x4cvc_state_cvc_skip_refused(void);
+#define cvc_skip_refused (*x4cvc_state_cvc_skip_refused())
+void (*(*x4cvc_state_cvc_dialog_ptr(void)))(int);
+#define cvc_dialog_ptr (*x4cvc_state_cvc_dialog_ptr())
+int (*(*x4cvc_state_cvc_conv_current_test(void)))(void);
+#define cvc_conv_current_test (*x4cvc_state_cvc_conv_current_test())
 
 /* ---- Functions ---- */
 
+int x4cvc_cvc_dialog_key(const void *handler, int id);
+static inline int cvc_dialog_key(const void *handler, int id) {
+    return x4cvc_cvc_dialog_key(handler, id);
+}
+int x4cvc_cvc_skipline_apply(void);
+static inline int cvc_skipline_apply(void) {
+    return x4cvc_cvc_skipline_apply();
+}
+void x4cvc_cvc_counts_reset(void);
+static inline void cvc_counts_reset(void) {
+    x4cvc_cvc_counts_reset();
+}
+int x4cvc_cvc_status_more(char *out, size_t cap);
+static inline int cvc_status_more(char *out, size_t cap) {
+    return x4cvc_cvc_status_more(out, cap);
+}
 int x4cvc_cvc_install(void);
 static inline int cvc_install(void) {
     return x4cvc_cvc_install();

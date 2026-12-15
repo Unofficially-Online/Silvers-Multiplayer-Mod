@@ -202,6 +202,21 @@ static int lua_world_record_write(lua_State *L) {
     }
     return 1;
 }
+static int lua_world_record_first_whole(lua_State *L) {
+    char out[256];
+    if (!accept_ui() || !world_record_first_whole()) {
+        p_lua_pushnil(L);
+        p_lua_pushlstring(L, world_record_stage, strlen(world_record_stage));
+        return 2;
+    }
+    int n = world_record_status(out, sizeof(out));
+    if (n > 0 && (size_t)n < sizeof(out)) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
 static int lua_world_record_status(lua_State *L) {
     char out[256];
     int n = world_record_status(out, sizeof(out));

@@ -1,5 +1,5 @@
 //! Every aim of a leased gun folded into the fire receipt (pilot_fire), so an aim that differs between clients
-//! parts the digest at its own tick; a hybrid slot's private aims stay out. The edges: the last cone tests near
+//! parts the digest at its own tick. The edges: the last cone tests near
 //! the cone's edge, with their inputs, for the status row.
 use super::c_api;
 use super::state::STATE;
@@ -8,7 +8,7 @@ use super::types::{EDGE, EDGES, EdgeRow, FOLD_DOMAIN, SLOTS};
 /// One aim folded: its slot, gun, path, answer, the point given (none: zeros) and the cone's cosine
 /// (paim_fold_note).
 pub fn fold_note(slot: u32, gun: u32, path: u32, answer: u32, out: Option<[f32; 3]>, cosine: f32) {
-    if slot < 1 || slot as usize > SLOTS || c_api::slot_private(slot) {
+    if slot < 1 || slot as usize > SLOTS {
         return;
     }
     let point = out.map_or(0, |p| u64::from(p[0].to_bits()) << 32 | u64::from(p[1].to_bits()));

@@ -47,17 +47,9 @@ void (*(*x4iorder_state_iorder_original(void)))(uint32_t *, uint32_t *, void *);
 
 void x4iorder_iorder_sort(uint32_t *begin, uint32_t *end, void *manager);
 #define iorder_sort x4iorder_iorder_sort
-unsigned x4iorder_iorder_trace_actor(const uint8_t *body);
-static inline unsigned iorder_trace_actor(const uint8_t *body) {
-    return x4iorder_iorder_trace_actor(body);
-}
 int x4iorder_iorder_arm(void);
 static inline int iorder_arm(void) {
     return x4iorder_iorder_arm();
-}
-int x4iorder_iorder_trace_arm(void);
-static inline int iorder_trace_arm(void) {
-    return x4iorder_iorder_trace_arm();
 }
 int x4iorder_iorder_owned(void);
 static inline int iorder_owned(void) {

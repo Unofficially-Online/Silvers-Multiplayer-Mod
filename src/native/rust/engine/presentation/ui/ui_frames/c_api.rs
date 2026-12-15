@@ -203,6 +203,8 @@ x4::c_api! {
         fn tick_hz() -> c_uint = "gate_tick_hz";
         fn finish(reason: c_uint) = "finish(reason)";
         fn catching_up() -> c_int = "join_catching_up()";
+        fn stall_drawn() -> c_int = "stall_frame.draw";
+        fn stall_configure(notice: c_int, echo: c_int) = "stall_configure(notice, echo)";
         fn accept_ui() -> c_int = "accept_ui()";
         fn used() -> c_int = "used";
     }

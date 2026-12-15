@@ -288,6 +288,22 @@ static int script_rng_status(char *out, size_t cap) {
     status_i64(&row, "unkeyed_rows", script_rng_unkeyed_rows);
     status_i64(&row, "cue_refused", InterlockedCompareExchange64(&cue_path_refusals, 0, 0));
     status_text(&row, "cue_refusal", cue_path_refusal);
+    status_hex64(&row, "wakes", script_rng_wake_digest);
+    status_append_text(&row, ":");
+    status_append_u64(&row, script_rng_wake_steps);
+    status_hex64(&row, "ai_wakes", script_rng_ai_digest);
+    status_append_text(&row, ":");
+    status_append_u64(&row, script_rng_ai_steps);
+    status_u64(&row, "wake_last", script_rng_wake_last.tick);
+    for (unsigned i = SR_EXEC; i < SR_SOURCES; ++i) {
+        status_append_text(&row, i == SR_EXEC ? ":" : "/");
+        status_append_uint(&row, script_rng_wake_last.src[i]);
+    }
+    status_u64(&row, "ai_last", script_rng_ai_last.tick);
+    status_append_text(&row, ":");
+    status_append_uint(&row, script_rng_ai_last.exec_outer);
+    status_append_text(&row, ":");
+    status_append_hex64(&row, script_rng_ai_last.exec_keyset);
     return status_end(&row);
 }
 #ifdef X4MP_RUST_SHELL_CHECK

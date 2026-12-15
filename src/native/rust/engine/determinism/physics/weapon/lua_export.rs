@@ -42,6 +42,9 @@ pub fn register(lua: &mut Lua) -> i32 {
 
 /// Return the four fields even for an empty slot when the caller and indices are valid.
 pub fn sample(lua: &mut Lua) -> i32 {
+    if lua.number(1) == 0.0 && lua.text(1) == Some(b"move_samples") {
+        return super::move_index::command(lua);
+    }
     let actor = lua.number(1);
     let slot = lua.number(2);
     if c_api::INSTALLED.get() == 0

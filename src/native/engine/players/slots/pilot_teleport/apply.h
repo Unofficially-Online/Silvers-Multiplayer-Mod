@@ -43,6 +43,66 @@ static void ptele_teleported(unsigned k, uint64_t was, uint64_t is, unsigned cha
     }
     pvehk_event_now_flag(k, PVEHK_EVENT_TELEPORT, PVEHK_EVENT_TELEPORT_SIZE, was, is, flag, now);
 }
+/* native_gate_teleport_room_entry: X4's original handler delivered inside the bodies' guard
+ * (players/on_foot/pilot_foot_body/connect.h pfbody_guarded). */
+typedef struct {
+    double time;
+    unsigned char *room;
+    void *place;
+    unsigned char posted;
+} ptele_delivery;
+static void ptele_deliver(void *player, void *context) {
+    const ptele_delivery *d = context;
+    ptele_x4(player, player, d->time, d->room, d->place, 0, d->posted, 0);
+}
+/* In the walking slot's scope. X4 needs a real source connection for the old room ID and for removal
+ * from that room. The destination must already be the character's scene when the handler places it.
+ * Leave the parent alone on an incomplete disconnect: the stop path knows how to release a listed player.
+ * While it runs the player has a real connection and the bodies' hold and camera guard; X4 owns the change
+ * of room, the placement of the walking character and the success event. Parked again before leaving. */
+static const char *ptele_enter_room(unsigned k, unsigned char *old, ptele_delivery *d) {
+    pslot_slot *s = &pslots[k];
+    int fault = 0, level = -1;
+    if (pslot_listed(s->player)) {
+        return "slot_connected";
+    }
+    *(unsigned char *volatile *)(s->player + 0x70) = NULL;
+    const char *why = pfbody_call(s, old, &fault);
+    if (!why && !fault && pfbody_parent(s) != old) {
+        why = "teleport_source";
+    }
+    if (!why && !fault) {
+        vsc_fpc_rescene_at(pfslot_walking_fpc(k), d->room);
+        why = pfbody_guarded(s, d->room, &fault, ptele_deliver, d);
+    }
+    unsigned char *parent = pfbody_parent(s);
+    if (fault || parent == (unsigned char *)1) {
+        return "teleport_fault";
+    }
+    if (!why && parent != d->room) {
+        why = "teleport_arrival";
+    }
+    if (parent) {
+        (void)read_local(s->player + 0x1ec, &level, 4);
+        const char *off = pfbody_call(s, NULL, &fault);
+        if (fault) {
+            return "teleport_fault";
+        }
+        if (pfbody_parent(s)) {
+            return off ? off : "teleport_park";
+        }
+        if (!why) {
+            why = off;
+        }
+    }
+    unsigned char *room = why ? old : d->room;
+    *(unsigned char *volatile *)(s->player + 0x70) = room;
+    s->walk_room = room == s->room ? NULL : room;
+    if (!why) {
+        pfbody_park_in(s, room, level);
+    }
+    return why;
+}
 /* Slot k's move: NULL done, else why it was held. */
 static const char *ptele_apply(unsigned k, double time, unsigned char *room, void *place,
                                unsigned char control, unsigned char posted, unsigned char bare) {
@@ -90,21 +150,35 @@ static const char *ptele_apply(unsigned k, double time, unsigned char *room, voi
     const uint64_t was = pfbody_up_id(old, 0x54);
     uint64_t is = 0;
     (void)read_local(room + 8, &is, 8);
-    *(unsigned char *volatile *)(s->player + 0x70) = room;
-    s->walk_room = room == s->room ? NULL : room;
-    /* X4's own: P_k in that room, so the place and the events */
-    __try {
-        ptele_room_handler(s->player, s->player, time, room, place, 1, 1);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
-                                                                 : EXCEPTION_CONTINUE_SEARCH) {
-        fault = 1;
-    }
-    if (!fault) {
-        pfbody_room_notice(k, old, room);
-        ptele_teleported(k, was, is, posted);
+    vsc_arrival_note(k, room);
+    const char *why = NULL;
+    if (ptele_room_entry) {
+        ptele_delivery d = {time, room, place, posted};
+        why = ptele_enter_room(k, old, &d);
+        if (why) {
+            ptele_failed_slot = k;
+            (void)ptele_fail(why);
+        }
+    } else {
+        *(unsigned char *volatile *)(s->player + 0x70) = room;
+        s->walk_room = room == s->room ? NULL : room;
+        /* X4's own: P_k in that room, so the place and the events */
+        __try {
+            ptele_room_handler(s->player, s->player, time, room, place, 1, 1);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            fault = 1;
+        }
+        if (!fault) {
+            pfbody_room_notice(k, old, room);
+            ptele_teleported(k, was, is, posted);
+        }
     }
     if (!own && !pslot_leave(k)) {
         (void)ptele_fail(pslot_leave_named("teleport_leave"));
+    }
+    if (why) {
+        return why;
     }
     if (fault) {
         (void)ptele_fail("teleport_fault");

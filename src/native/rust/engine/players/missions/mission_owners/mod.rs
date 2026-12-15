@@ -6,10 +6,12 @@
 //! through it. Turn on: native_gate_missions_per_player. History: docs/native/history/mission_owners.md
 mod active_apply;
 mod active_set;
+mod actor_apply;
 mod ai_frames_resolve;
 mod c_api;
 mod calls_apply;
 mod claims_set;
+mod commands;
 mod faction_apply;
 mod frames_resolve;
 mod hooks_install;

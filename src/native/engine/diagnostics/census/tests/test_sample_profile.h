@@ -27,6 +27,69 @@ static uint32_t test_sprof_start(const void *fn, uintptr_t base) {
     assert(f && module == base);
     return f->BeginAddress;
 }
+/* The sampling period is two milliseconds. A single sample meets the inclusive threshold. */
+static void test_sprof_spike_bounds(void) {
+    const LONG64 saved = sprof_spike_head;
+    assert(saved == sprof_spike_tail && sprof_period_ms == 2 && !sprof_note_depth);
+    sprof_spike_us = 2000;
+    char row[256];
+    for (unsigned i = 0; i <= SPROF_SPIKE_SAMPLES; i++) {
+        sprof_spike_note(1, 1, 1, 0, 1);
+    }
+    sprof_spike_note(0, 0, 2, 0, 0);
+    assert(sprof_spike_row(row, sizeof(row)) > 0 && strstr(row, " dur_us=2000 samples=8192 lost=1 "));
+    const LONG64 first = sprof_spike_tail;
+    for (unsigned i = 1; i <= SPROF_SPIKE_RING + 1; i++) {
+        sprof_spike_note(1, i, i, 0, i);
+    }
+    sprof_spike_note(0, 0, 0, 0, 0);
+    assert(sprof_spike_head == first + (LONG64)SPROF_SPIKE_RING && sprof_spike_tail == first);
+    assert(sprof_spike_row(row, sizeof(row)) > 0 && strstr(row, " top=1:1,"));
+    char short_row[5];
+    assert(!sprof_spike_row(short_row, sizeof(short_row)) && !strcmp(short_row, "tick"));
+    assert(sprof_spike_tail == first + 2);
+    for (unsigned i = 2; i < SPROF_SPIKE_RING; i++) {
+        assert(sprof_spike_row(row, sizeof(row)) > 0);
+    }
+    assert(strstr(row, " top=80:1,"));
+    row[0] = '!';
+    assert(!sprof_spike_row(row, sizeof(row)) && row[0] == '!');
+    sprof_spike_head = sprof_spike_tail = saved;
+}
+/* A capture failure must leave the worker's preexisting suspend count intact. */
+static void test_sprof_capture_failures(HANDLE worker) {
+    sprof_target = NULL;
+    sprof_sample(-1);
+    assert(sprof_failed == 1 && !sprof_samples && !sprof_faults);
+    sprof_failed = 0;
+
+    /* Allow suspension but deny GetThreadContext. Both samplers must still resume and tally. */
+    HANDLE limited = NULL;
+    assert(DuplicateHandle(GetCurrentProcess(), worker, GetCurrentProcess(), &limited, THREAD_SUSPEND_RESUME,
+                           FALSE, 0));
+    sprof_target = limited;
+    sprof_teb = test_sprof_worker_teb;
+    assert(SuspendThread(worker) == 0);
+    sprof_sample(-1);
+    assert(ResumeThread(worker) == 1);
+    assert(sprof_failed == 1 && !sprof_faults && sprof_samples == 1 && sprof_unwalked == 1);
+    assert(CloseHandle(limited));
+    sprof_failed = sprof_samples = sprof_unwalked = 0;
+
+#ifdef X4MP_RUST_SAMPLE_PROFILE
+    /* Exercise the Rust fault guard. The C compiler can leave the bounds loads outside its handler. */
+    sprof_target = worker;
+    sprof_teb = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS);
+    assert(sprof_teb);
+    assert(SuspendThread(worker) == 0);
+    sprof_sample(-1);
+    assert(ResumeThread(worker) == 1);
+    assert(sprof_faults == 1 && !sprof_failed && sprof_samples == 1 && sprof_unwalked == 1);
+    assert(VirtualFree(sprof_teb, 0, MEM_RELEASE));
+    sprof_faults = sprof_samples = sprof_unwalked = 0;
+#endif
+    sprof_pause_us = sprof_pause_max_us = 0;
+}
 static void test_sample_profile(void) {
     const uintptr_t self = (uintptr_t)GetModuleHandleW(NULL);
     /* The test executable stands in for X4 9.00: its RVAs are not mapped (x4_rva900) whatever build the native checks
@@ -111,6 +174,7 @@ static void test_sample_profile(void) {
         Sleep(1);
     }
     Sleep(20);
+    test_sprof_capture_failures(worker);
     sprof_target = worker;
     sprof_teb = test_sprof_worker_teb;
     for (unsigned i = 0; i < 40; i++) {
@@ -234,6 +298,7 @@ static void test_sample_profile(void) {
         n = sprof_spike_row(row, sizeof(row));
         assert(n > 0 && strstr(row, " top=5000:2,6000s:1, stack0=5010,77e9,?, stack1=6001,") &&
                !strstr(row, "88aa"));
+        test_sprof_spike_bounds();
         sprof_spike_us = 0;
         sprof_win_start = 0;
         sprof_win_n = 0;
@@ -284,6 +349,12 @@ static void test_sample_profile(void) {
                strstr(row, "kind=gate rva=3100 calls=0 count=2 step=0"));
         assert(sprof_row((unsigned)SPROF_MARKS + 7, row, sizeof(row)) > 0 &&
                strstr(row, "kind=gate rva=3000 calls=1 count=1 step=1"));
+        const int prior_wide = test_wide;
+        test_wide = 1;
+        assert(sprof_row((unsigned)SPROF_MARKS, row, sizeof(row)) > 0 && strstr(row, " site=-2147483648 "));
+        assert(sprof_row((unsigned)SPROF_MARKS + 6, row, sizeof(row)) > 0 &&
+               strstr(row, " calls=-2147483648 "));
+        test_wide = prior_wide;
         assert(!sprof_row((unsigned)SPROF_MARKS + 8, row, sizeof(row)));
         memset(sprof_gate, 0, sizeof(sprof_gate));
         sprof_gate_top_count = 0;

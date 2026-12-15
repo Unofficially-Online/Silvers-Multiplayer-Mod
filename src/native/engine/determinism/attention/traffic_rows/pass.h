@@ -44,6 +44,42 @@ static void tp_watch_join(uint64_t tick) {
         tp_watch_note(5, 0);
     }
 }
+static int tp_read_time(unsigned char *object, double *time) {
+    return read_local(object + X4_OFF_MASS_TRAFFIC_OBJECT_LAST_UPDATE_TIME, time, sizeof(*time));
+}
+static void tp_write_time(unsigned char *object, double time) {
+    memcpy(object + X4_OFF_MASS_TRAFFIC_OBJECT_LAST_UPDATE_TIME, &time, sizeof(time));
+}
+static void tp_update(void *network, void *zone, void *view) {
+    (tp_traffic_native ? tp_traffic_native : (tp_traffic_fn)(void *)(X4P(TP_TRAFFIC)))(network, zone, view);
+}
+static void tp_run_view(void *network, void *zone, void *view) {
+    /* 'observe': the objects' last update times are put back, so the render pass runs as natively. */
+    unsigned char *objects[128];
+    double times[128];
+    unsigned n = 0;
+    if (tp_mode == TP_OBSERVE) {
+        n = tq_objects(network, objects, 128);
+        for (unsigned k = 0; k < n; k++) {
+            tp_read_time(objects[k], &times[k]);
+        }
+    }
+    tp_thread = GetCurrentThreadId();
+    if (tp_mode == TP_OBSERVE) {
+        tp_render_state.skip = tp_thread;
+    } else {
+        tp_render_state.only = tp_thread;
+    }
+    tp_update(network, zone, view);
+    tp_thread = tp_render_state.skip = 0;
+    if (tp_mode == TP_VIEW) {
+        tp_render_state.only = 1;
+    }
+    InterlockedIncrement64(&tp_calls);
+    for (unsigned k = 0; k < n; k++) {
+        tp_write_time(objects[k], times[k]);
+    }
+}
 /* The render pass's traffic update of one zone for every view point in its sector. */
 static void tp_pass(void *network, void *zone) {
     if (tp_mode == TP_OFF || !network || !zone || tp_thread) {
@@ -78,27 +114,7 @@ static void tp_pass(void *network, void *zone) {
         view->slot[0] = tp_eyes[i];
         view->slot[1] = point;
         view->slot[0x12] = camera;
-        /* 'observe': the objects' last update times are put back, so the render pass runs as natively. */
-        unsigned char *objects[128];
-        double times[128];
-        unsigned n = 0;
-        if (tp_mode == TP_OBSERVE) {
-            n = tq_objects(network, objects, 128);
-            for (unsigned k = 0; k < n; k++) {
-                read_local(objects[k] + 0xe8, &times[k], 8);
-            }
-        }
-        tp_thread = GetCurrentThreadId();
-        if (tp_mode == TP_OBSERVE) {
-            tp_hook_thread = tp_thread;
-        }
-        (tp_traffic_native ? tp_traffic_native : (tp_traffic_fn)(void *)(X4P(TP_TRAFFIC)))(network, zone,
-                                                                                           view);
-        tp_thread = tp_hook_thread = 0;
-        InterlockedIncrement64(&tp_calls);
-        for (unsigned k = 0; k < n; k++) {
-            memcpy(objects[k] + 0xe8, &times[k], 8);
-        }
+        tp_run_view(network, zone, view);
     }
     if (watched && !any) {
         InterlockedIncrement64(&tp_watch_nopoint);

@@ -54,6 +54,7 @@ pub fn arm() -> bool {
         }
     }
     let counts = &STATE.counts;
+    clear(&counts.drop_parts);
     for counter in
         [&counts.drops_captured, &counts.drops_refused, &counts.scopes, &counts.recorded, &counts.lost]
     {

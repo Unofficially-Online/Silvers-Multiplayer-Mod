@@ -4,9 +4,10 @@ use x4::Address;
 use x4::data::{interaction_descriptor, notification};
 
 use super::c_api;
-use super::pictures_find::{live, valid};
+use super::pictures_find::{live, shown_here, valid};
 use super::state::STATE;
 use super::types::Picture;
+use super::x4_needs;
 
 /// An entry's interaction ID on this client, checked against X4's handle table; 0 none (C: mdv_interaction_id).
 pub fn interaction_id(picture: &Picture) -> i32 {
@@ -42,11 +43,31 @@ pub fn interaction_seq(id: i32) -> u32 {
     0
 }
 
-/// The interaction ID of the newest live notification that asks something; 0 none (C: mdv_question).
-pub fn question() -> i32 {
-    let (mut best, mut seq) = (0, 0);
-    if !live() {
+/// The caller's component ID, only after validating the live interaction handle (C: mdv_question_actor).
+pub fn actor(seq: u32) -> u64 {
+    if !live() || seq == 0 {
         return 0;
+    }
+    STATE
+        .pictures
+        .iter()
+        .find(|e| e.used.get() != 0 && e.seq.get() == seq)
+        .and_then(valid)
+        .filter(|e| interaction_id(e) != 0)
+        .and_then(|e| x4_needs::actor(e.note.get()))
+        .unwrap_or(0)
+}
+
+/// The probe sees every notification, while a key press selects only visible questions.
+fn newer(id: i32, seq: u32, previous: u32, here: bool, show: u32) -> bool {
+    id != 0 && seq > previous && (!here || shown_here(show))
+}
+
+/// The newest live question and its simulation owner, both zero when absent (C: mdv_question_of).
+pub fn question_of(here: bool) -> (i32, u32) {
+    let (mut best, mut seq, mut owner) = (0, 0, 0);
+    if !live() {
+        return (0, 0);
     }
     for picture in &STATE.pictures {
         if picture.used.get() == 0 {
@@ -56,10 +77,55 @@ pub fn question() -> i32 {
             continue;
         };
         let id = interaction_id(e);
-        if id != 0 && e.seq.get() > seq {
+        if newer(id, e.seq.get(), seq, here, e.show.get()) {
             seq = e.seq.get();
             best = id;
+            owner = e.owner.get();
         }
     }
-    best
+    (best, owner)
+}
+
+/// The scripted probe retains its unrestricted query (C: mdv_question).
+pub fn question() -> i32 {
+    question_of(false).0
+}
+
+/// Question selection and delivery share the notification's lifetime.
+#[cfg(test)]
+mod tests {
+    use super::{Picture, newer};
+
+    /// The creating scope determines the player whose listeners can hear the event.
+    #[test]
+    fn retained_scope_is_not_the_screen() {
+        let picture = Picture::new();
+        picture.show.set(2);
+        assert_eq!(picture.scope.get(), 0);
+        for slot in [0, 1, 9] {
+            assert_eq!(Picture::answer_scope(slot, 8), 0);
+        }
+        for slot in [2, 3, 8] {
+            assert_eq!(Picture::answer_scope(slot, 8), slot);
+        }
+        picture.scope.set(3);
+        picture.clear();
+        assert_eq!(picture.scope.get(), 0);
+    }
+
+    /// Only a newer question wins. Chat and X4 may both submit it, even during the raise.
+    #[test]
+    fn answer_once_per_notification() {
+        assert!(newer(11, 4, 3, true, 0));
+        assert!(newer(11, 4, 3, false, 2));
+        assert!(!newer(0, 5, 3, true, 0));
+        assert!(!newer(11, 2, 3, false, 0));
+        let picture = Picture::new();
+        assert_eq!(picture.take_answer(0, || panic!()), 0);
+        assert_eq!(picture.take_answer(11, || false), -1);
+        assert_eq!(picture.take_answer(11, || true), 1);
+        assert_eq!(picture.take_answer(11, || panic!()), 0);
+        picture.clear();
+        assert_eq!(picture.take_answer(11, || true), 1);
+    }
 }

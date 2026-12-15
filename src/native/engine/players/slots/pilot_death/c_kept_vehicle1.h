@@ -6,11 +6,16 @@
  * With an applied airlock or control action behind it (pveh_allow, a window of PVEH_WINDOW ticks) the pass
  * adopts the suit as slot 1's ship, as a respawn adopts a new ship. Events suit1, seat1.
  * Status: vehicle=adopts/lefts/in suit/aboards. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEH_WINDOW 1800u
 #define PVEH_SUIT_VTABLE 0x2b789b0u /* U::SpaceSuit */
+#endif
 /* pveh_in_suit is players/input/pilot_native.h's (the stop's text). */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static uint64_t pveh_allow_until, pveh_adopts, pveh_lefts;
 static const char *pveh_why = "-";
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (vehicle1.rs) */
 static void pveh_allow(uint64_t tick) {
     pveh_allow_until = tick + PVEH_WINDOW;
 }
@@ -23,6 +28,8 @@ static int pveh_adopt_ok(uint64_t tick, const unsigned char *ship_now) {
     return !ship_now || (pveh_allow_until && tick <= pveh_allow_until);
 }
 static void pvehk_watch_start(unsigned k, unsigned char *suit, uint64_t tick); /* suit_launch.h */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (vehicle1.rs) */
 static int pveh_adopt(uint64_t tick, unsigned char *controller) {
     pilot_slot *s = &pilot_slots[0];
     pdeath_slot *d = &pdeath_slots[0];
@@ -61,19 +68,29 @@ static int pveh_adopt(uint64_t tick, unsigned char *controller) {
     }
     return 1;
 }
+#endif
 
 /* ---- Slot 1 out of its suit ---- */
 
+#ifndef X4MP_RUST_PILOT_DEATH
 /* The suit gone or left while X4's player lives: X4 teleported it into a ship. The life asked is the Player
  * entity's, not the controller's object, which is none exactly then. */
 static const unsigned char *pveh_player_test; /* tests: in place of X4's player */
+#endif
 /* X4's entry from a docked suit stands the player in the ship the suit docked at: that ship is slot 1's from
  * there on, as after a stand-up. It is the player's first ancestor of the ship class, asked again every pass
  * for PVEH_WINDOW ticks after the suit was left. Events left1, aboard1. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEH_SHIP_CLASS 0x70
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static uint64_t pveh_aboards, pveh_aboard_until;
+#endif
 /* tests: in place of the walk up the parents */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static unsigned char *(*pveh_around_test)(const unsigned char *);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (vehicle1.rs) */
 static unsigned char *pveh_ship_from(unsigned char *c);
 static unsigned char *pveh_ship_around(const unsigned char *player) {
     unsigned char *c = NULL;
@@ -175,3 +192,4 @@ static int pveh_left(pilot_slot *s, pdeath_slot *d, uint64_t tick, const unsigne
     (void)pveh_aboard(s, d);
     return 1;
 }
+#endif

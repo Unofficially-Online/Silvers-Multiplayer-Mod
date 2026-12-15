@@ -21,8 +21,10 @@ static unsigned char *pfbody_parent(const pslot_slot *s) {
 }
 /* X4's connect for P_k in its scope: into the target, or off its parent without one. P_k holds one more hold
  * and the stand-in camera for the call, so X4 neither kills it nor gives it a camera. NULL, or the why X4
- * did it anyway. A P_k with a camera of its own is not put into a room again. */
-static const char *pfbody_call(pslot_slot *s, void *target, int *fault) {
+ * did it anyway. A P_k with a camera of its own is not put into a room again. An event that calls ConnectTo
+ * itself (deliver, with its context) gets the same protection for its whole delivery. */
+static const char *pfbody_guarded(pslot_slot *s, void *target, int *fault, pfbody_delivery_fn deliver,
+                                  void *context) {
     unsigned char *p = s->player, *universe = NULL, *cameras[2] = {NULL, NULL}, *now[2] = {NULL, NULL},
                   *camera = (unsigned char *)1, *after = NULL;
     int32_t hold = -1, held = -1;
@@ -46,7 +48,11 @@ static const char *pfbody_call(pslot_slot *s, void *target, int *fault) {
         *(unsigned char *volatile *)(p + PFBODY_CAMERA) = pfbody_no_camera;
     }
     __try {
-        pfbody_connect(p, pfbody_filter, target, NULL);
+        if (deliver) {
+            deliver(p, context);
+        } else {
+            pfbody_connect(p, pfbody_filter, target, NULL);
+        }
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         *fault = 1;
@@ -77,6 +83,9 @@ static const char *pfbody_call(pslot_slot *s, void *target, int *fault) {
         why = "body_killed"; /* X4 kills it: the game over follows */
     }
     return why;
+}
+static const char *pfbody_call(pslot_slot *s, void *target, int *fault) {
+    return pfbody_guarded(s, target, fault, NULL, NULL);
 }
 /* P_k into its seat's room, in its scope. */
 static int pfbody_connect_slot(unsigned k) {
@@ -155,6 +164,16 @@ static void pfbody_park_attention(pslot_slot *s, int level_in) {
     pfbody_park_levels[2] = after;
     InterlockedIncrement64(&pfbody_park_attentions);
 }
+/* A parked P_k (its upward pointer to `room`): the mark of that room when it is placed, then the attention
+ * it has in its seat (pfbody_park_attention). */
+static void pfbody_park_in(pslot_slot *s, unsigned char *room, int level_in) {
+    unsigned char in = 0;
+    if (pfbody_mark && room && read_local(room + PFBODY_PLACED, &in, 1) && in) {
+        pfbody_mark(s->player, 1);
+        InterlockedIncrement64(&pfbody_marks);
+    }
+    pfbody_park_attention(s, level_in);
+}
 
 /* ---- Disconnect ---- */
 
@@ -174,17 +193,11 @@ static int pfbody_disconnect_slot_as(unsigned k, int place) {
     const char *why = pfbody_call(s, NULL, &fault);
     unsigned char *parent = pfbody_parent(s);
     if (!fault && !parent) {
-        unsigned char in = 0;
         *(unsigned char *volatile *)(s->player + 0x70) = s->room;
         pfbody_mask &= ~(1u << (k - 1));
         InterlockedIncrement64(&pfbody_disconnects);
-        if (place && !why && pfbody_mark && s->room && read_local(s->room + PFBODY_PLACED, &in, 1) && in) {
-            pfbody_mark(s->player, 1);
-            InterlockedIncrement64(&pfbody_marks);
-        }
-        /* A parked player keeps the attention it has in its seat. */
         if (place && !why) {
-            pfbody_park_attention(s, level_in);
+            pfbody_park_in(s, s->room, level_in);
         }
     }
     int left = pslot_leave(k);

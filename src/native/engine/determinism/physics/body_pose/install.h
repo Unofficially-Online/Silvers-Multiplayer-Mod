@@ -27,6 +27,9 @@ static void bpose_restore(void) {
             all = 0;
         }
     }
+    if (!bpose_dock_restore()) {
+        all = 0;
+    }
     if (all) {
         bpose_done = 0;
         bpose_installed = 0;
@@ -46,7 +49,7 @@ static int bpose_arm(int mode) {
         bpose_stage = "state";
         return 0;
     }
-    if (bpose_site_state() != 0 || bpose_active_state() != 0) {
+    if (bpose_site_state() != 0 || bpose_active_state() != 0 || bpose_dock_state() != 0) {
         bpose_stage = "site";
         return 0;
     }
@@ -65,7 +68,7 @@ static int bpose_arm(int mode) {
     if (!bpose_page) {
         bpose_page = bpose_alloc_page();
     }
-    if (!bpose_page) {
+    if (!bpose_page || !bpose_dock_code()) {
         bpose_stage = "page";
         return 0;
     }
@@ -84,6 +87,7 @@ static int bpose_arm(int mode) {
     bpose_installed = 1;
     bpose_restored = 0;
     bpose_done = bpose_active_done = 0;
+    bpose_dock_reset();
     InterlockedExchange(&bpose_active, 1);
     for (unsigned i = 0; i < BPOSE_SITES; i++) {
         if (!bpose_site_cas(i, X4P(PTF_HIER), bpose_stub(i))) {
@@ -101,6 +105,11 @@ static int bpose_arm(int mode) {
             bpose_stage = "cas";
             return 0;
         }
+        if (!bpose_dock_install()) {
+            bpose_restore();
+            bpose_stage = "dock_cas";
+            return 0;
+        }
     }
     bpose_stage = "armed";
     return 1;
@@ -109,10 +118,11 @@ static int bpose_owned(void) {
     if (!bpose_installed) {
         return 1;
     }
-    if (bpose_site_state() != 1 || (bpose_mode == BPOSE_SIM && bpose_active_state() != 1)) {
+    if (bpose_site_state() != 1 ||
+        (bpose_mode == BPOSE_SIM && (bpose_active_state() != 1 || bpose_dock_state() != 1))) {
         return 0;
     }
-    unsigned char want[0x10 * BPOSE_SITES];
+    unsigned char want[BPOSE_CODE_SIZE];
     bpose_write_code(want);
     return bpose_page && !memcmp(bpose_page, want, sizeof(want));
 }

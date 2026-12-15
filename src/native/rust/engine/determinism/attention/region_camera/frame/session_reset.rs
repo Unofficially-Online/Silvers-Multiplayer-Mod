@@ -72,6 +72,7 @@ fn passes() {
     STATE.fill_frames.store(0, Ordering::Relaxed);
     c_api::reset_traffic_rows();
     c_api::reset_traffic_pass();
+    c_api::reset_traffic_keep();
     STATE.rsim.set(0);
     STATE.rsim_view.set(Address::NULL);
     STATE.rsim_object.set(Address::NULL);

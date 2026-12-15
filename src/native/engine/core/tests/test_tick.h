@@ -13,8 +13,8 @@ static void test_tick(void) {
     }
     assert(gate_tick_configure(30, 1, 0) && gate_tick_configure(30, 1, 1) && !gate_tick_configure(60, 1, 1) &&
            !gate_tick_configure(30, 0, 1) && gate_tick_hz == 30);
-    /* The throttle ramp and the prediction step follow the rate. */
-    assert(PILOT_THROTTLE_STEP == 1.0f / 30.0f && PREDICT_DT == 1.0 / 30.0);
+    /* The prediction step follows the rate. */
+    assert(PREDICT_DT == 1.0 / 30.0);
     /* Schedule: origin, then n/hz; a late frame runs at once and the next one catches up; too late re-bases. */
     gate_pace_state p = {0};
     const int64_t f = 10000000;
@@ -38,6 +38,55 @@ static void test_tick(void) {
         assert(!gate_pace_slip(&p, p.origin + 2 * f / 30 + f, f, 30) && p.slips == 1);
         gate_pace_state none = {0};
         assert(!gate_pace_slip(&none, 5000, f, 30) && !none.origin);
+    }
+    /* After a 10 ms slip, subsequent holds pay back the delay by moving the origin earlier.
+     * A second slip discards the balance. Disabling native_gate_pace_debt prevents new debt. */
+    {
+        const int64_t ms = f / 1000;
+        gate_pace_state d = {0};
+        d.debt_on = 1;
+        assert(!gate_pace_deadline(&d, 5000, f, 30));
+        const int64_t o = d.origin, next = o + f / 30;
+        assert(gate_pace_slip(&d, next + 10 * ms, f, 30) && d.debt == 10 * ms && d.debt_made == 1 &&
+               d.origin == o + 12 * ms);
+        /* The step right after the inputs: its 2 ms cushion is paid (no hold), 8 ms stay open. */
+        assert(!gate_pace_deadline(&d, next + 10 * ms, f, 30) && d.debt == 8 * ms && d.debt_steps == 1 &&
+               d.origin == o + 10 * ms && !d.holds);
+        /* Of the 30 ms remaining, 8 ms repay the slip and the step holds for 22 ms. */
+        const int64_t due = d.origin + 2 * f / 30;
+        assert(gate_pace_deadline(&d, due - 30 * ms, f, 30) == due - 8 * ms && !d.debt &&
+               d.debt_paid == 10 * ms && d.debt_steps == 2 && d.holds == 1);
+        assert(d.origin == o + 2 * ms); /* the lateness caught up; the cushion stays */
+        /* Peek sees what the debt would pay. */
+        d.debt = 5 * ms;
+        const int64_t pk = d.origin + 3 * f / 30;
+        assert(gate_pace_peek(&d, pk - 20 * ms, f, 30) == pk - 5 * ms &&
+               gate_pace_peek(&d, pk - 3 * ms, f, 30) == pk - 3 * ms);
+        /* A slip while debt is open: the permits are the limit, the debt goes, the re-phase stands. */
+        const int64_t o2 = d.origin;
+        assert(gate_pace_slip(&d, pk + 4 * ms, f, 30) && !d.debt && d.debt_dropped == 1 &&
+               d.origin == o2 + 6 * ms && d.debt_made == 1);
+        /* Off: a slip books nothing. */
+        gate_pace_state off = {0};
+        assert(!gate_pace_deadline(&off, 5000, f, 30));
+        assert(gate_pace_slip(&off, off.origin + f / 30 + 10 * ms, f, 30) && !off.debt && !off.debt_made);
+        /* The window: on for from..to-1 only; leaving it drops what is open. */
+        const uint64_t sf = gate_pace_debt_from, st = gate_pace_debt_to;
+        const gate_pace_state saved = gate_pace;
+        gate_pace_debt_from = 100;
+        gate_pace_debt_to = 200;
+        gate_pace_debt_note(100);
+        assert(gate_pace.debt_on);
+        gate_pace.debt = 3 * ms;
+        gate_pace_debt_note(199);
+        assert(gate_pace.debt_on && gate_pace.debt == 3 * ms);
+        gate_pace_debt_note(200);
+        assert(!gate_pace.debt_on && !gate_pace.debt);
+        gate_pace_debt_note(99);
+        assert(!gate_pace.debt_on);
+        gate_pace_debt_from = sf;
+        gate_pace_debt_to = st;
+        gate_pace = saved;
     }
     /* A real hold: 7 frames at 60 Hz take at least 6/60 s, each frame cheap. */
     assert(gate_tick_configure(60, 1, 0));

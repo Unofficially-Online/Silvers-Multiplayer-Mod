@@ -2,6 +2,61 @@
 
 /* ---- Status rows ---- */
 
+static void rid_local_status(status_row *row) {
+    status_key(row, "local");
+    status_append_int(row, rid_local_on);
+    status_append_text(row, ",ui:");
+    status_append_u64(row, rid_local_now[RID_ROUTE_UI].allocs);
+    status_append_text(row, "/");
+    status_append_u64(row, rid_local_now[RID_ROUTE_UI].frees);
+    status_append_text(row, "/");
+    status_append_uint(row, rid_local_now[RID_ROUTE_UI].free);
+    status_append_text(row, ",view:");
+    status_append_u64(row, rid_local_now[RID_ROUTE_VIEW].allocs);
+    status_append_text(row, "/");
+    status_append_u64(row, rid_local_now[RID_ROUTE_VIEW].frees);
+    status_append_text(row, "/");
+    status_append_uint(row, rid_local_now[RID_ROUTE_VIEW].free);
+}
+static void rid_again_status(status_row *row) {
+    status_key(row, "again");
+    status_append_int(row, rid_again_on);
+    status_append_text(row, "/low:");
+    status_append_uint(row, rid_low_given);
+    status_append_text(row, "/used:");
+    status_append_uint(row, rid_again_used);
+    status_append_text(row, "/kept:");
+    status_append_uint(row, rid_again_blocks);
+    status_append_text(row, "/evicted:");
+    status_append_uint(row, rid_again_evicted);
+}
+
+static void rid_usage_status(status_row *row) {
+    status_uint(row, "limit", rid_mode == RID_SET ? rid_limit : 0u);
+    status_u64(row, "frees", rid_free_total);
+    status_key(row, "fepoch");
+    status_append_u64(row, rid_free_epoch);
+    status_append_text(row, ":");
+    status_append_uint(row, rid_free_last);
+    status_hex64(row, "fdigest", rid_free_digest);
+    status_uint(row, "high", rid_mode == RID_SET ? rid_high : 0u);
+    status_key(row, "recycle");
+    if (!rrc->on) {
+        status_append_text(row, "off");
+    } else {
+        status_append_uint(row, rrc->round);
+        status_append_text(row, rrc->phase == RRC_SENDING   ? ":s:"
+                                : rrc->phase == RRC_DECIDED ? ":d:"
+                                                            : ":i:");
+        status_append_u64(row, rrc->released);
+        status_append_text(row, ":");
+        status_append_uint(row, rrc->pool_n);
+        status_append_text(row, ":");
+        status_append_u64(row, rrc->kept);
+        status_append_text(row, ":");
+        status_append_u64(row, rrc->groups_failed);
+    }
+}
 static int rid_status(char *out, size_t capacity) {
     status_row row = status_begin(out, capacity);
     status_text(&row, "mode", rid_mode == RID_SET ? "set" : rid_mode == RID_OBSERVE ? "observe" : "off");
@@ -44,20 +99,15 @@ static int rid_status(char *out, size_t capacity) {
     status_uint(&row, "below_base", rid_below_base);
     status_uint(&row, "callers", rid_caller_count);
     status_i64(&row, "caller_overflow", rid_caller_overflow);
-    status_key(&row, "local");
-    status_append_int(&row, rid_local_on);
-    status_append_text(&row, ",ui:");
-    status_append_u64(&row, rid_local_now[RID_ROUTE_UI].allocs);
+    rid_local_status(&row);
+    rid_usage_status(&row);
+    rid_again_status(&row);
+#ifndef RID_OWN_PLATFORM
+    status_key(&row, "caller_late");
+    status_append_uint(&row, rid_caller_late_count);
     status_append_text(&row, "/");
-    status_append_u64(&row, rid_local_now[RID_ROUTE_UI].frees);
-    status_append_text(&row, "/");
-    status_append_uint(&row, rid_local_now[RID_ROUTE_UI].free);
-    status_append_text(&row, ",view:");
-    status_append_u64(&row, rid_local_now[RID_ROUTE_VIEW].allocs);
-    status_append_text(&row, "/");
-    status_append_u64(&row, rid_local_now[RID_ROUTE_VIEW].frees);
-    status_append_text(&row, "/");
-    status_append_uint(&row, rid_local_now[RID_ROUTE_VIEW].free);
+    status_append_u64(&row, rid_caller_late_replaced);
+#endif
     return status_end(&row);
 }
 static int rid_map_row(char *out, size_t capacity) {
@@ -78,8 +128,11 @@ static int rid_map_row(char *out, size_t capacity) {
 /* The table as the probe lists it, rows 0, 1, 2, ... in one pass (every 300 ticks): row 0 copies the used
  * entries under one shared lock, and the pass's later rows come from the copy, so the allocating threads are
  * not held off once per row. Any other order of calls reads the live table. */
-static rid_caller_t rid_caller_snap[RID_CALLERS];
-static unsigned rid_caller_snap_count, rid_caller_snap_next = UINT32_MAX;
+static struct {
+    rid_caller_t rows[RID_CALLERS + RID_CALLERS_LATE];
+    unsigned count, late, next;
+} rid_snapshot = {.next = UINT32_MAX};
+
 /* A caller's fields: its phase, thread, route and count, its frames, its cue and key. */
 static void rid_caller_fields(status_row *row, const rid_caller_t *found) {
     static const char *const threads[3] = {"moveworker", "main", "other"},
@@ -103,31 +156,43 @@ static void rid_caller_fields(status_row *row, const rid_caller_t *found) {
         status_hex_digits(row, "key", (uint32_t)found->hash, 8);
     }
 }
+
+static void rid_caller_snapshot(void) {
+    AcquireSRWLockShared(&rid_callers_lock);
+    unsigned n = 0;
+    for (unsigned i = 0; i < RID_CALLERS; i++) {
+        if (rid_callers[i].count) {
+            rid_snapshot.rows[n++] = rid_callers[i];
+        }
+    }
+    rid_snapshot.late = n;
+    for (unsigned i = 0; i < RID_CALLERS_LATE; i++) {
+        if (rid_callers_late[i].count) {
+            rid_snapshot.rows[n++] = rid_callers_late[i];
+        }
+    }
+    ReleaseSRWLockShared(&rid_callers_lock);
+    rid_snapshot.count = n;
+    rid_snapshot.next = 0;
+}
 static int rid_caller_row(unsigned index, char *out, size_t capacity) {
     const rid_caller_t *found = NULL;
     rid_caller_t copy;
+    int late = 0;
     if (index == 0) {
-        AcquireSRWLockShared(&rid_callers_lock);
-        unsigned n = 0;
-        for (unsigned i = 0; i < RID_CALLERS; i++) {
-            if (rid_callers[i].count) {
-                rid_caller_snap[n++] = rid_callers[i];
-            }
-        }
-        ReleaseSRWLockShared(&rid_callers_lock);
-        rid_caller_snap_count = n;
-        rid_caller_snap_next = 0;
+        rid_caller_snapshot();
     }
-    if (index == rid_caller_snap_next) {
-        if (index < rid_caller_snap_count) {
-            copy = rid_caller_snap[index];
+    if (index == rid_snapshot.next) {
+        if (index < rid_snapshot.count) {
+            copy = rid_snapshot.rows[index];
+            late = index >= rid_snapshot.late;
             found = &copy;
-            rid_caller_snap_next = index + 1;
+            rid_snapshot.next = index + 1;
         } else {
-            rid_caller_snap_next = UINT32_MAX;
+            rid_snapshot.next = UINT32_MAX;
         }
     } else {
-        rid_caller_snap_next = UINT32_MAX;
+        rid_snapshot.next = UINT32_MAX;
         unsigned seen = 0;
         AcquireSRWLockShared(&rid_callers_lock);
         for (unsigned i = 0; i < RID_CALLERS; i++) {
@@ -137,6 +202,13 @@ static int rid_caller_row(unsigned index, char *out, size_t capacity) {
                 break;
             }
         }
+        for (unsigned i = 0; !found && i < RID_CALLERS_LATE; i++) {
+            if (rid_callers_late[i].count && seen++ == index) {
+                copy = rid_callers_late[i];
+                found = &copy;
+                late = 1;
+            }
+        }
         ReleaseSRWLockShared(&rid_callers_lock);
     }
     if (!found) {
@@ -144,5 +216,8 @@ static int rid_caller_row(unsigned index, char *out, size_t capacity) {
     }
     status_row row = status_begin(out, capacity);
     rid_caller_fields(&row, found);
+    if (late) {
+        status_int(&row, "late", 1);
+    }
     return status_end(&row);
 }

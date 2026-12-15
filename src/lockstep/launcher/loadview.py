@@ -57,6 +57,7 @@ LOAD_SECOND = re.compile(r"Loading saved game '[^']*', second pass")
 GATE_TICK = re.compile(r'NATIVE_GATE [A-Z_]+ .*?\btick=(\d+)')
 RELAY_TICK = re.compile(r'NATIVE_GATE tick=(\d+) ')
 RELAY_STALL = re.compile(r'NATIVE_GATE STALL slot=(\d+) tick=(\d+)')
+RELAY_STALL_END = re.compile(r'NATIVE_GATE STALL_END slot=(\d+) tick=(\d+)')   # the relay has that slot's step now
 
 
 def rank(phase):
@@ -93,7 +94,7 @@ def parse_step(step):
 
 
 class Row:
-    __slots__ = ('slot', 'name', 'host', 'phase', 'began', 'heard', 'loaded_in', 'relay_ready')
+    __slots__ = ('slot', 'name', 'host', 'phase', 'began', 'heard', 'loaded_in', 'relay_ready', 'before')
 
     def __init__(self, slot):
         self.slot = slot
@@ -104,6 +105,7 @@ class Row:
         self.heard = None        # this PC's clock when that player's launcher last spoke (its step's age)
         self.loaded_in = None    # seconds from the load second to 'ready'
         self.relay_ready = False # the relay has this player's first step (STALL rows of another slot)
+        self.before = None       # (phase, began, loaded_in, heard) before a STALL row of another slot said 'ready'
 
 
 class Board:
@@ -119,6 +121,7 @@ class Board:
         self.rows = {}
         self.done = False
         self.server_host_steps = False   # the lobby server passes the host's step on (its lobby answer's load_steps)
+        self.stalled = set()             # the slots the relay's STALL rows of the load name and no STALL_END row has yet
         self.second_seen = False   # rows: this PC's and every player the lobby's rows or a channel names (a parked slot
         if self.slot:              # of a continued game has no player: no row)
             self.own('menu')
@@ -179,7 +182,13 @@ class Board:
 
     def relay_line(self, line):
         """A line of this PC's relay (the host of a direct or LAN game): STALL slot=K tick=0 = the relay has every other
-        player's first step and waits for K; its tick past the first steps = the game runs."""
+        player's first step and waits for K; several late players: one row each, written together; STALL_END slot=K
+        tick=0 = K's first step came (it finished loading); its tick past the first steps = the game runs."""
+        ended = RELAY_STALL_END.search(line)
+        if ended:
+            if int(ended.group(2)) == 0:
+                self.stall_end(int(ended.group(1)))
+            return
         stall = RELAY_STALL.search(line)
         if stall:
             if int(stall.group(2)) == 0:
@@ -190,16 +199,37 @@ class Board:
             self.finish()
 
     def stall(self, waiting_for):
+        """A STALL row of the load: every player it does not name (nor an earlier row) is loaded. The rows of several late
+        players come one by one: a player the first row took for loaded goes back to what it was when the next names it
+        (14 Dec, load99-1: two late players both showed 'Ready' and the head said everyone was loaded for 3 minutes)."""
         with self.lock:
             now = self.clock()
+            self.stalled.add(waiting_for)
+            late = self.rows.get(waiting_for)
+            if late is not None and late.before is not None:
+                late.phase, late.began, late.loaded_in, late.heard = late.before
+                late.before, late.relay_ready = None, False
             for slot, row in self.rows.items():
-                if slot == waiting_for:
+                if slot in self.stalled:
                     continue
-                row.relay_ready = True
-                if rank(row.phase) < rank('ready'):
-                    self.enter(row, 'ready', now)
-                    if slot == self.slot or row.heard is None:
-                        row.heard = now
+                self.relay_loaded(slot, row, now)
+
+    def stall_end(self, slot):
+        """The relay has `slot`'s first step: that player finished loading."""
+        with self.lock:
+            self.stalled.discard(slot)
+            row = self.row(slot)
+            if row is not None:
+                self.relay_loaded(slot, row, self.clock())
+                row.before = None
+
+    def relay_loaded(self, slot, row, now):
+        row.relay_ready = True
+        if rank(row.phase) < rank('ready'):
+            row.before = (row.phase, row.began, row.loaded_in, row.heard)
+            self.enter(row, 'ready', now)
+            if slot == self.slot or row.heard is None:
+                row.heard = now
 
     def finish(self):
         with self.lock:

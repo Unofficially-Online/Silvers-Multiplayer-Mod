@@ -7,7 +7,7 @@
 #ifndef X4MP_RUST_OWN_PREDICT /* the C Lua methods; Rust: rust_lua.h */
 /* Entry points (tools/dev/native_gate_probe.lua, UI thread).
  *   gate.own_predict(mode, others, tau_ms, horizon_cap)   at arming, before the first admitted tick
- *   gate.own_predict_feel(stop, turns, zones, smooth)    just before gate.own_predict
+ *   gate.own_predict_feel(stop, turns, zones, smooth, ramp, suit) before gate.own_predict
  *   gate.own_predict_frame(tick)                         once per admitted tick, after the stock capture
  *   gate.own_predict_status()                            the OWN_PREDICT_STATUS row
  *   gate.own_predict_hud_arm()                           at arming, after gate.own_predict('present', ...)
@@ -44,17 +44,20 @@ static int lua_own_predict(lua_State *L) {
     p_lua_pushlstring(L, why, strlen(why));
     return 2;
 }
-/* stop, turns, zones, smooth: 0|1 each, before gate.own_predict; an identical rerun later succeeds. A ship
- * that stops dead is drawn standing. The turn models are scored on turning steps. The lead is kept over a
- * zone border. The drawn speed has no jumps. Returns 1 or 0. */
+/* Set stop, turns, zones, smooth and ramp before arming prediction. Repeating the values succeeds.
+ * A stopped ship stands still. Score turn models on turning steps and keep the lead across zone
+ * borders. Smooth changes in drawn speed. Return 1 for success or 0 for refusal. */
 static int lua_own_predict_feel(lua_State *L) {
-    double v[4];
+    double v[5];
     int ok = accept_ui();
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < 5; i++) {
         v[i] = p_lua_tonumber(L, (int)i + 1);
         ok = ok && (v[i] == 0 || v[i] == 1);
     }
-    p_lua_pushnumber(L, ok && opred_feel((int)v[0], (int)v[1], (int)v[2], (int)v[3]));
+    const double suit = p_lua_tonumber(L, 6);
+    ok = ok && (suit == 0 || suit == 1 || suit == 2);
+    p_lua_pushnumber(L, ok && opred_feel((int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4]) &&
+                                opred_suit_set((int)suit));
     return 1;
 }
 /* One step: the per-tick row, or nil and a reason. */

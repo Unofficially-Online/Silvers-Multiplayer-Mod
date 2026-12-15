@@ -104,6 +104,22 @@ void (*(*x4pfoot_state_pfoot_fp_refresh(void)))(char);
 #define pfoot_fp_refresh (*x4pfoot_state_pfoot_fp_refresh())
 int *x4pfoot_state_pfoot_k1_held(void);
 #define pfoot_k1_held (*x4pfoot_state_pfoot_k1_held())
+int *x4pfoot_state_pfoot_lua_menus(void);
+#define pfoot_lua_menus (*x4pfoot_state_pfoot_lua_menus())
+uint64_t *x4pfoot_state_pfoot_lua_menus_tick(void);
+#define pfoot_lua_menus_tick (*x4pfoot_state_pfoot_lua_menus_tick())
+unsigned *x4pfoot_state_pfoot_stale_run(void);
+#define pfoot_stale_run (*x4pfoot_state_pfoot_stale_run())
+int *x4pfoot_state_pfoot_stale_on(void);
+#define pfoot_stale_on (*x4pfoot_state_pfoot_stale_on())
+int *x4pfoot_state_pfoot_unstuck_due(void);
+#define pfoot_unstuck_due (*x4pfoot_state_pfoot_unstuck_due())
+volatile int64_t *x4pfoot_state_pfoot_stale_episodes(void);
+#define pfoot_stale_episodes (*x4pfoot_state_pfoot_stale_episodes())
+volatile int64_t *x4pfoot_state_pfoot_stale_passes(void);
+#define pfoot_stale_passes (*x4pfoot_state_pfoot_stale_passes())
+volatile int64_t *x4pfoot_state_pfoot_unstuck_calls(void);
+#define pfoot_unstuck_calls (*x4pfoot_state_pfoot_unstuck_calls())
 volatile int64_t *x4pfoot_state_pfoot_k1_ignored(void);
 #define pfoot_k1_ignored (*x4pfoot_state_pfoot_k1_ignored())
 volatile int64_t *x4pfoot_state_pfoot_k1_fixed(void);
@@ -318,6 +334,10 @@ static inline int pfoot_pins(void) {
 int x4pfoot_pfoot_own_walking(void);
 static inline int pfoot_own_walking(void) {
     return x4pfoot_pfoot_own_walking();
+}
+int x4pfoot_pfoot_walk_controls(void);
+static inline int pfoot_walk_controls(void) {
+    return x4pfoot_pfoot_walk_controls();
 }
 int x4pfoot_pfoot_reset_state(void);
 static inline int pfoot_reset_state(void) {

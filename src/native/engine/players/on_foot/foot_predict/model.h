@@ -181,7 +181,8 @@ static double fpred_rate_step(const fpred_slot *p, unsigned axis, fpred_state *s
     return rate + d;
 }
 /* One update of the walk (d7f8d0): the look, then the motion in the new heading. */
-static void fpred_tick_model(const fpred_slot *p, const fpred_in *in, const double *u, fpred_state *s) {
+static void fpred_tick_model(const fpred_slot *p, const fpred_in *in, const double *u, fpred_state *s,
+                             double *turn) {
     const double dt = gate_tick_dt();
     {
         const double r0 = fpred_rate_step(p, 0, s, in->turn), r1 = fpred_rate_step(p, 1, s, in->look);
@@ -190,6 +191,10 @@ static void fpred_tick_model(const fpred_slot *p, const fpred_in *in, const doub
     }
     const double dpsi = fpred_mouse_gain(p, 0) * in->mouse[0] + s->rate[0] * dt,
                  dtheta = fpred_mouse_gain(p, 1) * in->mouse[1] + s->rate[1] * dt;
+    if (turn) {
+        turn[0] = dpsi;
+        turn[1] = 0;
+    }
     if (dpsi != 0) {
         fpred_turn_rows(&s->pose, u, dpsi);
     }
@@ -203,6 +208,9 @@ static void fpred_tick_model(const fpred_slot *p, const fpred_in *in, const doub
             next = -limit;
         }
         if (fabs(next) <= limit || fabs(next) < fabs(theta)) {
+            if (turn) {
+                turn[1] = next - theta;
+            }
             fpred_pitch_by(&s->pose, u, next - theta);
         }
     }
@@ -482,6 +490,7 @@ static void fpred_commit(fpred_slot *p, uint64_t n) {
     }
 }
 static void fpred_reset(fpred_slot *p, unsigned why) {
+    memset(&p->spread, 0, sizeof(p->spread));
     ++fpred_resets[why];
     ++p->epoch;
     p->path_valid = 0;

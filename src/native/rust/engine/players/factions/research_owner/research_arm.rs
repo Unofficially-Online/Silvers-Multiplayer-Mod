@@ -6,6 +6,7 @@ use super::libraries_apply::close;
 use super::sites_install::{install, uninstall};
 use super::sites_verify::notices_check;
 use super::state::STATE;
+use super::types::KNOWN_TYPE;
 
 /// gate.research_per_faction(1): the sites, the notices' check; true armed (rsch_arm).
 pub fn arm() -> bool {
@@ -26,11 +27,35 @@ pub fn arm() -> bool {
     true
 }
 
+/// gate.research_known(1) (native_gate_research_known): after `arm`, before the first tick (no scope open); the
+/// known read's bytes and the type X4 gives 'researchables' checked; true armed (rsch_known_arm).
+pub fn known_arm() -> bool {
+    if STATE.known.is_set() {
+        return true;
+    }
+    let why = if !STATE.armed.is_set() {
+        c"library_off"
+    } else if STATE.open.get() != 0 {
+        c"open"
+    } else if !c_api::known_read_holds() {
+        c"pins"
+    } else if c_api::researchables_type() != KNOWN_TYPE {
+        c"type"
+    } else {
+        STATE.known.set(true);
+        c"-"
+    };
+    STATE.known_why.set(CText::of(why));
+    STATE.known.is_set()
+}
+
 /// The session's end (uirep_restore): a library still exchanged goes back, then the calls (rsch_restore).
 pub fn restore() {
     if STATE.open.get() != 0 {
         close(STATE.open.get());
     }
+    STATE.known.set(false);
+    STATE.known_why.set(CText::of(c"off"));
     STATE.pending.set(0);
     if STATE.armed.is_set() && uninstall() {
         STATE.armed.set(false);

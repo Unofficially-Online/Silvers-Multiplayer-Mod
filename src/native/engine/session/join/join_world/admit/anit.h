@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: ANIT on the joiner and the JOIN_EVQT_DIFF rows. Included by session/join/join_world.h
  * only. */
 
@@ -13,10 +14,12 @@
 #define JOIN_ANIT_DEFAULT_NAME 0x31c0fb0u
 #define JOIN_ANIT_STRING_COPY 0xd2310u
 #define JOIN_ANIT_STATE_KEY 0x11b0u
+/* in Rust: session/join/join_world/state.rs */
 static int join_anit_on; /* the switch: Lua setter at arming */
 /* The admission's counters (main thread). */
 static uint64_t join_anit_sources, join_anit_equal, join_anit_removed, join_anit_dropped, join_anit_made,
         join_anit_other;
+#endif
 #ifndef JOIN_OWN_PLATFORM
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static unsigned char *join_anit_make_native(uint32_t cls, unsigned char *target, unsigned flag) {
@@ -52,18 +55,204 @@ static void join_anit_name_native(unsigned char *seq, unsigned char *event) {
     memcpy(event + 0x20, name, 8);
     ((void (*)(void *, const void *))(void *)(X4P(JOIN_ANIT_STRING_COPY)))(event + 0x28, name + 8);
 }
-#endif
 /* tests replace them */
 typedef unsigned char *(*join_anit_make_fn)(uint32_t, unsigned char *, unsigned);
-static join_anit_make_fn join_anit_make = join_anit_make_native;
-typedef void (*join_anit_delete_fn)(unsigned char *);
-static join_anit_delete_fn join_anit_delete = join_anit_delete_native;
-typedef uint64_t (*join_anit_key_fn)(unsigned char *);
-static join_anit_key_fn join_anit_key = join_anit_key_native;
-typedef void (*join_anit_name_fn)(unsigned char *, unsigned char *);
-static join_anit_name_fn join_anit_name = join_anit_name_native;
 #endif
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/anit.rs */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
+static join_anit_make_fn join_anit_make = join_anit_make_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
+typedef void (*join_anit_delete_fn)(unsigned char *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
+static join_anit_delete_fn join_anit_delete = join_anit_delete_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
+typedef uint64_t (*join_anit_key_fn)(unsigned char *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
+static join_anit_key_fn join_anit_key = join_anit_key_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
+typedef void (*join_anit_name_fn)(unsigned char *, unsigned char *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
+static join_anit_name_fn join_anit_name = join_anit_name_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* The capture (events.h): the first tick of a source whose event key is its sole fence listener's
+ * (native_gate_join_fence_ticks). */
+static int join_anit_first_fence(unsigned char *event, unsigned char *listener, uint32_t cls, uint32_t ticks,
+                                 uint32_t heard) {
+    uint64_t key = 0;
+    return join_fence_ticks_on && !ticks && heard == 1 && cls == JOIN_ANIT_FENCE_VT && event && listener &&
+           join_read(event + 0x18, &key, 8) && key && join_anit_key(listener) == key;
+}
+/* native_gate_join_storage_ticks: a storage animation and a fence can both wait on one bay, and the delivery
+ * checks the state key, not the listener's place in the list. The inspection keeps the whole type-19 list,
+ * unknown classes included, and reads the fields of the known listener layouts only. */
+static int join_anit_storage_class(uint32_t cls) {
+    return cls == JOIN_ANIT_STORE_VT || cls == JOIN_ANIT_RETRIEVE_VT;
+}
+/* Both storage classes select the same state, take any part name and release different bay fields: their
+ * slots are checked against the image at base on each build. */
+static int join_anit_storage_layout(uint32_t cls, uintptr_t base) {
+    if (!join_anit_storage_class(cls)) {
+        return 0;
+    }
+    const unsigned char *vt = X4P(cls);
+    uintptr_t destroy = 0, dispatch = 0, key = 0, name = 0, done = 0;
+    return join_read(vt, &destroy, 8) &&
+           destroy == X4B(base, cls == JOIN_ANIT_STORE_VT ? 0x116da30u : 0x7c7c50u) &&
+           join_read(vt + 332u * 8u, &dispatch, 8) && dispatch == X4B(base, 0x116ebc0u) &&
+           join_read(vt + 566u * 8u, &key, 8) && key == X4B(base, 0x116e820u) &&
+           join_read(vt + 567u * 8u, &name, 8) && name == X4B(base, 0x387f10u) &&
+           join_read(vt + 569u * 8u, &done, 8) &&
+           done == X4B(base, cls == JOIN_ANIT_STORE_VT ? 0x116e8e0u : 0x116e930u);
+}
+/* One listener reference: its portable key, the runtime ID kept for the ship (bit 1) and the storage (bit 2). */
+static uint64_t join_anit_target(unsigned char *l, uint32_t off, uint32_t bit, join_anit_listener *r) {
+    uint64_t id = 0;
+    if (!join_read(l + off, &id, 8)) {
+        r->missing |= bit;
+        return 0;
+    }
+    const uint64_t key = join_nav_key(id);
+    if (id && !key) {
+        r->missing |= bit;
+    }
+    if (bit == 1) {
+        r->ship_id = id;
+    }
+    if (bit == 2) {
+        r->storage_id = id;
+    }
+    return key;
+}
+/* A source's type-19 listeners in order (at most JOIN_ANIT_LIMIT, else partial) and a bay's state. */
+static void join_anit_inspect(unsigned char *source, join_anit_list *list) {
+    uintptr_t v[2], lv[2], table = 0, srcvt = 0;
+    memset(list, 0, sizeof(*list));
+    if (!source || !join_read(source, &srcvt, 8) || !join_read(source + JOIN_LSTN_TABLE, &table, 8)) {
+        list->partial = 1;
+        return;
+    }
+    if (srcvt == (uintptr_t)X4P(JOIN_BAYS_VT) && !join_read(source + 0x368, &list->bay_state, 4)) {
+        list->partial = 1;
+    }
+    if (!table) {
+        return;
+    }
+    if (!join_lstn_table(source, v)) {
+        list->partial = 1;
+        return;
+    }
+    for (uintptr_t p = v[0]; p < v[1]; p += 0x28u) {
+        uint32_t type = 0;
+        if (!join_lstn_entry(p, &type, lv)) {
+            list->partial = 1;
+            return;
+        }
+        if (type != JOIN_ANIT_TYPE) {
+            continue;
+        }
+        for (uintptr_t q = lv[0]; q < lv[1]; q += 8u) {
+            unsigned char *l = NULL;
+            uintptr_t vt = 0;
+            if (list->count == JOIN_ANIT_LIMIT || !join_read((void *)q, &l, 8) || !l ||
+                !join_read(l, &vt, 8) || vt < (uintptr_t)image || X4R(vt) >= JOIN_FLIGHT_IMAGE) {
+                list->partial = 1;
+                return;
+            }
+            join_anit_listener *r = &list->item[list->count++];
+            r->cls = (uint32_t)X4R(vt);
+            if (!join_anit_class(r->cls) && !join_anit_storage_layout(r->cls, (uintptr_t)image)) {
+                continue;
+            }
+            r->key = join_anit_key(l);
+            if (r->cls == JOIN_ANIT_RETRIEVE_VT) {
+                r->bay = join_anit_target(l, 0x18, 4, r);
+            } else {
+                r->target = join_anit_target(l, 0x18, 1, r);
+                if (r->cls == JOIN_ANIT_STORE_VT) {
+                    r->storage = join_anit_target(l, 0x20, 2, r);
+                    r->bay = join_anit_target(l, 0x28, 4, r);
+                }
+            }
+        }
+        return;
+    }
+}
+/* A runtime ID's 1-based position in the session's IDS table (sorted by runtime ID at the capture) when it
+ * holds this portable key; 0 otherwise. */
+static uint32_t join_anit_ref(const join_tables *s, uint64_t runtime, uint64_t portable) {
+    uint32_t lo = 0, hi = s->nids;
+    if (!runtime || !portable) {
+        return 0;
+    }
+    while (lo < hi) {
+        const uint32_t m = lo + (hi - lo) / 2u;
+        if (s->ids[m].runtime < runtime) {
+            lo = m + 1u;
+        } else {
+            hi = m;
+        }
+    }
+    return lo < s->nids && s->ids[lo].runtime == runtime && s->ids[lo].portable == portable ? lo + 1u : 0;
+}
+/* The bay states a storage (5) or retrieval (3, 4) listener waits in. */
+static int join_anit_bay_state(uint32_t cls, uint32_t state) {
+    return cls == JOIN_ANIT_STORE_VT ? state == 5u
+                                     : cls == JOIN_ANIT_RETRIEVE_VT && (state == 3u || state == 4u);
+}
+/* Storage listeners do not pair by ordinal with the fence and cockpit listeners. Carry at most one, on its own
+ * bay, with exactly one matching key; a second tick also needs a verified earlier fence at the admission. A
+ * storage PAYLOAD names the source and time as the other ANIT records; its type and index are 1-based ship and
+ * storage positions in the session's IDS table, both 0 for a retrieval. The admission maps their portable
+ * keys to its own runtime IDs. */
+static int join_anit_storage_payload(const join_tables *s, const join_evqt_rec *tick, uint64_t key,
+                                     uint32_t ordinal, const join_anit_list *ls, join_evqt_rec *out) {
+    if (!join_storage_ticks_on || !(s->flags & JOIN_FLAG_STORAGE_TICKS) || !key ||
+        tick->cls != JOIN_ANIT_EVENT || !tick->portable || tick->flags || ls->partial || ordinal > 1 ||
+        ls->count != ordinal + 1 || (ordinal && !join_fence_ticks_on)) {
+        return 0;
+    }
+    const join_anit_listener *found = NULL;
+    for (uint32_t i = 0; i < ls->count; i++) {
+        const join_anit_listener *l = &ls->item[i];
+        if (!l->key || l->missing) {
+            return 0;
+        }
+        if (l->key == key) {
+            if (found || l->bay != tick->portable || !join_anit_bay_state(l->cls, ls->bay_state)) {
+                return 0;
+            }
+            found = l;
+        } else if (l->cls != JOIN_ANIT_FENCE_VT || l->target != tick->portable) {
+            return 0;
+        }
+    }
+    if (!found) {
+        return 0;
+    }
+    join_evqt_rec p = *tick;
+    p.cls = found->cls;
+    p.flags = JOIN_EVQT_PAYLOAD;
+    p.type = p.index = 0;
+    if (found->cls == JOIN_ANIT_STORE_VT) {
+        p.type = join_anit_ref(s, found->ship_id, found->target);
+        p.index = join_anit_ref(s, found->storage_id, found->storage);
+        if (!p.type || !p.index || p.type == p.index) {
+            return 0;
+        }
+    }
+    *out = p;
+    return 1;
+}
+#endif /* X4MP_RUST_JOIN_WORLD */
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD
+/* in Rust: admit/anit.rs */
 /* The session's ticks and the joiner's, both sorted by (portable, time): the portables whose times differ (at
  * most cap) and, in *equal, the count of those alike. */
 static uint32_t join_anit_plan(const join_evqt_rec *s, uint32_t ns, const join_evqt_rec *j, uint32_t nj,
@@ -123,6 +312,153 @@ static const join_evqt_rec *join_anit_partner(const join_tables *s, uint64_t por
     return NULL;
 }
 #ifndef JOIN_OWN_PLATFORM
+/* native_gate_join_fence_ticks: a later tick with no listener used to cancel an earlier fence tick on the same
+ * bay. Restore the first alone, only on an empty destination (no own ticks, no listeners) and only a marked one
+ * of a package that marks them; a duplicate time or a second payload keeps the whole-source plan. The caller
+ * also checks the listener's state on the restored unit. */
+static int join_anit_fence_prefix(const join_tables *s, const join_evqt_rec *ticks, uint32_t n, uint32_t own,
+                                  uint32_t listeners) {
+    if (!join_fence_ticks_on || !(s->flags & JOIN_FLAG_FENCE_TICKS) || own || listeners || n < 2 || n > 8) {
+        return 0;
+    }
+    const uint64_t id = ticks[0].portable, time = ticks[0].time;
+    const join_evqt_rec *first = join_anit_partner(s, id, time);
+    if (!first || first->cls != JOIN_ANIT_FENCE_VT || (first->index & ~255u) != JOIN_ANIT_MATCHED_FENCE) {
+        return 0;
+    }
+    double prior;
+    memcpy(&prior, &time, 8);
+    if (!isfinite(prior)) {
+        return 0;
+    }
+    for (uint32_t k = 1; k < n; k++) {
+        double due;
+        memcpy(&due, &ticks[k].time, 8);
+        if (ticks[k].portable != id || !isfinite(due) || due <= prior ||
+            join_anit_partner(s, id, ticks[k].time)) {
+            return 0;
+        }
+        prior = due;
+    }
+    return 1;
+}
+/* native_gate_join_storage_ticks: the joiner may fill an empty bay's missing storage tick, alone or after the
+ * verified fence. Never replace a tick or listener it already has, or guess between two consumers of one
+ * event. */
+static const join_evqt_rec *join_anit_storage_plan(const join_tables *s, const join_evqt_rec *ticks,
+                                                   uint32_t n, uint32_t own, int prefix,
+                                                   const join_anit_list *ls) {
+    if (!join_storage_ticks_on || !(s->flags & JOIN_FLAG_STORAGE_TICKS) || own || ls->partial || ls->count ||
+        (n != 1 && !(n == 2 && prefix))) {
+        return NULL;
+    }
+    const join_evqt_rec *tick = &ticks[n - 1], *p = NULL;
+    double due;
+    memcpy(&due, &tick->time, 8);
+    if (tick->cls != JOIN_ANIT_EVENT || !tick->portable || tick->flags || !isfinite(due) || due < 0 ||
+        join_anit_partner(s, tick->portable, tick->time)) {
+        return NULL;
+    }
+    uint32_t lo = 0, hi = s->nevqt;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (s->evqt[mid].portable < tick->portable) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    for (uint32_t i = lo; i < s->nevqt && s->evqt[i].portable == tick->portable; i++) {
+        const join_evqt_rec *r = &s->evqt[i];
+        if (!join_anit_storage_class(r->cls)) {
+            continue;
+        }
+        if (p || r->flags != JOIN_EVQT_PAYLOAD || r->time != tick->time ||
+            !join_anit_bay_state(r->cls, ls->bay_state)) {
+            return NULL;
+        }
+        if (r->cls == JOIN_ANIT_STORE_VT) {
+            if (!r->type || r->type > s->nids || !r->index || r->index > s->nids || r->type == r->index) {
+                return NULL;
+            }
+        } else if (r->type || r->index) {
+            return NULL;
+        }
+        p = r;
+    }
+    return p;
+}
+/* A storage payload's bay, ship and storage as the joiner's runtime IDs (a retrieval: the bay alone). */
+static int join_anit_resolve(const join_tables *s, const join_tables *mine, const join_evqt_rec *p,
+                             join_anit_refs *ids) {
+    memset(ids, 0, sizeof(*ids));
+    ids->bay = join_runtime_of(mine, p->portable);
+    if (!ids->bay) {
+        return 0;
+    }
+    if (p->cls == JOIN_ANIT_RETRIEVE_VT) {
+        return !p->type && !p->index;
+    }
+    if (p->cls != JOIN_ANIT_STORE_VT || !p->type || p->type > s->nids || !p->index || p->index > s->nids) {
+        return 0;
+    }
+    const uint64_t ship = s->ids[p->type - 1u].portable, storage = s->ids[p->index - 1u].portable;
+    if (!ship || !storage || ship == storage || ship == p->portable || storage == p->portable) {
+        return 0;
+    }
+    ids->ship = join_runtime_of(mine, ship);
+    ids->storage = join_runtime_of(mine, storage);
+    return ids->ship && ids->storage && ids->ship != ids->bay && ids->storage != ids->bay &&
+           ids->ship != ids->storage;
+}
+/* A new storage (0x30 bytes) or retrieval (0x20) listener: vtable, a zero ID base, its references. */
+static void join_anit_storage_init(unsigned char *l, uint32_t cls, const join_anit_refs *ids) {
+    const uintptr_t vt = (uintptr_t)X4P(cls);
+    memset(l, 0, 0x18);
+    memcpy(l, &vt, 8);
+    if (cls == JOIN_ANIT_STORE_VT) {
+        memcpy(l + 0x18, &ids->ship, 8);
+        memcpy(l + 0x20, &ids->storage, 8);
+        memcpy(l + 0x28, &ids->bay, 8);
+    } else {
+        memcpy(l + 0x18, &ids->bay, 8);
+    }
+}
+/* Only the joiner's private load list may give a new listener its ID. Unlike the fence and cockpit listeners
+ * these two have no standalone constructor: their ID base and weak references are set before the
+ * registration, and the normal event handler owns a registered one. */
+static unsigned char *join_anit_storage_make(const join_tables *s, const join_tables *mine,
+                                             const join_evqt_rec *p, unsigned char *source) {
+    join_anit_refs ids;
+    uintptr_t vt = 0;
+    if (!join_anit_storage_layout(p->cls, (uintptr_t)image) || !join_anit_resolve(s, mine, p, &ids) ||
+        join_object(ids.bay) != source || !join_read(source, &vt, 8) || vt != (uintptr_t)X4P(JOIN_BAYS_VT)) {
+        return NULL;
+    }
+    if (p->cls == JOIN_ANIT_STORE_VT) {
+        unsigned char *ship = join_object(ids.ship), *storage = join_object(ids.storage);
+        if (!ship || !storage || !join_read(ship, &vt, 8) || !join_is_ship_vt(vt) ||
+            !join_read(storage, &vt, 8) || vt != (uintptr_t)X4P(JOIN_BAYS_VT)) {
+            return NULL;
+        }
+    }
+    if (!join_ids_built || join_ids_list.free < RID_LOCAL_MIN || !rid_map()) {
+        return NULL;
+    }
+    unsigned char *l = (unsigned char *)join_fobj_alloc(p->cls == JOIN_ANIT_STORE_VT ? 0x30u : 0x20u);
+    if (!l) {
+        return NULL;
+    }
+    join_anit_storage_init(l, p->cls, &ids);
+    (void)rid_local_assign(&join_ids_list, l);
+    uint64_t assigned = 0;
+    memcpy(&assigned, l + 8, 8);
+    if (!assigned) {
+        join_anit_delete(l);
+        return NULL;
+    }
+    return l;
+}
 /* The search for a part sequence whose unit is in the state with this key (the first one found). */
 typedef struct {
     uint64_t key;
@@ -215,20 +551,47 @@ static void join_admit_anit(const join_tables *s, const join_tables *mine) {
             ++join_anit_other;
             continue;
         }
+        uint32_t own = 0, first = 0, end;
+        for (uint32_t k = 0; k < nj; k++) {
+            own += jt[k].portable == portable;
+        }
+        while (first < ns && st[first].portable < portable) {
+            ++first;
+        }
+        end = first;
+        while (end < ns && st[end].portable == portable) {
+            ++end;
+        }
+        unsigned char *ls[8];
+        const uint32_t listeners =
+                join_fence_ticks_on && end - first > 1 ? join_anit_listeners(o, ls, 8u) : 0;
+        /* native_gate_join_fence_ticks: the first tick alone (join_anit_fence_prefix) */
+        const int prefix = join_anit_fence_prefix(s, st + first, end - first, own, listeners);
         unsigned char *made[8], *seqs[8];
         uint64_t keys[8], times[8];
         uint32_t nm = 0;
         int ok = 1;
-        for (uint32_t i = 0; i < ns && ok; i++) {
-            if (st[i].portable != portable) {
-                continue;
-            }
+        /* native_gate_join_storage_ticks: the last tick by a storage or retrieval listener on an empty bay */
+        join_anit_list local = {0};
+        const join_evqt_rec *storage = NULL;
+        if (join_storage_ticks_on && end > first) {
+            join_anit_inspect(o, &local);
+            storage = join_anit_storage_plan(s, st + first, end - first, own, prefix, &local);
+        }
+        const uint32_t stop = prefix && !storage ? first + 1 : end;
+        for (uint32_t i = first; i < stop && ok; i++) {
             const join_evqt_rec *pr = join_anit_partner(s, portable, st[i].time);
+            const unsigned flag = pr ? pr->index & ~JOIN_ANIT_MATCHED_FENCE : 0;
+            unsigned char *l = NULL;
+            if (storage && i + 1u == end) {
+                l = join_anit_storage_make(s, mine, storage, o);
+            } else {
 #ifdef JW_PLANT_ANLIMIT
-            unsigned char *l = pr && nm < 7u ? join_anit_make(pr->cls, o, pr->index) : NULL;
+                l = pr && nm < 7u ? join_anit_make(pr->cls, o, flag) : NULL;
 #else
-            unsigned char *l = pr && nm < 8u ? join_anit_make(pr->cls, o, pr->index) : NULL;
+                l = pr && nm < 8u ? join_anit_make(pr->cls, o, flag) : NULL;
 #endif
+            }
             if (!l) {
                 ok = 0;
                 break;
@@ -246,6 +609,15 @@ static void join_admit_anit(const join_tables *s, const join_tables *mine) {
                 ok = 0;
             }
         }
+        /* A missing storage target or state must not cost an already verified first fence: nothing is
+         * registered yet. */
+        if (!ok && prefix && storage && nm && seqs[0]) {
+            if (nm == 2) {
+                join_anit_delete(made[1]);
+            }
+            nm = 1;
+            ok = 1;
+        }
         if (!ok) {
 #ifdef JW_PLANT_ANCLEAN
             for (uint32_t k = 1; k < nm; k++) {
@@ -258,16 +630,11 @@ static void join_admit_anit(const join_tables *s, const join_tables *mine) {
             ++join_anit_other;
             continue;
         }
-        uint32_t own = 0;
-        for (uint32_t k = 0; k < nj; k++) {
-            own += jt[k].portable == portable;
-        }
         if (own) {
             join_evqt_remove(o, (int)JOIN_ANIT_TYPE, -1.0);
             join_anit_removed += own;
         }
         {
-            unsigned char *ls[8];
             const uint32_t nl = join_anit_listeners(o, ls, 8u);
             for (uint32_t k = 0; k < nl; k++) {
 #ifdef JW_PLANT_ANDROP
@@ -310,7 +677,6 @@ static void join_admit_anit(const join_tables *s, const join_tables *mine) {
     }
 }
 #endif
-#endif
 
 /* ---- JOIN_EVQT_DIFF rows (diagnostic) ---- */
 
@@ -319,8 +685,11 @@ static void join_admit_anit(const join_tables *s, const join_tables *mine) {
  * joiner's alone. Then JOIN_EVQT_ODD lines for the first differences (s: the session's record the joiner
  * lacks, j: the joiner's event the session had not). */
 #define JOIN_EVQT_ODD 48u
+#endif
 #ifndef JOIN_OWN_PLATFORM
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: a hub in session/join/join_world/state.rs (None: the neighbour's call) */
 static void (*join_evqt_diff_write)(const char *, int) = crash_note_write; /* tests replace it */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/anit.rs */
 /* The JOIN_EVQT_DIFF line and its JOIN_EVQT_ODD lines, to the crash note. */
 static void join_evqt_diff_note(const join_tables *s) {

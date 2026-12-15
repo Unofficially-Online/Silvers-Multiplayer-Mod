@@ -69,7 +69,13 @@ static unsigned char pfslot_site_patched[5];
 static uint64_t pfslot_update_tick;
 static const char *pfslot_stage = "off";
 /* Counters of the status (interlocked). */
-static volatile LONG64 pfslot_hook_calls, pfslot_late, pfslot_getups_claimed, pfslot_dying_skips;
+static volatile LONG64 pfslot_hook_calls, pfslot_late, pfslot_getups_claimed;
+static struct {
+    volatile LONG64 dying, early, giveback_drops;
+} pfslot_update_counts;
+#define pfslot_dying_skips pfslot_update_counts.dying
+#define pfslot_early pfslot_update_counts.early
+#define pfslot_giveback_drops pfslot_update_counts.giveback_drops
 static void vsc_fpc_rescene(
         unsigned char
                 *fpc); /* determinism/attention/view_scenes.h: an FPC's character into its zone's scene */

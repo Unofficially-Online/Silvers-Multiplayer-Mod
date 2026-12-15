@@ -26,7 +26,7 @@ static void spl_start_answer(unsigned at, void *data) {
 static void spl_next(void *data) {
     const spl_next_fn next = spl_next_original ? spl_next_original : (spl_next_fn)(X4P(SPL_NEXT));
     const int here = spl_armed && stats.active && GetCurrentThreadId() == ui_thread;
-    const unsigned owner = here ? spl_speaker_owner(data) : 0;
+    const unsigned owner = here ? spl_speaker_voice(data) : 0;
     if (!owner) {
         if (!here) {
             next(data);

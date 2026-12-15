@@ -3,9 +3,9 @@ use x4::data::{positional, zone};
 use x4::guard::{Filter, catch};
 use x4::{Address, CText, Row};
 
-use super::c_api;
 use super::types::PLAYER_SLOTS;
 use super::x4_needs;
+use super::{c_api, suit_state};
 
 /// The transporter's push in metres per second.
 pub const PUSH: f32 = 2.0;
@@ -36,13 +36,13 @@ fn time() -> Option<f64> {
 
 /// Keep the first reason the start could not be given.
 fn skip(why: CText) -> bool {
-    c_api::launch_skip(why);
+    suit_state::launch_skip(why);
     false
 }
 
 /// Give the suit X4's pose and controller. The setter runs even if the constructor returns null.
 pub fn launch(_k: u32, suit: Address, ship: Address) -> bool {
-    if c_api::launch_ready() == 0 {
+    if !suit_state::launch_ready() {
         return skip(CText::of(c"functions"));
     }
     if suit.is_null() || ship.is_null() || suit == ship {
@@ -64,12 +64,12 @@ pub fn launch(_k: u32, suit: Address, ship: Address) -> bool {
     }
     let mut velocity = Floats([0.0; 8]);
     let result = catch(Filter::AccessViolation, || {
-        c_api::place_suit(ship, pose.0.as_mut_ptr(), velocity.0.as_mut_ptr(), PUSH, zone, now);
-        let memory = c_api::allocate_motion(x4_needs::motion_size(), 16);
+        suit_state::place_suit(ship, pose.0.as_mut_ptr(), velocity.0.as_mut_ptr(), PUSH, zone, now);
+        let memory = suit_state::allocate_motion(x4_needs::motion_size(), 16);
         if memory.is_null() {
             return false;
         }
-        let controller = c_api::linear(memory, pose.0.as_ptr(), velocity.0.as_ptr(), now);
+        let controller = suit_state::linear(memory, pose.0.as_ptr(), velocity.0.as_ptr(), now);
         x4_needs::set_motion(table, suit, controller);
         !controller.is_null()
     });
@@ -77,8 +77,8 @@ pub fn launch(_k: u32, suit: Address, ship: Address) -> bool {
         Err(_) => skip(CText::of(c"fault")),
         Ok(false) => skip(CText::of(c"allocate")),
         Ok(true) => {
-            c_api::launch_velocity_set(velocity.0.as_ptr());
-            c_api::launch_count();
+            suit_state::launch_velocity_set([velocity.0[0], velocity.0[1], velocity.0[2]]);
+            suit_state::launch_count();
             true
         }
     }
@@ -90,8 +90,8 @@ pub fn start(k: u32, suit: Address, tick: u64) {
         return;
     }
     if let Some(id) = suit.component().and_then(|object| object.runtime_id()) {
-        c_api::watch_set(k - 1, suit, id, tick.wrapping_add(WATCH_TICKS));
-        c_api::watch_initial(k - 1);
+        suit_state::watch_set(k - 1, suit, id, tick.wrapping_add(WATCH_TICKS));
+        suit_state::watch_initial(k - 1);
     }
 }
 
@@ -117,10 +117,10 @@ fn controller(k: u32, suit: Address) {
     let Some(movement) = suit.offset(positional::MOVEMENT_CONTROLLER).read::<Address>() else {
         return;
     };
-    if movement == c_api::watch_movement(k - 1) {
+    if movement == suit_state::watch(k - 1).movement {
         return;
     }
-    c_api::watch_changed(k - 1, movement);
+    suit_state::watch_changed(k - 1, movement);
     let table = if movement.is_null() { None } else { movement.read().and_then(x4_needs::movement_rva) };
     event(|row| {
         row.append_text("suitc:").append_uint(k).append_text("@");
@@ -140,14 +140,14 @@ pub fn watch(k: u32, tick: u64) {
         return;
     }
     let i = k - 1;
-    let Some(suit) = c_api::watch_suit(i).component() else {
+    let Some(suit) = suit_state::watch(i).suit.component() else {
         return;
     };
-    if tick > c_api::watch_until(i)
-        || suit.runtime_id().is_none_or(|id| id != c_api::watch_id(i))
-        || c_api::have_velocity() == 0
+    if tick > suit_state::watch(i).until
+        || suit.runtime_id().is_none_or(|id| id != suit_state::watch(i).id)
+        || !suit_state::have_velocity()
     {
-        c_api::watch_clear(i);
+        suit_state::watch_clear(i);
         return;
     }
     controller(k, suit.address());
@@ -159,7 +159,7 @@ pub fn watch(k: u32, tick: u64) {
     };
     let mut velocity = Floats([0.0; 8]);
     let sample = catch(Filter::AccessViolation, || {
-        c_api::read_velocity(suit.address(), velocity.0.as_mut_ptr(), now, zone);
+        suit_state::read_velocity(suit.address(), velocity.0.as_mut_ptr(), now, zone);
     });
     if sample.is_ok() {
         event(|row| {

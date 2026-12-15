@@ -10,30 +10,59 @@
  * forward, event.object becomes slot k's counterpart (a vtable-slot patch of Scripts::ObjectEventCondition's
  * check).
  * Status: kinds=now/objcond/forwarded/unscoped/rewritten (in mission_owners' row). */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_NOW_SITE 0x99a514u /* PostEvent's immediate path: call 0x99c740 */
 #define PVEHK_NOW_QUEUE 0x99c740u /* the observers' hand-over; frees an immediate event */
+#endif
 /* on the slots' near page */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_NOW_STUB 0x560u
 #define PVEHK_NOW_PIN 0x99a3f0u /* EventSource::PostEvent */
 #define PVEHK_NOW_PIN_SIZE 0x327u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_NOW_PIN_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
-#define PVEHK_NOW_KINDS 4u
-/* ObjectSignalled, InventoryWaresAdded, InventoryWaresRemoved, RelationChanged: the events' vtables */
-static const unsigned pvehk_now_kinds[PVEHK_NOW_KINDS] = {0x2ba7018u, 0x2ba6d40u, 0x2ba7328u, 0x2ba8198u};
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
+#define PVEHK_NOW_KINDS 5u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: kinds.rs NOW_KINDS (the shell defines it) */
+/* ObjectSignalled, InventoryWaresAdded, InventoryWaresRemoved, RelationChanged, PlayerInteraction. */
+static const unsigned pvehk_now_kinds[PVEHK_NOW_KINDS] = {
+        X4_RVA_OBJECT_SIGNALLED_EVENT_VTABLE, X4_RVA_INVENTORY_WARES_ADDED_EVENT_VTABLE,
+        X4_RVA_INVENTORY_WARES_REMOVED_EVENT_VTABLE, X4_RVA_RELATION_CHANGED_EVENT_VTABLE,
+        PVEHK_FWD_ANSWER_EVENT};
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_OBJCOND_VT 0x2c09c50u /* Scripts::ObjectEventCondition::vftable */
 #define PVEHK_OBJCOND_SLOT 3u
 #define PVEHK_OBJCOND_CHECK 0xc51c00u /* its check(condition, cue's event, values, context) */
 #define PVEHK_OBJCOND_CHECK_SIZE 0xe7u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_OBJCOND_CHECK_SHA "203f0930653cce3ce623b786b99447545954ad2469009318f4ed4826081c7ab2"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_VALUE_COMPONENT 0xau /* an MD value's type: a component, its ID at +8 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 typedef void (*pvehk_now_fn)(void *, void *, void *, double, unsigned char);
 typedef unsigned char (*pvehk_objcond_fn)(void *, unsigned char *, void *, void *);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pvehk_now_patched[5];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_now_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_now_forwarded, pvehk_now_unscoped, pvehk_object_rewritten;
+#endif
 /* tests: in place of X4's call and of X4's check */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static pvehk_now_fn pvehk_now_queue_test;
 static pvehk_objcond_fn pvehk_objcond_check_test;
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (kinds.rs) */
 static int pvehk_now_kind(const unsigned char *event) {
     void *vt = NULL;
@@ -101,7 +130,9 @@ static int pvehk_objcond_swap(void *expected, void *value) {
 }
 #endif
 /* why gate.shared_kinds(1) refused (the probe's ERROR row), "-" armed */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const char *pvehk_kinds_why = "off";
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (kinds.rs) */
 static void pvehk_now_install(void) {
     if (pvehk_now_installed) {

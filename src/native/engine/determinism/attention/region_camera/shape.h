@@ -4,11 +4,6 @@
 /* Shape refresh: the view points rc_frame latched for the next frame's physics steps (-1: none yet). */
 static void *volatile rc_shape_points[VIEW_MAX], *volatile rc_shape_sectors[VIEW_MAX],
                                                          *volatile rc_shape_clusters[VIEW_MAX];
-/* Hybrid sectors (determinism/attention/hybrid.h): the index of this client's owned view point among the
- * latched points (-1 none). The sector-filtered consumers below only ever match it inside its own sector; the
- * cluster-filtered one (mining) skips it outside that sector, so the rest of the cluster sees the shared
- * points only. */
-static volatile LONG rc_shape_own = -1;
 static volatile LONG rc_shape_count = -1;
 static volatile LONG64
         rc_shape_keys[RC_SHAPE_KEYS]; /* object keys whose due time was aligned (insert-only) */
@@ -79,7 +74,8 @@ static void *rc_shape_sector(unsigned char *p) {
  * install refreshes at once (the due time set to the thread's game time); then the native call. */
 static char rc_shape_update(void *holder, void *owner, unsigned char force) {
     InterlockedIncrement64(&rc_stub_calls[RC_SHAPE_UPDATE_CALL]);
-    if (holder && owner && InterlockedCompareExchange(&rc_shape_count, 0, 0) >= 0) {
+    const LONG count = holder && owner ? InterlockedCompareExchange(&rc_shape_count, 0, 0) : -1;
+    if (count >= 0) {
         const uint64_t runtime = *(volatile uint64_t *)((unsigned char *)owner + 8);
         unsigned klass;
         const uint64_t key = runtime ? world_identity_key(runtime, &klass) : 0;
@@ -94,6 +90,20 @@ static char rc_shape_update(void *holder, void *owner, unsigned char force) {
                 const double now = rc_thread_time();
                 memcpy((unsigned char *)holder + 0x28, &now, 8);
                 InterlockedIncrement64(&rc_shape_aligned);
+            }
+        }
+        if (count && pflift_shape_count && pflift_shape_match(owner, runtime)) {
+            if (force) {
+                InterlockedIncrement64(&pflift_native);
+            } else {
+                const unsigned char *bytes = holder;
+                double due;
+                memcpy(&due, bytes + X4_OFF_SHAPE_HOLDER_DUE_TIME, sizeof(due));
+                if (due > rc_thread_time()) {
+                    InterlockedIncrement64(&pflift_future);
+                }
+                force = 1;
+                InterlockedIncrement64(&pflift_forced);
             }
         }
     }
@@ -209,15 +219,13 @@ static uint64_t rc_sound_choice(void *a, void *b, void *c, void *d) {
  * view points the player object's class-0x49 ancestor (or the player object). */
 static void rc_shape_latch(void) {
     InterlockedExchange(&rc_shape_count, 0);
-    LONG n = 0, own = -1;
+    pflift_shape_latch(rc_thread_time());
+    LONG n = 0;
     for (unsigned i = 0; view_latched && i < view_count && i < VIEW_MAX; i++) {
         void *p = x4_component_pointer(view_points[i]);
         uint64_t id = 0;
         if (!p || !read_local((unsigned char *)p + 8, &id, 8) || id != view_ids[i]) {
             continue;
-        }
-        if ((int)i == hyb_view_index) {
-            own = n;
         }
         rc_shape_points[n] = p;
         rc_shape_sectors[n] = rc_ancestor(p, 0x58);
@@ -241,7 +249,6 @@ static void rc_shape_latch(void) {
             n = 1;
         }
     }
-    InterlockedExchange(&rc_shape_own, own);
     MemoryBarrier();
     InterlockedExchange(&rc_shape_count, n);
 }

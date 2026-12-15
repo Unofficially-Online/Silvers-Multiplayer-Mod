@@ -279,6 +279,81 @@ static void test_research_owner(void) {
            strstr(out, "credited=3") && strstr(out, " private=") && strstr(out, "told=2") &&
            strstr(out, "asked=2") && strstr(out, "last=2:research_b"));
 
+    /* Synthetic event type and scope snapshot, including wraparound of the four most recent cancels. */
+    {
+        char wide[1024];
+        const uintptr_t vt[2] = {0, X4B((uintptr_t)image, RSCH_CANCEL_GETTER)};
+        const uintptr_t other[2] = {0, 0};
+        const uintptr_t cancel_event = (uintptr_t)vt, other_event = (uintptr_t)other;
+        const LONG64 saved = rsch_cancels;
+        const uint64_t issued = stats.issued;
+        rsch_cancel_rec kept[RSCH_CANCEL_KEEP];
+        memcpy(kept, rsch_cancel_recs, sizeof(kept));
+        assert(rsch_event_cancelled(&cancel_event) && !rsch_event_cancelled(&other_event));
+        assert(!rsch_event_cancelled(NULL));
+        rsch_cancels = 0;
+        rsch_pending = 2;
+        for (unsigned i = 0; i <= RSCH_CANCEL_KEEP; i++) {
+            stats.issued = 6614 + i;
+            rsch_cancel_note();
+        }
+        const rsch_cancel_rec *r = &rsch_cancel_recs[0];
+        assert(rsch_cancels == 5 && r->tick == 6618 && r->scope == pstk_scope_slot);
+        assert(!r->open && r->pending == 2 && r->thread == 'u');
+        assert(rsch_status(wide, sizeof(wide)) && strstr(wide, " cancels=5 [6615/s"));
+        assert(strstr(wide, ";6618/s") && strstr(wide, "/o0/p2/u/") && !strstr(wide, "6614/s"));
+        rsch_cancels = saved;
+        memcpy(rsch_cancel_recs, kept, sizeof(kept));
+        stats.issued = issued;
+    }
+
+    /* the researchables list (native_gate_research_known): off, the exchange leaves it; on, it goes with the library in
+     * the same scopes (coop: slot 3's scope shows X4's player's list, so slot 3's unhide is the company's; factions:
+     * client 2's menus show slot 2's own); arming needs the library armed and no scope open */
+    {
+        unsigned char *k1 = test_rsch_players[1] + RSCH_KNOWN_AT, *k2 = test_rsch_players[2] + RSCH_KNOWN_AT,
+                      *k3 = test_rsch_players[3] + RSCH_KNOWN_AT;
+        char row[1024];
+        const int was = rsch_known;
+        assert(RSCH_KNOWN_AT == 0x7170u && RSCH_KNOWN_AT + RSCH_KNOWN_VECTOR <= RSCH_LIBRARY); /* the lists end there */
+        memset(k1, 0x11, RSCH_KNOWN_VECTOR);
+        memset(k2, 0x22, RSCH_KNOWN_VECTOR);
+        memset(k3, 0x33, RSCH_KNOWN_VECTOR);
+        rsch_known = 0;
+        rsch_slot_enter(3);
+        assert(rsch_open == 3 && k3[0] == 0x33 && k1[0] == 0x11);
+        rsch_slot_leave(3);
+        rsch_known = 1;
+        rsch_slot_enter(3);
+        assert(rsch_open == 3 && k3[0] == 0x11 && k3[RSCH_KNOWN_VECTOR - 1] == 0x11 && k1[0] == 0x33 && k2[0] == 0x22);
+        memset(k3, 0x44, RSCH_KNOWN_VECTOR); /* an add in slot 3's scope (a new vector header) */
+        rsch_slot_leave(3);
+        assert(!rsch_open && k1[0] == 0x44 && k3[0] == 0x33); /* the add is the company's; P_3's own list as it was */
+        rsch_view_enter(2);
+        assert(rsch_open == 2 && k1[0] == 0x22 && k2[0] == 0x44);
+        rsch_view_leave(2);
+        assert(!rsch_open && k1[0] == 0x44 && k2[0] == 0x22);
+        rsch_slot_enter(2); /* an own faction's own scope: nothing */
+        assert(!rsch_open && k2[0] == 0x22);
+        rsch_slot_leave(2);
+        rsch_known = 0;
+        {
+            const int a = rsch_armed;
+            rsch_armed = 0;
+            assert(!rsch_known_arm() && !strcmp(rsch_known_why, "library_off"));
+            rsch_armed = a;
+        }
+        rsch_open = 3;
+        assert(!rsch_known_arm() && !strcmp(rsch_known_why, "open"));
+        rsch_open = 0;
+        assert(rsch_status(row, sizeof(row)) && strstr(row, " known=open "));
+        rsch_known = was;
+        rsch_known_why = "off";
+        memset(k1, 0, RSCH_KNOWN_VECTOR);
+        memset(k2, 0, RSCH_KNOWN_VECTOR);
+        memset(k3, 0, RSCH_KNOWN_VECTOR);
+    }
+
     rsch_armed = armed;
     rsch_open = 0;
     rsch_pending = 0;

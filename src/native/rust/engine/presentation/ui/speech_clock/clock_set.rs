@@ -39,3 +39,30 @@ pub fn frame() {
     STATE.set_tick.set(gate::tick());
     STATE.stage.set(CText::of(c"set"));
 }
+
+/// Read the previous clock and zero it while holding the engine lock at the main menu.
+pub fn reset(used: bool) -> f64 {
+    if used || gate::active() || STATE.armed.is_set() || !super::pins_verify::pins() {
+        return -1.0;
+    }
+    let lock = X4Lock::at(image::address(timer_base::global::LOCK.rva));
+    let before = lock.plain(|| {
+        let value = image::load_value::<f64>(&timer_base::global::UNPAUSED_REAL_TIME);
+        image::store_value(&timer_base::global::UNPAUSED_REAL_TIME, 0.0_f64);
+        value
+    });
+    previous(before)
+}
+
+/// A non-finite previous value reports failure even though the clock has been cleared.
+fn previous(value: f64) -> f64 {
+    if value.is_finite() { value } else { -1.0 }
+}
+
+/// Check refusal and the returned value for each reset outcome.
+#[test]
+fn reset_result() {
+    assert_eq!(previous(65659.5), 65659.5);
+    assert_eq!(previous(f64::NAN), -1.0);
+    assert_eq!(previous(f64::INFINITY), -1.0);
+}

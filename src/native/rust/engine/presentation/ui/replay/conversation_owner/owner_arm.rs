@@ -4,11 +4,14 @@ use x4::os;
 
 use super::state::{STATE, clear, set_why};
 use super::types::GRACE;
-use super::{c_api, screen_install, slots_install};
+use super::{c_api, screen_install, slots_install, starts_queue};
 
 /// X4's bytes back at the stop: the cancel, the screen, the four slots (cvo_restore).
 pub fn restore() {
+    c_api::end_restore();
+    c_api::mode_restore();
     c_api::cancel_restore();
+    starts_queue::restore(c_api::image_base());
     screen_install::restore();
     slots_install::restore_at(c_api::image_base());
     STATE.armed.set(0);
@@ -56,6 +59,8 @@ pub fn arm() -> bool {
     STATE.owner_left_idle.set(0);
     STATE.owner_grace.set(GRACE);
     clear(&STATE.again);
+    clear(&STATE.md_taken);
+    starts_queue::arm();
     for counter in [
         &STATE.refused,
         &STATE.leave_failed,
@@ -75,6 +80,14 @@ pub fn arm() -> bool {
     }
     // A menu opened on one client cancels nobody else's conversation.
     c_api::cancel_install();
+    c_api::mode_reset();
+    if c_api::mode_install() == 0 {
+        c_api::mode_restore();
+    }
+    c_api::end_reset();
+    if c_api::end_install() == 0 {
+        c_api::end_restore();
+    }
     set_why(c"-");
     STATE.armed.set(1);
     true
@@ -89,6 +102,9 @@ pub fn check() -> bool {
         && slots_install::intact_at(c_api::image_base())
         && screen_install::intact()
         && c_api::cancel_intact()
+        && starts_queue::intact(c_api::image_base())
+        && c_api::mode_intact() != 0
+        && c_api::end_intact() != 0
     {
         return true;
     }

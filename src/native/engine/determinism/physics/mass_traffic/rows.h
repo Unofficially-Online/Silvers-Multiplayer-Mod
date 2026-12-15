@@ -80,7 +80,7 @@ static int mt_status(char *out, size_t capacity) {
     status_int(&row, "restored", mt_restored);
     status_text(&row, "stage", mt_stage);
     status_i64(&row, "failures", mt_failures);
-    status_uint(&row, "stride", mt_stride);
+    status_uint(&row, "stride", mt_stride_now());
     status_u64(&row, "stride_skips", mt_stride_skips);
     status_u64(&row, "teardown_gives", mt_teardown_gives);
     status_int(&row, "quit_site", mt_quit_done);
@@ -92,6 +92,16 @@ static int mt_status(char *out, size_t capacity) {
     status_append_i64(&row, pgone_passed);
     status_append_text(&row, "/");
     status_append_i64(&row, pgone_skipped);
+    if (mt_nowait) { /* X4MP_TRAFFIC_NOWAIT only: the row is unchanged without it */
+        status_uint(&row, "nowait", mt_nowait);
+        status_key(&row, "late");
+        status_append_u64(&row, mt_late_defers);
+        status_append_text(&row, "/");
+        status_append_u64(&row, mt_late_joins);
+        status_append_text(&row, "/");
+        status_append_u64(&row, mt_late_bad);
+        status_int(&row, "pending", mt_late_pending());
+    }
     return status_end(&row);
 }
 static int mt_region_status(char *out, size_t capacity) {

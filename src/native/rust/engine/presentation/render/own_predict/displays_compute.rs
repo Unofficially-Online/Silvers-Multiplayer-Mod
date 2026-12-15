@@ -22,9 +22,10 @@ pub fn pose_of(slot: c_uint, offset: f64, out: &mut [f32; 12], tick: u64, limit:
             p.end,
             p.end_rates,
             p.correction,
+            p.band,
         ))
     });
-    let Some((shown, end, end_rates, correction)) = shown else {
+    let Some((shown, end, end_rates, correction, band)) = shown else {
         return false;
     };
     if !offset.is_finite() || offset == 0.0 {
@@ -53,6 +54,7 @@ pub fn pose_of(slot: c_uint, offset: f64, out: &mut [f32; 12], tick: u64, limit:
         c.p[k] *= lambda;
         c.r[k] *= lambda;
     }
+    super::corrections_compute::ramp(&mut c, &band, offset);
     let mut display = Pose::ZERO;
     c_api::offset_apply(&moved, &c, &mut display);
     c_api::floats_of(&display, out);

@@ -12,11 +12,13 @@ static int lua_engine_refresh_rng(lua_State *L) {
 }
 /* The ENGINE_REFRESH_RNG row, then the engine events' fields (determinism/scripts/engine_event.h). */
 static int lua_engine_refresh_rng_status(lua_State *L) {
-    char out[512];
+    char out[1024];
+    out[0] = 0;
     int n = accept_ui() ? erng_status(out, sizeof(out)) : 0;
     if (n > 0) {
         n += eev_status(out + n, sizeof(out) - (size_t)n);
     }
+    n = srow_done("engine_refresh_rng_status", out, sizeof(out), n);
     if (n) {
         p_lua_pushlstring(L, out, (size_t)n);
     } else {

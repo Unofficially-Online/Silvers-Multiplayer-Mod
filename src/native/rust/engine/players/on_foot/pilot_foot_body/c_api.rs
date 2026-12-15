@@ -7,7 +7,7 @@ use x4::patch::CodePage;
 use x4::{Address, CText, Row};
 
 use super::state::STATE;
-use super::types::{CAMERA_BYTES, KILL_STUB_OFFSET, LAST_SLOT, PAGE_BYTES, SETTLE_TICKS};
+use super::types::{CAMERA_BYTES, DeliveryFn, KILL_STUB_OFFSET, LAST_SLOT, PAGE_BYTES, SETTLE_TICKS};
 use super::{
     bodies_apply, bodies_arm, kill_install, kill_resolve, kill_restore, kill_verify, lua_export, marks_set,
     moves_apply, parks_resolve, pass_apply, patches_install, pins_verify, rooms_apply, status_write,
@@ -95,8 +95,20 @@ fn record_player(s: *const SlotRecord) -> Address {
 
 /// pfbody_call's C shape: the why or NULL, a fault into `*fault`.
 fn call_c(s: *mut SlotRecord, target: *mut void, fault: *mut c_int) -> CText {
+    guarded_c(s, target, fault, None, core::ptr::null_mut())
+}
+
+/// pfbody_guarded's C shape: pfbody_call, or `deliver(player, context)` in place of X4's connect.
+fn guarded_c(
+    s: *mut SlotRecord,
+    target: *mut void,
+    fault: *mut c_int,
+    deliver: Option<DeliveryFn>,
+    context: *mut void,
+) -> CText {
     let mut faulted = false;
-    let why = bodies_apply::call(record_player(s), Address::new(target as usize), &mut faulted);
+    let deliver = deliver.map(|deliver| (deliver, context));
+    let why = bodies_apply::guarded(record_player(s), Address::new(target as usize), &mut faulted, deliver);
     if faulted {
         x4::ffi::put(fault, 1);
     }
@@ -113,7 +125,13 @@ pub fn slot_page() -> Option<CodePage<PAGE_BYTES>> {
 fn status_at(out: *mut c_char, capacity: usize) -> c_int {
     let mut row = Row::continue_c(out, capacity);
     status_write::status(&mut row);
-    row.end()
+    let n = row.end();
+    if n <= 0 || n as usize >= capacity {
+        return n;
+    }
+    // the booth snapshots (presentation/ui/menus/ui_compslot/c_kept_booth.h)
+    let booth = booth_status(out.wrapping_add(n as usize), capacity - n as usize);
+    if booth != 0 { n + booth } else { n }
 }
 
 x4::c_api! {
@@ -146,6 +164,7 @@ x4::c_api! {
         pfbody_kill_spared: Volatile<i64> = STATE.kill_spared;
         pfbody_kill_late: Volatile<i64> = STATE.kill_late;
         pfbody_mark: Option<extern "C" fn(*mut void, u8)> = STATE.mark;
+        pfbody_attention: Option<extern "C" fn(*mut void, c_int)> = STATE.attention;
         pfbody_marks: Volatile<i64> = STATE.marks;
         pfbody_unmarks: Volatile<i64> = STATE.unmarks;
         pfbody_rebase: Option<extern "C" fn(*mut void, *mut void, *mut void)> = STATE.rebase;
@@ -166,8 +185,12 @@ x4::c_api! {
         fn pfbody_unplace(player: Address) = marks_set::unplace(player);
         fn pfbody_walk_home(k: c_uint, rebase: c_int) = rooms_apply::walk_home(k, rebase != 0);
         fn pfbody_room_notice(k: c_uint, old: Address, room: Address) = rooms_apply::room_notice(k, old, room);
+        fn pfground_note(k: c_uint, fpc: Address) = rooms_apply::ground_note(k, fpc);
+        fn pfbody_walk_to(k: c_uint, room: Address) -> c_int = i32::from(rooms_apply::walk_to(k, room));
         fn pfbody_up_id(c: Address, cls: c_int) -> u64 = rooms_apply::up_id(c, cls);
         fn pfbody_call(s: *mut SlotRecord, target: *mut void, fault: *mut c_int) -> CText = call_c(s, target, fault);
+        fn pfbody_guarded(s: *mut SlotRecord, target: *mut void, fault: *mut c_int, deliver: Option<extern "C" fn(*mut void, *mut void)>, context: *mut void) -> CText = guarded_c(s, target, fault, deliver, context);
+        fn pfbody_park_in(s: *mut SlotRecord, room: Address, level_in: c_int) = bodies_apply::park_in(record_player(s), room, level_in);
         fn pfbody_parent(s: *const SlotRecord) -> Address = bodies_apply::parent(record_player(s));
         fn pfbody_connect_slot(k: c_uint) -> c_int = flag(bodies_apply::connect_slot(k));
         fn pfbody_disconnect_slot(k: c_uint) -> c_int = flag(bodies_apply::disconnect_slot(k));
@@ -189,7 +212,11 @@ x4::c_api! {
         lua_pilot_foot_bodies = lua_export::pilot_foot_bodies;
     }
     imports {
+        fn booth_status(out: *mut c_char, capacity: usize) -> c_int = "pftr_booth_status(out, capacity)";
         fn record_player_of(s: Address) -> Address = "((pslot_slot *)(void *)s)->player";
+        fn lift_before(k: c_uint) = "pflift_drive_before(k)";
+        fn lift_after(k: c_uint, controller: Address) = "pflift_drive_after(k, controller)";
+        fn lift_hold(k: c_uint, old: Address, room: Address) -> c_int = "pflift_room_hold(k, old, room)";
         fn slot_player(k: c_uint) -> Address = "pslots[k].player";
         fn slot_ship(k: c_uint) -> Address = "pslots[k].ship";
         fn slot_room(k: c_uint) -> Address = "pslots[k].room";
@@ -208,6 +235,15 @@ x4::c_api! {
         fn slot_leave(k: c_uint) -> c_int = "pslot_leave(k)";
         fn slot_can_enter(k: c_uint) -> c_int = "pslot_can_enter(k)";
         fn leave_named(why: CText) -> CText = "pslot_leave_named(why)";
+        fn ground_reset() = "(void)memset(pfground, 0, sizeof(pfground))";
+        fn ground_none(k: c_uint) = "(void)(++pfground[k].none, pfground[k].floor = NULL)";
+        fn ground_floor(k: c_uint) -> Address = "pfground[k].floor";
+        fn ground_held(k: c_uint) -> Address = "pfground[k].held";
+        fn ground_change(k: c_uint, floor: Address, held: Address, room: u64, mine: u64) =
+            "pfground_change(k, floor, held, room, mine)";
+        fn ground_ship(k: c_uint, ship: u64) = "(void)(pfground[k].ship_id = ship)";
+        fn ground_step(k: c_uint) =
+            "(void)(pfground[k].same_room ? ++pfground[k].same : ++pfground[k].other)";
         fn slot_async(why: CText) = "pslot_async(why)";
         fn set_unplace() = "(void)(pslot_unplace = pfbody_unplace)";
         fn start_is_foot(k: c_uint) -> c_int = "pstart[k].kind == PSTART_FOOT";
@@ -256,6 +292,10 @@ x4::c_api! {
         fn transport_installed() -> c_int = "pftr_installed";
         fn transport_counts(out: &mut [i64; 4]) = "(void)((*out)[0] = pftr_notes, (*out)[1] = pftr_carried, (*out)[2] = pftr_skipped, (*out)[3] = pftr_idle)";
         fn doors_installed() -> c_int = "pfdoor_installed";
+        fn locks_installed() -> c_int = "pflock_installed";
+        fn locks_updates() -> i64 = "pflock_updates";
+        fn locks_changed() -> i64 = "pflock_changed";
+        fn locks_faults() -> i64 = "pflock_faults";
         fn doors_counts(out: &mut [i64; 5]) = "(void)((*out)[0] = pfdoor_asks, (*out)[1] = pfdoor_slot_asks, (*out)[2] = pfdoor_opened, (*out)[3] = pfdoor_other_room, (*out)[4] = pfdoor_far)";
         fn agent_installed() -> c_int = "pfagent_installed";
         fn agent_counts(out: &mut [i64; 7]) = "(void)((*out)[0] = pfagent_checks, (*out)[1] = pfagent_kept, (*out)[2] = pfagent_stale, (*out)[3] = pfagent_foreign, (*out)[4] = pfagent_removed, (*out)[5] = pfagent_none, (*out)[6] = pfagent_faults)";

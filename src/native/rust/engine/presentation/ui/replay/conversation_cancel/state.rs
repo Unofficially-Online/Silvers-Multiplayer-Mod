@@ -3,7 +3,7 @@
 use x4::patch::CodePage;
 use x4::{AtomicI64, CText, Cell, Ordering};
 
-use super::types::{CancelFn, PAGE_BYTES, PATCHED};
+use super::types::{CancelFn, DialogFn, KEYS, OUTCOMES, PAGE_BYTES, PATCHED, PHASES, SITES};
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -24,6 +24,22 @@ pub struct State {
     pub refused: AtomicI64,
     /// Cancel calls passed to X4's code (cvc_passed; interlocked).
     pub passed: AtomicI64,
+    /// Own conversation cancels queued.
+    pub sent: AtomicI64,
+    /// Captures at a known menu site.
+    pub sites: [AtomicI64; SITES],
+    /// Captures outside known sites by local phase.
+    pub phases: [AtomicI64; PHASES],
+    /// Per-key counts in outcome order.
+    pub dialog: [AtomicI64; KEYS * OUTCOMES],
+    /// Pinned X4 input entry, or the unit test's substitute.
+    pub handler: Cell<Option<DialogFn>>,
+    /// Tests replace the current-conversation query.
+    pub current: Cell<Option<extern "C" fn() -> i32>>,
+    /// Successful skips at replay.
+    pub applied: AtomicI64,
+    /// Skips refused at replay.
+    pub skipped: AtomicI64,
 }
 
 /// The one state.
@@ -36,6 +52,14 @@ pub static STATE: State = State {
     kept: AtomicI64::new(0),
     refused: AtomicI64::new(0),
     passed: AtomicI64::new(0),
+    sent: AtomicI64::new(0),
+    sites: [const { AtomicI64::new(0) }; SITES],
+    phases: [const { AtomicI64::new(0) }; PHASES],
+    dialog: [const { AtomicI64::new(0) }; KEYS * OUTCOMES],
+    handler: Cell::new(None),
+    current: Cell::new(None),
+    applied: AtomicI64::new(0),
+    skipped: AtomicI64::new(0),
 };
 
 /// InterlockedIncrement64 of a counter.

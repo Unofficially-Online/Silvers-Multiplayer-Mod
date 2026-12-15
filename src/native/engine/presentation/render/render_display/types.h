@@ -107,7 +107,8 @@ enum {
     RDISP_CLOCK_GAP,
     RDISP_CLOCK_STEADY,
     RDISP_CLOCK_SMOOTH,
-    RDISP_CLOCK_AUTO
+    RDISP_CLOCK_AUTO,
+    RDISP_CLOCK_BEST
 };
 #define RDISP_CLOCK_TARGET 0.5
 #define RDISP_CLOCK_GAIN 0.02
@@ -127,8 +128,24 @@ enum {
 typedef struct {
     double d;
     int64_t est;
-    int kind;
+    int kind, has_alt;
+    double alt[2];
+    uint64_t tick;
+    wsm_item eye;
 } rpace_item;
+
+/* Presentation samples the clock before prediction. The offset is zero outside a walking frame. */
+static struct {
+    int armed;
+    double shift;
+} rdisp_walk;
+#define wsm_armed rdisp_walk.armed
+#define fpred_shift rdisp_walk.shift
+static void wsm_clock(uint64_t n, double s, int64_t at, int64_t unit);
+static double wsm_shift(void);
+static void wsm_item_pose(void);
+static void wsm_item_open(wsm_item *eye, int kind);
+static void wsm_present(const wsm_item *eye, double d, uint64_t tick, int64_t now, int64_t step);
 typedef struct {
     uint64_t n, stalls, hist_a[RPACE_BINS + 1], hist_r[RPACE_BINS + 1];
     double sum_a, sum_a2, sum_i, sum_j2;

@@ -15,6 +15,7 @@ pub fn frame_slot(k: u32, now: f64) -> i32 {
     if !player_object.is_null() {
         scan_step(player_object, now);
     }
+    super::hud_apply::edges(k, c_api::slot_record_player(k), c_api::hud_ship_c(k), now);
     let player_object = c_api::slot_record_player(k);
     if player_object.is_null()
         || player_object.offset(player::ACTIVITY).read::<i32>() != Some(activity_scan())

@@ -26,6 +26,9 @@ static void test_pd_refresh(void *controller) {
 typedef struct {
     unsigned char node[0x18], agent[0xf90], object[0x210], controller[0xd8];
 } test_pd_ship; /* native Agent is 0xf90 bytes */
+static void test_pd_agent(test_pd_ship *s, unsigned char *agent) {
+    *(unsigned char **)(s->controller + 0x40) = agent;
+}
 static void test_pd_link(test_pd_ship *s, uint64_t id, unsigned char *sentinel_prev, unsigned char *next) {
     memset(s, 0, sizeof(*s));
     *(unsigned char **)(s->node) = sentinel_prev;
@@ -37,7 +40,7 @@ static void test_pd_link(test_pd_ship *s, uint64_t id, unsigned char *sentinel_p
     *(unsigned char **)(s->controller) = X4P(PATH_DET_NAV_VTABLE);
     *(unsigned char **)(s->controller + 0x28) = s->object;
     *(unsigned char **)(s->controller + 0x30) = s->agent + 0xad0;
-    *(unsigned char **)(s->controller + 0x40) = s->agent;
+    test_pd_agent(s, s->agent);
     double loaded = 1.0;
     memcpy(s->controller + 0xc0, &loaded, 8);
     *(uint32_t *)(s->controller + 0xc8) = 0;
@@ -75,6 +78,61 @@ static void test_path_det_sort(void) {
     }
     printf("path determinism radix order equals qsort's PASS\n");
 }
+#ifdef X4MP_RUST_PATH_DETERMINISM
+/* Compare complete output streams, including invalidations, cursor changes and failed walks. */
+static void test_pd_collect(unsigned char *manager, test_pd_ship *ships, unsigned char *batch,
+                            unsigned char *nav) {
+    typedef struct {
+        int ok;
+        unsigned count;
+        uint64_t skipped, hash;
+        path_det_item items[TEST_PD_AGENTS];
+    } result;
+    static result reference[256];
+    char status[3200];
+    const unsigned modes[] = {0, 2, 1};
+    for (unsigned run = 0; run < 3; ++run) {
+        const unsigned mode = modes[run];
+        assert(SetEnvironmentVariableA("X4MP_PATH_COLLECT", mode == 1 ? "1" : mode == 2 ? "2" : "0"));
+        path_det_seq_valid = path_det_items_valid = 0;
+        uint32_t random = 21;
+        for (unsigned i = 0; i < 256; ++i) {
+            random = 1664525u * random + 1013904223u;
+            uint64_t runtime = i < 2 ? 20 : (random & 15) == 0 ? 10 : 100 + random % 17;
+            memcpy(ships[5].object + 8, &runtime, sizeof(runtime));
+            test_pd_agent(&ships[4], (random & 16) ? ships[4].agent : NULL);
+            unsigned char *cursor = ships[(random >> 6) & 1].node;
+            uint64_t members = i == 128 ? 1 : 2;
+            memcpy(batch + 3 * sizeof(cursor), &cursor, sizeof(cursor));
+            memcpy(batch + 8, &members, sizeof(members));
+            result got = {0};
+            got.ok = path_det_collect(manager, nav, &got.count, &got.skipped);
+            got.hash = path_det_walk_hash;
+            assert(got.count <= TEST_PD_AGENTS);
+            memcpy(got.items, path_det_items, got.count * sizeof(path_det_item));
+            if (mode == 0) {
+                reference[i] = got;
+            } else {
+                assert(!memcmp(&got, &reference[i], sizeof(got)));
+            }
+        }
+        assert(path_det_status(status, sizeof(status)));
+        if (mode) {
+            assert(strstr(status, "collect_mismatch=0") && !strstr(status, "retain=0"));
+            assert((strstr(status, "seq_bytes_saved=0") != NULL) == (mode == 2));
+        }
+    }
+    assert(SetEnvironmentVariableA("X4MP_PATH_COLLECT", "0"));
+    unsigned char *none = NULL;
+    const uint64_t runtime = 20;
+    memcpy(batch + 3 * sizeof(none), &none, sizeof(none));
+    memcpy(ships[5].object + 8, &runtime, sizeof(runtime));
+    test_pd_agent(&ships[4], ships[4].agent);
+    path_det_seq_valid = path_det_items_valid = 0;
+    printf("path collect cached sequence, cursor and changed links PASS\n");
+}
+#endif
+
 static void test_path_determinism(void) {
     test_path_det_sort();
     static test_pd_ship ships[TEST_PD_AGENTS];
@@ -121,8 +179,8 @@ static void test_path_determinism(void) {
     for (unsigned i = 0; i < 4; i++) {
         assert(world_identity_record(mapped[i], 1000 - mapped[i]));
     }
-    assert(path_det_refresh_frame(test_pd_refresh, test_pd_sync, manager, tls, X4P(PATH_DET_NAV_VTABLE),
-                                  &test_pd_bank));
+    unsigned char *nav = X4P(PATH_DET_NAV_VTABLE);
+    assert(path_det_refresh_frame(test_pd_refresh, test_pd_sync, manager, tls, nav, &test_pd_bank));
     const uint64_t sorted[5] = {50, 40, 30, 10, 20};
     assert(test_pd_calls == 5 && !memcmp(test_pd_order, sorted, sizeof(sorted)) && path_det_unmapped == 1);
     assert(!memcmp(tls + 0x300, &before, 8) && !memcmp(tls + 0x328, &previous, 8)); /* TLS bracket restored */
@@ -184,6 +242,9 @@ static void test_path_determinism(void) {
                                    &test_pd_bank) &&
            !strcmp(path_det_stage, "duplicate") && !test_pd_calls);
     *(uint64_t *)(ships[5].object + 8) = 20;
+#ifdef X4MP_RUST_PATH_DETERMINISM
+    test_pd_collect(manager, ships, batches[0], nav);
+#endif
     world_identities = prior;
     world_identity_count = prior_count;
     /* Budget word: native value only, one tracked manager, restore only while published. */
@@ -692,13 +753,6 @@ static void tnhk_set(struct tnhk *st, double stamp, uint32_t cursor) {
     memcpy(st->nav + NRW_STAMP, &stamp, 8);
     memcpy(st->nav + NRW_CURSOR, &cursor, 4);
 }
-/* The watch's row appended since `used` bytes, NUL-terminated into `out`. */
-static void tnhk_row(size_t used, char *out, size_t capacity) {
-    const size_t n = nrw_used - used;
-    assert(nrw_used > used && n < capacity);
-    memcpy(out, nrw_buffer + used, n);
-    out[n] = 0;
-}
 static void test_nav_local_hold_hook(void) {
     static struct tnhk st;
     unsigned char *const page = VirtualAlloc(NULL, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
@@ -712,19 +766,13 @@ static void test_nav_local_hold_hook(void) {
     const DWORD prior_ui = ui_thread, prior_walk_thread = path_det_walk_thread, me = GetCurrentThreadId();
     const uint64_t prior_issued = stats.issued;
     const LONG prior_pres = pres_open, prior_walking = path_det_walking;
-    const size_t prior_used = nrw_used;
     image = st.selector.bytes - x4_rva(NRW_SELECTOR);
     nrw_page = page;
     nrw_selector = &st.selector.word;
     ui_thread = me;
     stats.issued = 1050;
-    nrw_watching = nlh_on = nst_owner_on = nst_counting = pres_open = path_det_walking = 0;
+    nlh_on = pres_open = path_det_walking = 0;
     path_det_walk_thread = 0;
-    nrw_from = 1040;
-    nrw_to = 1060;
-    nrw_owner_only = 0;
-    nrw_calls_ui = nrw_calls_other = nrw_refresh_ui = nrw_refresh_other = 0;
-    nrw_lost = nrw_rows = nrw_dropped = 0;
     const uint64_t owner_id = 4242;
     unsigned char *const owner = st.owner;
     memcpy(st.owner + 8, &owner_id, 8);
@@ -739,37 +787,9 @@ static void test_nav_local_hold_hook(void) {
     st.wins = 0;
     /* nothing on: X4's original through the trampoline with the caller's arguments; its answer returned */
     assert(tnhk_call(&st) == 777 && st.calls == 1 && st.args[0] == st.nav && st.args[1] == st.arg + 3 &&
-           st.args[2] == st.arg + 4 && !nrw_calls_ui && !nrw_rows);
-    /* the watch: a refresh that wins (its row), one that loses, a call the original would not refresh, a tick
-     * past the window, another thread */
-    nrw_watching = 1;
-    st.wins = 1;
-    size_t used = nrw_used;
-    char row[700];
-    assert(tnhk_call(&st) == 777 && st.calls == 2 && nrw_calls_ui == 1 && nrw_refresh_ui == 1 && !nrw_lost &&
-           nrw_rows == 1);
-    tnhk_row(used, row, sizeof(row));
-    assert(strstr(row, " NAV_REFRESH tick=1050 ") && strstr(row, " ui=1 ") &&
-           strstr(row, " sel=1 cursor_before=0 ") && strstr(row, " won=1") && !strstr(row, "held="));
-    st.wins = 0;
-    tnhk_set(&st, 1.0, 0);
-    assert(tnhk_call(&st) == 777 && nrw_refresh_ui == 2 && nrw_lost == 1 && nrw_rows == 2);
-    tnhk_set(&st, 5.0, 0); /* now == stamp: no refresh, no row */
-    assert(tnhk_call(&st) == 777 && nrw_calls_ui == 3 && nrw_refresh_ui == 2 && nrw_rows == 2);
-    tnhk_set(&st, 1.0, 0);
-    stats.issued = 1061;
-    assert(tnhk_call(&st) == 777 && nrw_refresh_ui == 3 && nrw_lost == 2 && nrw_rows == 2);
-    stats.issued = 1050;
-    ui_thread = me + 1;
-    used = nrw_used;
-    assert(tnhk_call(&st) == 777 && nrw_calls_ui == 4 && nrw_calls_other == 1 && nrw_refresh_other == 1 &&
-           nrw_rows == 3);
-    tnhk_row(used, row, sizeof(row));
-    assert(strstr(row, " ui=0 ") && strstr(row, " won=0"));
-    ui_thread = me;
+           st.args[2] == st.arg + 4);
     /* the hold: a refresh in a presentation's scope is held (0, X4's original not run); one the original
      * would not refresh, one outside the phases and one on another thread run */
-    nrw_watching = 0;
     nlh_on = 1;
     pres_open = 1;
     const uint64_t held = nlh_held;
@@ -786,37 +806,6 @@ static void test_nav_local_hold_hook(void) {
     ui_thread = me;
     nlh_on = 0;
     pres_open = 0;
-    /* the store counts: a refresh off the walk's thread counted (not held: the original runs), the walk's
-     * own call not counted */
-    nst_counting = 1;
-    const nst_slot *const counts = nst_slot_for(me);
-    assert(counts);
-    const uint64_t stores = counts->stores, stores_held = counts->held;
-    calls = st.calls;
-    assert(tnhk_call(&st) == 777 && st.calls == calls + 1 && counts->stores == stores + 1 &&
-           counts->held == stores_held);
-    path_det_walking = 1;
-    path_det_walk_thread = me;
-    assert(tnhk_call(&st) == 777 && st.calls == calls + 2 && counts->stores == stores + 1);
-    path_det_walking = 0;
-    path_det_walk_thread = 0;
-    nst_counting = 0;
-    /* the store owner: a refresh off the walk's thread is held, in the watch's window with a row of scope
-     * owner (no call counted); the walk's own call and a thread without its game time run */
-    nst_owner_on = 1;
-    nrw_watching = 1;
-    calls = st.calls;
-    used = nrw_used;
-    assert(tnhk_call(&st) == 0 && st.calls == calls && nrw_rows == 4 && nrw_calls_ui == 4);
-    tnhk_row(used, row, sizeof(row));
-    assert(strstr(row, " NAV_REFRESH ") && strstr(row, " won=0 held=1 scope=owner"));
-    path_det_walking = 1;
-    path_det_walk_thread = me;
-    assert(tnhk_call(&st) == 777 && st.calls == calls + 1 && nrw_calls_ui == 5);
-    path_det_walking = 0;
-    path_det_walk_thread = 0;
-    st.block[X4_OFF_THREAD_STATE_INITIALIZED] = 0;
-    assert(tnhk_call(&st) == 777 && st.calls == calls + 2 && nrw_calls_ui == 6);
     /* the install's own refusal after the first admitted frame, before its pins */
     const uint32_t prior_active = stats.active;
     const int prior_boot = boot_mode;
@@ -836,20 +825,12 @@ static void test_nav_local_hold_hook(void) {
     path_det_walking = prior_walking;
     stats.issued = prior_issued;
     pres_open = prior_pres;
-    nrw_used = prior_used;
-    nrw_watching = nst_owner_on = 0;
-    nrw_from = nrw_to = 0;
-    nrw_calls_ui = nrw_calls_other = nrw_refresh_ui = nrw_refresh_other = 0;
-    nrw_lost = nrw_rows = nrw_dropped = 0;
     nlh_held = nlh_ticks = nlh_tick_last = nlh_first_tick = nlh_first_owner = nlh_last_owner = 0;
     nlh_pairs = 0;
     memset(nlh_scopes, 0, sizeof(nlh_scopes));
     nlh_text_used = 0;
-    memset(nst_slots, 0, sizeof(nst_slots));
     VirtualFree(page, 0, MEM_RELEASE);
     printf("nav local hold hook: X4's original through the trampoline with the caller's arguments; the "
-           "watch's counts, won and lost, its window and rows; the hold in a phase on the UI thread; the "
-           "store counts and owner off the walk's thread with its owner row; no game time, no hold; the "
            "install's own state check PASS\n");
 }
 /* native_gate_path_det_fast (synthetic): a member the sealed saved table did not know is asked only for
@@ -928,12 +909,11 @@ static void test_path_det_fast(void) {
     static unsigned char page[NRW_CODE];
     unsigned char *const prior_page = nrw_page;
     const int prior_installed = nrw_installed;
-    const LONG prior_watching = nrw_watching, prior_nlh = nlh_on;
+    const LONG prior_nlh = nlh_on;
     const DWORD prior_ui = ui_thread;
     const LONG prior_pres = pres_open;
     nrw_page = page;
     nrw_installed = 1;
-    nrw_watching = 0;
     nlh_on = 1;
     ui_thread = GetCurrentThreadId();
     pres_open = 0;
@@ -941,9 +921,6 @@ static void test_path_det_fast(void) {
     pres_open = 1;
     assert(!nrw_walk_refresh());
     pres_open = 0; /* a presentation scope open: the hook decides */
-    nrw_watching = 1;
-    assert(!nrw_walk_refresh());
-    nrw_watching = 0; /* the watch records every call: the hook */
     nrw_installed = 0;
     assert(!nrw_walk_refresh());
     nrw_installed = 1; /* no hook: the entry is X4's own */
@@ -952,7 +929,6 @@ static void test_path_det_fast(void) {
     assert(nrw_walk_refresh() == page + NRW_TRAMP); /* the hold off: no phase test */
     nrw_page = prior_page;
     nrw_installed = prior_installed;
-    nrw_watching = prior_watching;
     nlh_on = prior_nlh;
     ui_thread = prior_ui;
     pres_open = prior_pres;

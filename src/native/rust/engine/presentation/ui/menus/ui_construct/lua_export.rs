@@ -13,6 +13,7 @@ pub fn runtime_ids_probe(lua: &mut Lua) -> i32 {
         let on = c_long::from(lua.number(1) != 0.0);
         if c_api::exchange_probe_frame(on) != on {
             ids_restore::probe(on != 0);
+            c_api::codes_probe(on);
         }
     }
     0

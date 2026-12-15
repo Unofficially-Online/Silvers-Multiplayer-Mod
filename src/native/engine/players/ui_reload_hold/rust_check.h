@@ -7,6 +7,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_patched), int), "c_a
 _Static_assert(_Generic(&(uirh_patched), volatile int *: 1, default: 0) == 0, "c_api.rs state uirh_patched: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_held), int), "c_api.rs state uirh_held: not the C type");
 _Static_assert(_Generic(&(uirh_held), volatile int *: 1, default: 0) == 0, "c_api.rs state uirh_held: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uirh_leave), int), "c_api.rs state uirh_leave: not the C type");
+_Static_assert(_Generic(&(uirh_leave), volatile int *: 1, default: 0) == 0, "c_api.rs state uirh_leave: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uirh_dropped), int), "c_api.rs state uirh_dropped: not the C type");
+_Static_assert(_Generic(&(uirh_dropped), volatile int *: 1, default: 0) == 0, "c_api.rs state uirh_dropped: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uirh_dropped_since), uint64_t), "c_api.rs state uirh_dropped_since: not the C type");
+_Static_assert(_Generic(&(uirh_dropped_since), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state uirh_dropped_since: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_site), unsigned char *), "c_api.rs state uirh_site: not the C type");
 _Static_assert(_Generic(&(uirh_site), volatile unsigned char **: 1, default: 0) == 0, "c_api.rs state uirh_site: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_flag), const volatile uint8_t *), "c_api.rs state uirh_flag: not the C type");
@@ -20,4 +26,5 @@ _Static_assert(_Generic(&(uirh_why), volatile const char **: 1, default: 0) == 0
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_pass), int (uint64_t tick)), "c_api.rs function uirh_pass: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_uninstall), int (void)), "c_api.rs function uirh_uninstall: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_arm), int (void)), "c_api.rs function uirh_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uirh_leave_now), int (char *out, size_t capacity)), "c_api.rs function uirh_leave_now: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uirh_status), int (char *out, size_t capacity)), "c_api.rs function uirh_status: not the C prototype");

@@ -32,13 +32,18 @@ static int psctx_status(char *out, size_t capacity) {
 
 /* ---- The present part of the row ---- */
 
-static int pres_status(char *out, size_t capacity) {
+static int pres_status_camera_mode(void) {
     int mode = -1;
     unsigned char *universe = NULL, *camera = NULL;
     if (read_local(X4B(pnat_base, VPL_UNIVERSE), &universe, 8) && universe &&
         read_local(universe + PRES_CAMERA, &camera, 8) && camera) {
         read_local(camera + PRES_MODE, &mode, 4);
     }
+    return mode;
+}
+
+static int pres_status(char *out, size_t capacity) {
+    const int mode = pres_status_camera_mode();
     int n = snprintf(
             out, capacity,
             " present=%s present_why=%s present_slot=%u scopes=%lld ui=%lld render=%lld local=%lld refills=%lld picks=%lld skipped=%lld "
@@ -71,6 +76,11 @@ static int pres_status(char *out, size_t capacity) {
         return 0;
     }
     n += hud_zone;
+    const int rooms = phr_status(out + n, capacity - (size_t)n);
+    if (!rooms) {
+        return 0;
+    }
+    n += rooms;
     const int transit = ptran_status(out + n, capacity - (size_t)n);
     if (!transit) {
         return 0;

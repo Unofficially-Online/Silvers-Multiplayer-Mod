@@ -10,7 +10,7 @@ use x4::c::{Opaque, flag, put, refer, slice_mut};
 use x4::data::spline_flight_control_model;
 
 use super::state::STATE;
-use super::types::{ACTOR_SLOTS, FlightFn, Front, JOIN_ALL_TIMEOUT_MS, PROGRESS_WORDS, Sample, Watch};
+use super::types::{ACTOR_SLOTS, FlightFn, Front, JOIN_ALL_TIMEOUT_MS, PROGRESS_WORDS, Sample};
 use super::{census_read, hook_install, lua_export, requests_read, route_join, update_wrap};
 
 /// The registry's ACTOR_CAPACITY (array lengths below are C's names).
@@ -108,18 +108,11 @@ x4::c_api! {
     }
     imports {
         fn hook_address_c() -> Address = "(unsigned char *)(void *)spline_update";
-        fn registry_is_observing() -> c_int = "registry_is_observing()";
-        fn registry_observe_owner(agent: Address) =
-            "registry_observe_owner(agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_SPLINE)";
         fn fixture_agent(index: c_uint) -> Address = "(unsigned char *)agent_samples[index].agent";
         fn agent_identity(index: c_uint, agent: Address) -> c_int = "agent_identity(index, agent)";
         fn agent_installed() -> c_int = "agent_installed";
         fn agent_full() -> c_int = "agent_full";
         fn path_options() -> c_uint = "path_options";
-        fn motion_spline_begin(model: Address, cheap: u8, w: &mut Watch) -> c_int =
-            "motion_spline_begin(model, cheap, w)";
-        fn motion_spline_seen(model: Address, w: &mut Watch) = "motion_spline_seen(model, w)";
-        fn motion_spline_end(model: Address, w: &mut Watch) = "motion_spline_end(model, w)";
         fn actor_number_is_ship(actor: f64) -> c_int = "actor_number_is_ship(actor)";
     }
     c_vars {
@@ -138,9 +131,5 @@ x4::c_api! {
             pending_status: pending_status, pending_flags: pending_flags,
         };
         type spline_front_t = Front { count: count, status: status, flags: flags, front: front };
-        type spline_watch_t = Watch {
-            slot: slot, count_in: count_in, status: status, flags: flags, points: points, result: result,
-            ordinal: ordinal, cheap: cheap, waited: waited,
-        };
     }
 }

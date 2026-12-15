@@ -117,6 +117,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rf_pins_checked), int), "
 _Static_assert(_Generic(&(rf_pins_checked), volatile int *: 1, default: 0) == 0, "c_api.rs state rf_pins_checked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_pass_live), uint64_t), "c_api.rs state rf_pass_live: not the C type");
 _Static_assert(_Generic(&(rf_pass_live), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state rf_pass_live: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_last), double), "c_api.rs state rf_tls_last: not the C type");
+_Static_assert(_Generic(&(rf_tls_last), volatile double *: 1, default: 0) == 0, "c_api.rs state rf_tls_last: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_set), int), "c_api.rs state rf_tls_set: not the C type");
+_Static_assert(_Generic(&(rf_tls_set), volatile int *: 1, default: 0) == 0, "c_api.rs state rf_tls_set: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_steps), uint64_t), "c_api.rs state rf_tls_steps: not the C type");
+_Static_assert(_Generic(&(rf_tls_steps), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state rf_tls_steps: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_fixed), uint64_t), "c_api.rs state rf_tls_fixed: not the C type");
+_Static_assert(_Generic(&(rf_tls_fixed), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state rf_tls_fixed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_plan), int (const rf_plan_in *input, int64_t *at, int *late)), "c_api.rs function rf_plan: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_cap), unsigned (unsigned fps, unsigned x4_limit, unsigned refresh, int focused, unsigned background, int pacing)), "c_api.rs function rf_cap: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_pins), int (void)), "c_api.rs function rf_pins: not the C prototype");
@@ -136,6 +144,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rf_dt_zero_set), int (voi
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_close_gap), int (void)), "c_api.rs function rf_close_gap: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_restore), void (void)), "c_api.rs function rf_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_path_release), int (void *semaphore, long count, long *previous)), "c_api.rs function rf_path_release: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_previous), double (double now, double previous, double last, int set)), "c_api.rs function rf_tls_previous: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_step_at), void (unsigned char *tls)), "c_api.rs function rf_tls_step_at: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_step), void (void)), "c_api.rs function rf_tls_step: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_worker_end), void (void)), "c_api.rs function rf_worker_end: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_slot10_done), void (int64_t ticks)), "c_api.rs function rf_slot10_done: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_render), unsigned (void (*original)(void *, uint8_t), void *frame, uint8_t loading, int late, int64_t lateness)), "c_api.rs function rf_render: not the C prototype");

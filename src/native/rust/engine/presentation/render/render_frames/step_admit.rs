@@ -105,6 +105,8 @@ pub fn admit(original: Option<TickFn>, frame: Opaque, loading: u8, reply: Reply)
             continue;
         }
         STATE.plan_due.set(input.due);
+        // The waiting HUD (presentation/ui/stall_ui.h, C only).
+        c_api::stall_before_render(ms, ms.wrapping_sub(STATE.gap_started.get()), i32::from(input.held == 0));
         return render(
             original,
             frame,

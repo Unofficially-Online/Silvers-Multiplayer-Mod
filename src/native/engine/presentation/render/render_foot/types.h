@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Render foot, part: the X4 facts, the tuning, the modes and the types of a sampled figure and a trace
  * row; it defines no variable and no function. */
 
@@ -27,6 +28,8 @@
 #define RFOOT_FLOOR_SPEED 1.0 /* m/s: a player on the ground and slower than this vertically sets its floor */
 /* m: a jump's lift higher than this is not drawn (counted wild); X4's jump is 0.5 m */
 #define RFOOT_LIFT_MAX 1.0
+#define RFOOT_PART_FAR 30.0 /* A larger correction means the frames no longer agree. */
+#define RFOOT_EYE 1.65 /* metres from the floor to the walking camera */
 #define RFOOT_SNAP_M 2.0 /* m per step */
 #define RFOOT_CYCLE_TICKS 150u /* 'cycle': ticks of each mode in turn */
 #define RFOOT_BACK 0.5 /* m: the figure stands this far behind its player (the script's $back) */
@@ -42,7 +45,8 @@ enum {
     RFOOT_MOVE,
     RFOOT_OBSERVE,
     RFOOT_FOLLOW,
-    RFOOT_CYCLE
+    RFOOT_CYCLE,
+    RFOOT_CARRY
 };
 typedef struct {
     unsigned char *object, *block, *parent;
@@ -53,6 +57,7 @@ typedef struct {
     unsigned char place_ok, place_motion;
     unsigned char *place_room; /* its player's own place in the figure's room */
     double place[3], place_d[3]; /* x, z, heading at the step; the step's change */
+    double place_y, place_dy; /* eye height and the change on this step */
     signed char ground;
     double lift, lift_d; /* its player's ground (-1 unknown); the jump's lift, its change */
 } rfoot_item;

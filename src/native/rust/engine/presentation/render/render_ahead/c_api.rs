@@ -200,6 +200,12 @@ x4::c_api! {
         fn camera_valid() -> c_int = "rdisp_cam.valid";
         fn camera_count() -> u64 = "rdisp_cam.count";
         fn camera_key(i: c_uint) -> Address = "rdisp_entry_key(rdisp_cam.bytes, i)";
+        fn picture_extra() -> c_uint = "rf_fps";
+        fn picture_table(bank: c_uint, camera: &mut Address, table: &mut Address, entries: &mut Address,
+            count: &mut u64, anchor: &mut Address) -> c_int =
+            "rdisp_table(bank, camera, table, entries, count, anchor)";
+        fn picture_inverse(pose: &Pose, out: &mut Pose) -> c_int = "rdisp_inverse(pose, out)";
+        fn picture_compose(a: &Pose, b: &Pose, out: &mut Pose) = "rdisp_compose(a, b, out)";
         fn motion_mode() -> c_int = "rdisp_motion_mode";
         fn generation() -> c_uint = "rdisp_gen";
         fn items_ptr() -> *mut Item = "rdisp_items[rdisp_gen]";

@@ -32,6 +32,22 @@
 #define RSCH_POST_SHA "5ca12a5d17041238645af6d6028c718bb3714cc53e9dd6963769d51827087c0d"
 #define RSCH_OWNER_VSLOT (0x1620u / 8u)
 #define RSCH_STUB 32u
+/* What makes a research show (native_gate_research_known): U::Player keeps one known list per library type,
+ * {begin, end, capacity} of 16-byte entries, at player + (type + 0x499) * 0x18 (the reader 0x154720; its bytes after
+ * its one call are pinned, c_shared.h); 'researchables' is type 33 (X4's name lookup 0x30dbf0, asked at arm). */
+#define RSCH_KNOWN_READ 0x154720u
+#define RSCH_KNOWN_READ_TAIL 0x1au /* after its call: these bytes are the same in every accepted build */
+#define RSCH_KNOWN_READ_TAIL_SIZE 31u
+#define RSCH_KNOWN_LOOKUP 0x30dbf0u /* (unused, {text, length}*) -> the library type, 0 for none */
+#define RSCH_KNOWN_TYPE 33u /* 'researchables' */
+#define RSCH_KNOWN_FIRST 0x499u
+#define RSCH_KNOWN_VECTOR 0x18u
+#define RSCH_KNOWN_AT ((RSCH_KNOWN_FIRST + RSCH_KNOWN_TYPE) * RSCH_KNOWN_VECTOR) /* 0x7170 */
+typedef struct {
+    const char *text;
+    uint64_t length;
+} rsch_name;
+typedef uint32_t (*rsch_lookup_fn)(uint64_t, const rsch_name *);
 enum {
     RSCH_UNKNOWN = 0,
     RSCH_OWN,
@@ -51,3 +67,15 @@ typedef uint64_t (*rsch_knows_fn)(void *, void *);
 
 /* The five notice types about a library (the table in c_shared.h). */
 #define RSCH_NOTICES 5u
+
+/* Diagnostics only. The event type getter is the one checked with the other library notices. */
+#define RSCH_CANCEL_GETTER X4_RVA_PRODUCTION_CANCELLED_EVENT_TYPE_GETTER
+#define RSCH_CANCEL_KEEP 4u
+#define RSCH_CANCEL_FRAMES 8u
+#define RSCH_IMAGE_LIMIT 134217728u
+typedef struct {
+    uint64_t tick;
+    unsigned scope, open, pending;
+    unsigned char thread;
+    uint32_t frames[RSCH_CANCEL_FRAMES];
+} rsch_cancel_rec;

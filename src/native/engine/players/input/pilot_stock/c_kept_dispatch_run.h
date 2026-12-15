@@ -53,7 +53,7 @@ static void pstk_dispatch_split(unsigned char *map, int id, uint32_t value) {
         if (pstk_engages(PSTK_RANGE, value) && !pfoot_look_record()) {
             return; /* its own device state decides here, not in the update */
         }
-        if (pstk_record_event(PSTK_RANGE, (unsigned)id, value)) {
+        if (pflook_note((unsigned)id, value) || pstk_record_event(PSTK_RANGE, (unsigned)id, value)) {
             InterlockedIncrement64(&pfoot_split_recorded);
         }
     }
@@ -137,6 +137,23 @@ static void pstk_axis_dispatch(int id, uint32_t value) {
 
 /* ---- The dispatch ---- */
 
+/* Normalize a captured lever before deciding whether the input engages and requires focus. */
+static void pstk_dispatch_record(unsigned kind, int id, uint32_t value) {
+    if (pstk_capturing && kind == PSTK_RANGE && id == PSTK_THROTTLE_AXIS) {
+        value = pstk_throttle_record(value);
+    }
+    if (pstk_capturing && pstk_engages(kind, value) && !pstk_focused()) {
+        InterlockedIncrement64(&pstk_unfocused);
+        return;
+    }
+    if (pstk_capturing) {
+        itime_mark(ITIME_KEYS, stats.issued);
+        pstk_record_event(kind, (unsigned)id, value);
+    } else {
+        InterlockedIncrement64(&pstk_dropped);
+    }
+}
+
 /* A dispatch on this client: presentation ids run (a presenting client acts as its own slot's player), replay
  * ids are recorded (the capturing client) or dropped, refused ids are logged. map: the dispatcher's
  * argument. */
@@ -187,14 +204,5 @@ static void pstk_dispatch(unsigned kind, unsigned char *map, int id, uint32_t va
         pnat_refuse(kind, id, shown);
         return;
     }
-    if (pstk_capturing && pstk_engages(kind, value) && !pstk_focused()) {
-        InterlockedIncrement64(&pstk_unfocused);
-        return;
-    }
-    if (pstk_capturing) {
-        itime_mark(ITIME_KEYS, stats.issued);
-        pstk_record_event(kind, (unsigned)id, value);
-    } else {
-        InterlockedIncrement64(&pstk_dropped);
-    }
+    pstk_dispatch_record(kind, id, value);
 }

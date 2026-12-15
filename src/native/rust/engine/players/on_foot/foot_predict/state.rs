@@ -3,7 +3,7 @@
 use x4::c::c_int;
 use x4::{CText, Cell, Flag};
 
-use super::types::{Mode, PILOT_SLOTS, Pose, ROWS, Slot, StepRow, reset};
+use super::types::{Fit, Mode, PILOT_SLOTS, Pose, ROWS, Slot, StepRow, reset};
 
 x4::hub! {
     /// 1 once gate.foot_predict armed it; read by render_display at every step and frame.
@@ -80,6 +80,20 @@ pub struct State {
     pub last_valid: Flag,
     /// This frame's shown camera.
     pub frame_pose: Cell<Pose>,
+    /// The walking camera after the live look and any correction.
+    pub last_shown: Cell<Pose>,
+    /// A live counter rotation was displayed in this picture.
+    pub live_now: Flag,
+    /// The walking clock may use a fitted scale if the sign rule is inconclusive.
+    pub scale_on: Flag,
+    /// Counter fits for yaw and pitch.
+    pub raw_fit: Cell<[Fit; 2]>,
+    /// Size of the last position correction in metres.
+    pub step_cp_m: Cell<f64>,
+    /// Size of the last rotation correction in radians.
+    pub step_cr_rad: Cell<f64>,
+    /// Sequence for taking the correction once per step.
+    pub step_n: Cell<u64>,
     /// The last frame's shown place.
     pub last_pos: Cell<[f64; 3]>,
     /// A latency measurement is open.
@@ -160,6 +174,13 @@ pub static STATE: State = State {
     frame_valid: Flag::new(false),
     last_valid: Flag::new(false),
     frame_pose: Cell::new(Pose::ZERO),
+    last_shown: Cell::new(Pose::ZERO),
+    live_now: Flag::new(false),
+    scale_on: Flag::new(false),
+    raw_fit: Cell::new([Fit::ZERO; 2]),
+    step_cp_m: Cell::new(0.0),
+    step_cr_rad: Cell::new(0.0),
+    step_n: Cell::new(0),
     last_pos: Cell::new([0.0; 3]),
     lat_open: Flag::new(false),
     lat_disp_done: Flag::new(false),

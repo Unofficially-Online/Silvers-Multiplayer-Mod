@@ -81,6 +81,12 @@ static int pfoot_own_walking(void) {
 }
 static int pfoot_reset_state(void) {
     pfoot_k1_held = 0;
+    pfoot_lua_menus = -1;
+    pfoot_lua_menus_tick = 0;
+    pfoot_stale_run = 0;
+    pfoot_stale_on = 0;
+    pfoot_unstuck_due = 0;
+    pfoot_stale_row_count = 0;
     pfoot_failed = 0;
     pfoot_on = 0;
     pfoot_local_fp = -1;

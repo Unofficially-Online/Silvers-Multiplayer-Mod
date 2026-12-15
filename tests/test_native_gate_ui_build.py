@@ -120,7 +120,7 @@ class ClaimTests(unittest.TestCase):
     @unittest.skipUnless(FFI_H.is_file(), 'x4-re data/x4_ffi.h not at hand')
     def test_every_spec_matches_the_stock_prototype(self):
         text = FFI_H.read_text(encoding='utf-8', errors='replace')
-        letters = {'UniverseID': 'IiBQ', 'BuildTaskID': 'tu', 'NPCSeed': 'u', 'int64_t': 'u', 'bool': 'bk', 'const char*': 'sz',
+        letters = {'UniverseID': 'IiBQ', 'BuildTaskID': 'tuK', 'NPCSeed': 'u', 'int64_t': 'u', 'bool': 'bk', 'const char*': 'sz',
                    'UIPosRot': 'P', 'Coord3D': 'C', 'UILoadout2': 'L', 'CrewTransferInfo2': 'T', 'AddBuildTask6Container*': 'X',
                    'GenericActor': 'G', 'NPCSeed*': 'N', 'CrewTransferContainer*': 'R', 'uint32_t': 'nu',
                    'uint32_t*': 'W', 'int32_t*': 'w'}
@@ -412,6 +412,66 @@ class StationMenuTests(unittest.TestCase):
         ''')
         self.assertEqual(list(g.notices.values()), ['Player 2 enlarged the plot of Depot: 100 Cr of it is not bought yet.'])
 
+    def test_plot_pick_distinguishes_local_failure_from_finishing_placement(self):
+        lua, g = lua_client()
+        lua.execute("""
+          picks=0
+          map={name='MapMenu',shown=true,mode='selectbuildlocation',plotData={active=true,sector=5001},holomap=99}
+          C.IsCurrentBuildMapPlotValid=function(h) assert(h==99);return false end
+          map.onRenderTargetSelect=function(kind)
+            picks=picks+1
+            if kind=='error' then error('pick failed') end
+            if kind=='placed' then map.plotData.active=nil end
+            return kind,nil,3
+          end
+          MENUS={map};B=new_build();B.frame(31);B.frame(32)
+        """)
+        self.assertEqual(lua.eval("map.onRenderTargetSelect('invalid')"), ('invalid', None, 3))
+        self.assertFalse(lua.eval("pcall(map.onRenderTargetSelect,'error')")[0])
+        self.assertEqual(lua.eval("map.onRenderTargetSelect('placed')"), ('placed', None, 3))
+        lua.execute("map.onRenderTargetSelect('other')")
+        self.assertEqual(g.picks, 4)
+        rows = [s for s in uirep.values(g.logs) if s.startswith('UI_BUILD_PLOT_PICK ')]
+        self.assertEqual([r.split('status=')[1].split()[0] for r in rows], ['invalid_location', 'error', 'placement_ended'])
+        self.assertIn('pick failed', rows[1])
+
+    def test_failed_guest_scope_never_pays_a_plot_as_the_host(self):
+        lua, g = lua_client()
+        lua.execute("""
+          local K=X4LAN_UI_BUILD_CORE
+          paid=false
+          local p={own_slot=2,env=env,gate=gate,local_mark=function(v) mark=v end,present=function() return false end}
+          ok,why=K.as_click(p,function() paid=true end)
+          env.getElapsedTime=function() return 1 end
+          B=new_build({local_mark=p.local_mark});B.plot_settle=0.1;LOCAL=0;B.frame(40)
+        """)
+        self.assertEqual((g.ok, g.why, g.paid, g.mark), (False, 'no_player_scope', False, 1))
+        self.assertIn('UI_BUILD_MENU_ERROR tick=40 plot why=not_local', uirep.values(g.logs))
+
+    def test_new_plot_waits_for_a_shared_identity_before_the_maps_automatic_payment(self):
+        lua, g = lua_client()
+        lua.execute("""
+          K=X4LAN_UI_BUILD_CORE;S={};paid=0;scope=false
+          map={name='MapMenu',shown=true,mode='selectbuildlocation',plotData={}}
+          map.updatePlotData=function(id) assert(scope and id==4242ULL);paid=paid+1 end
+          p={env=env,gate=gate,own_slot=2,log=log,menus=function() return {map} end,
+             local_mark=function() end,present=function(on) scope=on;return true end}
+          gate.ui_replay_ref=function(id) assert(id=='4242');return '9210000000000000'..check end
+          function reserve()
+            check='00000000';K.applied(S,p,2,{'ReserveBuildPlot=4242'});K.plot_select(S,p)
+          end
+          reserve()
+        """)
+        self.assertEqual(g.paid, 0)
+        lua.execute("check='01000000';K.plot_select(S,p);K.plot_select(S,p)")
+        self.assertEqual((g.paid, g.scope), (1, False))
+        lua.execute("reserve();map.plotData={};check='01000000';K.plot_select(S,p)")
+        self.assertIn('how=selection_changed', uirep.values(g.logs)[-1])
+        lua.execute("reserve();for i=1,10 do K.plot_select(S,p) end")
+        self.assertIsNone(g.S.plot_select)
+        self.assertIn('how=unmapped', uirep.values(g.logs)[-1])
+        self.assertEqual(g.paid, 1)
+
     def test_the_overview_draws_again_when_its_own_call_landed_after_a_draw(self):
         lua, _ = lua_client()
         out = lua.eval(r'''(function()
@@ -436,6 +496,89 @@ class StationMenuTests(unittest.TestCase):
           return first..' '..second..' '..third..' '..table.concat(drawn,',')
         end)()''')
         self.assertEqual(out, '10.2/nil nil/nil nil/true/1 node,whole')
+
+    def test_the_own_new_plot_row_names_every_input_of_the_buy_licence_button(self):
+        # When a second player cannot buy a plot licence, the clicking client logs the
+        # menu's plot record after its own ReserveBuildPlot landed; another slot's plot logs nothing; slots 2, 3 and 8
+        lua, _ = lua_client()
+        out = lua.eval(r'''(function()
+          local K=X4LAN_UI_BUILD_CORE
+          local rows,lines={},{}
+          local function client(own,mode)
+            local map={name='MapMenu',shown=true,mode=mode,infoTableMode='plots',plotData={placed=false}}
+            map.updatePlotData=function(id,_) map.plotData={component=id,placed=true,fullypaid=false,isinownedspace=true,affordable=false,price=52000} end
+            map.refreshInfoFrame=function() end
+            local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 40000 end}
+            return {menus=function() return {map} end,env=env,own_slot=own,log=function(r) rows[#rows+1]=r end,
+                    gate={ui_replay_local=function() return 1 end},local_mark=function() end,present=function() return true end},map
+          end
+          local function applied(p,slot,seen) local S={};K.applied(S,p,slot,seen);K.plot_select(S,p) end
+          for _,own in ipairs({2,3,8}) do
+            local p=client(own,'selectbuildlocation')
+            applied(p,own,{'ReserveBuildPlot=1813990'})
+            applied(p,1,{'ReserveBuildPlot=1813991'})               -- another player's plot: no row on this client
+            p=client(own,nil)                                       -- the map left plot placement: said, nothing selected
+            applied(p,own,{'ReserveBuildPlot=1813992'})
+            p=client(own,'selectbuildlocation')                     -- X4 answered 0 at the apply
+            applied(p,own,{'ReserveBuildPlot=0'})
+          end
+          return table.concat(rows,'\n')
+        end)()''')
+        rows = out.split('\n')
+        self.assertEqual(len(rows), 9, out)
+        for i, own in enumerate((2, 3, 8)):
+            self.assertEqual(rows[3*i], f'UI_BUILD_PLOT slot={own} plot=1813990 how=selected component=id1813990 placed=true '
+                             'fullypaid=false owned_space=true affordable=false price=52000 money=40000')
+            self.assertIn(f'slot={own} plot=1813992 how=mode_nil component=nil placed=false', rows[3*i+1])
+            self.assertIn(f'slot={own} plot=0 how=no_plot ', rows[3*i+2])
+
+    def test_the_stock_plot_records_own_payment_is_this_players_captured_click(self):
+        # 12 Dec 2026, the owner's game: player 2 placed a station plot in space nobody owns and its game stopped (161):
+        # the stock Helper.getPlotData pays such a plot by itself (C.PayBuildPlotSize), and the plot's selection after
+        # the apply ran it from the probe's frame on the clicking client alone. In the real order: the batch applies
+        # (the apply's bypass: nothing captured), the families' frame selects the plot as the player's click: the
+        # payment is captured (one record, sent to every client), never X4's own call; the menus' re-read the same;
+        # not capturable: nothing runs. Slots 1, 2, 3 and 8.
+        lua, _ = lua_client()
+        out = lua.eval(r'''(function()
+          local K=X4LAN_UI_BUILD_CORE
+          local result={}
+          local function client(own,capturable)
+            local seen={}
+            local mark,bypass,presented=1,true,false
+            local gate={ui_replay_local=function() return (capturable and mark==0 and not bypass) and 1 or 0 end}
+            local function pay(id)   -- the guard's hook as the native half answers: captured in a local phase, else X4's own call
+              seen[#seen+1]=(gate.ui_replay_local()==1 and 'captured:' or 'native:')..tostring(id)..(presented and '/scope' or '')
+            end
+            local map={name='MapMenu',shown=true,mode='selectbuildlocation',infoTableMode='plots',plotData={placed=false},holomap=7}
+            map.updatePlotData=function(id,_)   -- the stock record: space nobody owns, more than bought: it pays
+              pay(id);map.plotData={component=id,placed=true,fullypaid=true,isinownedspace=false,affordable=true,price=0}
+            end
+            map.refreshInfoFrame=function() seen[#seen+1]='drawn' end
+            local env={getElapsedTime=function() return 1 end,ConvertStringTo64Bit=function(s) return 'id'..s end,GetPlayerMoney=function() return 1 end}
+            local p={menus=function() return {map} end,env=env,own_slot=own,log=function(r) seen[#seen+1]=r:match('how=(%S+)') end,gate=gate,
+                     local_mark=function(on) mark=on end,present=own>1 and function(on) presented=on;return true end or nil,
+                     C={UpdateMapBuildPlot=function() end}}
+            local S={}
+            K.applied(S,p,own,{'ReserveBuildPlot=4242'})          -- inside the apply: nothing of the menu runs
+            seen[#seen+1]='applied'
+            bypass=false                                           -- the apply is over: the families' part of the frame
+            K.plot_select(S,p)
+            K.plot_select(S,p)                                     -- once
+            S.plot_settle=nil;K.as_click(p,K.plot_settled,S,p,2)  -- the menus read the plot again after a pay landed
+            seen[#seen+1]='mark='..mark..(presented and '/open' or '')
+            return table.concat(seen,',')
+          end
+          for _,own in ipairs({1,2,3,8}) do result[#result+1]=client(own,true) end
+          result[#result+1]=client(2,false)
+          return table.concat(result,' | ')
+        end)()''')
+        rows = out.split(' | ')
+        self.assertEqual(rows[0], 'applied,captured:id4242,drawn,selected,captured:id4242,drawn,mark=1')
+        for row in rows[1:4]:
+            self.assertEqual(row, 'applied,captured:id4242/scope,drawn,selected,captured:id4242/scope,drawn,mark=1')
+        self.assertEqual(rows[4], 'applied,unselected_not_local,mark=1')
+        self.assertNotIn('native:', out)
 
     def test_a_station_call_is_named_by_what_it_changes(self):
         lua, _ = lua_client()
@@ -476,6 +619,75 @@ class StationMenuTests(unittest.TestCase):
         self.assertIsNone(guard(menu(None, None, lua.eval('{{component=11},{component=12}}')), 'attack'))
         self.assertEqual(guard(menu(None, None, lua.eval('{{component=11},{fleetunit=3}}')), 'attack'), 'fleet_unit')
         self.assertEqual(guard(menu(None, None, None), 'attack'), 'fleet_unit')          # no GetCommander to read here
+
+
+class LongTransferTests(unittest.TestCase):
+    """Long transfers (lockstep_ui_build.h uibuild_long, native_gate_ui_build_long; owner's game of 14 Dec 2026): the
+    sender is told its plan is on the way and how far, that it was lost when the parts did not all arrive (the check, the
+    stall sweep), and in long mode a change over the memory bounds names the numbers. The native half (sizes at and far
+    over the old limit, a lost part, a byte changed, two players at once, the sweep, the join's wait) is tested in C:
+    src/native/engine/test_lockstep_ui_construct.h test_ui_construct_long."""
+
+    def session(self, extra=''):
+        lua, g = lua_client()
+        lua.execute(r'''
+          SENT=nil;SWEPT=0;TRANSFER=nil
+          gate.ui_build_sent=function() local s=SENT;SENT=nil;if s then return s[1],s[2] end;return nil end
+          gate.ui_build_sweep=function(t) local s=SWEPT;SWEPT=0;return s end
+          gate.ui_build_transfer=function(slot) if TRANSFER then return TRANSFER[1],TRANSFER[2] end;return nil end
+          R=new_session({mask=4096+8192+4})
+          B=X4LAN_UI_BUILD_CORE.session{gate=gate,C=C,env=env,log=log,mask=4096+8192+4,replay=R,own_slot=1,long=LONG,
+            notify=function(text) notices[#notices+1]=text end,menus=function() return MENUS end}
+        ''' + extra)
+        return lua, g
+
+    def test_the_sender_sees_its_plan_on_the_way_and_its_end(self):
+        lua, g = self.session()
+        lua.execute("SENT={420,7};B.frame(100)")
+        self.assertEqual(lua.eval('notices[#notices]'), lua.eval("X4LAN_UI_BUILD_CORE.sending_text(0,420)"))
+        self.assertIn('420 parts', lua.eval('notices[#notices]'))
+        lua.execute("TRANSFER={150,420};B.frame(300)")   # every K.SEND_NOTICE_TICKS steps: how far
+        self.assertIn('part 150 of 420', lua.eval('notices[#notices]'))
+        lua.execute("PARTS={aa=1};STEPS={{'done','batch seq=7 records=1'}};B.apply_part(1,'aa',540)")
+        self.assertIsNone(lua.eval('B.sending'))
+        n = lua.eval('#notices')
+        lua.execute("TRANSFER={200,420};B.frame(600)")
+        self.assertEqual(lua.eval('#notices'), n)          # done: no more progress lines
+        lua.execute("SENT={3,8};B.frame(601)")             # a short batch: no line
+        self.assertEqual(lua.eval('#notices'), n)
+
+    def test_a_lost_transfer_tells_its_sender(self):
+        for how in ('drop', 'sweep'):
+            with self.subTest(how=how):
+                lua, g = self.session()
+                lua.execute("SENT={300,2};B.frame(100)")
+                if how == 'drop':
+                    lua.execute("PARTS={bb='drop'};B.apply_part(1,'bb',250)")
+                else:
+                    lua.execute("SWEPT=1;B.frame(1200)")
+                self.assertEqual(lua.eval('notices[#notices]'), lua.eval('X4LAN_UI_BUILD_CORE.SEND_LOST'))
+                self.assertIsNone(lua.eval('B.sending'))
+                lua.execute("SENT={300,3};B.frame(1300);SWEPT=2;B.frame(1301)")   # another slot's batch swept: not this sender's
+                self.assertIsNotNone(lua.eval('B.sending'))
+
+    def test_long_mode_names_its_bounds_and_short_mode_the_old_line(self):
+        for long_mode in (True, False):
+            with self.subTest(long=long_mode):
+                lua, g = lua_client()
+                lua.execute(f'''LONG={'true' if long_mode else 'nil'}
+                  R=new_session({{mask=4096+8192+4}})
+                  B=X4LAN_UI_BUILD_CORE.session{{gate=gate,C=C,env=env,log=log,mask=4096+8192+4,replay=R,own_slot=1,long=LONG,
+                    notify=function(text) notices[#notices+1]=text end,menus=function() return MENUS end}}
+                  BUILD_ROWS='90:SetConstructionSequenceFromConstructionMap:too_long';B.frame(91)''')
+                text = lua.eval('notices[#notices]') or ''
+                if long_mode:
+                    self.assertEqual(text, lua.eval('X4LAN_UI_BUILD_CORE.LONG_TOO_LARGE'))
+                    self.assertIn('8192 modules', text)
+                else:
+                    self.assertNotIn('8192', text)
+        lua, _ = lua_client()
+        for why in ('entries', 'strings'):
+            self.assertTrue(lua.eval(f"X4LAN_UI_REPLAY_CORE.LENGTH_WHY['{why}']"))
 
 
 class ProbeTests(unittest.TestCase):

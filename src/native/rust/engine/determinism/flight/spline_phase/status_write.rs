@@ -1,5 +1,4 @@
-//! The SPLINE_CALC status row: the hook, the passengers' window and counts, the phase, the transform watch, the
-//! test delay, the steering jobs, the jobs' sums and maxima, the route queue watch (C: scw_status).
+//! Phase counts and timings. Retired diagnostic fields stay zero for older status readers.
 use x4::{AtomicI64, Ordering, Row};
 
 use super::c_api;
@@ -17,18 +16,18 @@ pub fn write_status(row: &mut Row<'_>) {
     row.int("restored", STATE.restored.raw());
     row.ctext("stage", w.stage.get());
     row.key("window");
-    row.append_u64(w.from.get()).append_text(":").append_u64(w.to.get());
+    row.append_text("0:0");
     row.i64("calls", get(&w.calls));
     row.i64("in_frame", get(&w.in_frame_calls));
-    row.i64("rows", get(&w.rows));
-    row.i64("dropped", get(&w.dropped));
+    row.i64("rows", 0);
+    row.i64("dropped", 0);
     row.i64("failures", get(&w.failures));
     row.key("phase");
     row.append_int(c_api::phase_on()).append_text(":").append_i64(get(&p.drains)).append_text(":");
     row.append_i64(get(&p.jobs)).append_text(":").append_i64(get(&p.held)).append_text(":");
     row.append_i64(get(&p.timeouts)).append_text(":").append_i64(get(&p.max_us));
     row.key("xform");
-    row.append_int(w.xform_on.raw()).append_text(":").append_i64(get(&w.xform_rows));
+    row.append_text("0:0");
     row.key("delay");
     row.append_int(STATE.delay_ms.load(Ordering::SeqCst)).append_text(":").append_i64(get(&STATE.delayed));
     row.key("steer");
@@ -38,6 +37,5 @@ pub fn write_status(row: &mut Row<'_>) {
     row.key("max");
     row.append_i64(get(&d.route_us_max)).append_text(":").append_i64(get(&d.steer_us_max));
     row.key("rqw");
-    row.append_u64(w.rqw_from.get()).append_text(":").append_u64(w.rqw_to.get()).append_text(":");
-    row.append_i64(get(&w.rqw_rows));
+    row.append_text("0:0:0");
 }

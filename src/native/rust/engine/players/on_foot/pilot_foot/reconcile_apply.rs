@@ -4,7 +4,7 @@ use x4::data::{player_controller, walking_bank};
 
 use super::keys_apply;
 use super::posts_resolve::seated_off_controls;
-use super::spaces_resolve::{canon_lock, k1, own_seated, own_walking};
+use super::spaces_resolve::{canon_lock, k1, own_seated, walk_controls};
 use super::state::{STATE, count};
 use super::types::{FootState, SPACE_RECORD_ID, kind};
 use super::{at, base, c_api};
@@ -75,6 +75,7 @@ pub fn reconcile() {
     }
     keys_apply::manager(); // every client: the UI's manager follows this process's own player
     keys_apply::undock(); // every client: the UNDOCK key's context by this client's own player
+    refresh_walk();
     if c_api::capture_slot() < 2 {
         // client 1: the walking contexts are X4's own player's, X4's business
         if contexts_requested().load_plain::<u8>() != flight {
@@ -84,20 +85,6 @@ pub fn reconcile() {
         c_api::plan_canon(); // ...and its game plan (pilot_present)
         return;
     }
-    if let Some(refresh) = STATE.fp_refresh.get() {
-        let walks = own_walking() as i8; // C's (char) of the answer
-        let count_word = at(walking_bank::global::SEAT_COUNT.rva);
-        let was = count_word.load_plain::<u32>();
-        let seat = walks != 0 && was != 0 && c_api::canon_seated() != 0;
-        if seat {
-            count_word.store_plain::<u32>(was - 1);
-            count(&STATE.k1_unseated);
-        }
-        c_api::call_refresh(refresh, walks);
-        if seat {
-            count_word.store_plain::<u32>(was);
-        }
-    }
     if contexts_requested().load_plain::<u8>() != flight
         || at(walking_bank::global::CONTEXTS_REQUESTED.rva).load_plain::<u8>() != walking
     {
@@ -105,4 +92,121 @@ pub fn reconcile() {
     }
     keys_apply::getup();
     keys_apply::ui();
+}
+
+/// A guest can inherit one seat hold. Only a remaining hold can be a remote conversation.
+fn local_holds(was: u32, seat: bool, walks: bool, speaking: impl FnOnce() -> bool) -> u32 {
+    let after_seat = was - u32::from(seat);
+    after_seat - u32::from(walks && after_seat != 0 && speaking())
+}
+
+/// Trust a clear report only for the next fifty simulation ticks.
+fn menus_clear(menus: i32, now: u64, reported: u64) -> bool {
+    menus == 0 && now >= reported && now - reported <= 50
+}
+
+/// The manual request is immediate and does not extend the automatic run.
+fn advance(run: u32, eligible: bool, clear: bool, due: bool) -> (u32, bool) {
+    if !eligible || !(clear || due) {
+        return (0, false);
+    }
+    if due {
+        return (run, true);
+    }
+    let next = run.wrapping_add(1);
+    (next, next >= 8)
+}
+
+/// Detect stale first-person holds. Only a walking guest can override one.
+fn recover(first: bool, walks: bool, was: u32, left: u32, seat: bool) -> bool {
+    let requested = at(walking_bank::global::CONTEXTS_REQUESTED.rva).load_plain::<u8>();
+    let due = !first && STATE.unstuck_due.is_set() && walks;
+    let eligible = walks && left != 0 && (!first || requested == 0);
+    let clear = menus_clear(STATE.lua_menus.get(), c_api::issued(), STATE.lua_menus_tick.get());
+    let (run, stale) = advance(STATE.stale_run.get(), eligible, clear, due);
+    STATE.stale_run.set(run);
+    if !first {
+        STATE.unstuck_due.set(false);
+    }
+    if stale != STATE.stale_on.is_set() && (stale || run == 0) {
+        let talk = left != was - u32::from(seat);
+        c_api::stale_note(
+            i32::from(stale),
+            was,
+            left,
+            i32::from(seat),
+            i32::from(talk),
+            u32::from(requested),
+            i32::from(due),
+        );
+        STATE.stale_on.set(stale);
+        if stale {
+            count(&STATE.stale_episodes);
+        }
+    }
+    if stale {
+        count(&STATE.stale_passes);
+    }
+    stale && !first
+}
+
+/// Lend X4 the local count for the refresh, then restore the shared count.
+fn refresh_walk() {
+    let Some(refresh) = STATE.fp_refresh.get() else { return };
+    let first = c_api::capture_slot() < 2;
+    let walks =
+        if first { STATE.armed.is_set() && STATE.state.get() == FootState::WALKING } else { walk_controls() };
+    let word = at(walking_bank::global::SEAT_COUNT.rva);
+    let was = word.load_plain::<u32>();
+    let seat = !first && walks && was != 0 && c_api::canon_seated() != 0;
+    let local = local_holds(was, seat, walks, || c_api::other_speaking(c_api::capture_slot()) != 0);
+    let local = if recover(first, walks, was, local, seat) { 0 } else { local };
+    if first && local == was {
+        return;
+    }
+    if seat {
+        count(&STATE.k1_unseated);
+    }
+    if local != was {
+        word.store_plain::<u32>(local);
+    }
+    c_api::call_refresh(refresh, i8::from(walks));
+    if local != was {
+        word.store_plain::<u32>(was);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{advance, local_holds, menus_clear};
+
+    /// Unknown, future, old or positive reports must leave the count alone.
+    #[test]
+    fn fresh_menu_report() {
+        assert!(!menus_clear(-1, 0, 0));
+        assert!(!menus_clear(1, 0, 0));
+        assert!(!menus_clear(0, 10, 11));
+        assert!(menus_clear(0, 60, 10));
+        assert!(!menus_clear(0, 61, 10));
+    }
+
+    /// A real menu stops the run. A manual refresh cannot recover a slot with its own choice.
+    #[test]
+    fn stale_hold() {
+        assert_eq!(advance(6, true, true, false), (7, false));
+        assert_eq!(advance(7, true, true, false), (8, true));
+        assert_eq!(advance(8, true, false, false), (0, false));
+        assert_eq!(advance(0, true, false, true), (0, true));
+        assert_eq!(advance(0, false, true, true), (0, false));
+    }
+
+    /// Seat and speech cannot consume a third hold or read another dialog without a hold.
+    #[test]
+    fn local_menu_still_blocks() {
+        assert_eq!(local_holds(1, true, true, || panic!("unexpected dialog read")), 0);
+        assert_eq!(local_holds(2, true, true, || true), 0);
+        assert_eq!(local_holds(3, true, true, || true), 1);
+        assert_eq!(local_holds(1, false, true, || false), 1);
+        assert_eq!(local_holds(1, false, false, || true), 1);
+    }
 }

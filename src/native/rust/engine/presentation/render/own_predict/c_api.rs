@@ -11,8 +11,9 @@ use super::corrections_compute::Bands;
 use super::paths_compute::{RunEnds, RunStart};
 use super::rates_compute::Ticks;
 use super::record::{Event, Record};
-use super::slot::{Entry, Held, Offset, Pose, Slot, Stat};
+use super::slot::{Entry, Held, Models, Offset, Pose, Slot, Stat};
 use super::state::STATE;
+use super::suit_models;
 use super::types::CHANNELS as OPRED_CHANNELS;
 use super::types::{
     AXES, AXIS_DIM, AxisModel, BAND_ANGLE, BAND_FRACTION, BAND_MOTION, BAND_POSITION, BETTER, BUCKETS,
@@ -368,6 +369,8 @@ x4::c_api! {
         opred_turns_rule: c_int = STATE.turns_rule;
         opred_zones_rule: c_int = STATE.zones_rule;
         opred_smooth_rule: c_int = STATE.smooth_rule;
+        opred_ramp_rule: c_int = STATE.ramp_rule;
+        opred_suit_mode: c_int = STATE.suit_mode;
     }
     functions {
         fn opred_index(list: *const u16, count: c_uint, id: c_uint) -> c_int =
@@ -439,6 +442,11 @@ x4::c_api! {
             sums_compute::mouse(model(now, "opred_mouse now"), array(u_now, "u_now"), &then, exact,
                 array_mut(u, "u"))
         };
+        fn opred_band_part(continuation: *const Pose, next: *const Pose, band_position: f64, band_angle: f64,
+                          b: *mut Offset) = {
+            let (continuation, next) = (*model(continuation, "continuation"), *model(next, "next"));
+            *model_mut(b, "band") = corrections_compute::band_part(&continuation, &next, band_position, band_angle);
+        };
         fn opred_smooth(c: *mut Offset, continuation: *const Pose, next: *const Pose, lambda: f64,
                         snap_position: f64, band_position: f64, band_angle: f64) -> c_int = {
             let (continuation, next) = (*model(continuation, "continuation"), *model(next, "next"));
@@ -480,8 +488,9 @@ x4::c_api! {
         fn opred_frame(tick: u64, why: *mut CText) -> c_int =
             flag(frames_compute::frame(tick, model_mut(why, "opred_frame why")));
         fn opred_slot_frame(index: c_uint, tick: u64) = steps_compute::slot_frame(index, tick);
-        fn opred_feel(stop: c_int, turns: c_int, zones: c_int, smooth: c_int) -> c_int =
-            flag(rules_set::feel(stop, turns, zones, smooth));
+        fn opred_suit_set(mode: c_int) -> c_int = flag(suit_models::set(mode));
+        fn opred_feel(stop: c_int, turns: c_int, zones: c_int, smooth: c_int, ramp: c_int) -> c_int =
+            flag(rules_set::feel(stop, turns, zones, smooth, ramp));
         fn opred_rate_reset(r: *mut RateModel) = rates_compute::reset(model_mut(r, "opred_rate_reset r"));
         fn opred_rate_target(r: *const RateModel, u: *const f64) -> f64 =
             rates_compute::target(model(r, "opred_rate_target r"), array(u, "u"));
@@ -547,6 +556,7 @@ x4::c_api! {
         fn stock_capture_slot() -> c_uint = "pstk_capture_slot";
         fn stock_slot_mask() -> c_uint = "pstk_slot_mask";
         fn stock_frame_tick() -> u64 = "pstk_frame_tick";
+        fn suit_of(object: Address) -> c_int = "opred_suit_of(object)";
         fn slot_count() -> c_uint = "pilot_slot_count";
         fn slot_present(slot: c_uint, tick: u64) -> c_int = "pilot_slot_present(slot, tick)";
         fn pilot_predict_armed() -> c_int = "predict_armed";
@@ -612,6 +622,10 @@ x4::c_api! {
         fn block_at(i: c_uint) -> Address = "(unsigned char *)opred_blocks[i]";
     }
     constants {
+        OPRED_SUIT_LEAD = suit_models::LEAD;
+        OPRED_SUIT_OFF = suit_models::OFF;
+        OPRED_SUIT_REFIT = suit_models::REFIT;
+        OPRED_SUIT_MODES = suit_models::NAMES.len();
         OPRED_OFF = MODE_OFF;
         OPRED_OBSERVE = MODE_OBSERVE;
         OPRED_PRESENT = MODE_PRESENT;
@@ -727,6 +741,7 @@ x4::c_api! {
                                    rates: rates, u: u, made_pose: made_pose, made_old: made_old,
                                    old_valid: old_valid, disp: disp };
         type opred_stat = Stat { n: n, sum: sum, sq: sq, max: max, bucket: bucket };
+        type opred_models = Models { cmd: command, axis: axis, rate: rate, valid: valid };
         type opred_slot = Slot { enabled: enabled, own: own, suspended: suspended, have_end: have_end, ready: ready,
                                  checked_now: checked_now, object: object, parent: parent, cmd: command, axis: axis,
                                  held: held, held_tick: held_tick, phi: features, ring: ring,
@@ -751,6 +766,7 @@ x4::c_api! {
                                  frame_rot: frame_rot, frame_turn: frame_turn, frame_rot_valid: frame_rot_valid,
                                  raw_valid: raw_valid, raw_flight: raw_flight, raw_autopilot: raw_autopilot,
                                  raw_sample: raw_sample, raw_u: raw_u, raw_v: raw_v, raw_lead: raw_lead,
-                                 rate: rate, end_dv: end_dv, rate_mask: rate_mask };
+                                 rate: rate, end_dv: end_dv, rate_mask: rate_mask, band: band, suit: suit,
+                                 other: other, suit_ticks: suit_ticks, suit_swaps: suit_swaps, suit_solver: suit_solver };
     }
 }

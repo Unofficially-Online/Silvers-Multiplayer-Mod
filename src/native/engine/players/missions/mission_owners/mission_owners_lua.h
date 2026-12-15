@@ -45,6 +45,45 @@ static int lua_mpp_scope(lua_State *L) {
                                 floor(slot) == slot && mpp_call_enter((unsigned)slot));
     return 1;
 }
+static int lua_mpp_actor(lua_State *L) {
+    const double slot = p_lua_tonumber(L, 1);
+    const char *kind = p_lua_tolstring(L, 2, NULL);
+    p_lua_pushnumber(L, accept_ui() && mpp_armed && isfinite(slot) && slot >= 1 && slot <= PILOT_SLOTS &&
+                                floor(slot) == slot && mpp_actor_note((unsigned)slot, kind));
+    return 1;
+}
+/* The two Lua calls carry runtime IDs as length-delimited decimal strings. */
+static int mpp_decimal_id(const char *text, size_t n, uint64_t *id) {
+    if (!text || !n || n > 20) {
+        return 0;
+    }
+    uint64_t value = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (text[i] < '0' || text[i] > '9') {
+            return 0;
+        }
+        value = value * 10u + (uint64_t)(text[i] - '0');
+    }
+    *id = value;
+    return 1;
+}
+
+/* At replay, the ordering slot also receives the ship's next call on a clear. */
+static int lua_mpp_cmd_note(lua_State *L) {
+    size_t n = 0;
+    const char *text = p_lua_tolstring(L, 1, &n);
+    const double slot = p_lua_tonumber(L, 2);
+    uint64_t id = 0;
+    if (!accept_ui() || !(slot >= 1 && slot <= PILOT_SLOTS) || !mpp_decimal_id(text, n, &id)) {
+        p_lua_pushnumber(L, 0);
+        return 1;
+    }
+    const LONG64 before = mpp_cmd_notes;
+    mpp_cmd_note((unsigned)slot, id);
+    p_lua_pushnumber(L, mpp_cmd_notes != before);
+    return 1;
+}
+
 static int lua_mpp_unscope(lua_State *L) {
     const double slot = p_lua_tonumber(L, 1);
     p_lua_pushnumber(L, accept_ui() && isfinite(slot) && slot >= 2 && slot <= PILOT_SLOTS &&
@@ -71,16 +110,9 @@ static int lua_mpp_owner(lua_State *L) {
     size_t length = 0;
     const char *text = p_lua_tolstring(L, 1, &length);
     uint64_t id = 0;
-    if (!text || !length || length > 20) {
+    if (!mpp_decimal_id(text, length, &id)) {
         p_lua_pushnumber(L, 0);
         return 1;
-    }
-    for (size_t i = 0; i < length; i++) {
-        if (text[i] < '0' || text[i] > '9') {
-            p_lua_pushnumber(L, 0);
-            return 1;
-        }
-        id = id * 10u + (uint64_t)(text[i] - '0');
     }
     p_lua_pushnumber(L,
                      mpp_armed && (mpp_count || mpp_first_count) ? (double)mpp_slot_of(uimis_cue(id)) : 0.0);

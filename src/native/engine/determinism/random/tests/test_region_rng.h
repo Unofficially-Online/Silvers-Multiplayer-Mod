@@ -115,6 +115,66 @@ static void test_rgn_memo_bound(const unsigned char *regions, size_t stride, LON
     assert(crowded <= 80 && region_rng_walks - walks <= (LONG64)crowded &&
            (region_rng_memo_hits - hits) + (region_rng_walks - walks) == 600);
 }
+#ifdef X4MP_RUST_REGION_RNG
+/* Change the type of an entry in place (abandon a partly read memo), swap two pointers, or make the
+ * final read fail. No partial after snapshot may publish any rows on a failed Move. */
+static unsigned test_rgn_change;
+static void test_rgn_changed_move(void *self) {
+    test_rgn_move(self);
+    if (test_rgn_change == 1) {
+        *(void **)test_rgn_fields[2] = *(void **)test_rgn_other;
+    } else if (test_rgn_change == 2) {
+        const uintptr_t tmp = test_rgn_vector[0];
+        test_rgn_vector[0] = test_rgn_vector[3];
+        test_rgn_vector[3] = tmp;
+    } else if (test_rgn_change == 3) {
+        test_rgn_vector[7] = 0;
+    }
+}
+/* Whole rows (including last, due, prior and order), sums, error path and restored RNG word. */
+static void test_rgn_delta(void) {
+    char previous[64], status[1536];
+    const DWORD len = GetEnvironmentVariableA("X4MP_REGION_DELTA", previous, sizeof(previous));
+    assert(len < sizeof(previous));
+    static region_rng_row_t expected[REGION_RNG_RING];
+    region_rng_tally sums;
+    LONG64 rows = 0;
+    const char *const modes[] = {"0", "2", "1"};
+    for (unsigned m = 0; m < 3; m++) {
+        assert(SetEnvironmentVariableA("X4MP_REGION_DELTA", modes[m]));
+        test_rgn_reset();
+        unsigned seed = 613;
+        uint64_t natural = 0xabcd;
+        test_sr_word = &natural;
+        for (unsigned i = 0; i < 256; i++) {
+            test_rgn_layout(REGION_RNG_FIELD_CAP + 2);
+            seed = seed * 1664525u + 1013904223u;
+            test_rgn_change = i < 4 ? i : (seed >> 29) & 3;
+            for (unsigned j = 0; j < REGION_RNG_FIELD_CAP + 2; j++) {
+                if (i >= 4 && (seed & (1u << j))) {
+                    test_rgn_due(j, 12.0);
+                }
+            }
+            const LONG64 start = region_rng_cursor;
+            region_rng_run(test_rgn_changed_move, &natural, test_rgn_region);
+            assert(natural == 0xabcd && (test_rgn_change != 3 || region_rng_cursor == start));
+        }
+        assert(region_rng_cursor > 0 && region_rng_cursor < REGION_RNG_RING);
+        if (!m) {
+            rows = region_rng_cursor;
+            memcpy(&sums, &region_rng_now, sizeof(sums));
+            memcpy(expected, region_rng_ring, sizeof(expected));
+        } else {
+            assert(rows == region_rng_cursor && !memcmp(expected, region_rng_ring, sizeof(expected)) &&
+                   !memcmp(&sums, &region_rng_now, sizeof(sums)));
+            assert(region_rng_status(status, sizeof(status)) > 0 && strstr(status, " delta_bad=0") &&
+                   strstr(status, " delta_bytes_saved=") && !strstr(status, " delta_bytes_saved=0 ") &&
+                   (m == 2 || !strstr(status, " delta_checked=0 ")));
+        }
+    }
+    assert(SetEnvironmentVariableA("X4MP_REGION_DELTA", len ? previous : NULL));
+}
+#endif
 static void test_region_rng(void) {
     world_identities = VirtualAlloc(NULL, sizeof(*world_identities) * WORLD_IDENTITY_CAPACITY,
                                     MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -127,6 +187,9 @@ static void test_region_rng(void) {
     region_rng_armed = 1;
     region_rng_mode = REGION_RNG_KEY;
     InterlockedExchange(&region_rng_active, 1);
+#ifdef X4MP_RUST_REGION_RNG
+    test_rgn_delta();
+#endif
     test_rgn_reset();
     test_rgn_layout(3);
     uint64_t k1 = lockstep_seed(REGION_RNG_DOMAIN, 7, 0x7ce, 0, 1, 0);

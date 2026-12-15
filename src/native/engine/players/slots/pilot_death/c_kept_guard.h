@@ -2,9 +2,11 @@
 
 /* ---- The guard ---- */
 
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls them before their owner */
 static void pkup_install(void);
 static void pkup_restore(void);
 static int pkup_status(char *out, size_t capacity); /* players/slots/pilot_collect.h */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (guard_install) */
 /* X4's game over call in U::Player::vfunc9, re-pointed here: its player died another way (stop 163). */
 static void pdeath_game_over(void) {

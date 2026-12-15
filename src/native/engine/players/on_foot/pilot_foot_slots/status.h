@@ -66,6 +66,7 @@ static void pfslot_status_docks(status_row *row) {
     status_append_i64(row, pfslot_foreign);
     status_i64(row, "docked_seats", pslot_docked_seats);
     status_i64(row, "dock_left", pfslot_dock_leftovers);
+    status_i64(row, "giveback", pfslot_giveback_drops);
     unsigned posts = 0; /* slots at a secondary post (mask) / sit-downs at a post / get-ups */
     for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
         if (pslots[k].seated && pslots[k].at_post) {
@@ -120,6 +121,7 @@ static void pfslot_status_foot_slots(status_row *row) {
     status_append_i64(row, pfslot_late);
     status_i64(row, "claimed", pfslot_getups_claimed);
     status_i64(row, "dying_skips", pfslot_dying_skips);
+    status_i64(row, "early", pfslot_early);
     status_key(row, "stand_seed");
     status_append_i64(row, pfslot_seeded);
     status_append_text(row, "/");

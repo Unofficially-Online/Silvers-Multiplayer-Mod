@@ -1,17 +1,26 @@
-//! X4's own display code that asks like the UI: the open map's draw routine asks for the storage of the stations
-//! it shows with no Lua on the stack. A call with one of these return addresses in its chain is a UI query
-//! (ul_from_display; the sites stay C data in ui_lazy/c_shared_sites.h, tests change them).
-use super::c_api;
-use super::types::CHAIN;
+//! Classify every image frame below the first Lua frame, even past the recorded six.
+use super::x4_needs::DISPLAY_RANGES;
 
-/// 1 when one of the display sites is in `chain` (C's loops in order).
-pub fn is_display_site(chain: &[u32; CHAIN]) -> bool {
-    for link in chain {
-        for s in 0..c_api::display_site_count() {
-            if *link == c_api::display_site(s) {
-                return true;
-            }
+/// A frame inside a map or radar presentation routine. The upper bound is exclusive.
+pub fn display(rva: u32) -> bool {
+    DISPLAY_RANGES.iter().any(|&(start, size)| rva.wrapping_sub(start) < size)
+}
+
+/// Frame classification independent of the native stack walk.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every extent includes its first and last byte, and neither neighbour.
+    #[test]
+    fn exact_extents_only() {
+        for (start, size) in DISPLAY_RANGES {
+            assert!(!display(start - 1));
+            assert!(display(start));
+            assert!(display(start + size - 1));
+            assert!(!display(start + size));
         }
+        assert!(!display(0));
+        assert!(!display(u32::MAX));
     }
-    false
 }

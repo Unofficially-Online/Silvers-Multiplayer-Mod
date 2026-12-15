@@ -14,7 +14,7 @@ use super::steps_count::distance;
 use super::types::{Mode, UNKNOWN_STEPS};
 
 /// The frame counters start again at a new tick.
-fn frame_note() {
+pub(super) fn frame_note() {
     if gate::tick() != STATE.frame.get() {
         STATE.frame.set(gate::tick());
         STATE.frame_calls.set(0);
@@ -59,14 +59,20 @@ fn modules_enter() -> Entered {
     let foot = c_api::foot_enter();
     let radar = c_api::radar_enter();
     let aimed = c_api::aim_enter();
-    // Diagnostic (native_gate_map_watch): the map camera's bank as drawn.
-    c_api::map_watch_render();
     // native_gate_display_clock: this frame's display time for the named draws.
     c_api::display_clock_enter();
-    // Diagnostic (native_gate_fx_clock): the clocks and effects a drawn frame sees.
-    c_api::fx_clock_render();
     let ring = c_api::ring_enter();
     Entered { presented, displayed, followed, others, shots, foot, radar, aimed, ring }
+}
+
+/// X4MP_PICTURE=4: X4's own call inside every display module's scope, on the thread that runs it.
+pub(super) fn scoped(body: impl FnOnce()) {
+    let entered = modules_enter();
+    IN_SLOT.swap(1, Ordering::SeqCst);
+    guard::finally(body, || {
+        IN_SLOT.swap(0, Ordering::SeqCst);
+        modules_leave(&entered);
+    });
 }
 
 /// Every display module's leave, in reverse.
@@ -132,7 +138,7 @@ pub fn execute(original: Option<MoveFn>, object: Opaque, word: Word<u64>, insert
 }
 
 /// The call's generator steps and the IDs it made, into the totals and the frame's.
-fn counts_add(start: u64, after: u64, ids: u64, inserts: Option<Word<u64>>) {
+pub(super) fn counts_add(start: u64, after: u64, ids: u64, inserts: Option<Word<u64>>) {
     let steps = distance(start, after);
     if steps == UNKNOWN_STEPS {
         STATE.unknown.bump();
@@ -168,6 +174,9 @@ pub fn move_wrapped(object: Opaque) {
     }
     let word = Word::at(block.offset(thread_state::RNG_STATE)).expect("the frame thread's word");
     c_api::ui_frame(word);
+    if super::early::consume(object, word) {
+        return;
+    }
     let map = Address::new(image::load_value::<usize>(&universe_id::global::MAP));
     let inserts =
         if map.is_null() { None } else { Word::at(map.offset(universe_id_map::proposed::INSERT_COUNT)) };

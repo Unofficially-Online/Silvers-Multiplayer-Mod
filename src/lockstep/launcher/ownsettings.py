@@ -73,7 +73,7 @@ PRIVACY_BUILD = 634655          # the first X4 build with the notice
 # An acknowledged player's profile on a build with the notice: no config upgrade, and the session value a profile whose
 # upgrade ran holds: effectdistance 0.50, X4's own for a profile without it (the loader's 0.5 at 0x121efbd; live on the
 # hotfix, 3 Dec: a launcher profile after the upgrade). Until 0.25.1 this named 0.30: an acknowledged player's effects
-# were culled nearer than every other player's (the desync of game 1c48af2a; determinism/attention/region_camera.h 'Effect
+# were culled nearer than every other player's (see determinism/attention/region_camera.h 'Effect
 # distance', where the gate now gives the simulation 0.5 whatever the setting).
 ACKNOWLEDGED_CONFIG = [('configversion', '5'), ('effectdistance', '0.50')]
 
@@ -125,7 +125,7 @@ FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedco
 # profile.config_xml: a menu keeps the ship flying; the target's name is not read aloud (speaktargetname, X4's default on:
 # U::Player 0x705b80 queues that line on the player's computer only when THIS PC's input steers by mouse (input +0x9053)
 # or the player stands, so the line, the computer's busy state and the MD instances its end makes were on one PC only:
-# rid split of game 3673526268f130db at 16095, 9 Dec; the gate answers the option off as well, lockstep_speech_local.h).
+# rid split at tick 16095 on 9 Dec, the gate answers the option off as well, lockstep_speech_local.h).
 FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false', 'speaktargetname': 'false'}
 # The launcher base's window settings (profile.config_xml: a test client's windowed 1280x720, no antialiasing, no vsync,
 # the mouse not confined). A player's import leaves them out: a setting the own config.xml lacks then has X4's default,
@@ -141,7 +141,7 @@ BASE_DEFAULTS = frozenset({'orderqueue'})
 # inputmap.xml <config><param name=...> entries that stay the session's (taken out: X4's default then). Yaw into roll and
 # the inverted mouse roll (input+0x905c) enter the stock control path's settings fingerprint (probes of 1 Dec,
 # docs/LAUNCHER.md "Own settings"): d95180 mixes the yaw into the roll and flips it by the mouse inversions on every client.
-# The inverted sideways mouse (input+0x905b) and the throttle axis' mode (+0x8e20) are in it too; the probes left them out.
+# Inverted mouse yaw is held. Each client converts its own throttle range at capture.
 # The stick's and direct mouse steering's roll inversions do not (each player's own since 9 Dec): they are members of X4's
 # set of inverted ranges (input+0x6340: STEERING_ROLL 3, DIRECT_MOUSE_STEERING_ROLL 0x1f), which X4 reads on the player's
 # own PC only, before anything is recorded: its device layer (1253910) flips a joystick, pad or mouse axis bound to the
@@ -156,7 +156,7 @@ BASE_DEFAULTS = frozenset({'orderqueue'})
 # cases for a pad's STEERING_PRIMARY / SECONDARY, d88151 / d881b0, which pick yaw or roll; since 6 Dec those two ranges are
 # never replayed: the player's own PC makes the same choice with its own switch and records the yaw or roll axis it gave,
 # lockstep_pilot_stock.h pstk_axis_dispatch, and every PC replays that axis, whose case reads no switch).
-SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalthrottle', 'invert_mouse_roll'})
+SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'invert_mouse_roll'})
 # Params that were the session's before and are each player's own now (adaptive joystick steering, the stick's and direct
 # mouse steering's roll inversions, 9 Dec). A start whose STAMP took them out (its 'session_params' names them, or it is
 # older than that list) left a value in the multiplayer file that was X4's default or one the player was told would not
@@ -165,7 +165,8 @@ SESSION_PARAMS = frozenset({'yaw_into_roll', 'invert_mouse_yaw', 'bidirectionalt
 # X4's own input profiles say inverted (all 13 for direct mouse steering, 11 for the stick: the two VKB ones say not), so
 # for nearly every player a stick, pad or direct mouse roll went the other way in every multiplayer game than in his
 # single player.
-FORMER_SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'invert_steering_roll', 'invert_direct_mouse_steering_roll'})
+FORMER_SESSION_PARAMS = frozenset({'stick_steering_adaptive', 'invert_steering_roll', 'invert_direct_mouse_steering_roll',
+                                   'bidirectionalthrottle'})
 
 
 last_held = []   # the enforced settings the player changed in the last multiplayer game (apply()), for the page's notice
@@ -179,7 +180,7 @@ HELD_NAMES = {'autosave': 'Autosave', 'autosaveintervalfactor': 'Autosave interv
               'toggleboost2': 'Toggle boost', 'forceshootatcursor': 'Shoot at the cursor', 'emergencyeject': 'Emergency eject',
               'fpusecameraforward': 'First person: camera forward', 'orderqueue': 'Order queue',
               # SESSION_PARAMS (inputmap.xml)
-              'invert_mouse_yaw': 'Invert mouse yaw', 'bidirectionalthrottle': 'Bidirectional throttle',
+              'invert_mouse_yaw': 'Invert mouse yaw',
               'yaw_into_roll': 'Yaw into roll', 'invert_mouse_roll': 'Invert mouse roll'}
 # Session settings X4 writes into a config by itself (its upgrade of a config without configversion sets effectdistance
 # and aimassist; the notice flag): found in the multiplayer config without the import having written them, they are

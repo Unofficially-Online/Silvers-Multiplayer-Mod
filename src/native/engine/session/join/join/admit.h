@@ -224,10 +224,16 @@ static void join_admit_noct(const join_tables *s, const join_tables *mine) {
             ++join_noct_unmapped;
         }
         if (r->kind == JOIN_NOCT_ENTRY) {
-            e[je] = (noct_join_entry){r->a, runtime, r->c, r->flag, r->agreed, r->shown, (uint8_t)r->d};
+            e[je] = (noct_join_entry){.index = r->a,
+                                      .id = runtime,
+                                      .assigned = r->c,
+                                      .flag = r->flag,
+                                      .agreed = r->agreed,
+                                      .shown = r->shown,
+                                      .live = (uint8_t)r->d};
             oe[je++] = object;
         } else {
-            h[jh] = (noct_join_hide){runtime, r->a, r->flag};
+            h[jh] = (noct_join_hide){.id = runtime, .due = r->a, .flag = r->flag};
             oh[jh++] = object;
         }
     }
@@ -258,7 +264,7 @@ static void join_admit_noct(const join_tables *s, const join_tables *mine) {
         if (!object) {
             ++join_noct_unmapped;
         }
-        sh[js] = (noct_join_hide){runtime, 0, r->flag};
+        sh[js] = (noct_join_hide){.id = runtime, .due = 0, .flag = r->flag};
         os[js++] = object;
     }
     if (!noct_join_adopt_shown(sh, js, os)) {
@@ -270,6 +276,22 @@ static void join_admit_noct(const join_tables *s, const join_tables *mine) {
 
 /* ---- Runtime IDs ---- */
 
+static int join_admit_recycle(unsigned char *map, CRITICAL_SECTION *lock, int ids) {
+    const char *why = NULL;
+    size_t n = 0;
+    const unsigned char *bytes = join_rrcs_bytes(&join_rx.t, &n);
+    int ok = ids && bytes && rrc->on && rrc_join_import(rrc, map, bytes, n, rrc->own_slot);
+    if (ok) {
+        join_rx.ids_skipped = 0;
+        rid_next_id = rid_next(map);
+    } else {
+        why = !ids ? "rid_recycle_ids" : rrc->stage ? rrc->stage : "rid_recycle";
+    }
+    LeaveCriticalSection(lock);
+    return ok ? 1
+              : join_fail_rx(JOIN_WHY_MISMATCH,
+                             why);   /* in every mode: a joiner on another list parts at its first ID */
+}
 static int join_admit_rid(void) {
     if (rid_mode != RID_SET || !join_rx.t.gate.rid_next) {
         join_ids_restore();
@@ -280,7 +302,7 @@ static int join_admit_rid(void) {
         join_ids_restore();
         return join_fail_rx(JOIN_WHY_CAPTURE, "rid_map");
     }
-    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+    CRITICAL_SECTION *lock = rid_map_lock(map);
     EnterCriticalSection(lock);
     const int ids = InterlockedExchange(&join_ids_active, 0) !=
                     0; /* session/join/join_ids.h: the load is over, its list closed */
@@ -288,6 +310,9 @@ static int join_admit_rid(void) {
     uint32_t want = (uint32_t)(join_rx.t.gate.rid_next & 0x1ffffffu);
     int ok = 1;
     const char *why = "rid";
+    if (join_ids_recycle_blocks) {
+        return join_admit_recycle(map, lock, ids);
+    }
     if (join_rx.t.gate.rid_next >> 25) {
         ok = 0;
         why = "rid_generation";

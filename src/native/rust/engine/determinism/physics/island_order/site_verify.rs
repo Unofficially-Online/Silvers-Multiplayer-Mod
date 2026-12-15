@@ -94,9 +94,6 @@ pub fn check() -> bool {
     if STATE.failures.load(Ordering::SeqCst) != 0 {
         return fail(c"unreadable");
     }
-    if c_api::trace_failures() != 0 {
-        return fail(c"trace");
-    }
     let why = if !owned() {
         Some(c"site_changed")
     } else if !pins_ok() {

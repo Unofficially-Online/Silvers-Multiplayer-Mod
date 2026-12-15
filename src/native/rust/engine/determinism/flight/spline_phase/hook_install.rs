@@ -3,8 +3,8 @@
 //! the counts zeroed, both entries switched (C: scw_install).
 use core::ffi::CStr;
 
-use x4::data::spline_calculator::global::{ROUTE_QUEUE, ROUTE_QUEUE_COUNT, ROUTE_QUEUE_LOCK};
-use x4::data::spline_calculator::global::{STEER_QUEUE, STEER_QUEUE_COUNT, STEER_QUEUE_LOCK};
+use x4::data::spline_calculator::global::{ROUTE_QUEUE_COUNT, ROUTE_QUEUE_LOCK};
+use x4::data::spline_calculator::global::{STEER_QUEUE_COUNT, STEER_QUEUE_LOCK};
 use x4::image::address;
 use x4::os::{performance_frequency, thread_id};
 use x4::{CText, Ordering};
@@ -45,8 +45,6 @@ pub fn install() -> bool {
         route_count: address(ROUTE_QUEUE_COUNT.rva),
         steer_lock: address(STEER_QUEUE_LOCK.rva),
         steer_count: address(STEER_QUEUE_COUNT.rva),
-        route_deque: address(ROUTE_QUEUE.rva),
-        steer_deque: address(STEER_QUEUE.rva),
     });
     if STATE.page.get().is_null() {
         STATE.page.set(find_page());
@@ -55,7 +53,7 @@ pub fn install() -> bool {
         return refuse(c"page");
     }
     let w = &STATE.watch;
-    for count in [&w.failures, &w.dropped, &w.rows, &w.in_frame_calls, &w.calls] {
+    for count in [&w.failures, &w.in_frame_calls, &w.calls] {
         count.store(0, Ordering::SeqCst);
     }
     STATE.restored.set(false);

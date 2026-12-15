@@ -251,9 +251,13 @@ def game(args):
                 result['verdict'] = f'no room for lane {lane}'
                 return 1
             before = len(JOINED.findall((work / 'master.log').read_text(encoding='utf-8', errors='replace')))
+            joiner = common
+            if args.joiner_game:   # a joiner's own X4 install (another mod set: the join check's live proof)
+                joiner = [part for i, part in enumerate(common) if part != '--game' and (i == 0 or common[i - 1] != '--game')]
+                joiner += ['--game', str(args.joiner_game)]
             procs.append(start([*command, 'lobby', '--kit', str(kit), '--lane', str(lane), '--request', f'JOINCODE|{code}',
                                 *(['--show'] if args.show else []),
-                                '--chat-name', names[lane - 1], '--display', str(args.display), *common],
+                                '--chat-name', names[lane - 1], '--display', str(args.display), *joiner],
                                work / f'join{lane}.log', env))
             deadline = time.time() + args.join_wait
             while time.time() < deadline:
@@ -511,6 +515,7 @@ def main(argv=None):
     g.add_argument('--request', required=True, help="the host page's request: HOST|... or CONTINUE|...; page: chosen on "
                                                     "the host's page (a click)")
     g.add_argument('--game', type=Path, help="every lane's X4 install (default: Steam's)")
+    g.add_argument('--joiner-game', type=Path, help="the joining lanes' X4 install instead of --game (another mod set)")
     g.add_argument('--names', required=True, help='every lane\'s chat name, lane 1 (the host) first')
     g.add_argument('--join-order', default='', help='the joining lanes in order (default 2..N)')
     g.add_argument('--ticks', type=int, default=27000, help='the relay\'s step to reach (30 Hz: 27,000 = 15 minutes)')

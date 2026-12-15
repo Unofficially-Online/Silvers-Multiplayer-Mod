@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: JOBE and the job hold (version 12), EVQ, EVQT and ANIT's listeners (version 13). Included
  * by session/join/join_world.h only. */
 
@@ -5,17 +6,24 @@
 
 #define JOIN_JOBE_ENGINE 0x6cf2300u /* U::JobEngine *, a 0x68-byte object */
 #define JOIN_JOBE_VT 0x2c49ae0u
+/* the C twin's only */
 #define JOIN_JOBE_ASSIGN 0x975a0u
 /* The load's JobEngine::Init runs a full job pass when the global job switch is on, and the joiner's would
  * spawn job ships the session never had. The save's import sets the switch; the joiner turns it off after
  * every import it sees (counted), so Init passes no job. The admission sets the switch and the engine's flags
  * as the session had them, with its schedule, before the first frame. */
 #define JOIN_JOBE_SWITCH 0x2f4b6deu
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char *join_jobe_switch_test; /* tests: a synthetic switch */
 static volatile unsigned char *join_jobe_switch(void) {
+#ifdef JW_PLANT_R9SWITCH
+    if (join_jobe_switch_test) {
+        return join_jobe_switch_test + 1;
+    }
+#endif
     return join_jobe_switch_test ? join_jobe_switch_test : (volatile unsigned char *)(X4P(JOIN_JOBE_SWITCH));
 }
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static unsigned char *join_jobe_engine(void);
 static void join_jobe_hold(void) {
     volatile unsigned char *g = join_jobe_switch();
@@ -31,9 +39,8 @@ static void join_jobe_hold(void) {
         InterlockedAdd64((volatile LONG64 *)&join_rx.jobe_held, 0x100);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static unsigned char *join_jobe_engine_test; /* tests: a synthetic engine */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static unsigned char *join_jobe_engine(void) {
     unsigned char *e = join_jobe_engine_test;
     uintptr_t vt = 0;
@@ -42,13 +49,12 @@ static unsigned char *join_jobe_engine(void) {
     }
     return e && join_read(e, &vt, 8) && vt == (uintptr_t)X4P(JOIN_JOBE_VT) ? e : NULL;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static void *join_jobe_assign_native(void *s, const char *text, size_t n) {
     return ((void *(*)(void *, const char *, size_t))(void *)(X4P(JOIN_JOBE_ASSIGN)))(s, text, n);
 }
 static void *(*join_jobe_assign)(void *, const char *,
                                  size_t) = join_jobe_assign_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static int join_jobe_read(unsigned char *e, join_jobe_rec *r) {
     unsigned char b[2];
     uint64_t size = 0, capacity = 0;
@@ -89,9 +95,8 @@ static void join_capture_jobe(join_tables *t) {
     t->jobe[0] = r;
     t->njobe = 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* At most one, known flags, a printable cursor shorter than the field, zero behind it. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
     if (n > 1u) {
         return 0;
@@ -109,7 +114,6 @@ static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- EVQ: the census of pending events ---- */
 
@@ -119,12 +123,18 @@ static int join_jobe_shape(const join_jobe_rec *j, uint32_t n) {
 #define JOIN_EVQ_ROOT 0x2f6a9c8u
 #define JOIN_EVQ_LEFT 0x2f6a9e0u
 #define JOIN_EVQ_COUNT 0x2f6a9e8u
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char
         *join_evq_head_test; /* tests: a synthetic header (root +0, leftmost +0x18, count +0x20) */
 static unsigned char *join_evq_at(uint32_t at) {
+#ifdef JW_PLANT_R9QUEUE
+    if (join_evq_head_test) {
+        return join_evq_head_test;
+    }
+#endif
     return join_evq_head_test ? join_evq_head_test + (at - JOIN_EVQ_ROOT) : X4P(at);
 }
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static unsigned char *join_evq_next(unsigned char *node) {
     unsigned char *n = NULL, *p = NULL;
     if (!join_read(node + 0x10, &n, 8)) {
@@ -215,28 +225,27 @@ static void join_evq_census(double now, uint32_t *sources, uint32_t *events, uin
                                lo[j] - now, hi[j] - now);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- EVQT and ANIT: pending events rebuilt (version 13) ---- */
 
+/* the C twin's only */
 #define JOIN_EVQT_POST 0x99a3f0u /* U::EventSource::PostEvent(source, event, double time, char immediate) */
 #define JOIN_EVQT_REMOVE 0x99a870u /* (source, int type, double before; -1: all) */
 #define JOIN_EVQT_MAX 400000u
 /* The classes the joiner rebuilds: no payload, posted at a time of their own, and a load schedules its own.
  * Every load posts a KillCheckEvent to each wreck an hour after its own time while the save keeps the earlier
  * ones, so a joiner's wreck would have one more. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static const uint32_t join_evqt_rebuilt[] = {
         0x2baf650u /* UpdateEngineParametersEvent 0x20f */, 0x2ac1710u /* UpdateBuildEvent 0x20d */,
         0x2ac17b8u /* UpdateTradeOffersEvent 0x215 */, 0x2a36518u /* KillCheckEvent 0xec */};
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* A resource area's KillCheckEvent has a source that is no object; the save holds it whole and both loads
  * keep it, so the joiner's is left. A source is an object when its runtime ID looks up to itself. */
 #define JOIN_EVQT_KILLCHECK 0x2a36518u
 /* U::NPCCreatedEvent, posted to the universe's one event source for every NPC, the NPC's runtime ID inside */
 #define JOIN_NPC_CREATED_EVENT 0x2baa930u
 #define JOIN_NPC_CREATED_NPC 0x18u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static int join_evqt_source_is_object(unsigned char *source) {
     uint64_t runtime = 0;
     return source && join_read(source + 8, &runtime, 8) && runtime && join_object(runtime) == source;
@@ -249,7 +258,6 @@ static int join_evqt_is_rebuilt(uint32_t cls) {
     }
     return 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The type ID a class's slot 1 returns (mov eax, imm32; ret), 0 when it is not that. */
 static uint32_t join_evqt_type_native(uint32_t cls) {
     uintptr_t slot = 0;
@@ -263,6 +271,7 @@ static uint32_t join_evqt_type_native(uint32_t cls) {
     return id;
 }
 static uint32_t (*join_evqt_type)(uint32_t) = join_evqt_type_native; /* tests replace it */
+/* in Rust: native_calls.rs */
 static void join_evqt_post_native(void *source, void *event, double time, char immediate) {
     ((void (*)(void *, void *, double, char))(void *)(X4P(JOIN_EVQT_POST)))(source, event, time, immediate);
 }
@@ -271,7 +280,7 @@ static void join_evqt_remove_native(void *source, int type, double before) {
 }
 static void (*join_evqt_post)(void *, void *, double, char) = join_evqt_post_native; /* tests replace them */
 static void (*join_evqt_remove)(void *, int, double) = join_evqt_remove_native;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* in Rust: session/join/join_world/shapes_census.rs */
 static int join_evqt_cmp(const void *a, const void *b) {
     const join_evqt_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -288,7 +297,6 @@ static int join_evqt_cmp(const void *a, const void *b) {
     }
     return x->index < y->index ? -1 : x->index > y->index;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* ANIT: a fence or cockpit animation state entered with a listener waiting gives the listener a pending
  * AnimationTickedEvent, whose handler asks for the owner's nav mesh rebuild. A load makes neither. Beside
  * each tick's EVQT record the capture writes a PAYLOAD record naming its listener: class, type 19, the
@@ -300,11 +308,22 @@ static int join_evqt_cmp(const void *a, const void *b) {
 #define JOIN_ANIT_LISTENER_FLAG 0x20u
 #define JOIN_ANIT_FENCE_VT 0x2c7a628u /* U::Animation::DockingBayFenceStateListener */
 #define JOIN_ANIT_COCKPIT_VT 0x2c78290u /* U::Animation::CockpitStateListener */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/listener_order.rs */
+/* native_gate_join_fence_ticks (default off): a type-19 source can have one fence listener but several
+ * pending ticks. The capture marks (index bit 8) only a first tick whose event key matches the sole fence
+ * listener; the old pairing stays for every other tick. The admission (admit/anit.h) then restores that first
+ * tick alone where the later ticks have no listener on an empty bay. */
+#define JOIN_ANIT_MATCHED_FENCE 0x100u
+/* native_gate_join_storage_ticks (default off): a ship storage or retrieval listener on a bay waits for the
+ * same tick as a fence; the capture names it beside the tick by its state key, the admission restores it alone
+ * (or after a verified first fence) on an empty bay (admit/anit.h). */
+#define JOIN_ANIT_STORE_VT 0x2c7dbe8u
+#define JOIN_ANIT_RETRIEVE_VT 0x2c7edd0u
+/* in Rust: session/join/join_world/state.rs */
+static int join_fence_ticks_on, join_storage_ticks_on;
+/* in Rust: session/join/join_world/listener_order.rs */
 static int join_lstn_table(unsigned char *o, uintptr_t v[2]); /* LSTN, in the second half */
 static int join_lstn_entry(uintptr_t p, uint32_t *type, uintptr_t lv[2]);
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
+/* in Rust: session/join/join_world/events_capture.rs */
 static int join_anit_class(uint32_t rva) {
     return rva == JOIN_ANIT_FENCE_VT || rva == JOIN_ANIT_COCKPIT_VT;
 }
@@ -332,15 +351,30 @@ static uint32_t join_anit_listeners(unsigned char *source, unsigned char **out, 
     }
     return n;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-static int64_t join_pord_walk(int drop, uint32_t *v, uint32_t *n); /* session/join/join.h (PORD) */
+#endif
+/* session/join/join.h (PORD); the join saver calls it before its definition */
+static int64_t join_pord_walk(int drop, uint32_t *v, uint32_t *n);
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static int64_t join_pord_saver;
 static uint32_t join_pord_svt[4], join_pord_svtn[4];
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
+#ifndef JOIN_OWN_PLATFORM
+static int join_anit_first_fence(unsigned char *event, unsigned char *listener, uint32_t cls, uint32_t ticks,
+                                 uint32_t heard); /* admit/anit.h */
+static void join_anit_inspect(unsigned char *source, join_anit_list *list); /* admit/anit.h */
+static int join_anit_storage_payload(const join_tables *s, const join_evqt_rec *tick, uint64_t key,
+                                     uint32_t ordinal, const join_anit_list *ls, join_evqt_rec *out);
+#endif
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/events_capture.rs */
 static void join_capture_evqt(join_tables *t) {
     uint64_t count = 0;
     unsigned char *node = NULL;
     uint32_t cap = 0;
+#ifndef JOIN_OWN_PLATFORM
+    join_anit_list observed;
+#endif
     /* PORD: the session's queued Path orders at T (counted only) */
     join_pord_saver = join_pord_walk(0, join_pord_svt, join_pord_svtn);
     if (!join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
@@ -396,6 +430,22 @@ static void join_capture_evqt(join_tables *t) {
 #endif
             if (r.cls == JOIN_ANIT_EVENT && !(r.flags & JOIN_EVQT_UNMAPPED)) {
                 /* ANIT: the listener this tick goes to */
+#ifndef JOIN_OWN_PLATFORM
+                /* native_gate_join_storage_ticks: a storage or retrieval listener keyed to this tick */
+                if (join_storage_ticks_on) {
+                    uint64_t state = 0;
+                    join_evqt_rec storage;
+                    if (!heard_read) {
+                        join_anit_inspect(src, &observed);
+                    }
+                    (void)join_read(ev + 0x18, &state, 8);
+                    if (join_anit_storage_payload(t, &r, state, ticks, &observed, &storage) &&
+                        (t->nevqt >= JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt, t->nevqt, cap, storage))) {
+                        ++join_cap.evq_fault;
+                        return;
+                    }
+                }
+#endif
                 if (!heard_read) {
                     nheard = join_anit_listeners(src, heard, 8u);
                     heard_read = 1;
@@ -410,6 +460,11 @@ static void join_capture_evqt(join_tables *t) {
                         p.type = JOIN_ANIT_TYPE;
                         p.index = flag;
                         p.flags |= JOIN_EVQT_PAYLOAD;
+#ifndef JOIN_OWN_PLATFORM
+                        if (join_anit_first_fence(ev, heard[ticks], p.cls, ticks, nheard)) {
+                            p.index |= JOIN_ANIT_MATCHED_FENCE;
+                        }
+#endif
                         if (t->nevqt >= JOIN_EVQT_MAX || !JOIN_PUSH(t->evqt, t->nevqt, cap, p)) {
                             ++join_cap.evq_fault;
                             return;
@@ -425,9 +480,9 @@ static void join_capture_evqt(join_tables *t) {
     }
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 /* Sorted by (portable, class, time, place), known flags, a portable source exactly without UNMAPPED, PAYLOAD
  * never UNMAPPED. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_evqt_shape(const join_evqt_rec *v, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         if ((v[i].flags & ~(JOIN_EVQT_UNMAPPED | JOIN_EVQT_RUNTIME | JOIN_EVQT_PAYLOAD)) ||

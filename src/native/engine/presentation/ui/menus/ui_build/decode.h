@@ -37,6 +37,20 @@ static int uibuild_decode(const uibuild_claim *c, uibuild_reader *r, unsigned re
             case 'u':
                 a[i] = uibuild_g64(r);
                 break;
+            case 'K': {
+                const unsigned list = uibuild_g8(r);
+                const uint32_t index = uibuild_g32(r);
+                if (!r->why && list >= UIBUILD_TASK_LISTS) {
+                    r->why = "task";
+                }
+                if (!r->why && r->run) {
+                    a[i] = a[0] ? uibuild_task_at(uirep_component(a[0]), list, index) : 0;
+                    if (!a[i] && !*gone) {
+                        *gone = 1;
+                    }
+                }
+                break;
+            }
             case 'b':
                 a[i] = uibuild_g8(r);
                 break;

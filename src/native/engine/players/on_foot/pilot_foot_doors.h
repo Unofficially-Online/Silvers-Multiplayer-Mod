@@ -56,8 +56,7 @@ static pfdoor_room_fn pfdoor_room;
 static pfdoor_filter_fn pfdoor_filter;
 /* X4's cylinder: the place's distance outside the box's half sizes on each axis, then within the radius
  * across and the height up and down. box: half sizes [0..2], centre [4..6], radius [12], height [13]. */
-static int pfdoor_in_cylinder(const float place[3], const float box[14]) {
-    float d[3];
+static void pfdoor_delta(const float place[3], const float box[14], float d[3]) {
     for (unsigned i = 0; i < 3; i++) {
         float x = place[i] - box[4 + i];
         if (x <= 0.0f) {
@@ -73,8 +72,23 @@ static int pfdoor_in_cylinder(const float place[3], const float box[14]) {
         }
         d[i] = x;
     }
+}
+static float pfdoor_excess(const float place[3], const float box[14]) {
+    float d[3];
+    pfdoor_delta(place, box, d);
+    const float across = sqrtf(d[0] * d[0] + d[2] * d[2]) - box[12];
+    const float up = fabsf(d[1]) - box[13];
+    return across > up ? across : up;
+}
+static int pfdoor_in_cylinder(const float place[3], const float box[14]) {
+    float d[3];
+    pfdoor_delta(place, box, d);
     return d[0] * d[0] + d[2] * d[2] < box[12] * box[12] + 0.0001f && fabsf(d[1]) < box[13] + 0.0001f;
 }
+static int pfwhy_replace(int valid, uint64_t previous, uint64_t window, float best, float excess) {
+    return !valid || previous != window || excess < best;
+}
+#include "players/on_foot/pilot_foot_doors/c_kept_why.h"
 /* X4's test for a walking slot's player: 1 when it stands at the trigger. */
 static int pfdoor_slot_near(unsigned char *player, void *component, void *trigger) {
     uint32_t flags = 0;
@@ -83,14 +97,14 @@ static int pfdoor_slot_near(unsigned char *player, void *component, void *trigge
     float b[14];
     double now = 0;
     void *mine = NULL, *theirs = NULL;
-    int fault = 0, in = 0;
+    int fault = 0, in = 0, placed = 0;
     __attribute__((aligned(16))) float m[16];
     if (!pftr_relative || !pfdoor_room || !pfdoor_filter || !pnat_fn.time || !pnat_fn.time(&now)) {
         return 0;
     }
-    if (!read_local(player + 0x3d0, &flags, 4) || (flags & 0x200u) ||
-        !read_local((unsigned char *)trigger + 0x48, &filter, 8) ||
-        !read_local((unsigned char *)trigger + 8, &box, 8) || !box || !read_local(box, b, sizeof(b))) {
+    if (!x4_entity_read_flags_at(player, &flags, 4) || (flags & X4_ENTITY_FLAG_NO_TRIGGER) ||
+        !x4_trigger_read_filter_at(trigger, &filter, 8) || !x4_trigger_read_box_at(trigger, &box, 8) ||
+        !box || !read_local(box, b, sizeof(b))) {
         return 0;
     }
     pftr_identity(m);
@@ -100,16 +114,16 @@ static int pfdoor_slot_near(unsigned char *player, void *component, void *trigge
         } else {
             pfdoor_room(player, &mine, 1);
             pfdoor_room(component, &theirs, 1);
-            if (!mine || mine != theirs) {
-                in = -2;
-            } else {
-                pftr_relative(player, m, now, component, 0);
-                in = pfdoor_in_cylinder(m, b);
-            }
+            pftr_relative(player, m, now, component, 0);
+            placed = 1;
+            in = !mine || mine != theirs ? -2 : pfdoor_in_cylinder(m, b);
         }
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         fault = 1;
+    }
+    if (!fault && placed) {
+        pfwhy_guest(player, component, mine, theirs, in, pfdoor_excess(m, b));
     }
     if (fault || in < 0) {
         if (in == -2) {
@@ -157,19 +171,45 @@ static int pfdoor_slots_at(void *unused, void *component, void *trigger) {
 /* X4's four calls land here: X4's answer, else whether a walking slot stands there. */
 static uint64_t pfdoor_present(void *unused, void *entity, void *component, void *trigger) {
     const uint64_t answer = pfdoor_native(unused, entity, component, trigger);
+    /* A booth a second player's press locked stays closed until its carry (pilot_foot_transport.h). */
+    if (pfdoor_installed && pftr_door_held(component, trigger)) {
+        int motion[3];
+        InterlockedIncrement64(&pftr_door_hits);
+        if (read_local((const unsigned char *)trigger + 0x10, motion, sizeof(motion)) && motion[0] == 3 &&
+            motion[2] > 0) {
+            InterlockedIncrement64(&pftr_door_closing);
+        }
+        return answer & ~(uint64_t)0xffu;
+    }
     InterlockedIncrement64(&pfdoor_asks);
+    if (pfdoor_installed && entity && entity == pslot_p1) {
+        pfwhy_own_of(entity, component, trigger, (answer & UINT8_MAX) != 0);
+    }
     /* X4's bool is the low byte of rax. */
-    if ((answer & 0xffu) || !pfdoor_installed) {
+    if (!pfdoor_installed) {
         return answer;
     }
-    return pfdoor_slots_at(unused, component, trigger) ? (answer & ~(uint64_t)0xffu) | 1u : answer;
+    uint64_t result = answer;
+    if (!(answer & 0xffu) && pfdoor_slots_at(unused, component, trigger)) {
+        result = (answer & ~(uint64_t)0xffu) | 1u;
+    }
+    if (pfentry_on && (result & 0xffu)) {
+        pfentry_yes(trigger); /* X4LS_DOOR_TRACE (c_kept_why.h) */
+    }
+    return result;
 }
+
+#include "players/on_foot/pilot_foot_doors/locks.h"
+#include "players/on_foot/pilot_foot_doors/c_kept_lock.h"
 
 /* ---- Install and restore ---- */
 
 /* on: pins checked, the jump and the trampoline on the slots' near page, then the entry's jump. off: X4's
  * first instruction back. */
 static void pfdoor_install(int on) {
+    if (!on) {
+        pflock_install(0);
+    }
     if (on && !pfdoor_installed) {
         DWORD old, ignored;
         int32_t rel = 0;
@@ -201,6 +241,8 @@ static void pfdoor_install(int on) {
         pfdoor_walker_of = pfdoor_walker;
         memset(&pfdoor_last, 0, sizeof(pfdoor_last));
         pfdoor_asks = pfdoor_slot_asks = pfdoor_opened = pfdoor_other_room = pfdoor_far = 0;
+        pfwhy_reset();
+        pfentry_arm();
         rel = (int32_t)((intptr_t)(pslot_page + PFDOOR_STUB) -
                         (intptr_t)(X4B(pnat_base, PFDOOR_PRESENT) + 5));
         pfdoor_patched[0] = 0xe9;
@@ -209,6 +251,7 @@ static void pfdoor_install(int on) {
             return;
         }
         pfdoor_installed = 1;
+        pflock_install(1);
     } else if (!on && pfdoor_installed) {
         if (pview_cas(PFDOOR_PRESENT, pfdoor_patched, pfdoor_head, 5)) {
             pfdoor_installed = 0;

@@ -26,9 +26,8 @@ pub const ANSWER_BYTES: usize = 128;
 /// The report is sent again while waiting when not sent for this long (ms).
 const RESEND_MS: u64 = 100;
 
-/// Before the boot: the registry, the world identities, the created identities, the snapshot.
+/// Before the boot: the world identities, the created identities, the snapshot.
 const BEFORE_BOOT: &[Step] = &[
-    Step::Stop(c_api::registry_md_stop_due_c, 75),
     Step::Stop(c_api::world_identity_stop_due_c, 72),
     Step::StopBy(c_api::created_stop_due_c, c_api::created_stop_reason_c),
     Step::Stop(snapshot_stop_due, 74),
@@ -55,7 +54,8 @@ const BOOT_ADMIT: &[Step] = &[
 const STEP_JOINS: &[Step] = &[
     // fold the frame's all-ship actor RNG tallies
     Step::Call(c_api::actor_all_frame_c),
-    // Mass traffic and region passes: the passes kicked at the end of the frame just run complete here.
+    // Mass traffic and region passes: the passes kicked at the end of the frame just run complete here
+    // (the gate's frame join, mt_join_frame: X4MP_TRAFFIC_NOWAIT may defer it; loading is 0 here, stop 2).
     Step::StopBy(c_api::mt_join_refused_c, c_api::mt_stop_reason_c),
     // Object nav octrees (native_gate_nav_octree): the frame's builds joined here.
     Step::StopBy(c_api::noct_join_refused_c, c_api::noct_stop_reason_c),

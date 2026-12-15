@@ -301,7 +301,8 @@ static int rdisp_enter(void) {
      * back. The own walk's prediction draws the step frame too while it leads
      * (players/on_foot/foot_predict.h). */
     if (fpred_armed) {
-        fpred_frame(rdisp_s_camera, rdisp_s_time);
+        fpred_frame(rdisp_s_camera + fpred_shift, rdisp_s_time + fpred_shift);
+        wsm_item_pose();
     }
     int items = rdisp_motion_mode && rdisp_items_valid && (rdisp_s_world != 0 || rahead_count);
     int camera = rdisp_camera_mode && (rdisp_s_camera != 0 || fpred_leads());

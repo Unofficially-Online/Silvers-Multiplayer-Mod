@@ -65,3 +65,7 @@ int x4pinput_lua_pilot_why(lua_State *L);
 static int lua_pilot_why(lua_State *L) {
     return x4pinput_lua_pilot_why(L);
 }
+int x4pinput_lua_arm_early(lua_State *L);
+static int lua_arm_early(lua_State *L) {
+    return x4pinput_lua_arm_early(L);
+}

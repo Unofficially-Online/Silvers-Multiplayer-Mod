@@ -1,11 +1,11 @@
-//! C owns the radar state read by the fixtures, the render wrappers, map_watch and the status row.
+//! C owns the radar state read by the fixtures, the render wrappers and the status row.
 use x4::c::*;
 use x4::mem::Plain;
 use x4::{Address, CText};
 
 use super::types::{self, Bank, Matrix, Pose, RawPose, Table, Vector};
 use super::x4_needs::{self, EYE_BYTES};
-use super::{banks_apply, control_arm, draws_apply, frames_compute, pins_verify, status_write};
+use super::{banks_apply, bars, control_arm, draws_apply, frames_compute, pins_verify, status_write};
 
 /// One guarded copy through the gate so its patched view is visible to radar too.
 fn sample<T: Plain + Default>(at: Address) -> Option<T> {
@@ -126,7 +126,7 @@ pub fn save_written(n: u32, i: u32, pose: &RawPose) {
     written_c(n, i, pose.as_ptr());
 }
 
-/// Record the bank identity and original snapshot in the same C camera record as map_watch reads.
+/// Record the bank identity and original snapshot in the shared camera record.
 pub fn mark(n: u32, camera: Address, table: &Table, bank: u32, bytes: &Bank) {
     mark_c(n, camera, table.entries, table.anchor, bank, bytes.as_ptr());
 }
@@ -152,6 +152,24 @@ fn mode_of(text: *const c_char, length: usize) -> i32 {
         return types::OFF;
     }
     control_arm::mode(refer_slice(text.cast::<u8>(), length))
+}
+
+/// Ignore invalid lengths without dereferencing the Lua pointer.
+fn bars_mode_of(text: *const c_char, length: usize) -> i32 {
+    if text.is_null() || !matches!(length, 4 | 5 | 7) {
+        return types::OFF;
+    }
+    bars::mode(refer_slice(text.cast::<u8>(), length))
+}
+
+/// GetOffset has already filled all four rows. Keep the fourth lanes when overriding the answer.
+fn adjust(camera: *mut u8, out: *mut f32, map: *mut u8, mode: i32) {
+    let camera = Address::new(camera as usize);
+    let map = Address::new(map as usize);
+    let asked = refer(out.cast::<RawPose>()).expect("GetOffset result");
+    if let Some(entry) = bars::adjust(camera, map, asked, mode) {
+        slice_mut(out, entry.len()).copy_from_slice(&entry);
+    }
 }
 
 /// Leave the output untouched when a near-vertical ship has no usable heading.
@@ -183,6 +201,12 @@ fn status(out: *mut c_char, capacity: usize) -> c_int {
 x4::c_api! {
     module "presentation/render/render_radar" prefix x4rradar;
     functions {
+        fn rrbars_mode_of(text: *const c_char, length: usize) -> c_int = bars_mode_of(text, length);
+        fn rrbars_arm(mode: c_int, started: c_int) -> c_int = flag(bars::arm(mode, started != 0));
+        fn rrbars_check() -> c_int = flag(bars::check());
+        fn rrbars_restore() = bars::restore();
+        fn rrbars_adjust(camera: *mut u8, out: *mut f32, holomap: *mut u8, mode: c_long) =
+            adjust(camera, out, holomap, mode);
         fn rradar_mode_of(text: *const c_char, length: usize) -> c_int = mode_of(text, length);
         fn rradar_arm(mode: c_int, started: c_int) -> c_int = flag(control_arm::arm(mode, started != 0));
         fn rradar_check() -> c_int = flag(control_arm::check());
@@ -196,6 +220,27 @@ x4::c_api! {
         fn rradar_status(out: *mut c_char, capacity: usize) -> c_int = status(out, capacity);
     }
     imports {
+        fn bars_armed() -> c_int = "rrbars.armed";
+        fn bars_mode() -> c_long = "rrbars.mode";
+        fn bars_enable() = "(void)(rrbars.armed = 1)";
+        fn bars_pending(value: c_long) -> c_long = "InterlockedExchange(&rrbars.pending, value)";
+        fn bars_stage(value: CText) = "(void)(rrbars.stage = value)";
+        fn bars_installed() -> c_int = "rrbars.installed";
+        fn bars_intact() -> c_int = "rrbars.intact";
+        fn bars_install(mode: c_long) -> c_int = "rrbars_install(mode)";
+        fn bars_changed() -> c_int = "rrbars_site_changed()";
+        fn bars_lost() = "(void)(rrbars.intact = 0)";
+        fn bars_off() = "(void)InterlockedExchange(&rrbars.mode, RRBARS_OFF)";
+        fn bars_fail(reason: CText) -> c_int = "rrbars_fail(reason)";
+        fn bars_remove() -> c_int = "rrbars_remove()";
+        fn bars_removed() = "(void)(rrbars.installed = 0)";
+        fn bars_restored() = "(void)(rrbars.restored = 1)";
+        fn bars_call() = "(void)++rrbars.calls";
+        fn bars_radar() = "(void)++rrbars.radar";
+        fn bars_match() = "(void)++rrbars.matched";
+        fn bars_unfinite() = "(void)++rrbars.unfinite";
+        fn bars_replace() = "(void)++rrbars.replaced";
+        fn bars_record(rot: f64, view: f64, dt: f64, turn: f64) = "rrbars_record(rot, view, dt, turn)";
         fn base() -> Address = "image";
         fn hash(i: c_uint, at: Address) -> c_int =
             "hash_ok(at, rradar_pin_table[i].size, rradar_pin_table[i].sha)";

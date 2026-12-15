@@ -192,6 +192,9 @@ static volatile LONG64 pfoot_k1_ui_fixed, pfoot_k1_ui_faults;
 static int pfoot_own_walking(void);
 static void pres_plan_canon(void); /* players/slots/pilot_present.h: client 1's game plan */
 /* Every pass: the UI's first-person flag as this client's own slot wants it. */
+static int pfoot_walk_controls(void) {
+    return pfoot_own_walking() && !cvo_own_choices(pstk_capture_slot);
+}
 static void pfoot_k1_ui(void) {
     unsigned char *root = NULL, *holder = NULL, *controller = NULL, flag = 0;
     if (!pfoot_fp_ui[0] || !pfoot_fp_ui[1]) {
@@ -203,7 +206,7 @@ static void pfoot_k1_ui(void) {
         return;
     }
     /* Client 1 as well: a slot 2..N's edges run X4's two functions on this process's one UI too. */
-    const int walks = pstk_capture_slot >= 2 ? pfoot_own_walking() != 0 : pfoot_walking();
+    const int walks = pstk_capture_slot >= 2 ? pfoot_walk_controls() : pfoot_walking();
     const int want = walks || pstk_local_active == 1;
     int fault = 0;
     if ((flag != 0) == want) {

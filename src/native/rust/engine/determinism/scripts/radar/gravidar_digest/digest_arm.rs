@@ -32,6 +32,10 @@ pub fn arm(rows: f64) -> bool {
     if rows != 0.0 && (STATE.table.get().is_none() || STATE.ring.get().is_none()) {
         return false;
     }
+    if rows != 0.0 {
+        crate::diagnostics::mem_count::buffer(&STATE.table);
+        crate::diagnostics::mem_count::buffer(&STATE.ring);
+    }
     if let Some(table) = STATE.table.get() {
         table.with_mut(|slots| slots.fill(NO_LAST));
     }

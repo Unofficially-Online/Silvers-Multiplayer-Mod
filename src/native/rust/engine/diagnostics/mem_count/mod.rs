@@ -4,3 +4,6 @@
 mod c_api;
 mod lua_export;
 mod status_write;
+
+mod session;
+pub(crate) use session::{buffer, heap, start};

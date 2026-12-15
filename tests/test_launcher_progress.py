@@ -182,7 +182,10 @@ class FeedTests(unittest.TestCase):
                                 "load: this X4's first game step row (step 0): its load is done"])
         f.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1000')
         self.assertEqual(f.tracker.players[2], 'loading')
-        self.assertIn('waiting for Player 2 (Ben)', f.tracker.details['loading'])
+        c.go(5, f)
+        written = self.written()
+        self.assertEqual(written['detail'], 'Your game is loaded. Still loading: Player 2 (Ben).')
+        self.assertEqual(written['left'], 'Waiting for 1 of 2 players to finish loading (0:05)')
         f.relay_line('NATIVE_GATE tick=0 failure=none done=False')
         f.client_line(1, '[X4LAN] NATIVE_GATE RENDER_MIDSTEP tick=5 armed=1')
         self.assertEqual(f.tracker.state, 'active')        # the first steps run ahead of the others: not yet
@@ -286,6 +289,148 @@ class FeedTests(unittest.TestCase):
             broken.log.assert_called()
         finally:
             progress.FEED = old
+
+
+THREE = {'names': {'1': 'Ana', '2': 'Ben', '3': 'Cy'}, 'players': 3, 'slot': 1}
+ROWS_THREE = [{'slot': 1, 'ready': True, 'host': True}, {'slot': 2, 'ready': True}, {'slot': 3, 'ready': True}]
+
+
+class LoadWaitTests(unittest.TestCase):
+    """14 Dec (load99-1): a continued 72 MB game of three players whose load waited 3 min 18 s for one PC after the
+    host's own load was done (the relay then went on without it). The bar must not claim the end while a third of the
+    wait is still ahead, must say whom it waits for with a counter, and the next load must expect what this one took."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.clock = Clock()
+        self.feed = feed_in(self.tmp.name, self.clock)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def written(self):
+        return json.loads((Path(self.tmp.name) / 'progress-1.json').read_text(encoding='utf-8'))
+
+    def to_the_load(self, f, c):
+        """Continue: the session prepared (72 MB), the players in, the common load and this PC's two passes."""
+        progress.FEED, old = f, progress.FEED
+        try:
+            progress.request('CONTINUE|0|5c1f7e277f53cf57|Friday|slot=1')
+        finally:
+            progress.FEED = old
+        f.tracker.names, f.tracker.own_slot = {1: 'Ana', 2: 'Ben', 3: 'Cy'}, 1
+        f.phase('preparing', ['Preparing the game'], {})
+        f.log_line('continue: desync-t22440 (-), tick 22440, 73.4 MB')
+        c.go(60, f)
+        f.phase('hosting', ['Hosting'], {'slot': 1, 'players': ROWS_THREE})
+        c.go(20, f)
+        f.phase('loading', ['Starting the game'], {'load_in': 5})
+        c.go(18, f)
+        f.client_line(1, "[Init   ] 0.00 Loading saved game 'save_009', first pass")
+        c.go(10, f)
+        f.client_line(1, "[Init   ] 3021.03 Loading saved game 'save_009', second pass")
+        c.go(45, f)
+
+    def test_the_expected_load_grows_with_the_save_and_the_players(self):
+        t = progress.Tracker('continue', players=2, own_slot=1)
+        self.assertEqual(t.expected('loading'), progress.STEPS['loading'][1])
+        t.save_mb = 73.4
+        self.assertAlmostEqual(t.expected('loading'), 105 * 73.4 / 47.0, places=3)
+        t = progress.Tracker('continue', players=3, own_slot=1, save_mb=73.4)
+        self.assertAlmostEqual(t.expected('loading'), 105 * 73.4 / 47.0 * 1.15, places=3)
+        self.assertEqual(t.expected('players'), progress.STEPS['players'][1])   # people, not the save
+
+    def test_a_load_three_times_as_long_as_expected_never_claims_the_end(self):
+        f, c = self.feed, self.clock
+        self.to_the_load(f, c)
+        f.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1014 at=x')
+        f.relay_line('NATIVE_GATE STALL slot=3 tick=0 waited_ms=1014 at=x')
+        start, expected = f.tracker.started, f.tracker.expected('loading')
+        seen = []
+        for _ in range(int(3 * expected)):   # the others load three times as long as this PC's whole load step
+            c.go(1, f)
+            seen.append((c.now, self.written()))
+        end = c.now + 60                     # the game runs a minute later still
+        for now, snap in seen:
+            self.assertLess(snap['fraction'], 0.99)
+            if end - now >= (end - start) / 3:
+                self.assertLess(snap['fraction'], 0.90, now - start)   # a third of the real time ahead: headroom
+        snap = seen[-1][1]
+        self.assertEqual(snap['detail'], 'Your game is loaded. Still loading: Player 2 (Ben), Player 3 (Cy).')
+        self.assertRegex(snap['left'], r'^Waiting for 2 of 3 players to finish loading \(\d+:\d\d\)$')
+        self.assertIn('are still loading the save', snap['note'])
+        self.assertNotIn('Almost there', [s['left'] for _, s in seen])
+        self.assertNotIn('stuck', snap)                                 # another PC's load: not this PC stuck
+        counters = {s['left'] for _, s in seen}
+        self.assertGreater(len(counters), 100)                         # the counter moves: a sign of life
+        self.assertEqual([s['fraction'] for _, s in seen], sorted(s['fraction'] for _, s in seen))
+
+    def test_three_players_one_late(self):
+        f, c = self.feed, self.clock
+        self.to_the_load(f, c)
+        f.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1014 at=x')
+        f.relay_line('NATIVE_GATE STALL slot=3 tick=0 waited_ms=1014 at=x')
+        c.go(30, f)
+        two = self.written()['fraction']
+        f.relay_line('NATIVE_GATE STALL_END slot=2 tick=0 at=x')
+        c.go(15, f)
+        snap = self.written()
+        self.assertGreater(snap['fraction'], two)
+        self.assertEqual(snap['left'], 'Waiting for 1 of 3 players to finish loading (0:45)')
+        self.assertEqual(snap['detail'], 'Your game is loaded. Still loading: Player 3 (Cy).')
+        self.assertEqual({p['name']: p['state'] for p in snap['players']},
+                         {'You (player 1, Ana)': 'you', 'Player 2 (Ben)': 'loaded', 'Player 3 (Cy)': 'loading'})
+        f.relay_line('NATIVE_GATE DROP slot=3 tick=0 waited_ms=200005 remaining=1,2 at=x why=load')
+        snap = self.written()
+        self.assertEqual(snap['detail'], 'The game starts without Player 3 (Cy): their load did not finish in time.')
+        f.relay_line('NATIVE_GATE tick=60 failure=none done=False')
+        self.assertEqual(self.written()['state'], 'done')
+
+    def test_two_late_players_written_one_after_the_other_and_the_host_itself_late(self):
+        """The relay writes a STALL row per late player: the first alone must not make this PC loaded when the next row
+        names it (the host itself was among the late ones in four loads of 14 Dec)."""
+        f, c = self.feed, self.clock
+        self.to_the_load(f, c)
+        f.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1000 at=x')
+        f.relay_line('NATIVE_GATE STALL slot=1 tick=0 waited_ms=1000 at=x')
+        c.go(10, f)
+        snap = self.written()
+        self.assertFalse(f.tracker.own_loaded())
+        self.assertNotIn('Waiting for', snap['left'])
+        self.assertLess(snap['fraction'], (sum(f.tracker.expected(s) for s in f.tracker.order[:3])
+                                           + progress.OWN_LOADED * f.tracker.expected('loading'))
+                        / sum(f.tracker.expected(s) for s in f.tracker.order))
+
+    def test_a_joiner_hears_who_still_loads_from_the_hosts_board(self):
+        t = progress.Tracker('join', players=3, own_slot=2, names={'3': 'Cy'})
+        t.enter('loading')
+        t.board([{'slot': 1, 'you': False, 'state': 'ready'}, {'slot': 2, 'you': True, 'state': 'loading'},
+                 {'slot': 3, 'you': False, 'state': 'loading'}])
+        self.assertFalse(t.own_loaded())                               # its own load not done: no word on the others
+        t.board([{'slot': 1, 'you': False, 'state': 'ready'}, {'slot': 2, 'you': True, 'state': 'ready'},
+                 {'slot': 3, 'you': False, 'state': 'silent'}])
+        snap = t.snapshot()
+        self.assertEqual(snap['left'], 'Waiting for 1 of 3 players to finish loading (0:00)')
+        self.assertEqual(snap['detail'], 'Your game is loaded. Still loading: Player 3 (Cy).')
+
+    def test_the_second_load_of_the_same_save_expects_what_the_first_took(self):
+        f, c = self.feed, self.clock
+        self.to_the_load(f, c)
+        f.relay_line('NATIVE_GATE STALL slot=3 tick=0 waited_ms=1000 at=x')
+        c.go(150, f)
+        took = c.now - f.tracker.entered['loading']
+        f.relay_line('NATIVE_GATE STALL_END slot=3 tick=0 at=x')
+        f.relay_line('NATIVE_GATE tick=60 failure=none done=False')
+        self.assertEqual(f.tracker.state, 'done')
+        c.go(600)
+        f.begin('continue', THREE)
+        self.assertAlmostEqual(f.tracker.expected('loading'), took, delta=1.0)
+        self.assertEqual(f.tracker.save_mb, 73.4)                       # the session's save, before its row comes again
+        other = feed_in(self.tmp.name, c)                               # the launcher started again: from its file
+        other.begin('continue', THREE)
+        self.assertAlmostEqual(other.tracker.expected('loading'), took, delta=1.0)
+        other.tracker.save_mb = 73.4 * 2                                # a save twice as large: twice as long
+        self.assertAlmostEqual(other.tracker.expected('loading'), 2 * took, delta=2.0)
 
 
 class LogFormatTests(unittest.TestCase):

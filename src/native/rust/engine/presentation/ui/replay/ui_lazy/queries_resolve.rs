@@ -5,7 +5,6 @@ use x4::{Address, os};
 
 use super::c_api;
 use super::callers_count::count_caller;
-use super::sites_find::is_display_site;
 use super::state::{STATE, bump};
 use super::types::{BOOT_PHASE_FRAMES, CHAIN, FORCE_BYTE, MODE_BLOCK, TARGET_BUILD, TARGET_CARGO};
 use crate::presentation::ui::replay::ui_replay::ui_scope::{self, Fence};
@@ -32,12 +31,13 @@ pub fn resolve_query(target: u32, container: Address, a1: u64, a2: u64) -> bool 
     }
     let mut chain = [0u32; CHAIN];
     // Even a scoped call needs its image chain for display callers, per-site counts and UI_LAZY_ROW.
-    let stack = c_api::from_lua(&mut chain);
+    let (stack, display) = c_api::from_lua(&mut chain);
     let lua = ui_scope::decide(Fence::Lazy, || stack, |inside| inside);
-    if !lua && is_display_site(&chain) {
+    if !lua && display {
         let skip = STATE.mode.get() >= MODE_BLOCK;
         if skip {
             STATE.display_blocked.bump();
+            STATE.display_target.bump_at(t);
         } else {
             STATE.display_passed.bump();
         }
@@ -79,4 +79,38 @@ pub fn resolve_query(target: u32, container: Address, a1: u64, a2: u64) -> bool 
     }
     c_api::record(target, container, &chain, block, true, a1, a2, c_api::state_of(target, container));
     block
+}
+
+/// Return the cached capacity only when X4 considers it current. The kept detour computes
+/// an uncached value with an exclusion that cannot match any of the ship's storage modules.
+pub fn units_cached(container: Address) -> u64 {
+    use x4::data::defensible::{UNIT_TOTAL, UNITS_PENDING};
+
+    let dirty = container.offset(UNITS_PENDING).read::<u8>();
+    cached_capacity(dirty, || container.offset(UNIT_TOTAL).read::<u32>())
+}
+
+/// All valid capacities fit in a 32-bit word. An unreadable cache also needs recomputing.
+fn cached_capacity(dirty: Option<u8>, total: impl FnOnce() -> Option<u32>) -> u64 {
+    if dirty == Some(0) {
+        return total().map_or(u64::MAX, u64::from);
+    }
+    u64::MAX
+}
+
+/// Cases in which a zero on the refit screen would hide available storage.
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    /// Dirty caches are never consulted, even when the old value would be zero.
+    #[test]
+    fn recompute_when_dirty_or_unreadable() {
+        assert_eq!(cached_capacity(Some(1), || unreachable!()), u64::MAX);
+        assert_eq!(cached_capacity(None, || unreachable!()), u64::MAX);
+        assert_eq!(cached_capacity(Some(0), || None), u64::MAX);
+        for value in [0, 17, u32::MAX] {
+            assert_eq!(cached_capacity(Some(0), || Some(value)), u64::from(value));
+        }
+    }
 }

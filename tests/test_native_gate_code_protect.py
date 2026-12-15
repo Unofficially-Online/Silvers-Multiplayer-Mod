@@ -17,7 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'src/native/engine'
 GATE = module(ENGINE / 'core/gate.c')
 WRAPPER = (ENGINE / 'x4/code_protect.h').read_text(encoding='utf-8')
-PMATH = (ENGINE / 'determinism/float/portable_math.h').read_text(encoding='utf-8')
+# The macro is its own kept part, the last include of both the C module and its Rust shell.
+MACRO = (ENGINE / 'x4/code_protect/c_kept_macro.h').read_text(encoding='utf-8')
+RUST_SHELL = (ENGINE / 'x4/code_protect/rust.h').read_text(encoding='utf-8')
+PMATH = module(ENGINE / 'determinism/float/portable_math.h')
 PROBE = (ROOT / 'tools/dev/native_gate_probe.lua').read_text(encoding='utf-8')
 TESTS = (ENGINE / 'core/tests/test_gate.c').read_text(encoding='utf-8')
 
@@ -29,9 +32,15 @@ class CodeProtectTest(unittest.TestCase):
         self.assertNotIn('VirtualProtect', (ENGINE / 'diagnostics/mem_count.h').read_text(encoding='utf-8'))
 
     def test_object_like_macro_last(self):
-        lines = [line.strip() for line in WRAPPER.splitlines() if line.strip()]
-        self.assertEqual(lines[-2:], ['#define VirtualProtect code_protect', '#endif'])
-        self.assertEqual(WRAPPER.count('#define VirtualProtect'), 1)
+        def lines(text):
+            return [line.strip() for line in text.splitlines() if line.strip()]
+        self.assertEqual(lines(MACRO)[-1], '#define VirtualProtect code_protect')
+        self.assertEqual(lines(WRAPPER)[-5:], ['#include "x4/code_protect/c_kept_macro.h"', '#endif', '#else',
+                                              '#include "x4/code_protect/rust.h"', '#endif'])
+        self.assertEqual(lines(RUST_SHELL)[-2:], ['#include "x4/code_protect/c_kept_macro.h"',
+                                                  '#endif /* X4_RUST_SHELL_CODE_PROTECT_H */'])
+        parts = [WRAPPER] + [f.read_text(encoding='utf-8') for f in (ENGINE / 'x4/code_protect').glob('*.h')]
+        self.assertEqual(sum(text.count('#define VirtualProtect') for text in parts), 1)
         self.assertIn(code('static BOOL WINAPI code_protect(LPVOID address,SIZE_T size,DWORD protect,PDWORD old)'), code(WRAPPER))
         self.assertIn(code('make_thunk_using(VirtualAlloc,VirtualProtect,'), code(GATE))
 

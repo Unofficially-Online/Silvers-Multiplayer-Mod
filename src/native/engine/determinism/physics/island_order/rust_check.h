@@ -30,9 +30,7 @@ _Static_assert(_Generic(&(iorder_owner_key), uint64_t (*volatile (*))(uint64_t):
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_original), void (*)(uint32_t *, uint32_t *, void *)), "c_api.rs state iorder_original: not the C type");
 _Static_assert(_Generic(&(iorder_original), void (*volatile (*))(uint32_t *, uint32_t *, void *): 1, default: 0) == 0, "c_api.rs state iorder_original: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_sort), void (uint32_t *begin, uint32_t *end, void *manager)), "c_api.rs function iorder_sort: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(iorder_trace_actor), unsigned (const uint8_t *body)), "c_api.rs function iorder_trace_actor: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_arm), int (void)), "c_api.rs function iorder_arm: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(iorder_trace_arm), int (void)), "c_api.rs function iorder_trace_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_owned), int (void)), "c_api.rs function iorder_owned: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_check), int (void)), "c_api.rs function iorder_check: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(iorder_restore), void (void)), "c_api.rs function iorder_restore: not the C prototype");

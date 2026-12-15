@@ -147,6 +147,28 @@ static int join_import(uint64_t saved, uint64_t runtime, uint64_t *portable) {
  * when every client has enrolled them. Boot binds that only the snapshot's tick 0 can satisfy refuse. 1 with
  * why set. */
 static int join_config_refused(const join_tables *t, char *why, size_t cap) {
+    /* native_gate_join_probe_roles: the package's AGCB probe order and this client agree */
+    if (t->nagcb && !!(t->flags & JOIN_FLAG_PROBE_ROLES) != join_probe_roles_on) {
+        snprintf(why, cap, "probe_roles");
+        return 1;
+    }
+    /* native_gate_join_forced_ref: the package's ROUTE heads and this client agree */
+    if (t->nroute && !!(t->route[0].flags & JOIN_ROUTE_FORCED) != join_forced_ref_on) {
+        snprintf(why, cap, "forced_ref");
+        return 1;
+    }
+    /* native_gate_join_storage_ticks: the package's ANIT storage payloads and this client agree; the switch
+     * needs the join IDs and ANIT */
+    if (!!(t->flags & JOIN_FLAG_STORAGE_TICKS) != join_storage_ticks_on ||
+        (join_storage_ticks_on && (!join_ids_on || !join_anit_on))) {
+        snprintf(why, cap, "storage_ticks");
+        return 1;
+    }
+    /* native_gate_join_fence_ticks: the package's ANIT payloads and this client agree */
+    if (!!(t->flags & JOIN_FLAG_FENCE_TICKS) != join_fence_ticks_on) {
+        snprintf(why, cap, "fence_ticks");
+        return 1;
+    }
     if (!snapshot_configured) {
         return 0;
     }

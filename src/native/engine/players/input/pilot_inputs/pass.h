@@ -1,12 +1,18 @@
 /* Pilot inputs, part: the pass before the pathing release, the Steering substitution, the pins, the
  * request entry's install and the restore. */
 
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static int pilot_install(void);
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* core/gate.c declares it before this module too */
 /* session/join/join.h: a joiner's save tick T (it counts session ticks from T+1), else 0. */
 static uint64_t join_tick_base(void);
+#endif
 /* core/gate.c: a joiner before its handover, catching up at its own pace or in a replay that never hands
  * over. Its screen shows the plain steps: no own-ship prediction, no render-only frames. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* only this module's C calls it before presentation/ui/speech_local/c_shared.h */
 static int join_catching_up(void);
+#endif
 
 /* ---- The pass ---- */
 

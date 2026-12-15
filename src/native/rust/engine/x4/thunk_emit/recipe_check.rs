@@ -2,8 +2,7 @@
 use super::super::thunk_page::MAX_SLOT_BYTES;
 use super::c_api;
 use super::types::{
-    DEADLINE, JUMP, NESTED, PAIR, POINTER, READY, ROTATION_FORWARD, Recipe, TRAMPOLINE, UNWIND_PAIR,
-    UNWIND_TRAMPOLINE,
+    DEADLINE, JUMP, NESTED, PAIR, POINTER, READY, Recipe, TRAMPOLINE, UNWIND_PAIR, UNWIND_TRAMPOLINE,
 };
 
 /// Length of the absolute jump in a dispatch entry.
@@ -56,7 +55,6 @@ pub fn valid(r: &Recipe) -> bool {
         TRAMPOLINE | PAIR => ordinary(r),
         UNWIND_TRAMPOLINE | UNWIND_PAIR => with_unwind(r),
         NESTED => r.size >= 17,
-        ROTATION_FORWARD => r.size >= 20,
         DEADLINE | READY => r.size == NPC_BYTES,
         _ => false,
     }

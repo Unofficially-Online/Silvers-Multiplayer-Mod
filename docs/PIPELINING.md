@@ -489,6 +489,19 @@ In the proof's quiet and wharf scenes the two clients differ by role, not by clo
 drew 7% more render-only frames, whose offsets clamp at the gap's end: stalls 8.6% against 1.7%), so a same-take A/B of
 two clients compares like with like only where neither waits for the other.
 
+### Choosing a display clock (9 Dec)
+
+The default `native_gate_render_clock = 'best'` starts on the gap clock. It tracks the frame time both gap and
+steady would have drawn. When a picture reaches the display, the renderer compares the advance of each clock
+with the actual elapsed time in simulation steps. It averages each squared error with a weight of 1/256.
+A switch requires at least 600 scored intervals since the last switch and a score below 80% of the current
+clock's score. The steady clock starts from the current gap offset to avoid a jump. Long pauses, dropped
+pictures and unmatched presentations do not produce scores.
+
+`RENDER_PACE best=` shows the selected clock (0 gap, 1 steady), switches, frames on each clock and their RMS
+errors in thousandths of a step. `tools/dev/render_clock_replay.py` compares clocks offline. Explicit `gap`,
+`steady`, `smooth` and `auto` settings remain available. The clock only affects presentation.
+
 
 ## Frames and steps (4 Dec)
 
@@ -689,6 +702,11 @@ The "in sync" of a run says little about it; the greeting tests that ran on one 
 In gx1 one client alone drew a look right before a greeting time three times: both clients then drew the same time. In gx0
 they did not. The stage stays off (`native_gate_render_wide = true` asks for it) until its gain is measured again; the tables
 above that say "the defaults" were measured with it on.
+
+**Nearby zones (9 Dec).** With motion enabled, the default `native_gate_render_wide = 'far'` includes ships
+and bullets in other zones within 30 km. The camera's own attached objects retain the simulation pose. Set the
+option to `true` to include those objects too, or `false` for the camera zone alone. The display restores the
+simulation blocks after drawing each frame.
 
 **Where more pictures could come from (not built).** On a PC that holds the session back a step's period has two parts
 (the rc2 proof run of 4 Dec, 3 clients, the far-apart battle, 11.3 steps a second, per step): the MoveWorker's step, 44 ms,

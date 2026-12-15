@@ -4,6 +4,7 @@
 //! mpp_armed stays C's (c_shared.h) and mpp_faction_cell a kept C part (c_kept.h): reached through c_api.rs.
 use x4::{Address, AtomicI64, CText, Cell, c::Opaque};
 
+use super::actor_apply::Changes;
 use super::types::{
     CREATE_SITES, FIRST, FIRST_SEEN, NOTICE_ROWS, NOTICE_SCRIPTS, NOTICE_SEEN, NoticeRow, OWNERS, OwnerRec,
     PLACE_DENIED_SCRIPTS, PLACE_SEEN, ROWS_TEXT_BYTES, SCHED_SITES, SHOWN, SITE_BYTES, SLOTS,
@@ -53,6 +54,12 @@ pub struct Counters {
     pub gen1_frames: AtomicI64,
     /// ...and the root instances claimed in them.
     pub gen1_claims: AtomicI64,
+    /// Boarding operations awaiting their mission root, including completed calls.
+    pub expect_pushed: AtomicI64,
+    /// Boarding mission roots claimed by their callers.
+    pub expect_claimed: AtomicI64,
+    /// Cancelled requests and full-queue refusals.
+    pub expect_dropped: AtomicI64,
     /// Story asks.
     pub story_asked: AtomicI64,
     /// ...answered by a claim.
@@ -71,6 +78,8 @@ pub struct Counters {
     pub notice_scoped: AtomicI64,
     /// Notices found by the event's parameter.
     pub notice_param: AtomicI64,
+    /// Unscoped collections shown on the first player's ticker.
+    pub notice_deeds1: AtomicI64,
     /// Forwarded place frames.
     pub place_frames: AtomicI64,
     /// Static cues claimed "once" by a place event.
@@ -117,6 +126,10 @@ pub struct Counters {
     pub ai_aboard: AtomicI64,
     /// AI frames that show for slots 2..N.
     pub ai_show_frames: AtomicI64,
+    /// Calls applied to a ship that has a live component.
+    pub cmd_notes: AtomicI64,
+    /// AI frames shown to the slot commanding a fleet ship.
+    pub cmd_frames: AtomicI64,
     /// ...for slot 1.
     pub ai_show1_frames: AtomicI64,
     /// Scopes that swapped the manager's active mission.
@@ -135,6 +148,8 @@ pub struct Counters {
     pub active_refused: AtomicI64,
     /// Active missions repaired at a continue.
     pub active_repaired: AtomicI64,
+    /// Local courses rejected as simulation active missions.
+    pub active_courses: AtomicI64,
     /// Outermost frames on slot 1's simulation active mission.
     pub a1_frames: AtomicI64,
     /// ...that swapped the manager's value.
@@ -150,10 +165,20 @@ pub struct Counters {
 /// The module's state (C's statics of players/missions/mission_owners and its Lua file).
 #[repr(C, align(16))]
 pub struct State {
+    /// Attribution of new unowned missions and the last two removals.
+    pub changes: Changes,
     /// The claims in order (mpp_owners); written by replayed calls and the frame rule.
     pub owners: Cell<[OwnerRec; OWNERS]>,
     /// Claims in the table (mpp_count).
     pub count: Cell<u32>,
+    /// Issuing slots and their cancellation tokens, in simulation replay order.
+    pub expect_slots: Cell<[u32; 8]>,
+    /// Cancellation token for each reserved slot.
+    pub expect_tokens: Cell<[u64; 8]>,
+    /// Pending calls at the start of the arrays.
+    pub expect_count: Cell<u32>,
+    /// Last token issued during this session.
+    pub expect_seq: Cell<u64>,
     /// Frames of the open scope's slot's own cues on the MD stack now (mpp_depth).
     pub depth: Cell<u32>,
     /// Frames of cues slot 1 owns on the MD stack now, outside every scope (mpp_depth1).
@@ -264,6 +289,10 @@ pub struct State {
     pub call_lent: Cell<bool>,
     /// AI frames of a player's own entities on the stack now, per slot (mpp_ai_show_depth).
     pub ai_show_depth: Cell<[u32; SLOTS + 1]>,
+    /// Ships that were given orders on this client.
+    pub commands: super::commands::Commands,
+    /// Unscoped AI frames on the stack for each commanding player.
+    pub cmd_show_depth: Cell<[u32; SLOTS + 1]>,
     /// The MPP_SWITCH ring (mpp_switch_rows).
     pub switch_rows: Cell<[SwitchRow; SWITCH_ROWS]>,
     /// Rows written (mpp_switch_rows_written).
@@ -294,6 +323,8 @@ pub struct State {
     pub active_own_test: Cell<Option<extern "C" fn(u32, u64) -> i32>>,
     /// Tests answer a mission's owner (mpp_mission_owner_test).
     pub mission_owner_test: Cell<Option<extern "C" fn(u64) -> u32>>,
+    /// Test substitute for the Guidance cue lookup.
+    pub course_test: Cell<Option<extern "C" fn(u64) -> i32>>,
     /// Tests answer this client's slot (mpp_local_slot_test).
     pub local_slot_test: Cell<Option<extern "C" fn() -> u32>>,
     /// Tests answer the cue of an ID for a claim (mpp_claim_cue).
@@ -328,6 +359,10 @@ const ZERO: AtomicI64 = AtomicI64::new(0);
 pub static STATE: State = State {
     owners: Cell::new([OwnerRec::ZERO; OWNERS]),
     count: Cell::new(0),
+    expect_slots: Cell::new([0; 8]),
+    expect_tokens: Cell::new([0; 8]),
+    expect_count: Cell::new(0),
+    expect_seq: Cell::new(0),
     depth: Cell::new(0),
     depth1: Cell::new(0),
     generating: Cell::new(0),
@@ -383,10 +418,13 @@ pub static STATE: State = State {
     switch_on: Cell::new(1),
     call_lent: Cell::new(false),
     ai_show_depth: Cell::new([0; SLOTS + 1]),
+    commands: super::commands::Commands::new(),
+    cmd_show_depth: Cell::new([0; SLOTS + 1]),
     switch_rows: Cell::new([SwitchRow::ZERO; SWITCH_ROWS]),
     switch_rows_written: Cell::new(0),
     switch_rows_read: Cell::new(0),
     ai_on: Cell::new(0),
+    changes: Changes::new(),
     active: Cell::new([0; SLOTS + 1]),
     active_saved: Cell::new(0),
     active_open: Cell::new(0),
@@ -398,6 +436,7 @@ pub static STATE: State = State {
     active_guidance_at: Cell::new(0),
     active_own_test: Cell::new(None),
     mission_owner_test: Cell::new(None),
+    course_test: Cell::new(None),
     local_slot_test: Cell::new(None),
     claim_cue: Cell::new(None),
     a1_open: Cell::new(0),
@@ -430,6 +469,9 @@ pub static STATE: State = State {
         created: ZERO,
         gen1_frames: ZERO,
         gen1_claims: ZERO,
+        expect_pushed: ZERO,
+        expect_claimed: ZERO,
+        expect_dropped: ZERO,
         story_asked: ZERO,
         story_claimed: ZERO,
         first_kept: ZERO,
@@ -439,6 +481,7 @@ pub static STATE: State = State {
         notice_forwarded: ZERO,
         notice_scoped: ZERO,
         notice_param: ZERO,
+        notice_deeds1: ZERO,
         place_frames: ZERO,
         place_claims: ZERO,
         place_released: ZERO,
@@ -462,6 +505,8 @@ pub static STATE: State = State {
         ai_refused: ZERO,
         ai_aboard: ZERO,
         ai_show_frames: ZERO,
+        cmd_notes: ZERO,
+        cmd_frames: ZERO,
         ai_show1_frames: ZERO,
         active_swaps: ZERO,
         active_gone: ZERO,
@@ -471,6 +516,7 @@ pub static STATE: State = State {
         active_guidance_refused: ZERO,
         active_refused: ZERO,
         active_repaired: ZERO,
+        active_courses: ZERO,
         a1_frames: ZERO,
         a1_swaps: ZERO,
         a1_outside: ZERO,

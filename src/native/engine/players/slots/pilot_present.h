@@ -137,6 +137,7 @@ static void pres_rng_back(uint64_t *rng, uint64_t word) {
 #include "players/camera/pilot_eye.h"
 #include "players/camera/pilot_walk_camera.h" /* a walking slot's camera without slot 1's seated chain */
 #include "players/camera/pilot_hud_zone.h" /* the HUD's objects around this client's slot (its zone) */
+#include "players/camera/pilot_hud_rooms.h"
 #include "players/slots/pilot_transit.h" /* this client's slot through a gate: X4's cockpit effect */
 /* the parts, after the own modules, which they call (those in Rust switched inside that file) */
 #include "players/slots/pilot_present_kept.h"

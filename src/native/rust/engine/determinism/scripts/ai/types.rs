@@ -89,7 +89,3 @@ pub struct Dispatch {
     /// Tail alignment of ai_origin_dispatch.
     pub padding: u32,
 }
-
-/// Stack storage filled by the registry's entry, leave and abort functions.
-#[repr(C, align(8))]
-pub struct OriginScope(pub Cell<[u8; 296]>);

@@ -333,8 +333,13 @@ static void test_created_frames(void) {
     uint64_t digest = created_digest;
     /* Capture rows: present, never captured; sorted; kept once captured. */
     static world_hash_item items[16];
+    memset(items, -1, sizeof(items));
     unsigned count = 0;
     assert(created_capture_rows(test_created_find, test_created_map, items, &count, 16) && count == 8);
+    for (unsigned i = 0; i < count; ++i) {
+        assert(!items[i].raw && !items[i].raw_hull && !items[i].raw_shield && !items[i].raw_shield_changed);
+    }
+    assert(items[count].raw == UINT8_MAX);
     for (unsigned i = 1; i < count; i++) {
         assert(items[i - 1].saved < items[i].saved);
     }

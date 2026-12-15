@@ -71,12 +71,37 @@ static void test_park(void) {
     site[1] = was1;
     printf("parked host: no picture, one step of every N, the pin's view, restore, foreign and lost bytes, extra frames refused PASS (synthetic)\n");
 }
+#include "x4/tests/graphics/minimize.h"
+static void test_minimize_native_image(void) {
+    unsigned char *site = minimize_site(), *pause = test_minimize_pause();
+    unsigned char size_before[30], pause_before[25];
+    memcpy(size_before, site - 20, sizeof(size_before));
+    memcpy(pause_before, pause, sizeof(pause_before));
+    assert(!minimize_installed && minimize_owned() && minimize_pins());
+    test_minimize_sites(site, pause);
+    assert(minimize_pins() && minimize_arm() && minimize_installed && minimize_owned() && minimize_arm());
+    test_minimize_destination(site, pause);
+    assert(!memcmp(site - 20, size_before, 20) && !memcmp(site + 5, size_before + 25, 5));
+    assert(!memcmp(pause, pause_before,
+                   sizeof(pause_before))); /* other suspension paths still use both stores */
+    site[1] ^= 1;
+    assert(!minimize_owned() && !minimize_restore() && minimize_installed);
+    assert(site[1] == (minimize_joined[1] ^ 1));
+    site[1] ^= 1;
+    assert(minimize_restore() && !minimize_installed && minimize_restore() && minimize_pins());
+    assert(!memcmp(site - 20, size_before, sizeof(size_before)));
+    printf("minimized multiplayer: WM_SIZE branch, suspend stores preserved, "
+           "refusal, ownership and restore PASS\n");
+}
+#include "presentation/render/tests/test_streamline.h"
 static void test_park_native_image(const char *path) {
     unsigned char *prior = image;
     const int pins_was = park_pins_checked;
     int32_t rel = 0;
+    test_sl_setup_native_image(path);
     image = test_pmath_map(path);
     park_pins_checked = 0;
+    test_minimize_native_image();
     assert(hash_ok(X4P(PARK_PIN), PARK_PIN_SIZE, PARK_PIN_SHA));
     const unsigned char *at = park_site();
     assert(at == X4P(0xfa344du));

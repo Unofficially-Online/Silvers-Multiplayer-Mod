@@ -74,6 +74,7 @@ def rules():
 # Options armed by native_gate_probe.lua after the boot: accepted values and the
 # boot bits whose Move wrapper they count in (any one of them).
 PROBE_OPTIONS = {
+    'native_gate_foot_avatar_follow': (('true', 'off') + tuple(str(i) for i in range(46)), (), None),   # MD AvatarFollow: lead steps 0..45
     'native_gate_bullet_cadence': (('true', 'every', 'observe'), ('native_gate_bullet_rng', 'native_gate_bullet_diag'), 'bullet'),
     'native_gate_nav_cadence': (('true', 'far', 'every', 'observe'),
                                 ('native_gate_nav_rng', 'native_gate_nav_diag', 'native_gate_nav_initial_refresh'), 'nav'),
@@ -114,12 +115,17 @@ PROBE_OPTIONS = {
     'native_gate_turret_boot': (('true',), (), None),   # determinism/random/turret_boot.h, stop reason 257
     'native_gate_hud_weapons': (('true',), (), None),
     'native_gate_pilot_bomb': (('true',), (), None),
+    'native_gate_load_steer': (('true', 'observe'), ('native_gate_world_identities',), None),   # determinism/random/load_steer.h, stop reason 127
+    'native_gate_load_keys': (('true', 'observe'), ('native_gate_world_identities',), None),   # determinism/random/load_keys.h, stop reason 128
+    'native_gate_talk_look': (('true', 'observe'), (), None),   # players/camera/talk_look.h, stop reason 265
+    'native_gate_foot_avatar_landing': (('true',), ('native_gate_foot_avatar_lift',), None),
     'native_gate_anim_clock': (('true', 'ends', 'next', 'events'), (), None),
     'native_gate_present_rng': (('true', 'effect', 'combat', 'hooks'), (), None),   # determinism/random/present_rng.h, stop reason 251
     'native_gate_cover_slots': (('true',), (), None),
     'native_gate_sound_rng': (('split',), (), None),
     'native_gate_view_scenes': (('true',), (), None),
     'native_gate_view_scenes_anchor': (('latch', 'native'), ('native_gate_view_scenes',), None),
+    'native_gate_teleport_arrival_scene': (('true',), ('native_gate_view_scenes',), None),
     'native_gate_field_fill': (('view', 'views', 'block'), (), None),
     'native_gate_field_stores': (('true',), (), None),
     'native_gate_region_reader': (('true',), ('native_gate_field_stores',), None),
@@ -135,22 +141,31 @@ PROBE_OPTIONS = {
     'native_gate_gravidar_players': (('true',), (), None),   # determinism/scripts/radar/gravidar_players.h
     'native_gate_traffic_views': (('block', 'observe', 'view'), (), None),
     'native_gate_traffic_rows': (('true',), (), None),
+    'native_gate_motion_digest': (('true',), (), None),
+    'native_gate_traffic_keep': (('true', 'observe'), (), None),
     'native_gate_speak_timer': (('true',), (), None),
     'native_gate_speech_clock': (('true',), (), None),
     'native_gate_cutscene_ready': (('true',), (), None),
     'native_gate_viewpoint_policy': (('sector',), (), None),
     'native_gate_effect_rows': (('true',), (), None),
     'native_gate_swarm_seed': (('true',), (), None),
+    'native_gate_fpc_seat': (('true', 'observe'), (), None),   # players/camera/fpc_seat.h, stop 264
+    'native_gate_slot_walk': (('true',), ('native_gate_world_identities',), None),   # determinism/random/slot_walk.h, stop reason 266
+    'native_gate_slot_walk_rows': (('true',), ('native_gate_slot_walk',), None),
+    'native_gate_ui_codes': (('true',), (), None),   # presentation/ui/replay/ui_codes.h
     'native_gate_zone_pending': (('true',), (), None),
     'native_gate_anark_watch': (('true',), (), None),
     'native_gate_anim_listeners': (('true', 'scopes'), (), None),
     'native_gate_undock_screen': (('true',), (), None),
     'native_gate_tempzone_local': (('true',), ('native_gate_runtime_ids_local',), None),
+    'native_gate_cutscene_keep': (('true',), (), None),   # session/cutscene_keep.h
+    'native_gate_id_maps': (('true',), (), None),   # determinism/creation/id_maps.h
     'native_gate_pilot_chair': (('true',), (), None),
     'native_gate_pilot_helm': (('true',), (), None),
     'native_gate_pfslot_seed': (('true',), (), None),
     'native_gate_pfslot_settle': (('true',), (), None),
     'native_gate_pilot_teleport': (('true',), (), None),
+    'native_gate_teleport_room_entry': (('true',), ('native_gate_pilot_teleport',), None),
     'native_gate_pilot_present_sound': (('true',), (), None),
     'native_gate_pilot_present_walk_camera': (('true',), (), None),
     'native_gate_pilot_present_seat_camera': (('true',), (), None),
@@ -162,6 +177,7 @@ PROBE_OPTIONS = {
     'native_gate_ship_sound_open': (('true',), (), None),
     'native_gate_view_cameras_animated': (('true',), (), None),
     'native_gate_md_fullscreen': (('true',), (), None),
+    'native_gate_speech_line_picture': (('true',), (), None),
     'native_gate_computer_forward': (('true',), (), None),
     'native_gate_spline_phase': (('true',), (), None),
     'native_gate_nav_search': (('steps', 'observe'), (), None),
@@ -188,6 +204,7 @@ PROBE_OPTIONS = {
 
 # Probe options that need every one of the listed options (boot bits or keys).
 PROBE_REQUIRES_ALL = {
+    'native_gate_ui_build_long': (('true',), ('native_gate_ui_replay',)),
     'native_gate_cutscene_ready': (('true',), ('native_gate_serial_pathing',)),
     'native_gate_anim_clock_rest': (('true',), ('native_gate_anim_clock',)),      # presentation/render/anim_clock.h: a sequence at rest answered at once
     'native_gate_desync_record': (('true',), ('native_gate_body_clock',)),   # the first desync's record (probe ticklog.desync_record)
@@ -202,6 +219,9 @@ PROBE_REQUIRES_ALL = {
     'native_gate_conversation_ends': (('true',), ('native_gate_conversation_slots',)),   # presentation/ui/replay/conversation_owner.h ends
     'native_gate_shared_kinds': (('true',), ('native_gate_shared_listeners',)),   # players/slots/pilot_death.h pvehk_now
     'native_gate_faction_notices': (('true',), ('native_gate_shared_listeners',)),   # players/factions/faction_notices.h
+    'native_gate_ui_plan_events': (('true',), ('native_gate_ui_replay',)),   # presentation/ui/replay/ui_plan_events.h: armed after the replay
+    'native_gate_ui_bulk_orders': (('true',), ('native_gate_ui_replay',)),   # presentation/ui/menus/ui_bulk.h: a selection's order as one batch
+    'native_gate_ui_build_long': (('true',), ('native_gate_ui_replay',)),   # presentation/ui/menus/ui_build.h: long transfers, before ui_build
     'native_gate_solver_init': (('true', 'measure', 'cross', 'verify'), ()),   # determinism/flight/solver_init.h: the 2,299 pinned allocations
     'native_gate_created_load': (('true',), ('native_gate_world_identities', 'native_gate_created_identities')),
     'native_gate_gravidar_deadlines': (('true',), ('native_gate_world_identities', 'native_gate_gravidar_time_sync')),
@@ -475,9 +495,10 @@ def own_predict_rules(config_text, enabled):
     failures = []
     value = lua_value(config_text, 'native_gate_own_predict')
     keys = {'native_gate_own_predict_others': None, 'native_gate_own_predict_stop': None, 'native_gate_own_predict_turns': None,
-            'native_gate_own_predict_zones': None, 'native_gate_own_predict_smooth': None,
+            'native_gate_own_predict_zones': None, 'native_gate_own_predict_smooth': None, 'native_gate_own_predict_ramp': None,
             'native_gate_own_predict_tau': (0, 2000),
-            'native_gate_own_predict_horizon': (1, 30), 'native_gate_own_predict_rows': (0, 3600)}
+            'native_gate_own_predict_horizon': (1, 30), 'native_gate_own_predict_rows': (0, 3600),
+            'native_gate_own_predict_suit': ('lead', 'off', 'refit')}
     if value is None or value == 'nil':
         for name in keys:
             if lua_value(config_text, name) not in (None, 'nil'):
@@ -509,6 +530,10 @@ def own_predict_rules(config_text, enabled):
         if bounds is None:
             if option not in ('true', 'false'):
                 failures.append(dict(rule=f'{name} must be true or false', bits=[option]))
+            continue
+        if isinstance(bounds[0], str):   # a word (native_gate_own_predict_suit)
+            if option[:1] not in ('"', "'") or option.strip('\'"') not in bounds:
+                failures.append(dict(rule=f"{name} must be " + ', '.join(f"'{b}'" for b in bounds[:-1]) + f" or '{bounds[-1]}'", bits=[option]))
             continue
         try:
             number = float(option)
@@ -826,11 +851,11 @@ def render_display_rules(config_text, enabled):
         if not armed:
             failures.append(dict(rule='native_gate_render_display_rows needs native_gate_render_camera or native_gate_render_motion',
                                  bits=['native_gate_render_camera', 'native_gate_render_motion']))
-    # native_gate_render_clock (presentation/render/render_display.h): 'gap' (absent), 'auto', 'smooth' or 'steady', on top of native_gate_render_fps.
+    # native_gate_render_clock (presentation/render/render_display.h): 'best' (absent), 'gap', 'auto', 'smooth' or 'steady', on top of native_gate_render_fps.
     clock = lua_value(config_text, 'native_gate_render_clock')
-    if clock is not None and clock not in ('nil', "'gap'", '"gap"'):
-        if clock not in ("'steady'", '"steady"', "'smooth'", '"smooth"', "'auto'", '"auto"'):
-            failures.append(dict(rule="native_gate_render_clock must be 'auto', 'gap', 'smooth' or 'steady'", bits=[clock]))
+    if clock is not None and clock != 'nil':
+        if clock not in ("'gap'", '"gap"', "'steady'", '"steady"', "'smooth'", '"smooth"', "'auto'", '"auto"', "'best'", '"best"'):
+            failures.append(dict(rule="native_gate_render_clock must be 'auto', 'best', 'gap', 'smooth' or 'steady'", bits=[clock]))
         if fps is None or fps in ('false', 'nil'):
             failures.append(dict(rule='native_gate_render_clock needs native_gate_render_fps', bits=['native_gate_render_fps']))
     # native_gate_render_pacing (presentation/render/render_frames.h): 'even' (absent), 'classic' or 'frames'; native_gate_render_background_fps
@@ -846,11 +871,12 @@ def render_display_rules(config_text, enabled):
     for name, value in (('native_gate_render_pacing', pacing), ('native_gate_render_background_fps', background), ('native_gate_render_display_test', display)):
         if value is not None and value != 'nil' and (fps is None or fps in ('false', 'nil')):
             failures.append(dict(rule=name + ' needs native_gate_render_fps', bits=['native_gate_render_fps']))
-    # native_gate_render_wide (presentation/render/render_display.h, stage 3 beyond the camera's zone): true or false, on top of stage 3.
+    # native_gate_render_wide (presentation/render/render_display.h, stage 3 beyond the camera's zone): true, false or 'far' (the gate's own
+    # when absent), on top of stage 3.
     far = lua_value(config_text, 'native_gate_render_wide')
     if far is not None and far != 'nil':
-        if far not in ('true', 'false'):
-            failures.append(dict(rule='native_gate_render_wide must be true or false', bits=[far]))
+        if far not in ('true', 'false', "'far'", '"far"'):
+            failures.append(dict(rule="native_gate_render_wide must be true, false or 'far'", bits=[far]))
         motion = lua_value(config_text, 'native_gate_render_motion')
         if motion is None or motion in ('false', 'nil'):
             failures.append(dict(rule='native_gate_render_wide needs native_gate_render_motion', bits=['native_gate_render_motion']))
@@ -873,6 +899,13 @@ def render_display_rules(config_text, enabled):
             failures.append(dict(rule="native_gate_render_radar must be true, 'rotate', 'rotate_sim' or 'observe'", bits=[radar]))
         if 'native_gate_render_rng_split' not in enabled:
             failures.append(dict(rule='native_gate_render_radar needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
+    # native_gate_render_radar_bars (presentation/render/render_radar/bars.h): true, 'drawn', 'observe' or false, with native_gate_render_radar.
+    bars = lua_value(config_text, 'native_gate_render_radar_bars')
+    if bars is not None and bars not in ('false', 'nil'):
+        if bars not in ('true', "'drawn'", '"drawn"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_render_radar_bars must be true, 'drawn', 'observe' or false", bits=[bars]))
+        if 'native_gate_render_radar' not in enabled:
+            failures.append(dict(rule='native_gate_render_radar_bars needs native_gate_render_radar', bits=['native_gate_render_radar']))
     # native_gate_render_shots (presentation/render/render_shots.h): true, 'lead', 'motion' or 'probe', on top of stage 3 and the bullet Move wrapper.
     shots = lua_value(config_text, 'native_gate_render_shots')
     if shots is not None and shots not in ('false', 'nil'):
@@ -883,11 +916,11 @@ def render_display_rules(config_text, enabled):
             missing.append('native_gate_bullet_rng')
         if missing:
             failures.append(dict(rule='native_gate_render_shots needs native_gate_render_motion and native_gate_bullet_rng', bits=missing))
-    # native_gate_render_foot (presentation/render/render_foot.h): true, 'move' or 'follow' on top of stages 2 and 3; 'observe' on the render RNG split.
+    # native_gate_render_foot (presentation/render/render_foot.h): true, 'move', 'follow' or 'carry' on top of stages 2 and 3; 'observe' on the render RNG split.
     foot = lua_value(config_text, 'native_gate_render_foot')
     if foot is not None and foot not in ('false', 'nil'):
-        if foot not in ('true', "'move'", '"move"', "'follow'", '"follow"', "'cycle'", '"cycle"', "'observe'", '"observe"'):
-            failures.append(dict(rule="native_gate_render_foot must be true, 'move', 'follow', 'cycle' or 'observe'", bits=[foot]))
+        if foot not in ('true', "'move'", '"move"', "'follow'", '"follow"', "'carry'", '"carry"', "'cycle'", '"cycle"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_render_foot must be true, 'move', 'follow', 'carry', 'cycle' or 'observe'", bits=[foot]))
         elif foot in ("'observe'", '"observe"'):
             if 'native_gate_render_rng_split' not in enabled:
                 failures.append(dict(rule='native_gate_render_foot observe needs native_gate_render_rng_split', bits=['native_gate_render_rng_split']))
@@ -901,6 +934,15 @@ def render_display_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_render_foot_rows must be true', bits=[foot_rows]))
         if foot is None or foot in ('false', 'nil'):
             failures.append(dict(rule='native_gate_render_foot_rows needs native_gate_render_foot', bits=['native_gate_render_foot']))
+    # native_gate_foot_figure_pivot (presentation/render/render_foot.h, "The pivot"): true, 'on', false or 'off', on top of
+    # native_gate_render_foot 'follow', 'carry' or 'cycle' (the figures it draws are the followed ones).
+    pivot = lua_value(config_text, 'native_gate_foot_figure_pivot')
+    if pivot is not None and pivot not in ('false', 'nil', "'off'", '"off"'):
+        if pivot not in ('true', "'on'", '"on"'):
+            failures.append(dict(rule="native_gate_foot_figure_pivot must be true, 'on', false or 'off'", bits=[pivot]))
+        if foot not in ("'follow'", '"follow"', "'carry'", '"carry"', "'cycle'", '"cycle"'):
+            failures.append(dict(rule="native_gate_foot_figure_pivot needs native_gate_render_foot 'follow', 'carry' or 'cycle'",
+                                 bits=['native_gate_render_foot']))
     # native_gate_foot_predict (players/on_foot/foot_predict.h): true, 'present' or 'observe', on top of stage 2 (the camera).
     fpred = lua_value(config_text, 'native_gate_foot_predict')
     if fpred is not None and fpred not in ('false', 'nil'):
@@ -914,7 +956,27 @@ def render_display_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_foot_predict_rows must be true', bits=[fpred_rows]))
         if fpred is None or fpred in ('false', 'nil'):
             failures.append(dict(rule='native_gate_foot_predict_rows needs native_gate_foot_predict', bits=['native_gate_foot_predict']))
+    # native_gate_walk_smooth (presentation/render/walk_smooth.h): true, 'on', 'observe' or 'off', on top of native_gate_foot_predict.
+    wsm = lua_value(config_text, 'native_gate_walk_smooth')
+    if wsm is not None and wsm not in ('false', 'nil', "'off'", '"off"'):
+        if wsm not in ('true', "'on'", '"on"', "'observe'", '"observe"'):
+            failures.append(dict(rule="native_gate_walk_smooth must be true, 'on', 'observe' or 'off'", bits=[wsm]))
+        if fpred is None or fpred in ('false', 'nil'):
+            failures.append(dict(rule='native_gate_walk_smooth needs native_gate_foot_predict', bits=['native_gate_foot_predict']))
+    wsm_rows = lua_value(config_text, 'native_gate_walk_smooth_rows')
+    if wsm_rows is not None and wsm_rows not in ('false', 'nil'):
+        if wsm_rows != 'true':
+            failures.append(dict(rule='native_gate_walk_smooth_rows must be true', bits=[wsm_rows]))
+        if wsm is None or wsm in ('false', 'nil', "'off'", '"off"'):
+            failures.append(dict(rule='native_gate_walk_smooth_rows needs native_gate_walk_smooth', bits=['native_gate_walk_smooth']))
     # native_gate_render_midstep (presentation/render/render_midstep.h): true, on top of native_gate_render_fps (its requirements and guards).
+    tlook_rows = lua_value(config_text, 'native_gate_talk_look_rows')
+    if tlook_rows is not None and tlook_rows not in ('false', 'nil'):
+        if tlook_rows != 'true':
+            failures.append(dict(rule='native_gate_talk_look_rows must be true', bits=[tlook_rows]))
+        tlook = lua_value(config_text, 'native_gate_talk_look')
+        if tlook in ('false', 'nil'):
+            failures.append(dict(rule='native_gate_talk_look_rows needs native_gate_talk_look', bits=['native_gate_talk_look']))
     midstep = lua_value(config_text, 'native_gate_render_midstep')
     if midstep is not None and midstep not in ('false', 'nil'):
         if midstep != 'true':
@@ -968,6 +1030,12 @@ def pilot_slots_room_attention_rules(config_text, enabled):
     and native_gate_pilot_stock_slots."""
     value = lua_value(config_text, 'native_gate_pilot_slots_room_attention')
     failures = []
+    first = lua_value(config_text, 'native_gate_room_attention_player1')
+    if first is not None and first not in ('true', 'false', 'nil'):
+        failures.append(dict(rule='native_gate_room_attention_player1 must be true or false', bits=[first]))
+    if first == 'true' and value != 'true':
+        failures.append(dict(rule='native_gate_room_attention_player1 needs native_gate_pilot_slots_room_attention',
+                             bits=['native_gate_pilot_slots_room_attention']))
     if value is None or value in ('false', 'nil'):
         return failures
     if value != 'true':
@@ -1121,6 +1189,13 @@ def probe_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_path_keyed must be a step period 1..16', bits=[value]))
         if re.search(r'X4LAN_CONFIG\.native_gate_path_parallel\s*=\s*(false|nil)', config_text):
             failures.append(dict(rule='native_gate_path_keyed needs native_gate_path_parallel', bits=['native_gate_path_parallel']))
+    # Dock paths in one group (lockstep_path_parallel.h): true, 'observe' or false, in the parallel pass only.
+    for value in re.findall(r'X4LAN_CONFIG\.native_gate_dock_path_group\s*=\s*([^\s;]+)', config_text):
+        if value in ('false', 'nil'): continue
+        if value.strip('\'"') not in ('true', 'observe'):
+            failures.append(dict(rule='native_gate_dock_path_group must be true, observe or false', bits=[value]))
+        if re.search(r'X4LAN_CONFIG\.native_gate_path_parallel\s*=\s*(false|nil)', config_text):
+            failures.append(dict(rule='native_gate_dock_path_group needs native_gate_path_parallel', bits=['native_gate_path_parallel']))
     for value in re.findall(r'X4LAN_CONFIG\.native_gate_path_parallel_order\s*=\s*([^\s;]+)', config_text):
         if value.strip('\'"') not in ('size', 'forward', 'reverse'):
             failures.append(dict(rule='native_gate_path_parallel_order must be size, forward or reverse', bits=[value]))

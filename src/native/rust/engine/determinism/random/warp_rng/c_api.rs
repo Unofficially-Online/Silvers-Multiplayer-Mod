@@ -214,6 +214,7 @@ x4::c_api! {
         type wr_poster_t = Poster { event: event, tick: tick, site: site, thread: thread };
     }
     c_includes {
+        "determinism/random/warp_rng/c_shared_filter.h";
         "determinism/random/warp_rng/c_kept_hook.h";
     }
 }

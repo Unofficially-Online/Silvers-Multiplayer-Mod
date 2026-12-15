@@ -43,20 +43,101 @@ PLACE_TRIES = 20           # renames into place (a scanner or indexer may hold a
 PLACE_WAIT_S = 0.25
 
 
-def catalogs(game):
-    """[(extension directory name, catalog path)] in the order X4 reads them: base, then each stock extension."""
-    from .game import NOT_IN_VIEWS, extra_sources   # extra: test only, third-party content after the DLCs (X4LS_EXTRA_EXTENSIONS)
+# ---- the extensions of a game and their order (the game's file layering) ----
+_CONTENT_ID = re.compile(r'''<content\b[^>]*?\bid\s*=\s*["']([^"']+)["']''', re.S)
+_DEPENDENCY = re.compile(r'''<dependency\b[^>]*>''', re.S)
+_DEP_ID = re.compile(r'''\bid\s*=\s*["']([^"']+)["']''')
+_CONTENT_HEAD = 262144   # content.xml can carry the Workshop description in its tag: read this much at most
+
+
+def content_ids(folder):
+    """(the extension's content.xml id or None, [ids of the extensions it depends on]); (None, []) when unreadable."""
+    try:
+        with open(Path(folder) / 'content.xml', encoding='utf-8', errors='replace') as f:
+            text = f.read(_CONTENT_HEAD)
+    except OSError:
+        return None, []
+    m = _CONTENT_ID.search(text)
+    deps = [d.group(1) for d in (_DEP_ID.search(tag) for tag in _DEPENDENCY.findall(text)) if d]
+    return (m.group(1) if m else None), deps
+
+
+def x4_order(links):
+    """[(name, folder)] of extra extensions (mods) in the order X4 loads them: an extension after every extension of the
+    list it depends on (content.xml <dependency id=...>, optional ones too when present), otherwise by folder name. A
+    dependency cycle keeps the name order for the extensions in it."""
+    links = sorted(links, key=lambda pair: str(pair[0]).lower())
+    ids = {}
+    deps = {}
+    for name, folder in links:
+        own, wanted = content_ids(folder)
+        ids[name] = own
+        deps[name] = wanted
+    by_id = {own: name for name, own in ids.items() if own}
+    needs = {name: {by_id[d] for d in deps[name] if d in by_id and by_id[d] != name} for name, _ in links}
+    out, done = [], set()
+    pending = [pair for pair in links]
+    while pending:
+        ready = next((pair for pair in pending if needs[pair[0]] <= done), None)
+        pair = ready or pending[0]   # a cycle: name order
+        pending.remove(pair)
+        out.append(pair)
+        done.add(pair[0])
+    return out
+
+
+def layers(game):
+    """[(extension directory name, folder)] in the order X4 reads them: the stock extensions present (alphabetical),
+    then the extra extensions (a game's mods, X4LS_EXTRA_EXTENSIONS) in X4's load order (x4_order). The base game
+    (the installation's own NN.cat) comes before all of them and is not listed."""
+    from .game import NOT_IN_VIEWS, extra_links   # extra: third-party content after the DLCs (X4LS_EXTRA_EXTENSIONS, a game's mods)
     game = Path(game)
-    out = [('base', cat) for cat in sorted(game.glob('[0-9][0-9].cat'))]
     # A DLC no client runs (NOT_IN_VIEWS: Ventures, X4LS_DLC_OFF) is no part of the game data either: the installation and
     # a view (which leaves it out) then give the same catalogs, so the cache is not rebuilt each time the other one asks.
     stock = [e for e in STOCK_EXTENSIONS if e not in NOT_IN_VIEWS]
-    for ext, folder in [(e, game / 'extensions' / e) for e in stock] + [(f.name, f) for f in extra_sources(game)]:
-        if not folder.is_dir():
-            continue
-        out += [('base', cat) for cat in sorted(folder.glob('subst_[0-9][0-9].cat'))]
-        out += [(ext, cat) for cat in sorted(folder.glob('ext_[0-9][0-9].cat'))]
+    return [(ext, folder) for ext, folder in [(e, game / 'extensions' / e) for e in stock] + x4_order(extra_links(game))
+            if Path(folder).is_dir()]
+
+
+def extra_order(game):
+    """The extra extensions' folder names in X4's load order (the order the start catalog applies their diffs in)."""
+    stock = set(STOCK_EXTENSIONS)
+    return [ext for ext, _ in layers(game) if ext not in stock]
+
+
+def catalogs(game):
+    """[(extension directory name, catalog path)] in the order X4 reads them: base, then each extension (layers())."""
+    game = Path(game)
+    out = [('base', cat) for cat in sorted(game.glob('[0-9][0-9].cat'))]
+    for ext, folder in layers(game):
+        out += [('base', cat) for cat in sorted(Path(folder).glob('subst_[0-9][0-9].cat'))]
+        out += [(ext, cat) for cat in sorted(Path(folder).glob('ext_[0-9][0-9].cat'))]
     return [(ext, cat) for ext, cat in out if cat.with_suffix('.dat').is_file()]
+
+
+LOOSE_DIRS = ('libraries', 'md', 't')
+
+
+def loose(game):
+    """[(extension, relative path with '/', file)] of the loose XML files of every extension (layers()) under
+    libraries/, md/ and t/: X4 reads an extension's loose file in place of the same path in its catalogs (how mods
+    are shipped unpacked, the Steam Workshop's way among them)."""
+    out = []
+    for ext, folder in layers(game):
+        folder = Path(folder)
+        for top in LOOSE_DIRS:
+            root = folder / top
+            if not root.is_dir():
+                continue
+            for path in sorted(root.rglob('*')):
+                if path.is_file() and path.suffix.lower() == '.xml':
+                    rel = path.relative_to(folder).as_posix()
+                    try:
+                        safe_parts(rel)
+                    except ValueError:
+                        continue
+                    out.append((ext, rel, path))
+    return out
 
 
 def index(cat):
@@ -86,6 +167,8 @@ def unpack(game, cache, log=print):
     if not found:
         raise SystemExit(f'{game}: no X4 catalogs (NN.cat with NN.dat)')
     stamp = [[ext, cat.name, cat.stat().st_size, int(cat.stat().st_mtime), cat.with_suffix('.dat').stat().st_size] for ext, cat in found]
+    files = loose(game)
+    stamp += [[ext, 'loose:' + rel, path.stat().st_size, int(path.stat().st_mtime), 0] for ext, rel, path in files]
     tree = cache / tree_key(stamp)
     if complete(tree, stamp):
         used(tree)
@@ -93,7 +176,7 @@ def unpack(game, cache, log=print):
     cache.mkdir(parents=True, exist_ok=True)
     build = cache / f'{BUILD_PREFIX}{tree.name}-{os.getpid()}-{secrets.token_hex(4)}'
     try:
-        count = write_tree(found, build)
+        count = write_tree(found, build, files)
         (build / STAMP).write_text(json.dumps(stamp))
         placed = place(build, tree, stamp)
     finally:
@@ -125,8 +208,10 @@ def used(tree):
         pass
 
 
-def write_tree(found, folder):
-    """Every catalog's libraries/ and md/ XML into folder, a later catalog over an earlier one; the file count."""
+def write_tree(found, folder, files=()):
+    """Every catalog's libraries/ and md/ XML into folder, a later catalog over an earlier one, then the extensions'
+    loose files (loose()) over their own catalogs' files (an extension's folder of the tree is written by its own
+    catalogs and loose files alone: the order between extensions does not matter there); the file count."""
     count = 0
     for ext, cat in found:
         offset = 0
@@ -140,9 +225,14 @@ def write_tree(found, folder):
                     target.write_bytes(dat.read(size))
                     count += 1
                 offset += size
+    for ext, rel, path in files:
+        if rel.lower().startswith(WANTED):
+            target = Path(folder).joinpath(ext, *safe_parts(rel.lower()))   # X4 finds files by path in any case
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(Path(path).read_bytes())
+            count += 1
     Path(folder).mkdir(parents=True, exist_ok=True)   # catalogs without any such file: an empty tree, still a tree
     return count
-
 
 def place(build, tree, stamp, tries=PLACE_TRIES):
     """The finished build renamed to the tree's name: True when this rename put it there, False when another process's
@@ -295,16 +385,63 @@ def resolve_text(table, page, line, depth=0):
     return text.replace('\\(', '(').replace('\\)', ')').strip()
 
 
+def _catalog_file(cats, wanted):
+    """The bytes of the last of these catalogs' entries for one of `wanted` (lower-case paths, in preference order)."""
+    for name in wanted:
+        found = None
+        for cat in cats:
+            offset = 0
+            for path, size in index(cat):
+                if path.replace('\\', '/').lower() == name:
+                    found = (cat, offset, size)
+                offset += size
+        if found is not None:
+            cat, offset, size = found
+            with open(cat.with_suffix('.dat'), 'rb') as dat:
+                dat.seek(offset)
+                return dat.read(size)
+    return None
+
+
+def text_files(game, language=ENGLISH):
+    """[bytes] of the language files X4 merges for this game, in order: the base game's (its catalogs and the
+    extensions' subst catalogs: the last one that has it), then each extension's own (layers(): its loose file, else
+    its ext_NN catalogs'; t/0001.xml when the extension has no file of this language)."""
+    game = Path(game)
+    wanted = [f't/0001-l{int(language):03d}.xml', 't/0001.xml']
+    found = catalogs(game)
+    out = []
+    data = _catalog_file([cat for ext, cat in found if ext == 'base'], wanted[:1])
+    if data:
+        out.append(data)
+    files = {}
+    for ext, rel, path in loose(game):
+        files.setdefault(ext, {})[rel.lower()] = path
+    for ext, _folder in layers(game):
+        own = files.get(ext, {})
+        data = None
+        for name in wanted:
+            if name in own:
+                data = own[name].read_bytes()
+                break
+            data = _catalog_file([cat for e, cat in found if e == ext], [name])
+            if data:
+                break
+        if data:
+            out.append(data)
+    return out
+
+
 def texts(game, refs, language=ENGLISH):
     """{(page, id): text} of the game's own text for these references (X4's language file; English by default). A
-    reference the game has no text for is left out; an unreadable file gives {}."""
-    data = read_file(game, f't/0001-l{int(language):03d}.xml')
-    if not data:
-        return {}
-    try:
-        table = text_table(data)
-    except Exception:   # a broken file: the names are only labels
-        return {}
+    reference the game has no text for is left out; an unreadable file gives {}. The text is the base game's file with
+    every extension's own language file merged over it, in load order (layers(): a mod's pages add to the game's)."""
+    table = {}
+    for data in text_files(game, language):
+        try:
+            table.update(text_table(data))
+        except Exception:   # a broken file: the names are only labels
+            continue
     out = {}
     for page, line in refs:
         text = resolve_text(table, page, line)

@@ -830,7 +830,7 @@ other sessions' clients beside them; late joins at T about 6,000, 200 s into a s
   rest of the stop is X4's own save and the capture of the side tables; `JOIN_SAVER_TIMES` in the saver's log
   breaks it down (`cap_ms`: engine save/tables/identities/gone/fixture/world/build; `write_ms` the worker, `gzip_ms` of it
   the save's compression).
-- **The join save's stop, cut down (4 Dec).** In game 748c0d97 (3 Dec, a late discover game) the join save held every
+- **The join save's stop, cut down (4 Dec).** In a late discover session on 3 Dec, the join save held every
   client 11.5 s: X4's save 4.1 s, the world side table 6.7 s (about 45 sections, each a pass over the 330,000
   identities, one after the other, and the object walk, 1 s), the portable key 0.3 s. Now the world side table's
   sections run on a pool of worker threads (half the processors, at most 8) while the main thread walks the objects; the
@@ -856,14 +856,14 @@ other sessions' clients beside them; late joins at T about 6,000, 200 s into a s
   3.8 s save, its instruction pointer and stack read): 71 % X4's own code with no function over 5 %, about 10 % waiting
   on X4's writer queue (0x12419c0: a full queue waits for the thread that drains it), 5 % X4's critical sections,
   8.5 % the gate (the full-precision number hook and SREF's reference notes). A stop under 2 s needs X4's save itself to be faster; not found. Whether X4
-  compressing the save itself costs more than the 3.83 s written raw (game 748c0d97: 4.07 s compressed, another load)
+  compressing the save itself costs more than the 3.83 s written raw (4.07 s compressed on another load)
   is not measured on one PC.
 - **No pause for a joiner that gains.** The relay measures the joiner's steps over 10 s. One that steps at least 5 % faster
   than the session catches up with no pause at all, past `--join-catchup-limit` too, as long as it arrives within
   `--join-converge-limit` (600 s). One that does not gain is handed over as soon as its rate is known (10 s into the
   catch-up), because every further second of catch-up only lengthens the stop. The handover row says why (`why=gap`
   caught up, `not_gaining`, or `limit`).
-- **A joiner that does not gain slows the session down instead (4 Dec).** In game 748c0d97 both PCs were bound by the
+- **A joiner that does not gain slows the session down instead (4 Dec).** In the test session both PCs were bound by the
   simulation step (the joiner 29.7 steps a second, the session 29.2), so the joiner never gained and the handover paused
   everyone for the whole gap: 5,042 ticks, 170 s (the files through the master about 77 s, X4's load about 100 s). Now the
   relay holds the session's releases to a pace (`NATIVE_GATE JOIN ... pace steps_per_s= joiner_rate= gap=
@@ -1077,7 +1077,7 @@ python tools/x4ls.py new-session --base-start x4ep1_gamestart_discover --players
   count and leaves the joiner's own extra entries alone. hq42 ran with that and stopped all the same, so the
   cause is not shown to be the table, and not ruled out: a reason more to leave the option off.
 - A join default since 4 Dec (`native_gate_join_zref` in the join defaults, `tools/dev/native_gate_join_overlays.py`):
-  in game 748c0d97 (3 Dec, a late join at T=6003 of a discover game) the first census split after the join, at 7200,
+  after a late join at T=6003 of a discover game on 3 Dec, the first census split after the join, at 7200,
   was four empty temporary zones that the joiner's load had killed and the session kept: this class. The stops of
   hq38/hq42 were before the radar and the side tables of the 18 Nov and later fixes. With it (4 Dec, j1 and j3, joins
   at T=7336 and 7333 of a discover session whose open slot 2 starts in a fight far from the host): the census at T+1
@@ -3981,6 +3981,34 @@ pinned install, hotfix = Steam 634655 with X4_BUILD unmapped=0):
 - Not done: the 0.25.1 gate as a live control (it refuses the newer probe's ui_frames); the user's host log is the
   failure's record. Open from the gates agent: a jump gate pass after both players were teleported back into the sector
   they had left through it.
+
+### Falling through the cockpit after boarding from space (12 Dec)
+
+Both players can fall through separate ships. In the two-player Terran Cadet test, each player
+stood up, left in a spacesuit, flew back to their own fighter, took the seat and repeated the trip.
+Player 2 started 70 steps later. On 0.26.5.7 the first return put both walkers in a different
+physics scene from their ships. Sitting down and getting up again left the floor missing.
+
+The host's old suit can lose its sector before the ship replaces it as the first viewpoint.
+A physics query in player 2's scope then treated the ships' sector as foreign. The game
+allocated another scene for that sector and moved both walking characters into it. The next
+frame kept that scene. In latch mode the gate now uses the sector of scene A's anchor while
+the first viewpoint has no sector. A live sector takes precedence. If A is pinned to another
+player its existing assignment still applies.
+
+Run `tools/dev/action_tests.py run suitfloor` with a two-player Terran Cadet session, its
+snapshot and the gate under test. Use `--who 1` or `--who 2` to leave the other player inside,
+or `--apart` to move the ships into different clusters before either pilot stands up. The test
+checks the ship and room IDs, camera resets and paired digests. It also reads the other client's
+ground flag for 40 steps after each return and after standing for the second time.
+
+On Windows build 634655, two clients on one machine, the first comparison gave 63 and 68
+walking camera resets in 3,930 steps on the release and zero for either player with the fix.
+The game clocks and digests matched in both runs. Three seat cycles without spacesuits and
+the two single-player excursions also kept both players on the floor on the release.
+On a repeat with `suitfloor` the release failed all six ground checks and the patched gate
+passed all six. The patched `--apart` and `--who 2` runs passed as well. Each pair agreed at
+both full-world captures, including the pair that fell.
 
 ## Interior nav meshes: no rebuild on one client alone, the gather from simulation poses (27 Nov; two clients on one PC)
 

@@ -74,6 +74,24 @@ uint64_t *x4vsc_state_vsc_anchor_camera(void);
 #define vsc_anchor_camera (*x4vsc_state_vsc_anchor_camera())
 uint64_t *x4vsc_state_vsc_anchor_home(void);
 #define vsc_anchor_home (*x4vsc_state_vsc_anchor_home())
+uint64_t *x4vsc_state_vsc_table_camera(void);
+#define vsc_table_camera (*x4vsc_state_vsc_table_camera())
+uint64_t *x4vsc_state_vsc_table_camera_tick(void);
+#define vsc_table_camera_tick (*x4vsc_state_vsc_table_camera_tick())
+int *x4vsc_state_vsc_arrival_on(void);
+#define vsc_arrival_on (*x4vsc_state_vsc_arrival_on())
+void **x4vsc_state_vsc_arrival_room(void);
+#define vsc_arrival_room (*x4vsc_state_vsc_arrival_room())
+unsigned *x4vsc_state_vsc_arrival_view(void);
+#define vsc_arrival_view (*x4vsc_state_vsc_arrival_view())
+uint64_t *x4vsc_state_vsc_arrivals(void);
+#define vsc_arrivals (*x4vsc_state_vsc_arrivals())
+uint64_t *x4vsc_state_vsc_arrival_made(void);
+#define vsc_arrival_made (*x4vsc_state_vsc_arrival_made())
+int *x4vsc_state_vsc_a_keep_on(void);
+#define vsc_a_keep_on (*x4vsc_state_vsc_a_keep_on())
+uint64_t *x4vsc_state_vsc_a_keeps(void);
+#define vsc_a_keeps (*x4vsc_state_vsc_a_keeps())
 uint64_t *x4vsc_state_vsc_pins_latch(void);
 #define vsc_pins_latch (*x4vsc_state_vsc_pins_latch())
 uint64_t *x4vsc_state_vsc_pins_ask(void);
@@ -117,6 +135,10 @@ int x4vsc_vsc_create(void);
 static inline int vsc_create(void) {
     return x4vsc_vsc_create();
 }
+void *x4vsc_vsc_home_sector(void *home);
+static inline void *vsc_home_sector(void *home) {
+    return x4vsc_vsc_home_sector(home);
+}
 void x4vsc_vsc_latch_home(uint64_t tick, void *home);
 static inline void vsc_latch_home(uint64_t tick, void *home) {
     x4vsc_vsc_latch_home(tick, home);
@@ -147,6 +169,10 @@ static inline void vsc_before_refresh(uint64_t tick) {
 }
 void x4vsc_vsc_anchor_call(void *scene, void **zone, uint8_t rebase);
 #define vsc_anchor_call x4vsc_vsc_anchor_call
+int x4vsc_vsc_a_keeps_sector(void *sector);
+static inline int vsc_a_keeps_sector(void *sector) {
+    return x4vsc_vsc_a_keeps_sector(sector);
+}
 void *x4vsc_vsc_scene_of(void *zone);
 static inline void *vsc_scene_of(void *zone) {
     return x4vsc_vsc_scene_of(zone);
@@ -158,6 +184,14 @@ void *x4vsc_vsc_highway_scene(void *zone);
 void x4vsc_vsc_fpc_rescene(unsigned char *fpc);
 static inline void vsc_fpc_rescene(unsigned char *fpc) {
     x4vsc_vsc_fpc_rescene(fpc);
+}
+void x4vsc_vsc_fpc_rescene_at(unsigned char *fpc, unsigned char *destination);
+static inline void vsc_fpc_rescene_at(unsigned char *fpc, unsigned char *destination) {
+    x4vsc_vsc_fpc_rescene_at(fpc, destination);
+}
+void x4vsc_vsc_arrival_note(unsigned slot, void *room);
+static inline void vsc_arrival_note(unsigned slot, void *room) {
+    x4vsc_vsc_arrival_note(slot, room);
 }
 unsigned x4vsc_vsc_fpc_frame_stub_bytes(unsigned char *p, const void *resume);
 static inline unsigned vsc_fpc_frame_stub_bytes(unsigned char *p, const void *resume) {

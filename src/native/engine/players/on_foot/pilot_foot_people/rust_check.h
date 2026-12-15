@@ -2,5 +2,6 @@
 
 /* players/on_foot/pilot_foot_people: every C name of c_api.rs has the C module's type (compiled with the C module). */
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfppl_write), unsigned (uint8_t *p, const volatile uint8_t *cell)), "c_api.rs function pfppl_write: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfppl_look), int (const uint8_t *npc, const uint8_t *own, size_t vt, const void *none, char *out, size_t capacity)), "c_api.rs function pfppl_look: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfppl_refresh), void (void)), "c_api.rs function pfppl_refresh: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfppl_install), void (int on)), "c_api.rs function pfppl_install: not the C prototype");

@@ -112,29 +112,34 @@ static void vsc_before_refresh(uint64_t tick) {
     vsc_anchors();
     ++vsc_pre;
 }
-/* X4's anchor call for a scene (0x97e4f9 in 0x97dff0: the player camera's anchor changed zone; with the
- * context group that is slot 1's ship on every client). For A: skipped while A is pinned; and when the new
- * zone is in another sector than A's anchor and another latched view point is still in that sector, whose
- * bodies are in A (the table does not hold it), A is pinned to it instead of going along. Everything else is
- * X4's. */
+/* Only a shared view point can move a managed scene in latch mode. Native mode retains A's pin. */
 static void vsc_anchor_call(void *scene, void **zone, unsigned char rebase) {
     const vsc_anchor_fn native =
             vsc_anchor_native ? vsc_anchor_native : (vsc_anchor_fn)(void *)(X4P(VSC_ANCHOR));
     InterlockedIncrement64(&rc_stub_calls[RC_VIEW_ANCHOR_CALL]);
-    if (InterlockedCompareExchange(&vsc_active, 0, 0) && vsc_a.scene && scene == vsc_a.scene && zone &&
-        *zone) {
-        if (vsc_a.sector) {
-            ++vsc_anchor_skips;
-            return;
-        }
-        /* A goes with view point 1 on the latch. */
-        if (vsc_anchor_latch) {
-            ++vsc_anchor_camera;
-            return;
-        }
-        if (vsc_a_pin(scene, *zone)) {
-            ++vsc_anchor_skips;
-            return;
+    if (InterlockedCompareExchange(&vsc_active, 0, 0) && scene && zone) {
+        if (scene == vsc_a.scene && *zone) {
+            if (vsc_a.sector) {
+                ++vsc_anchor_skips;
+                return;
+            }
+            if (vsc_anchor_latch) {
+                ++vsc_anchor_camera;
+                return;
+            }
+            if (vsc_a_pin(scene, *zone)) {
+                ++vsc_anchor_skips;
+                return;
+            }
+        } else if (vsc_anchor_latch) {
+            /* Released scenes can still contain bodies during the grace period. */
+            for (unsigned k = 0; k < VSC_ENTRIES; k++) {
+                if (scene == vsc_entries[k].scene && *zone) {
+                    ++vsc_table_camera;
+                    vsc_table_camera_tick = stats.issued;
+                    return;
+                }
+            }
         }
     }
     native(scene, zone, rebase);

@@ -6,17 +6,33 @@
  * so a slot's missions never heard their player's unlocks. The routine's entry jumps here: for a seated
  * slot's player it runs inside that slot's scope; a scope that cannot open: X4's routine, counted.
  * Status: scan=installed/scoped/plain. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_SCAN 0x71cf10u
 #define PVEHK_SCAN_SIZE 0x70u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_SCAN_SHA "da24aed61fc050968cfa30091a8b21a5ed05adc14eda67d29d518b11757781b7"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_SCAN_STUB 0x2c0u /* on the slots' near page, after the notices' (0x200..0x2a0) */
 #define PVEHK_SCAN_TRAMPOLINE 0x2e0u /* the routine's first two instructions, then on at +6 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs */
 static const unsigned char pvehk_scan_head[6] = {0x48, 0x8b, 0xc4,
                                                  0x88, 0x50, 0x10}; /* mov rax,rsp; mov [rax+0x10],dl */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_scan_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pvehk_scan_patched[5];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_scans_scoped, pvehk_scans_plain;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static void (*pvehk_scan_test)(void *player, unsigned char flag);
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (scan.rs) */
 /* The slot (2..N) whose seated player this is, when no scope is open; 0 otherwise. */
 static unsigned pvehk_scan_slot(const unsigned char *player) {
@@ -55,16 +71,29 @@ static void pvehk_scan(unsigned char *player, unsigned char flag) {
 /* Five of the routine's six posts on its player go to the scripts nobody owns first, then X4's post runs
  * unchanged (the sixth crosses a 16-byte block). Pinned with the routine's body.
  * Status: scanposts=installed/5/forwarded. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_SCAN_BODY 0x71cf80u
 #define PVEHK_SCAN_BODY_SIZE 0x20b5u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_SCAN_BODY_SHA "d562229b9cc2af6e4a8cae53299d4ef74c0dabd865c24e878a78657c13d77b53"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_SCAN_POST_STUB 0x460u /* on the slots' near page, after the speech queue's (0x420, 0x440) */
-#define PVEHK_SCAN_POSTS 5u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs */
 static const unsigned pvehk_scan_post_sites[PVEHK_SCAN_POSTS] = {0x71d9d2u, 0x71d9e8u, 0x71db78u, 0x71ed2au,
                                                                  0x71efd7u};
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pvehk_scan_post_patched[PVEHK_SCAN_POSTS][5];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_scan_posts_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_scan_posts_forwarded;
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (scan.rs) */
 static uintptr_t pvehk_scan_post(unsigned char *source, unsigned char *event, double time,
                                  unsigned char immediate) {

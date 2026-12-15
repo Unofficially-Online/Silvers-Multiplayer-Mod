@@ -7,10 +7,10 @@
 /* ---- Stock piloting ---- */
 
 /* gate.pilot_stock(capture[, slots]): stock piloting of the slots in the bit mask slots (default 1 = slot 1
- * only; slots 2..N fly in slot scopes, players/slots/pilot_slots.h). After gate.pilot_inputs (wire,
- * suppression) and, on clients outside the mask, gate.pilot_device; capture 1 on every client whose own slot
- * is in the mask (X4's own input), 0 on the others. Before the first admitted tick; identical rerun after a
- * reload: 1. Refused: 0 and the reason (a stage, pin tables with the RVA). */
+ * only; slots 2..N fly in slot scopes, players/slots/pilot_slots.h). Call after gate.pilot_inputs
+ * and before the first admitted tick. Use capture 1 for a local slot in the mask (X4's own input)
+ * and 0 for other slots. An identical call after a reload returns 1. A refusal returns 0 and the
+ * reason (a stage, pin tables with the RVA). */
 static int lua_pilot_stock(lua_State *L) {
     double capture = p_lua_tonumber(L, 1), slots = p_lua_tonumber(L, 2); /* nil reads 0: slot 1 only */
     if (slots == 0) {

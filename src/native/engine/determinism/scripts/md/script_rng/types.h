@@ -117,8 +117,9 @@ typedef struct {
     uint64_t pc_begin, pc_end, range_begin, range_end; /* option 4 */
 } script_rng_row_t;
 typedef struct {
-    uint64_t tick, draws, keyset, drawset, self;
-    uint32_t phase, open, entries, outer, child, unkeyed, unknown;
+    uint64_t tick, draws, keyset, drawset, self, exec_keyset;
+    uint32_t phase, open, entries, outer, child, unkeyed, unknown, exec_outer;
+    uint32_t src[SR_SOURCES];
 } script_rng_tally;
 /* Performance caches, UI thread only, never a key input: an AI context's resolved identity, valid while the
  * context's vtable, entity, runtime ID, script and the script's name header are unchanged; and runtime ->

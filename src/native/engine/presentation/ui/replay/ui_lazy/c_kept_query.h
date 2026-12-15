@@ -15,8 +15,9 @@ static int ul_lua_in(void *const *frames, USHORT n) {
     }
     return 0;
 }
-/* 1 when the Lua runtime is on the stack; the image frames below it go to chain. */
-static int ul_stack_from_lua(uint32_t *chain) {
+/* Keep six frames for the row but inspect every image frame below the first Lua frame. */
+static int ul_stack_from_lua(uint32_t *chain, int *display) {
+    *display = 0;
     void *frames[48];
     USHORT n = unwind_capture(1, 48, frames, NULL);
     int lua = 0;
@@ -31,7 +32,13 @@ static int ul_stack_from_lua(uint32_t *chain) {
             break;
         }
         uint32_t rva = ul_rva(frames[j]);
-        if (rva != 0xffffffffu && k < UL_CHAIN) {
+        if (rva == 0xffffffffu) {
+            continue;
+        }
+        if (!*display && ul_display_rva(rva)) {
+            *display = 1;
+        }
+        if (k < UL_CHAIN) {
             chain[k++] = rva;
         }
     }

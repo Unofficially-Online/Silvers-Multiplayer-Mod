@@ -29,6 +29,7 @@ static int mt_install(void) {
     mt_first_skip = 0;
     mt_restored = 0;
     mt_failures = 0;
+    mt_nowait_prepare(); /* X4MP_TRAFFIC_NOWAIT, once with the shared patches */
     mt_try_total = mt_try_failed = mt_frame_try = mt_frame_failed = 0;
     if (!mt_install_patches()) {
         mt_remove_patches();
@@ -94,6 +95,7 @@ static int mt_check(void) {
     return 1;
 }
 static void mt_restore(void) {
+    mt_late_finish(1); /* a nowait pass still pending: collected before the bytes go back */
     InterlockedExchange(&mt_active, 0);
     mt_unhold(&mt_traffic);
     mt_unhold(&mt_region);

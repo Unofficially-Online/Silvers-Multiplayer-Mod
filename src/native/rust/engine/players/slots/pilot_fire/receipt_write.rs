@@ -1,6 +1,5 @@
 //! The PFIRE_1 receipt of the guns' state after the tick's walk (slot 6), and the guns as the receipt reads
-//! them. With hybrid sectors an owning slot's guns are reloaded as before but stay out of the fold and the
-//! firing count: they are its sector's state.
+//! them.
 use core::sync::atomic::Ordering;
 
 use x4::data::weapon;
@@ -43,9 +42,6 @@ fn guns_fold(now: Option<f64>) -> Option<(u64, u32)> {
                 STATE.failures.fetch_add(1, Ordering::SeqCst);
                 return None;
             };
-            if c_api::hybrid_private(i as u32 + 1) {
-                continue;
-            }
             firing += u32::from(active != 0);
             let detail = (u64::from(active) << 32) | u64::from(magazine);
             let seed = lockstep::seed(
@@ -68,20 +64,18 @@ fn missiles_fold() -> u64 {
     let mut fold = 0u64;
     let mut i = 0;
     while c_api::replay_missiles() && i < c_api::slot_count() as usize {
-        if !c_api::hybrid_private(i as u32 + 1) {
-            let m = &STATE.missiles[i];
-            let shooting = m.shooting.get();
-            let target = if shooting != 0 { m.target.get() } else { 0 };
-            let seed = lockstep::seed(
-                DOMAIN ^ MISSILE_DOMAIN_MIX,
-                c_api::issued(),
-                c_api::slot_saved(i as u32),
-                u64::from(shooting),
-                target,
-                u64::from(m.count.get()),
-            );
-            fold = fold.wrapping_add(seed);
-        }
+        let m = &STATE.missiles[i];
+        let shooting = m.shooting.get();
+        let target = if shooting != 0 { m.target.get() } else { 0 };
+        let seed = lockstep::seed(
+            DOMAIN ^ MISSILE_DOMAIN_MIX,
+            c_api::issued(),
+            c_api::slot_saved(i as u32),
+            u64::from(shooting),
+            target,
+            u64::from(m.count.get()),
+        );
+        fold = fold.wrapping_add(seed);
         i += 1;
     }
     fold
@@ -109,12 +103,8 @@ pub fn frame_text(row: &mut Row) -> bool {
     let mut i = 0;
     while !row.is_empty() && row.fits() && c_api::replay_missiles() && i < c_api::slot_count() as usize {
         row.append_text(if i > 0 { "/" } else { ":M" });
-        if c_api::hybrid_private(i as u32 + 1) {
-            row.append_text("h");
-        } else {
-            let m = &STATE.missiles[i];
-            row.append_uint(m.shooting.get()).append_text(".").append_uint(m.count.get());
-        }
+        let m = &STATE.missiles[i];
+        row.append_uint(m.shooting.get()).append_text(".").append_uint(m.count.get());
         i += 1;
     }
     true

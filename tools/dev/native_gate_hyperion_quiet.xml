@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Hyperion sighting waits for the ENTERING player's own mentors only (hyperion-2, 11 Dec, the hand test of 0.26.5.3:
+     the Hyperion start did not work for a second player).
+
+     md/story_hyperion.xml (the Hyperion Pack, ego_dlc_mini_01) has one way into its story: the sighting call that its
+     trigger raises when the player enters one of its trigger sectors, and only when no story mentor has spoken for 300 s
+     (md.$LastMentorSpeak, one value for the game, set by md/setup.xml's LastSpeak_Update for every mentor of every story).
+     The offer on the map's Mission Offers tab and the Cryptid Huntress' ship exist only while a call runs. With several
+     players that one value counts every player's mentors: player 3's Terran cadet instructor (24 of 61 lines in the host's
+     log) kept the window shut for the whole game (X4 time 9537..9893: lines at 9505 and 9803), and from X4 time 6383 to
+     9893, three games, nobody got a call. Each player hears only their own mentors (lockstep_speech_local.h), and the call
+     is shown to the player whose sector change raised it (lockstep_mission_owners.h, place trees), so another player's
+     mentor never talks over it.
+
+     Here the trigger reads the entering player's own last mentor time: md.$X4LAN_MentorSpeak.{slot} (slot = the place of
+     player.entity in global.$X4LAN_Players; the trigger runs in that player's scope), written beside the stock value by
+     native_gate_player_groups.xml's patch of md/setup.xml. Without the gate's players, or before any mentor spoke with
+     this patch, the stock rule stands. Our own lines only; the stock script is patched in memory by X4's own diff loading
+     (a patch of another extension's file lives under extensions/<that extension>/ of ours), never on disk. -->
+<diff>
+ <replace sel="/mdscript/cues/cue[@name='Start']/cues/cue[@name='Setup']/cues/cue[@name='Hyperion_Sightings']/cues/cue[@name='Hyperion_Sighting_Triggers']/conditions/check_value[@value='player.age ge (md.$LastMentorSpeak + 300s)']/@value">if global.$X4LAN_Players? and md.$X4LAN_MentorSpeak? then player.age ge ((if md.$X4LAN_MentorSpeak.{global.$X4LAN_Players.indexof.{player.entity}}? then md.$X4LAN_MentorSpeak.{global.$X4LAN_Players.indexof.{player.entity}} else 0s) + 300s) else player.age ge (md.$LastMentorSpeak + 300s)</replace>
+</diff>

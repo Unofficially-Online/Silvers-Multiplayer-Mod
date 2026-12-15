@@ -9,28 +9,44 @@
  * is in no children table is posted on P_k too, then forwarded. The forward comes after the post: a cue it
  * starts may wait for the same event. Pinned; else X4's posts.
  * Status: place=installed/seen/own/body/forwarded/unscoped/denied, place1=. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_PLACE_PIN 0x6cecb9u
 #define PVEHK_PLACE_PIN_SIZE 0x5f4u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_PLACE_PIN_SHA "12f3cd069729aa08788d49b7cb1eef39e5e05c4e8f5dbeb88b01c8fc7ddb8842"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_PLACE_STUB 0xee0u
-#define PVEHK_PLACE_SITES 8u
 #define PVEHK_EVENT_SECTOR 0x2ba9b30u /* U::ChangedSectorEvent's vtable */
 #define PVEHK_EVENT_ZONE 0x2ba9a88u /* U::ChangedZoneEvent's */
 #define PVEHK_EVENT_CLUSTER 0x2ba9af8u /* U::ChangedClusterEvent's */
 #define PVEHK_PLACE_OBJECT_CLASS 0x49u /* X4's component class 'object' (IsClass, vtable +0x11e8) */
 #define PVEHK_PLACE_IS_CLASS (0x11e8u / 8u)
 #define PVEHK_PLACE_UP 16u /* parents from P_k up to its object */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs */
 static const unsigned pvehk_place_sites[PVEHK_PLACE_SITES] = {0x6cf155u, 0x6cf200u, 0x6cf29au, 0x6cef55u,
                                                               0x6cf000u, 0x6cf09au, 0x6cedf6u, 0x6ceea7u};
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pvehk_place_patched[PVEHK_PLACE_SITES][5];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_place_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_place_seen, pvehk_place_own, pvehk_place_body, pvehk_place_forwarded,
         pvehk_place_unscoped;
+#endif
 /* tests: in place of X4's class test, the children table's answer and the two posts */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static int (*pvehk_place_object_test)(const unsigned char *component);
 static int (*pvehk_place_listed_test)(const unsigned char *player);
 static uintptr_t (*pvehk_place_post_test)(void *source, void *event, double time, unsigned char immediate);
 static void (*pvehk_place_tell_test)(unsigned char *player, const unsigned char *event);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (place.rs) */
 /* Which place event this is (its vtable): 1 sector, 2 zone, 3 cluster; 0 another. */
 static unsigned pvehk_place_kind(const unsigned char *event) {
     void *vt = NULL;
@@ -172,10 +188,14 @@ static unsigned pvehk_place_note(unsigned char *source, unsigned char *event, do
     }
     return 0;
 }
+#endif
 /* Player 1's own place post, outside every scope on the frame thread: what it starts in the scripts nobody
  * owns is player 1's (players/missions/mission_owners.h, place trees).
  * Status: place1=posts. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_place1_posts;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (place.rs) */
 static int pvehk_place1(const unsigned char *source, const unsigned char *event) {
     if (!pvehk_place_installed || !pvehk_forward_on || !source || source != pslot_p1 || pstk_scope_slot ||
         GetCurrentThreadId() != ui_thread || !pvehk_place_kind(event)) {
@@ -242,3 +262,4 @@ static int pvehk_place_status(char *out, size_t capacity) {
                            (long long)pvehk_place1_posts);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }
+#endif

@@ -32,7 +32,7 @@ use super::types::{
 };
 use super::{
     construct, controller_end, hooks, hud_events, lifecycle, lua_export, pilot_post, scope, scope_store,
-    seat, update, wrapped_calls, x4_needs,
+    seat, seat_settle, update, wrapped_calls, x4_needs,
 };
 
 /// Room attention's part (prat_status(out, capacity, n): the part after n bytes, the new length, 0 when it
@@ -45,6 +45,7 @@ pub fn room_attention_part(rest: &mut [u8]) -> c_int {
     }
     let base = rest.as_mut_ptr().wrapping_sub(1);
     let n = prat_status_c(base.cast(), rest.len() + 1, 1);
+    let n = ppat_status_c(base.cast(), rest.len() + 1, n);
     if n == 0 { -1 } else { n - 1 }
 }
 
@@ -125,6 +126,7 @@ x4::c_api! {
         fn pslot_use_image() = x4_needs::use_image();
         fn pslot_post_cell_of(s: *const PslotSlot) -> *mut Volatile<*mut u8> = cell_c(pilot_post::cell_of(s));
         fn pslot_post_drop(k: c_uint, s: *mut PslotSlot) = pilot_post::drop_held(k, s.cast_const());
+        fn pslot_seat_vector(s: *mut PslotSlot) = pilot_post::seat_vector(s.cast_const());
         fn pslot_post_enter(k: c_uint, s: *mut PslotSlot) = pilot_post::enter(k, s.cast_const());
         fn pslot_post_leave(k: c_uint, s: *mut PslotSlot) = pilot_post::leave(k, s.cast_const());
         fn pslot_controller_has(ship: Address, cls: c_int, which: *const c_void) -> c_int =
@@ -178,10 +180,15 @@ x4::c_api! {
         fn pslot_seat_ship(k: c_uint, ship: *mut u8) -> c_int =
             flag(seat::seat_ship(k, Address::new(ship.addr())));
         fn pslot_seat(k: c_uint) -> c_int = flag(seat::seat(k));
+        fn pslot_nav_settle_at(controller: Address, now: f64, bank: u32,
+                               refresh: Option<extern "C" fn(Opaque)>) -> c_int =
+            seat_settle::settle_at(controller, now, bank, refresh);
+        fn pslot_seat_start(k: c_uint) -> c_int = flag(seat_settle::start(k));
         fn pslot_seat_live(k: c_uint) -> c_int = flag(seat::seat_live(k));
         fn pslot_enroll_late(tick: u64, take: u64) -> c_int = flag(seat::enroll_late(tick, take));
         fn pslot_release(k: c_uint) -> c_int = flag(lifecycle::release(k));
         fn pslot_retire(k: c_uint) = lifecycle::retire(k);
+        fn pslot_drop_players() -> c_int = lifecycle::drop_players();
         fn pslot_release_all() -> c_int = flag(lifecycle::release_all());
         fn pslot_callers_drain() = lifecycle::callers_drain();
         fn pslot_callers_text(out: *mut c_char, capacity: usize) -> c_int =
@@ -201,6 +208,8 @@ x4::c_api! {
         fn pslot_call_begin(k: c_uint, s: *mut PslotSlot, why: CText, outer: *mut c_uint) -> c_int =
             call_begin_c(k, s, why, outer);
         fn pslot_call_end(k: c_uint, outer: c_uint, why: CText) = wrapped_calls::call_end(k, outer, why);
+        fn pslot_present_text(out: *mut c_char, capacity: usize) -> c_int =
+            row(out, capacity, wrapped_calls::present_text);
         fn pslot_refusal_text(out: *mut c_char, capacity: usize) -> c_int =
             row_length(out, capacity, |row| wrapped_calls::refusal_text(row, capacity));
         #[return_address] fn pslot_vf49(controller: *mut c_void, argument: u8, ret: Address) -> u8 =
@@ -238,7 +247,9 @@ x4::c_api! {
     lua {
         lua_pilot_slots_registry = lua_export::pilot_slots_registry;
         lua_pilot_first_stores = lua_export::pilot_first_stores;
+        lua_pilot_seat_vector = lua_export::pilot_seat_vector;
         lua_pilot_slots_post = lua_export::pilot_slots_post;
+        lua_pilot_seat_settle = lua_export::pilot_seat_settle;
         lua_pilot_seat_live_pose = lua_export::pilot_seat_live_pose;
         lua_pilot_slot_post = lua_export::pilot_slot_post;
         lua_pilot_slot_start_post = lua_export::pilot_slot_start_post;
@@ -293,6 +304,12 @@ x4::c_api! {
             "(void)(pslot_post_cell[k] = (unsigned char *volatile *)cell)";
         fn post_saved(k: c_uint) -> Address = "pslot_post_saved[k]";
         fn post_saved_set(k: c_uint, at: Address) = "(void)(pslot_post_saved[k] = at)";
+        fn pq_state_set(k: c_uint, value: c_uint) = "(void)(pslot_pq_state[k] = value)";
+        fn pq_miss_set(k: c_uint, value: c_uint) = "(void)(pslot_pq_miss[k] = value)";
+        fn pq_count(k: c_uint) = "(void)InterlockedIncrement64(&pslot_pq_checks[k])";
+        fn pq_checks(k: c_uint) -> i64 = "pslot_pq_checks[k]";
+        fn pq_state(k: c_uint) -> c_uint = "pslot_pq_state[k]";
+        fn pq_miss(k: c_uint) -> c_uint = "pslot_pq_miss[k]";
         fn post_swaps_add() = "(void)InterlockedIncrement64(&pslot_post_swaps)";
         fn post_same_add() = "(void)InterlockedIncrement64(&pslot_post_same)";
         fn post_taken_add() = "(void)InterlockedIncrement64(&pslot_post_taken)";
@@ -339,6 +356,12 @@ x4::c_api! {
         fn hook_calls() -> i64 = "pslot_hook_calls";
         fn route_hits(i: c_uint) -> i64 = "pslot_route_hits[i]";
         fn canonical_gone() -> i64 = "pslot_canonical_gone";
+        fn seat_settle() -> c_int = "pslot_seat_settle";
+        fn seat_settle_set(on: c_int) = "(void)(pslot_seat_settle = on)";
+        fn nav_settle(k: c_uint) = "pslot_nav_settle(k)";
+        fn settled() -> i64 = "pslot_settled";
+        fn settle_restamped() -> i64 = "pslot_settle_restamped";
+        fn settle_left() -> i64 = "pslot_settle_left";
         fn seat_live_pose() -> c_int = "pslot_seat_live_pose";
         fn seat_live_pose_set(on: c_int) = "(void)(pslot_seat_live_pose = on)";
         fn seat_live_seats() -> i64 = "pslot_seat_live_seats";
@@ -347,6 +370,10 @@ x4::c_api! {
         fn first_stores_set(on: c_int) = "(void)(pslot_first_stores = on)";
         fn first_absent() -> i64 = "pslot_first_absent";
         fn take_flags() -> i64 = "pslot_take_flags";
+        fn vector_on() -> c_int = "pslot_vector_on";
+        fn vector_on_set(on: c_int) = "(void)(pslot_vector_on = on)";
+        fn vector_restored() -> i64 = "pslot_vector_restored";
+        fn vector_restored_add() = "(void)InterlockedIncrement64(&pslot_vector_restored)";
         fn post_on() -> c_int = "pslot_post_on";
         fn post_on_set(on: c_int) = "(void)(pslot_post_on = on)";
         fn post_swaps() -> i64 = "pslot_post_swaps";
@@ -356,6 +383,7 @@ x4::c_api! {
         fn post_lost() -> i64 = "pslot_post_lost";
         fn pilot_bare() -> i64 = "pilot_bare";
         fn start_posts() -> i64 = "pslot_start_posts";
+        fn slots_made() -> i64 = "pilot_slots_made";
         // Pilot inputs' resolves.
         fn slot_count() -> c_uint = "pilot_slot_count";
         fn resolve_why(i: c_uint) -> CText = "pilot_slots[i].why";
@@ -509,6 +537,8 @@ x4::c_api! {
         // Room attention's part, the getters, the UI thread, the stats.
         fn prat_status_c(out: *mut c_char, capacity: usize, n: c_int) -> c_int =
             "prat_status(out, capacity, n)";
+        fn ppat_status_c(out: *mut c_char, capacity: usize, n: c_int) -> c_int =
+            "ppat_status(out, capacity, n)";
         fn getter_out(i: c_uint) -> i64 = "pslot_getter_out[i]";
         fn getter_render(i: c_uint) -> i64 = "pslot_getter_render[i]";
         fn accept_ui() -> c_int = "accept_ui()";
@@ -683,6 +713,8 @@ x4::c_api! {
         fn failed() -> c_int = "pslot_failed";
         fn room_attention_pass() = "prat_pass()";
         fn room_attention_reset() = "prat_reset()";
+        fn player_attention_pass() = "ppat_pass()";
+        fn player_attention_reset() = "ppat_reset()";
         fn waypoint_pass(tick: u64) = "amw_pass(tick)";
         fn offer_pass(tick: u64) = "ofd_pass(tick)";
         fn engine_event_pass(tick: u64, take: u64) = "eev_pass(tick, take)";
@@ -710,6 +742,16 @@ x4::c_api! {
         fn leave_fails_clear() = "(void)(pslot_leave_fails = 0)";
         fn unseat_kept_clear() = "(void)(pslot_unseat_kept = 0)";
         // The wrapped calls (wrapped_calls_state.h): the first refusal, the counters, the switch's hooks.
+        fn present_skip_add() -> i64 = "InterlockedIncrement64(&pslot_present_skips)";
+        fn present_skips() -> i64 = "pslot_present_skips";
+        fn present_first(tick: u64, k: c_uint, why: CText) =
+            "(void)(pslot_present_first.tick = tick, pslot_present_first.slot = k, pslot_present_first.why = why, pslot_present_first.frames = 0)";
+        fn present_tick() -> u64 = "pslot_present_first.tick";
+        fn present_slot() -> c_uint = "pslot_present_first.slot";
+        fn present_why() -> CText = "pslot_present_first.why";
+        fn present_frames() -> c_uint = "pslot_present_first.frames";
+        fn present_caller(i: c_uint) -> u32 = "pslot_present_first.rva[i]";
+        fn present_caller_add(rva: u32) = "(void)(pslot_present_first.rva[pslot_present_first.frames++] = rva)";
         fn refusals() -> i64 = "pslot_refusals";
         fn refusals_add() = "(void)InterlockedIncrement64(&pslot_refusals)";
         fn switches() -> i64 = "pslot_switches";
@@ -876,6 +918,7 @@ x4::c_api! {
         "players/slots/pilot_slots/update_state.h";
         "players/slots/pilot_slots/construct_state.h";
         "players/slots/pilot_slots/seat_state.h";
+        "players/slots/pilot_slots/seat/c_kept_settle.h";
         "players/slots/pilot_slots/hud_state.h";
         "players/slots/pilot_slots/hooks_state.h";
         "players/slots/pilot_slots/lifecycle_state.h";

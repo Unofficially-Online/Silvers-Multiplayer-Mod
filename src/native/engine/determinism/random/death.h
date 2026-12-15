@@ -73,7 +73,6 @@ static void death_execute(death_fn original, death_event *e, uint64_t *rng, void
 static void pdeath_cause_note(void *self, void *source, unsigned method,
                               void *killer);   /* players/slots/pilot_death.h: the death lines */
 static void death_listener(void *self, void *source, double time, unsigned reason, void *killer) {
-    registry_observe_object(self, REGISTRY_DEATH);
     pdeath_cause_note(self, source, reason, killer); /* a slot ship's kill: method and killer, read only */
     death_fn original = (death_fn)(X4P(DEATH_LISTENER));
     unsigned actor = 0;

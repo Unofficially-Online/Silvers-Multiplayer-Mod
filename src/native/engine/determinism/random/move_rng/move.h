@@ -189,6 +189,7 @@ static int mrng_rows_arm(void) {
     if (!mrng_ring) {
         mrng_ring =
                 VirtualAlloc(NULL, sizeof(mrng_row_t) * MRNG_ROWS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(mrng_ring);
     }
     if (!mrng_ring) {
         return 0;

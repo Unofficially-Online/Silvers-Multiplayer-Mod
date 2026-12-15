@@ -38,9 +38,11 @@ pub fn cache_here() -> Option<(&'static CacheSlab, CacheTable)> {
     if slab.epoch.get() != epoch || slab.table.get() != table || slab.count.get() != count {
         if slab.entries.get().is_none() {
             slab.entries.set(CacheTable::allocate());
+            crate::diagnostics::mem_count::buffer(&slab.entries);
         }
         let entries = slab.entries.get()?;
         entries.with_mut(|all| all.fill(Entry::default()));
+        STATE.memo[s as usize].invalidate();
         slab.epoch.set(epoch);
         slab.table.set(table);
         slab.count.set(count);

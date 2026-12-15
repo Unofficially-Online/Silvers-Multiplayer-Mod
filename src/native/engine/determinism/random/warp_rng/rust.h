@@ -142,5 +142,6 @@ static inline void wr_restore(void) {
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
+#include "determinism/random/warp_rng/c_shared_filter.h"
 #include "determinism/random/warp_rng/c_kept_hook.h"
 #endif /* X4_RUST_SHELL_WARP_RNG_H */

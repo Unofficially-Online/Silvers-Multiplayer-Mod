@@ -182,9 +182,12 @@ x4::c_api! {
         ptele_may: Option<extern "C" fn(*mut c_void, *mut c_void, u8, u8) -> c_int> = STATE.functions.may;
         ptele_notice: Option<extern "C" fn(*mut c_void, c_uint, c_uint, c_uint, *mut c_void)> = STATE.functions.notice;
         ptele_armed: c_int = STATE.armed;
+        ptele_room_entry: c_int = STATE.room_entry;
         ptele_installed: c_int = STATE.installed;
         ptele_pins_checked: c_int = STATE.pins_checked;
         ptele_failed_slot: c_uint = STATE.failed_slot;
+        ptele_picker_slot: c_uint = STATE.picker_slot;
+        ptele_picker_tick: u64 = STATE.picker_tick;
         ptele_stage: CText = STATE.stage;
         ptele_why: CText = STATE.why;
         ptele_applied: Volatile<i64> = STATE.counts.applied;
@@ -215,9 +218,12 @@ x4::c_api! {
         fn ptele_moved(k: c_uint) = takeover_verify::moved(k);
         fn ptele_board_on() -> c_int = flag(board_apply::board_on());
         fn ptele_board(k: c_uint) -> c_int = flag(board_apply::board(k));
+        fn ptele_picker_request(k: c_uint) = undock_apply::picker_request(k);
+        fn ptele_picker_take() -> c_int = flag(undock_apply::picker_take());
         fn ptele_undock_key(k: c_uint) -> c_int = flag(undock_apply::undock_key(k));
         fn ptele_pins() -> c_int = flag(pins_verify::pins());
         fn ptele_arm_using() -> c_int = flag(session_arm::arm_using());
+        fn ptele_arm(entry: c_int) -> c_int = flag(session_arm::arm(entry != 0));
         fn ptele_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status_write::status);
     }
     lua {
@@ -245,6 +251,7 @@ x4::c_api! {
         fn set_moved_note() = "(void)(pslot_moved_note = ptele_moved)";
         fn set_fade_site() = "(void)(ptele_fade_site = 1)";
         fn scope_slot() -> c_uint = "pstk_scope_slot";
+        fn other_speaking(slot: c_uint) -> c_int = "cvo_other_speaking(slot)";
         fn capture_slot() -> c_uint = "pstk_capture_slot";
         fn p1() -> Address = "pslot_p1";
         fn slot_mask() -> c_uint = "pslot_mask";
@@ -294,9 +301,15 @@ x4::c_api! {
         fn body_release(k: c_uint) -> c_int = "pfbody_release_slot(k)";
         fn body_calls_set() -> c_int = "pfbody_connect != NULL && pfbody_filter != NULL";
         fn body_call(k: c_uint, fault: &mut c_int) -> CText = "pfbody_call(&pslots[k], NULL, fault)";
+        fn body_call_into(k: c_uint, target: Address, fault: &mut c_int) -> CText = "pfbody_call(&pslots[k], target, fault)";
+        fn body_guarded(k: c_uint, target: Address, fault: &mut c_int, deliver: Address, context: Address) -> CText = "pfbody_guarded(&pslots[k], target, fault, (pfbody_delivery_fn)(void *)deliver, context)";
+        fn body_park_in(k: c_uint, room: Address, level: c_int) = "pfbody_park_in(&pslots[k], room, level)";
+        fn body_entry_calls_set() -> c_int = "pfbody_mark != NULL && pfbody_attention != NULL";
+        fn fpc_rescene_at(fpc: Address, destination: Address) = "vsc_fpc_rescene_at(fpc, destination)";
         fn body_parent(k: c_uint) -> Address = "pfbody_parent(&pslots[k])";
         fn up_id(component: Address, cls: c_int) -> u64 = "pfbody_up_id(component, cls)";
         fn room_notice(k: c_uint, old: Address, room: Address) = "pfbody_room_notice(k, old, room)";
+        fn arrival_note(k: c_uint, room: Address) = "vsc_arrival_note(k, room)";
         fn time_set() -> c_int = "pnat_fn.time != NULL";
         fn time_now(out: &mut f64) -> c_int = "pnat_fn.time(out)";
     }

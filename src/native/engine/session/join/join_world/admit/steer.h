@@ -1,9 +1,35 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of versions 9 and 10: STEER, SOLVER, PCSV. Included by
  * session/join/join_world.h only. */
 
 /* ---- Version 9: STEER ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/steering_splines.rs */
+/* in Rust: session/join/join_world/admit/steering_splines.rs */
+static void join_steer_other_note(uint32_t vtable) {
+    if (!vtable || vtable == JOIN_UNDK_VTABLE || vtable == JOIN_DOCKP_VTABLE) {
+        return;
+    }
+    for (unsigned i = 0; i < JOIN_STEER_OTHER_CLASSES; ++i) {
+        if (join_steer_other_cls[i].vtable == vtable) {
+            ++join_steer_other_cls[i].n;
+            return;
+        }
+        if (!join_steer_other_cls[i].vtable) {
+            join_steer_other_cls[i].vtable = vtable;
+            join_steer_other_cls[i].n = 1;
+            return;
+        }
+    }
+}
+static void join_steer_other_text(char *out, size_t cap) {
+    size_t at = 0;
+    snprintf(out, cap, "-");
+    for (unsigned i = 0; i < JOIN_STEER_OTHER_CLASSES && join_steer_other_cls[i].vtable && at + 24 < cap;
+         ++i) {
+        at += (size_t)snprintf(out + at, cap - at, "%s%x:%u", i ? "," : "", join_steer_other_cls[i].vtable,
+                               join_steer_other_cls[i].n);
+    }
+}
 /* The joiner's path vector equals the session's points (refs: the joiner's runtime IDs of their two). */
 static int join_steer_path_equal(unsigned char *model, const join_route_rec *points, uint32_t n,
                                  uint64_t (*refs)[2]) {
@@ -27,6 +53,7 @@ static int join_steer_path_equal(unsigned char *model, const join_route_rec *poi
  * written: other (a behaviour or path the record does not carry), job (an async path job pending at T on the
  * session). */
 static int join_admit_steer(const join_tables *s, const join_tables *mine) {
+    memset(join_steer_other_cls, 0, sizeof(join_steer_other_cls));
     static uint64_t refs[JOIN_ROUTE_POINTS][2];
     static __attribute__((aligned(16))) unsigned char entry[JOIN_AGENT_WAYPOINT], sub[JOIN_ROUTE_SUBSIZE];
     unsigned rows = 0;
@@ -178,6 +205,11 @@ static int join_admit_steer(const join_tables *s, const join_tables *mine) {
                                         r->state[b]);
         }
         if (other) {
+            for (unsigned b = 0; b < 2; ++b) {
+                if (other & (2u << b)) {
+                    join_steer_other_note(r->behaviour[b]);
+                }
+            }
             ++join_rx.steer_other;
             join_world_row(
                     &rows,
@@ -202,24 +234,21 @@ static int join_admit_steer(const join_tables *s, const join_tables *mine) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- Version 10: SOLVER and PCSV ---- */
+#endif
 
+#ifndef X4MP_RUST_JOIN_WORLD
 /* X4's own preparation of an Agent's solver, when the joiner's has none yet. */
 typedef void *(*join_solver_prepare_fn)(void *agent);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static void *join_solver_prepare_native(void *agent) {
     return ((void *(*)(void *, int, int, float))(void *)(X4P(JOIN_SOLVER_PREPARE)))(agent, 1, 0, 0.0f);
 }
 static join_solver_prepare_fn join_solver_prepare = join_solver_prepare_native; /* tests replace it */
 static unsigned char join_solver_buffer[JOIN_SOLVER_BYTES]; /* the admission's scratch (main thread) */
-#ifdef X4_RUST_BRIDGE /* x4/rust_imports.h calls these helpers in every mixed build */
-/* Preserve the main thread's static local scratch without a solver-sized stack frame. */
-static unsigned char *join_solver_own(void) {
-    static unsigned char own[JOIN_SOLVER_BYTES];
-    return own;
-}
-#endif
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/steering_splines.rs */
 /* A record's bytes for the joiner's solver block at `solver` into join_solver_buffer. A session heap pointer
  * is never copied: from version 12 the joiner keeps its own value where the saver marked one

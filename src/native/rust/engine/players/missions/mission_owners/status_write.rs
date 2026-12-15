@@ -159,11 +159,30 @@ pub fn status(row: &mut Row<'_>) {
             .append_i64(v(&STATE.counts.group_frames));
     }
     if row.fits() {
+        row.i64("deeds1", v(&STATE.counts.notice_deeds1));
+    }
+    if row.fits() {
+        row.i64("courses", v(&STATE.counts.active_courses));
+    }
+    if row.fits() {
+        row.i64("expect", v(&STATE.counts.expect_pushed));
+        row.append_text("/").append_i64(v(&STATE.counts.expect_claimed));
+        row.append_text("/").append_i64(v(&STATE.counts.expect_dropped));
+        row.append_text("/").append_uint(STATE.expect_count.get());
+    }
+    if row.fits() {
+        let c = &STATE.counts;
+        row.i64("cmd", v(&c.cmd_notes)).append_text("/").append_i64(v(&c.cmd_frames));
+    }
+    if row.fits() {
         let c = &STATE.counts;
         row.i64("pres_lent", v(&c.pres_paused))
             .append_text("/")
             .append_i64(v(&c.pres_resumed))
             .append_text("/")
             .append_i64(v(&c.pres_resume_failed));
+    }
+    if row.fits() {
+        super::actor_apply::status(row);
     }
 }

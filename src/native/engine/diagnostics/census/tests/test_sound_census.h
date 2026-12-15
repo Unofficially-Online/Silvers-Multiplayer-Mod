@@ -131,6 +131,14 @@ static void test_sound_census(void) {
     /* a cap of 2 keeps the two loudest */
     kept = scen_walk(manager, vtable, out, 2, &walked, &playing, &bad);
     assert(kept == 2 && playing == 3 && out[0].gain == 0.75f && out[1].gain == 0.40f);
+    /* Equal gain retains the earlier voice in a full list and preserves order when both fit. */
+    const float saved_gain = scen_test_gains[4];
+    scen_test_gains[4] = scen_test_gains[3];
+    kept = scen_walk(manager, vtable, out, 2, &walked, &playing, &bad);
+    assert(kept == 2 && playing == 3 && out[1].state == 9 && out[1].gain == scen_test_gains[3]);
+    kept = scen_walk(manager, vtable, out, SCEN_MAX, &walked, &playing, &bad);
+    assert(kept == 3 && out[1].state == 9 && out[2].state == 8 && out[1].eff == out[2].eff);
+    scen_test_gains[4] = saved_gain;
     /* the effective gain decides: the positional voice quieter than the 0.05 one when it is far */
     scen_test_gains[1] = 0.10f;
     kept = scen_walk(manager, vtable, out, SCEN_MAX, &walked, &playing, &bad);
@@ -174,6 +182,20 @@ static void test_sound_census(void) {
     scen_al_error = prior_error;
     assert(!scen_pins_ok(NULL) && !scen_find_getfv(NULL));
 }
+/* Reject either missing import without publishing part of a new callback pair. */
+static void scen_test_missing_import(unsigned char *slot) {
+    uint64_t prior;
+    memcpy(&prior, slot, sizeof(prior));
+    assert(prior);
+    scen_al_getf = scen_test_getf;
+    scen_al_error = scen_test_error;
+    const scen_get_f vector = scen_al_getfv;
+    memset(slot, 0, sizeof(prior));
+    assert(!scen_pins_ok(image));
+    assert(scen_al_getf == scen_test_getf && scen_al_error == scen_test_error && scen_al_getfv == vector);
+    memcpy(slot, &prior, sizeof(prior));
+    assert(scen_pins_ok(image));
+}
 static void test_sound_census_native_image(const char *path) {
     unsigned char *prior = image;
     scen_get_f prior_getf = scen_al_getf;
@@ -186,6 +208,8 @@ static void test_sound_census_native_image(const char *path) {
     memcpy(&error, X4P(SCEN_IAT_GETERROR), 8);
     assert(getf && error && !strcmp((const char *)X4P(getf) + 2, "alGetSourcef") &&
            !strcmp((const char *)X4P(error) + 2, "alGetError"));
+    scen_test_missing_import(X4P(SCEN_IAT_GETSOURCEF));
+    scen_test_missing_import(X4P(SCEN_IAT_GETERROR));
     /* the vtable the census checks voices by is the one the voice's constructor stores (0x14eee63: lea rax,[0x2caf988]) */
     int32_t rel;
     memcpy(&rel, X4P(0x14eee66u), 4);

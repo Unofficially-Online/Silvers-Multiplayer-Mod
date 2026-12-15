@@ -6,6 +6,46 @@ use x4::Address;
 use super::c_api::{self as c, Registry, Slot};
 use super::x4_needs as game;
 
+/// A new ship can only replace a placeholder for a player after the first.
+const fn added_index(number: u32, count: u32, runtime: u64) -> Option<u32> {
+    if number < 2 || number > count || runtime == 0 {
+        return None;
+    }
+    Some(number - 1)
+}
+
+/// The pilot window must still be closed, and the saved ID must have no loaded ship.
+pub fn made(number: u32, runtime: u64) -> bool {
+    if c::armed.get() == 0 {
+        return false;
+    }
+    let Some(index) = added_index(number, c::slot_count.get(), runtime) else {
+        return false;
+    };
+    if c::issued() >= c::start.get() {
+        return false;
+    }
+    let slot = c::slot(index);
+    if slot.renewed() || slot.seen() || slot.dead() || c::resolved(index as usize) != 0 {
+        return false;
+    }
+    if c::reverse(slot.saved()) != 0 {
+        return false;
+    }
+    slot.made(runtime);
+    true
+}
+
+// The gate is a static library. Exercise the bounds in both builds alongside test_pilot_slot_made.
+const _: () = {
+    assert!(added_index(0, 4, 1).is_none());
+    assert!(added_index(1, 4, 1).is_none());
+    assert!(added_index(5, 4, 1).is_none());
+    assert!(added_index(3, 4, 0).is_none());
+    assert!(matches!(added_index(2, 4, 1), Some(1)));
+    assert!(matches!(added_index(4, 4, u64::MAX), Some(3)));
+};
+
 /// Match both back pointers before accepting the agent and its possibly null solver.
 fn flight(object: Address, controller: &mut Address) -> Result<(Address, Address), &'static CStr> {
     if !game::read_controller(object, controller) {

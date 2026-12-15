@@ -15,6 +15,9 @@ x4::c_api! {
         uirh_armed: c_int = STATE.armed;
         uirh_patched: c_int = STATE.patched;
         uirh_held: c_int = STATE.held;
+        uirh_leave: c_int = STATE.leave;
+        uirh_dropped: c_int = STATE.dropped;
+        uirh_dropped_since: u64 = STATE.dropped_since;
         uirh_site: Address = STATE.site;
         uirh_flag: *const Volatile<u8> = STATE.flag;
         uirh_first_tick: u64 = STATE.first_tick;
@@ -25,9 +28,15 @@ x4::c_api! {
         fn uirh_pass(tick: u64) -> c_int = flag(hold_pass::pass(tick));
         fn uirh_uninstall() -> c_int = flag(hold_remove::uninstall());
         fn uirh_arm() -> c_int = flag(hold_arm::arm());
+        fn uirh_leave_now(out: *mut c_char, capacity: usize) -> c_int = {
+            hold_remove::leave_now();
+            row(out, capacity, status_write::leave)
+        };
         fn uirh_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status_write::status);
     }
     imports {
+        fn test_read() = "uirh_test_read()";
+        fn test_pass(tick: u64) = "uirh_test_pass(tick, uirh_flag)";
         fn stats_issued() -> u64 = "stats.issued";
         fn native_stock() -> c_int = "pnat_armed && pnat_mode == PNAT_MODE_STOCK";
     }

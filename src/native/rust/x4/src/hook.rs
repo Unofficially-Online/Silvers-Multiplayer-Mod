@@ -193,48 +193,68 @@ macro_rules! return_address_hook {
     // N = 5 to 8: X4's stack arguments 5..N copied to the body's slots, the return address in the slot after them.
     // Frame sizes keep rsp 16-aligned at the call (entry rsp = 8 mod 16): 0x38 for 5 and 6, 0x48 for 7 and 8.
     ($entry:ident, $body:path, 5) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x38",
-            "mov rax, qword ptr [rsp + 0x60]", "mov qword ptr [rsp + 0x20], rax",
-            "mov rax, qword ptr [rsp + 0x38]", "mov qword ptr [rsp + 0x28], rax");
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 5);
         $crate::return_address_hook!(@declare $entry, $body);
     };
     ($entry:ident, $body:path, 6) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x38",
-            "mov rax, qword ptr [rsp + 0x60]", "mov qword ptr [rsp + 0x20], rax",
-            "mov rax, qword ptr [rsp + 0x68]", "mov qword ptr [rsp + 0x28], rax",
-            "mov rax, qword ptr [rsp + 0x38]", "mov qword ptr [rsp + 0x30], rax");
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 6);
         $crate::return_address_hook!(@declare $entry, $body);
     };
     ($entry:ident, $body:path, 7) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x48",
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 7);
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    ($entry:ident, $body:path, 8) => {
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 8);
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    // N = 9 and 10 (creation_trace_forward's InitializeShip and Generate): a frame of 0x58 for both.
+    ($entry:ident, $body:path, 9) => {
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 9);
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    ($entry:ident, $body:path, 10) => {
+        $crate::return_address_hook!(@args [stringify!($entry)], $body, 10);
+        $crate::return_address_hook!(@declare $entry, $body);
+    };
+    // N = 5 to 10: the copies of a framed entry of N arguments under the symbol the literals `$name` make.
+    (@args [$($name:tt)*], $body:path, 5) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x38",
+            "mov rax, qword ptr [rsp + 0x60]", "mov qword ptr [rsp + 0x20], rax",
+            "mov rax, qword ptr [rsp + 0x38]", "mov qword ptr [rsp + 0x28], rax");
+    };
+    (@args [$($name:tt)*], $body:path, 6) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x38",
+            "mov rax, qword ptr [rsp + 0x60]", "mov qword ptr [rsp + 0x20], rax",
+            "mov rax, qword ptr [rsp + 0x68]", "mov qword ptr [rsp + 0x28], rax",
+            "mov rax, qword ptr [rsp + 0x38]", "mov qword ptr [rsp + 0x30], rax");
+    };
+    (@args [$($name:tt)*], $body:path, 7) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x48",
             "mov rax, qword ptr [rsp + 0x70]", "mov qword ptr [rsp + 0x20], rax",
             "mov rax, qword ptr [rsp + 0x78]", "mov qword ptr [rsp + 0x28], rax",
             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x30], rax",
             "mov rax, qword ptr [rsp + 0x48]", "mov qword ptr [rsp + 0x38], rax");
-        $crate::return_address_hook!(@declare $entry, $body);
     };
-    ($entry:ident, $body:path, 8) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x48",
+    (@args [$($name:tt)*], $body:path, 8) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x48",
             "mov rax, qword ptr [rsp + 0x70]", "mov qword ptr [rsp + 0x20], rax",
             "mov rax, qword ptr [rsp + 0x78]", "mov qword ptr [rsp + 0x28], rax",
             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x30], rax",
             "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x38], rax",
             "mov rax, qword ptr [rsp + 0x48]", "mov qword ptr [rsp + 0x40], rax");
-        $crate::return_address_hook!(@declare $entry, $body);
     };
-    // N = 9 and 10 (creation_trace_forward's InitializeShip and Generate): a frame of 0x58 for both.
-    ($entry:ident, $body:path, 9) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x58",
+    (@args [$($name:tt)*], $body:path, 9) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x58",
             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x20], rax",
             "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x28], rax",
             "mov rax, qword ptr [rsp + 0x90]", "mov qword ptr [rsp + 0x30], rax",
             "mov rax, qword ptr [rsp + 0x98]", "mov qword ptr [rsp + 0x38], rax",
             "mov rax, qword ptr [rsp + 0xa0]", "mov qword ptr [rsp + 0x40], rax",
             "mov rax, qword ptr [rsp + 0x58]", "mov qword ptr [rsp + 0x48], rax");
-        $crate::return_address_hook!(@declare $entry, $body);
     };
-    ($entry:ident, $body:path, 10) => {
-        $crate::return_address_hook!(@frame_n [stringify!($entry)], $body, "0x58",
+    (@args [$($name:tt)*], $body:path, 10) => {
+        $crate::return_address_hook!(@frame_n [$($name)*], $body, "0x58",
             "mov rax, qword ptr [rsp + 0x80]", "mov qword ptr [rsp + 0x20], rax",
             "mov rax, qword ptr [rsp + 0x88]", "mov qword ptr [rsp + 0x28], rax",
             "mov rax, qword ptr [rsp + 0x90]", "mov qword ptr [rsp + 0x30], rax",
@@ -242,7 +262,6 @@ macro_rules! return_address_hook {
             "mov rax, qword ptr [rsp + 0xa0]", "mov qword ptr [rsp + 0x40], rax",
             "mov rax, qword ptr [rsp + 0xa8]", "mov qword ptr [rsp + 0x48], rax",
             "mov rax, qword ptr [rsp + 0x58]", "mov qword ptr [rsp + 0x50], rax");
-        $crate::return_address_hook!(@declare $entry, $body);
     };
     // The framed entry's Rust name (it is defined in global_asm).
     (@declare $entry:ident, $body:path) => {
@@ -254,6 +273,8 @@ macro_rules! return_address_hook {
     };
     // A framed entry of `$size` bytes: the copies (stack arguments, then the return address) and the call.
     (@frame_n [$($name:tt)*], $body:path, $size:literal, $($copy:literal),*) => {
+        $crate::return_address_hook!(@refuse [$($name)*]);
+        #[cfg(windows)]
         ::core::arch::global_asm!(
             ".text",
             concat!(".globl ", $($name)*),
@@ -282,7 +303,21 @@ macro_rules! return_address_hook {
         }
     };
     // The four-argument entry under the symbol the literals `$name` concatenate to.
+    // Not Windows: these frames are Win64's (shadow space, four register arguments); until their System V forms
+    // exist the entry is a trap, so a module aimed at it on Linux stops at once instead of misreading arguments.
+    (@refuse [$($name:tt)*]) => {
+        #[cfg(not(windows))]
+        ::core::arch::global_asm!(
+            ".text",
+            concat!(".globl ", $($name)*),
+            ".p2align 4",
+            concat!($($name)*, ":"),
+            "ud2",
+        );
+    };
     (@frame [$($name:tt)*], $body:path) => {
+        $crate::return_address_hook!(@refuse [$($name)*]);
+        #[cfg(windows)]
         ::core::arch::global_asm!(
             ".text",
             concat!(".globl ", $($name)*),
@@ -303,7 +338,8 @@ macro_rules! return_address_hook {
         );
     };
     // c_api's `#[return_address] fn name(.., ret: Address)`: the entry exported as `<prefix>_<name>` jumps to (or,
-    // with four of X4's arguments, calls) the c_api function `name`, which takes the return address last.
+    // with four to ten of X4's arguments, calls) the c_api function `name`, which takes the return address
+    // last.
     (@c_api $prefix:ident, $function:ident, [$a:ident]) => {
         $crate::return_address_hook!(@c_api_naked $prefix, $function, "mov rcx, [rsp]");
     };
@@ -318,6 +354,31 @@ macro_rules! return_address_hook {
     };
     (@c_api $prefix:ident, $function:ident, [$a:ident $b:ident $c:ident $d:ident $e:ident]) => {
         $crate::return_address_hook!(@frame [stringify!($prefix), "_", stringify!($function)], $function);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 5);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 6);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 7);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident $i:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 8);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident $i:ident $j:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 9);
+    };
+    (@c_api $prefix:ident, $function:ident,
+     [$a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident $i:ident $j:ident
+      $k:ident]) => {
+        $crate::return_address_hook!(@args [stringify!($prefix), "_", stringify!($function)], $function, 10);
     };
     (@c_api_naked $prefix:ident, $function:ident, $load:literal) => {
         #[doc = concat!("The entry X4 calls for `", stringify!($function), "` (its return address loaded).")]
@@ -405,6 +466,8 @@ macro_rules! rbx_entry {
     };
     // frame size, the stack copies, the slot of the pointer argument, the slot of rbx's copy
     (@frame $entry:ident, $body:path, $size:literal, [$($copy:literal),*], $pointer:literal, $slot:literal) => {
+        $crate::return_address_hook!(@refuse [stringify!($entry)]);
+        #[cfg(windows)]
         ::core::arch::global_asm!(
             ".text",
             concat!(".globl ", stringify!($entry)),

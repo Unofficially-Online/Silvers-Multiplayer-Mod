@@ -23,15 +23,15 @@ const SHA_BYTES: usize = 32;
 /// A section head's bytes: kind 4, count 4, bytes 8, SHA-256 32 (C's 48).
 const SECTION_HEAD_BYTES: usize = 48;
 
-/// The most sections a header may announce (C's literal 102 in the magic check).
-const SECTIONS_MAX: u32 = 102;
+/// The most sections a header may announce (C's literal 104 in the magic check).
+const SECTIONS_MAX: u32 = 104;
 
 /// The fixture actors whose views the GATE record holds (C's 12).
 const FIXTURE_ACTORS: u32 = 12;
 
 /// The last section each package version may hold, newest first (C's `last`); version 1 ends at LUA.
 const LAST_SECTION: [(u32, Part); 12] = [
-    (13, Part::Bayf),
+    (13, Part::Viewm),
     (12, Part::Gravq),
     (11, Part::Gravs),
     (10, Part::Bullet),
@@ -112,6 +112,8 @@ fn parts_by_kind() -> [Option<Part>; 128] {
     for part in PACKAGE_SECTIONS {
         parts[part.kind() as usize] = Some(part);
     }
+    parts[Part::Rrcs.kind() as usize] = Some(Part::Rrcs);
+    parts[Part::Viewm.kind() as usize] = Some(Part::Viewm);
     parts
 }
 
@@ -223,9 +225,23 @@ pub fn parse(data: &[u8], tables: TablesOut, why: &mut CText) -> bool {
     }
     if version >= VERSION_ALL {
         let all = (1u128 << (Part::Bayf.kind() - Part::Jobe.kind() + 1)) - 1;
-        if seen >> Part::Jobe.kind() != all {
+        if (seen >> Part::Jobe.kind()) & all != all {
             return false;
         }
+    }
+    let recycle = tables.reader().section(Part::Rrcs);
+    if recycle.count != 0 && !recycle_shape(recycle.payload) {
+        *why = CText::of(c"rrcs_shape");
+        return false;
+    }
+    let motion = tables.viewm_records(); // VIEWM: by portable ID, each once
+    if motion
+        .iter()
+        .enumerate()
+        .any(|(i, r)| r.portable == 0 || (i > 0 && motion[i - 1].portable >= r.portable))
+    {
+        *why = CText::of(c"viewm_shape");
+        return false;
     }
     if let Some(reason) = shapes_check::shapes(tables, version) {
         *why = reason;
@@ -243,4 +259,34 @@ pub fn parse(data: &[u8], tables: TablesOut, why: &mut CText) -> bool {
     }
     *why = CText::of(c"ok");
     true
+}
+
+/// Optional recycling records contain a length and the smallest zero-padded sequence of 16-byte records.
+fn recycle_shape(payload: &[u8]) -> bool {
+    if payload.len() < 16 || !payload.len().is_multiple_of(16) {
+        return false;
+    }
+    let length = word64(payload, 0);
+    if length < 4 || length > (payload.len() - 8) as u64 {
+        return false;
+    }
+    let padding = &payload[8 + length as usize..];
+    padding.len() < 16 && padding.iter().all(|&b| b == 0)
+}
+
+#[cfg(test)]
+mod recycle_tests {
+    /// Accept only the shortest zero padding for the saved recycling state.
+    #[test]
+    fn require_minimal_zero_padding() {
+        let mut records = [0; 32];
+        records[0] = 4;
+        assert!(super::recycle_shape(&records[..16]));
+        assert!(!super::recycle_shape(&records));
+        records[0] = 9;
+        assert!(!super::recycle_shape(&records[..16]));
+        assert!(super::recycle_shape(&records));
+        records[31] = 1;
+        assert!(!super::recycle_shape(&records));
+    }
 }

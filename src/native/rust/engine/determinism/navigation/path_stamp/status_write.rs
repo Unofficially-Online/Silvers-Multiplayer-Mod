@@ -48,4 +48,11 @@ pub fn status(row: &mut Row<'_>) {
         .wrapping_add(counts.check_store.get())
         .wrapping_add(counts.unexpected.get());
     row.u64("failures", failures);
+    if STATE.direct.get() != 0 {
+        let mark = row.mark();
+        row.uint("stamp_direct", STATE.direct.get());
+        row.u64("stamp_calls", STATE.candidates.get());
+        row.u64("stamp_mismatch", STATE.mismatches.get());
+        row.keep_whole_or_clear(mark, 0);
+    }
 }

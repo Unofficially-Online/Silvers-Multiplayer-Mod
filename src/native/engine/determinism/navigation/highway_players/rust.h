@@ -37,6 +37,12 @@ volatile int64_t *x4hwp_state_hwp_full(void);
 #define hwp_full (*x4hwp_state_hwp_full())
 volatile int64_t *x4hwp_state_hwp_no_highway(void);
 #define hwp_no_highway (*x4hwp_state_hwp_no_highway())
+volatile int64_t *x4hwp_state_hwp_camera_local(void);
+#define hwp_camera_local (*x4hwp_state_hwp_camera_local())
+volatile long *x4hwp_state_hwp_local_mask(void);
+#define hwp_local_mask (*x4hwp_state_hwp_local_mask())
+volatile int64_t *x4hwp_state_hwp_last_local_tick(void);
+#define hwp_last_local_tick (*x4hwp_state_hwp_last_local_tick())
 volatile int64_t *x4hwp_state_hwp_stale(void);
 #define hwp_stale (*x4hwp_state_hwp_stale())
 volatile int64_t *x4hwp_state_hwp_shared(void);

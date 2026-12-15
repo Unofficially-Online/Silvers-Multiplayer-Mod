@@ -13,6 +13,7 @@ use super::records::*;
 use super::route_capture::{self, Entry, ROUTE_SUBSIZE};
 use super::shapes_flight::STEER_VTABLE;
 use super::steers_carry::{STEER_LIST, steer_class_of, steer_ranges};
+use super::x4_needs::{DOCKP_BYTES, DOCKP_VTABLE};
 
 /// The model's Agent (C's JOIN_FLIGHT_OWNER).
 pub const FLIGHT_OWNER: usize = 0x10;
@@ -44,6 +45,10 @@ pub const UNDK_FROM: usize = 0x10;
 pub const UNDK_RAW: u32 = 2;
 /// UNDK: embedded slot k is a heap pointer the joiner keeps (C's JOIN_UNDK_HEAP << k).
 pub const UNDK_HEAP: u32 = 8;
+/// UNDK records with this flag carry the shorter docking path state.
+pub const UNDK_DOCK: u32 = 0x20;
+/// Maximum number of uncarried steering classes reported per admission.
+pub const OTHER_CLASSES: u32 = 12;
 /// The embedded objects' vtable slots in the behaviour (C's join_undk_vt_at).
 const UNDK_VT_AT: [usize; 2] = [0x38, 0x98];
 /// Where the heap lies: an aligned value in [4 GB, 0x7fffffffffff).
@@ -138,11 +143,46 @@ pub fn undk_order(a: &UndkRecord, b: &UndkRecord) -> i32 {
     a.portable.cmp(&b.portable) as i32
 }
 
+/// Only the undocking subclass has the extra eight bytes at the end of the record.
+fn path_bytes(flags: u32) -> usize {
+    if flags & UNDK_DOCK != 0 { DOCKP_BYTES } else { UNDK_BYTES }
+}
+
+/// Count distinct uncarried classes in admission order. The two path classes have their own counters.
+pub fn note_class(vtable: u32) {
+    if matches!(vtable, 0 | UNDK_VTABLE | DOCKP_VTABLE) {
+        return;
+    }
+    for i in 0..OTHER_CLASSES {
+        let key = c_api::steer_class_key_c(i);
+        if key == vtable {
+            c_api::steer_class_inc_c(i);
+            return;
+        }
+        if key == 0 {
+            c_api::steer_class_start_c(i, vtable);
+            return;
+        }
+    }
+}
+
+/// Pointer flags never change the length of a docking or undocking write.
+#[test]
+fn path_state_stops_at_the_end_of_each_behaviour() {
+    for flags in 0..UNDK_DOCK {
+        assert_eq!(path_bytes(flags), UNDK_BYTES);
+        assert_eq!(path_bytes(flags | UNDK_DOCK), DOCKP_BYTES);
+        assert_eq!(path_bytes(flags) - path_bytes(flags | UNDK_DOCK), 8);
+    }
+}
+
 /// UNDK's saver (C's join_undk_push): ID portable, embedded image pointers as RVAs, heap pointers left, the rest
 /// raw. True also when unreadable (nothing pushed, as C's); false when the table cannot grow.
-pub fn undk_push(t: Tables, behaviour: Address, portable: u64) -> bool {
-    let mut r = UndkRecord { portable, ..UndkRecord::ZERO };
-    if !c_api::reader().read_into(behaviour.offset(UNDK_FROM), &mut r.state) {
+pub fn undk_push(t: Tables, behaviour: Address, portable: u64, dock: bool) -> bool {
+    let flags = if dock { UNDK_DOCK } else { 0 };
+    let mut r = UndkRecord { portable, flags, ..UndkRecord::ZERO };
+    let state = &mut r.state[..path_bytes(flags)];
+    if !c_api::reader().read_into(behaviour.offset(UNDK_FROM), state) {
         return true;
     }
     let id = word(&r.state, 8);
@@ -201,7 +241,7 @@ pub fn undk_write(behaviour: Address, r: &UndkRecord, mine: Tables) -> c_int {
         };
         want[slot..slot + 8].copy_from_slice(&(v as u64).to_ne_bytes());
     }
-    c_api::poke(behaviour.offset(UNDK_FROM), &want)
+    c_api::poke(behaviour.offset(UNDK_FROM), &want[..path_bytes(r.flags)])
 }
 
 /// The saver: a steering model's STEER record and its path's STEERPT points (C's join_capture_steer). False with
@@ -255,7 +295,8 @@ pub fn capture_steer(
             return c_api::note_steer_slot(portable, c"behaviour_vtable", b as u32);
         };
         r.behaviour[b] = image::rva900_of(Address::new(vtable)) as u32;
-        if b == 0 && r.behaviour[b] == UNDK_VTABLE && !undk_push(t, behaviour, portable) {
+        let dock = r.behaviour[b] == DOCKP_VTABLE && c_api::dockp_on.get() != 0;
+        if b == 0 && (r.behaviour[b] == UNDK_VTABLE || dock) && !undk_push(t, behaviour, portable, dock) {
             return c_api::note_text(c"memory");
         }
         let Some(class) = steer_class_of(r.behaviour[b]) else {

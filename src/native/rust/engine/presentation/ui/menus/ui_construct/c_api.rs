@@ -446,6 +446,7 @@ x4::c_api! {
         fn capture_now() -> c_int = "uirep_capture_now()";
         fn probe_frame() -> c_long = "InterlockedCompareExchange(&rid_probe_frame, 0, 0)";
         fn exchange_probe_frame(on: c_long) -> c_long = "InterlockedExchange(&rid_probe_frame, on)";
+        fn codes_probe(on: c_long) = "uicode_probe(on)";
         fn capture_slot() -> u32 = "(uint32_t)pstk_capture_slot";
         fn component_of(runtime: u64) -> Address = "(unsigned char *)uirep_component(runtime)";
         fn owner_of(object: Address) -> Address = "(unsigned char *)uitrade_owner(object)";

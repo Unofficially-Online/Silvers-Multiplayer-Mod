@@ -1,10 +1,13 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: BODY's include, BUPD and LDC, and the admissions of PBNK, AGCB, ARES, AGTT and LDC.
  * Included by session/join/join_world.h only. */
 
 /* ---- BODY: the destructible objects' physics bodies (a module of its own) ---- */
+#endif
 
 #include "session/join/join_body.h"
 
+#ifndef X4MP_RUST_JOIN_WORLD
 /* ---- BUPD: the build objects' last build update ---- */
 
 /* A builder's free-processor test brings the processor's build object to the frame's time and advances its
@@ -14,8 +17,8 @@
  * Counted in the JOIN status row (bupd=, bupd_cap=). */
 #define JOIN_BUPD_CLASS 0x6fu
 #define JOIN_BUPD_FIELD 0xa58u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_bupd_written, join_bupd_equal, join_bupd_missing, join_bupd_shape;
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_bupd_cmp(const void *a, const void *b) {
     const uint64_t x = ((const join_bupd_rec *)a)->portable, y = ((const join_bupd_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -28,7 +31,6 @@ static int join_bupd_class(uintptr_t vtable) {
     return world_class_words(vtable, words) && world_class_has(words, JOIN_BUPD_CLASS);
 #endif
 }
-#endif
 
 /* ---- LDC: the drifting objects' linear deceleration controllers ---- */
 
@@ -40,12 +42,14 @@ static int join_bupd_class(uintptr_t vtable) {
 #define JOIN_LDC_VTABLE 0x2c3f5f0u
 #define JOIN_LDC_LAYOUT 0xe288e0u
 #define JOIN_LDC_LAYOUT_SIZE 0x11eu
+/* the C twin's only */
 #define JOIN_LDC_LAYOUT_SHA "7c12a422d468ce634fde3a13a78827794a39608d4cea6b0b7daf48174f4af4e5"
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs drift_fields */
 static const struct {
     unsigned at, len;
 } join_ldc_fields[5] = {{0x20u, 0x40u}, {0x60u, 8u}, {0x80u, 0x20u}, {0xa0u, 8u}, {0xa8u, 1u}};
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_ldc_written, join_ldc_equal, join_ldc_missing, join_ldc_shape;
-#ifndef X4MP_RUST_JOIN_WORLD
 static unsigned char *join_ldc_controller(unsigned char *object) {
     unsigned char *c = NULL;
     uintptr_t vt = 0;
@@ -91,15 +95,14 @@ static void join_capture_ldc(join_tables *t) {
         qsort(t->ldc, t->nldc, sizeof(*t->ldc), join_ldc_cmp);
     }
 }
-#endif
 
 /* ---- The admissions of PBNK, AGCB, ARES, AGTT and LDC ---- */
 
+/* the C twin's only */
 static void join_capture_nmesh(join_tables *t); /* NMESH (session/join/join.h, at join_admit_rid) */
 static void join_capture_hwcf(join_tables *t); /* HWCF (below, after join_runtime_of) */
 static uint64_t join_nav_runtime(const join_tables *mine, uint64_t portable, int *ok); /* NAV's (below) */
 /* PBNK: the pilot slot ships' pathing banks by role, written through the joiner's selectors. */
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_admit_pbnk(const join_tables *s, const join_tables *mine) {
     unsigned read = 0, write = 0;
     if (!s->npbnk) {
@@ -174,6 +177,16 @@ static void join_admit_pbnk(const join_tables *s, const join_tables *mine) {
 /* AGCB: the pilot slot ships' Agent command blocks; a navigation ship's only with
  * native_gate_join_agcb_nav. */
 static void join_admit_agcb(const join_tables *s, const join_tables *mine) {
+    /* native_gate_join_probe_roles: the probe banks by role, relative to the joiner's selectors */
+    const int roles = !!(s->flags & JOIN_FLAG_PROBE_ROLES);
+    unsigned read = 0, write = 0;
+    if (!s->nagcb) {
+        return;
+    }
+    if (roles && !join_param_selectors(&read, &write)) {
+        join_agcb_missing += s->nagcb;
+        return;
+    }
     for (uint32_t i = 0; i < s->nagcb; i++) {
         unsigned char *object = join_object(join_runtime_of(mine, s->agcb[i].portable)),
                       *agent = object ? join_nav_agent(object) : NULL;
@@ -194,7 +207,15 @@ static void join_admit_agcb(const join_tables *s, const join_tables *mine) {
             continue; /* a nav ship's block: only with native_gate_join_agcb_nav */
 #endif
         }
-        if (join_poke((uintptr_t)(agent + JOIN_AGCB_AT), s->agcb[i].block, JOIN_AGCB_BYTES)) {
+        const unsigned char *src = s->agcb[i].block;
+        unsigned char local[JOIN_PROBE_BYTES];
+        if (roles) {
+            memcpy(local, src, sizeof(local));
+            join_probe_order(local, read);
+            join_probe_targets(local, mine);
+            src = local;
+        }
+        if (join_poke((uintptr_t)(agent + JOIN_AGCB_AT), src, roles ? sizeof(local) : JOIN_AGCB_BYTES)) {
             ++join_agcb_written;
         } else {
             ++join_agcb_equal;
@@ -283,12 +304,11 @@ static void join_admit_agtt(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif
+/* the C twin's only */
 static void join_capture_noct(join_tables *t); /* NOCT (session/join/join.h, at join_admit_rid) */
 static void join_admit_noct(const join_tables *s, const join_tables *mine);
 /* LDC: the session's fields into the joiner's loaded controllers, while GetVelocity's bytes are the pinned
  * ones. */
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_admit_ldc(const join_tables *s, const join_tables *mine) {
     if (!s->nldc) {
         return;

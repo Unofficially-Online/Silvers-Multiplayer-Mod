@@ -5,10 +5,7 @@
 use core::ffi::c_void;
 
 use x4::c::{Opaque, Word};
-use x4::data::{
-    flight_control_model, navigation_agent, pathing_manager, steering_flight_control_model as steering,
-    thread_state,
-};
+use x4::data::{navigation_agent, pathing_manager, steering_flight_control_model as steering, thread_state};
 use x4::guard::{self, Flow};
 use x4::{Address, Ordering, call, gate, image, os, tls};
 
@@ -110,11 +107,6 @@ pub fn update(model: Opaque, slot: Opaque, dt: f32, time: f64, cheap: u8, player
 /// The update decided and run (C's flight_update_body).
 fn update_body(model: Opaque, slot: Opaque, dt: f32, time: f64, cheap: u8, player: u8) {
     let at = Address::new(model.value());
-    if c_api::registry_is_observing() != 0
-        && let Some(agent) = at.offset(flight_control_model::proposed::AGENT).read::<Address>()
-    {
-        c_api::registry_observe_owner(agent);
-    }
     let original = original();
     let enter = STATE.steer_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let found = if admitted() { sample_for(at) } else { None };

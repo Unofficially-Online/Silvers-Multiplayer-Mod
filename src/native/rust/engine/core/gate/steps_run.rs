@@ -105,6 +105,7 @@ pub fn step(original: TickFn, frame: Opaque, loading: u8, begin: i64) {
         if join_catching_up() {
             c_api::pace_origin_clear_c();
         } else {
+            c_api::pace_debt_note(c_api::issued());
             c_api::gate_pace_wait_c();
         }
     }

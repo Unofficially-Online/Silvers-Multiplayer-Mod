@@ -35,6 +35,18 @@ static void rmid_present_mark(int kind) {
     }
     rmid_last_present = now;
     ReleaseSRWLockExclusive(&rmid_present_lock);
+    if (wsm_armed) {
+        const int is_step = kind == RMID_PRESENT_STEP;
+        const int64_t step = gate_tick_hz ? rf_freq() / (int64_t)gate_tick_hz : 0;
+        const int64_t from = is_step ? rmid_step_start : kind == RMID_PRESENT_MID ? rmid_present : 0;
+        if (step > 0 && from > 0 && now >= from && now - from < step) {
+            const int64_t was = wsm_lag(is_step);
+            wsm_store_lag(is_step, was ? was + (now - from - was) / 8 : now - from);
+        }
+        if (is_step) {
+            wsm_mark_step(now);
+        }
+    }
     rpace_present(kind == RMID_PRESENT_MID,
                   now); /* presentation/render/render_display.h: the drawn time this present shows */
 }

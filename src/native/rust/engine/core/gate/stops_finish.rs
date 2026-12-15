@@ -1,13 +1,15 @@
 //! The stop (C's finish(reason)): X4's bytes back module by module in C's fixed order; stats.restored is 0
 //! when any did not come back. The leave note goes first (the connection and the active flag are still
-//! there), then the coverage marks, the timer, the CPU home, the sampler and the census record. With the
+//! there), then the timer, the CPU home, the sampler and the census record. With the
 //! portable wire a second stop returns at once: the first owns the restore (finish started, a new epoch,
 //! restoration not yet complete, under its restore lock until the end). The admissions close before the gate
 //! is published inactive; the restores run in ordered tables around the portable wire's lock, the
 //! pathing release's word and the frame word between them; then every module whose bytes are still held marks
 //! the stop unrestored. Every module's call and state is C's, through imports (the locks and exchanges too: C
 //! tests put their own around them); the C comments on the order stay with the table rows.
-use super::{c_api, links_close, sites_swap};
+use x4::c::c_int;
+
+use super::{c_api, links_close, sites_swap, state};
 
 /// One step of the stop, in C's order.
 #[derive(Clone, Copy)]
@@ -20,10 +22,8 @@ enum Step {
     Held(extern "C" fn() -> i32),
 }
 
-/// Before the stop is owned: the coverage marks, the timer, the CPU home, the sampler, the census record.
+/// Before the stop is owned: the timer, the CPU home, the sampler, the census record.
 const OPENING: &[Step] = &[
-    // first: every coverage mark and page back before any other restore changes a page
-    Step::Call(c_api::cov_unmark_c),
     Step::Call(c_api::timer_resolution_restore_c),
     Step::Call(c_api::chome_restore_c),
     // reads only: the sampler ends before anything is restored under it
@@ -34,13 +34,8 @@ const OPENING: &[Step] = &[
 
 /// Admissions closed before the gate is published inactive.
 const ADMISSION: &[Step] = &[
-    Step::Call(c_api::rotation_native_stop_c),
-    // Additive evidence admission closes before native active clears.
-    Step::Call(c_api::registry_creation_stop_c),
     // No created identity is recorded once STOP has begun.
     Step::Call(c_api::created_stop_c),
-    // Close admission under the same lock as the first RNG write.
-    Step::Call(c_api::creation_rng_stop_c),
 ];
 
 /// Under the portable wire's lock, after the gate is inactive: the frames, the views, the patches.
@@ -53,6 +48,7 @@ const UNDER_LOCK: &[Step] = &[
     Step::Answer(c_api::park_restore_c),
     // the UI in the extra frames: nothing new; a pass in progress ends in its __finally
     Step::Call(c_api::uif_restore_c),
+    Step::Call(c_api::uhf_restore_c),
     // display transforms: nothing new; an open slot 10 call restores in its __finally
     Step::Call(c_api::rdisp_restore_c),
     Step::Call(c_api::rradar_restore_c),
@@ -81,41 +77,42 @@ const UNDER_LOCK: &[Step] = &[
     Step::Call(c_api::pbomb_uninstall_c),
     Step::Call(c_api::animc_uninstall_c),
     Step::Call(c_api::pcov_uninstall_c),
-    Step::Call(c_api::spr_restore_c),
     Step::Call(c_api::ul_restore_c),
-    Step::Call(c_api::fitw_restore_c),
     Step::Call(c_api::ux_restore_c),
     Step::Call(c_api::udv_restore_c),
-    Step::Call(c_api::spo_restore_c),
     Step::Call(c_api::nrw_restore_c),
-    Step::Call(c_api::wai_restore_c),
     Step::Call(c_api::scw_restore_c),
     Step::Call(c_api::navs_restore_c),
     Step::Call(c_api::pmath_restore_c),
     Step::Call(c_api::xrcp_restore_c),
+    Step::Call(c_api::arng_restore_c),
     Step::Call(c_api::fpenv_restore_c),
     Step::Call(c_api::pdec_restore_c),
     Step::Call(c_api::pbud_restore_c),
     Step::Call(c_api::scf_restore_c),
     Step::Call(c_api::tsig_restore_c),
     Step::Call(c_api::phyc_restore_c),
+    Step::Call(c_api::dring_restore_c),
     Step::Call(c_api::rwalk_restore_c),
     Step::Call(c_api::txf_restore_c),
+    Step::Call(c_api::cache_prefetch_restore_c),
+    Step::Call(c_api::holo_steponly_restore_c),
+    Step::Call(c_api::pose_local_restore_c),
     Step::Call(c_api::wlay_restore_c),
     Step::Call(c_api::ptf_restore_c),
     Step::Call(c_api::bpose_restore_c),
     Step::Call(c_api::nsolv_restore_c),
     Step::Call(c_api::osolv_restore_c),
-    Step::Call(c_api::sw_restore_c),
     Step::Call(c_api::ll_restore_c),
     Step::Call(c_api::oc_restore_c),
     Step::Call(c_api::po_restore_c),
     Step::Call(c_api::ma_restore_c),
-    Step::Call(c_api::br_restore_c),
     Step::Call(c_api::eco_restore_c),
-    Step::Call(c_api::motion_order_restore_c),
-    Step::Call(c_api::st_restore_c),
-    Step::Call(c_api::fr_restore_c),
+    Step::Call(c_api::lstr_restore_c),
+    Step::Call(c_api::lkey_restore_c),
+    Step::Call(c_api::slotw_restore_c),
+    // the preview hold: X4's Linear step back in its vtable entry
+    Step::Call(c_api::nlh_step_restore_c),
     Step::Call(c_api::ptrace_restore_c),
     Step::Call(c_api::sorder_restore_c),
     Step::Call(c_api::cplay_restore_c),
@@ -127,7 +124,6 @@ const UNDER_LOCK: &[Step] = &[
 
 /// After the portable wire's lock: the hooks, the waits, the script, join and physics sites.
 const AFTER_LOCK: &[Step] = &[
-    Step::Call(c_api::rotation_native_restore_c),
     // the call site goes back before the claims' slot ships are released
     Step::Call(c_api::hitn_restore_c),
     // triggers still ours are cleared
@@ -136,15 +132,12 @@ const AFTER_LOCK: &[Step] = &[
     Step::Call(c_api::patk_restore_c),
     // the faction notices' questions and posts back to X4's
     Step::Call(c_api::fnot_restore_c),
+    Step::Call(c_api::uipev_restore_c),
     Step::Call(c_api::pilot_restore_c),
     Step::Call(c_api::world_wait_restore_c),
     // after world_wait_restore: the entry is shared
     Step::Call(c_api::ai_wait_restore_c),
-    Step::Call(c_api::creation_restore_c),
-    // the Generate entry word; the creation trace never owns it at the same time
     Step::Call(c_api::spawn_rng_restore_c),
-    Step::Call(c_api::registry_origin_close_c),
-    Step::Call(c_api::registry_md_restore_c),
     Step::Call(c_api::world_identity_restore_c),
     Step::Call(c_api::script_rng_restore_c),
     Step::Call(c_api::md_timed_restore_c),
@@ -155,8 +148,6 @@ const AFTER_LOCK: &[Step] = &[
     // the U::Sector slot
     Step::Call(c_api::gdl_restore_c),
     Step::Call(c_api::interrupt_restore_c),
-    Step::Call(c_api::contact_restore_c),
-    Step::Call(c_api::damage_restore_c),
     Step::Call(c_api::gravidar_restore_c),
     Step::Call(c_api::gpost_restore_c),
     Step::Call(c_api::gwide_restore_c),
@@ -168,7 +159,6 @@ const AFTER_LOCK: &[Step] = &[
     Step::Call(c_api::join_sref_restore_c),
     Step::Call(c_api::join_ids_restore_c),
     Step::Call(c_api::attention_restore_c),
-    Step::Call(c_api::mass_restore_c),
     Step::Call(c_api::death_restore_c),
     Step::Call(c_api::spl_restore_c),
     // its sites first: its owner hook sits in md media's action
@@ -193,8 +183,11 @@ const AFTER_LOCK: &[Step] = &[
     Step::Call(c_api::mspec_restore_c),
     Step::Call(c_api::hown_restore_c),
     Step::Call(c_api::fpcb_restore_c),
+    Step::Call(c_api::fpcs_restore_c),
+    Step::Call(c_api::tlook_restore_c),
     Step::Call(c_api::ffig_restore_c),
     Step::Call(c_api::laud_restore_c),
+    Step::Call(c_api::slang_restore_c),
     // before the timer whose wrapper calls it
     Step::Call(c_api::hzc_restore_c),
     // its sites, and a speed it wrote back to normal
@@ -224,6 +217,9 @@ const AFTER_LOCK: &[Step] = &[
 
 /// After the frame word: the pathing pass's modules, then every module whose bytes are still held.
 const LATE: &[Step] = &[
+    Step::Answer(c_api::minimize_restore_c),
+    Step::Answer(c_api::sl_setup_stop_c),
+    Step::Call(c_api::sl_rebuild_after_stop_c),
     Step::Call(c_api::path_det_restore_c),
     Step::Held(c_api::path_det_budget_applied_c),
     Step::Call(c_api::pstamp_restore_c),
@@ -257,10 +253,9 @@ const LATE: &[Step] = &[
     Step::Held(c_api::gwide_unrestored_c),
     Step::Held(c_api::gshadow_installed_c),
     Step::Held(c_api::view_installed_c),
-    Step::Held(c_api::st_any_installed_c),
+    Step::Held(c_api::nlh_step_installed_c),
     Step::Held(c_api::ptf_installed_c),
     Step::Held(c_api::solver_any_installed_c),
-    Step::Held(c_api::fr_installed_c),
     Step::Held(c_api::rmid_installed_c),
     Step::Held(c_api::mt_installed_c),
     Step::Held(c_api::rc_installed_c),
@@ -280,26 +275,22 @@ const LATE: &[Step] = &[
     Step::Held(c_api::animc_installed_c),
     Step::Held(c_api::prng_installed_c),
     Step::Held(c_api::pcov_installed_c),
-    Step::Held(c_api::spr_installed_c),
     Step::Held(c_api::ul_installed_c),
     Step::Held(c_api::pmath_installed_c),
     Step::Held(c_api::xrcp_installed_c),
     Step::Held(c_api::fpenv_installed_c),
     Step::Held(c_api::pdec_installed_c),
-    Step::Held(c_api::sw_installed_c),
     Step::Held(c_api::ll_installed_c),
     Step::Held(c_api::oc_installed_c),
     Step::Held(c_api::po_installed_c),
     Step::Held(c_api::ma_installed_c),
-    Step::Held(c_api::br_installed_c),
     Step::Held(c_api::eco_installed_c),
-    Step::Held(c_api::motion_order_installed_c),
+    Step::Held(c_api::slotw_installed_c),
     Step::Held(c_api::ptrace_installed_c),
     Step::Held(c_api::sorder_installed_c),
     Step::Held(c_api::noct_installed_c),
     Step::Held(c_api::nmesh_installed_c),
     Step::Held(c_api::cplay_installed_c),
-    Step::Held(c_api::registry_md_unrestored_c),
     Step::Held(c_api::pilot_unrestored_c),
     Step::Held(c_api::pres_unrestored_c),
     Step::Held(c_api::uirep_unrestored_c),
@@ -316,11 +307,6 @@ const LATE: &[Step] = &[
     Step::Held(c_api::ai_wait_unrestored_c),
     // interrupt_restore owns the shared deadline word
     Step::Held(c_api::speech_deadline_shared_c),
-    Step::Held(c_api::creation_owned_c),
-    Step::Held(c_api::creation_restore_failures_c),
-    Step::Held(c_api::creation_rng_active_c),
-    Step::Held(c_api::creation_rng_restore_failures_c),
-    Step::Answer(c_api::rotation_native_restored_c),
 ];
 
 /// Runs one table in order; an Answer of 0 or a Held non-zero marks the stop unrestored.
@@ -342,11 +328,12 @@ fn run(steps: &[Step]) {
     }
 }
 
-/// The pathing release's 16-byte word back (swap_path stays C), then the frame word; each no longer installed
+/// The pathing release's 16-byte word back, then the frame word; each no longer installed
 /// once it came back, the frame word's answer being stats.restored.
 fn words_restore() {
     if c_api::path_installed.get() != 0 {
-        let restored = c_api::path_swap_back_c();
+        let restored =
+            c_int::from(sites_swap::swap_path(state::PATH_PATCHED.get(), state::PATH_ORIGINAL.get()));
         c_api::path_restored.set(restored);
         if restored != 0 {
             c_api::path_installed.set(0);

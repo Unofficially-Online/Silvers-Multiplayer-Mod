@@ -24,6 +24,10 @@ x4::c_enum! {
         ON = 1,
         /// Both walks, compared; a difference turns the module off.
         CHECK = 2,
+        /// Use pinned class answers when the descend filter is recognized.
+        LEAN = 3,
+        /// Compare lean results with the authoritative native walk.
+        LEAN_CHECK = 4,
     }
 }
 

@@ -62,7 +62,10 @@
 #include "presentation/ui/replay/pilot_foot_guard.h" /* the docked menu's GetUp claimed */
 /* The build and assets families: claims on the guard's hooks. */
 #include "presentation/ui/menus/ui_build.h"
+#include "presentation/ui/menus/ui_build/c_shared_transfer.h"
 #include "presentation/ui/menus/ui_construct.h" /* the station plans: parts of the build family */
+/* Orders for a selection of ships as one batch, applied at one step (native_gate_ui_bulk_orders). */
+#include "presentation/ui/menus/ui_bulk.h"
 /* Missions and conversations of slot 1 (families missions, conversation; captured in the guard's hook). */
 #include "players/missions/ui_missions.h"
 #include "players/slots/pilot_room_attention.h" /* a slot's player's room is inroom, as X4's own player's */
@@ -81,6 +84,7 @@
 #include "presentation/ui/menus/player_settings.h"
 /* The inventory family's native part: the inventory menu's Drop (a claim on the guard's hook). */
 #include "players/inventory/ui_inventory.h"
+#include "presentation/ui/replay/ui_plan_events.h"
 #ifndef X4MP_RUST_UI_REPLAY
 
 #ifdef X4MP_RUST_SHELL_CHECK

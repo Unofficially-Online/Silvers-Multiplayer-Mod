@@ -14,3 +14,7 @@ typedef float (*erng_draw_fn)(uint64_t *, float);
 #endif
 /* the snapshot load's draws: (0, key, 2, 0, class); the fallback (0, 0, vtable, 3, none) */
 #define ERNG_LOAD_STREAM 2u
+#define ERNG_ATTACH_STREAM 4u /* initial refresh before the snapshot load */
+#ifndef ERNG_OWN_PLATFORM
+#include "x4/random/engine_attach_site.h"
+#endif

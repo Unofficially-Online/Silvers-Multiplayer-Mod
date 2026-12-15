@@ -7,32 +7,42 @@ static __attribute__((noinline)) void sample_copy(void *dest, const void *source
 static void (*volatile sample_copy_fn)(void *, const void *, size_t) = sample_copy;
 /* A read of X4 memory that fails on a fault, seen as X4's original bytes. native_gate_fast_reads (on by
  * default): small reads by a guarded copy, not a system call; reads= then counts only the large ones. */
+#ifndef X4MP_RUST_GATE /* C's text; Rust: the shell's #define (#[c_define], core/gate c_api.rs) */
 #define READ_LOCAL_FAST_MAX 4096u
+#endif
 /* read_local's guarded copy, C in both builds (Rust has no __try; the Rust read_local asks it): an access
  * violation or a guard page fails it. */
 static __attribute__((unused)) int read_copy_guarded(uint8_t *dest, const unsigned char *source,
                                                      size_t bytes) {
+    int ok = 1;
+    ++crash_note_guard_depth;
     __try {
         sample_copy_fn(dest, source, bytes);
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_GUARD_PAGE
                         ? EXCEPTION_EXECUTE_HANDLER
                         : EXCEPTION_CONTINUE_SEARCH) {
-        return 0;
+        ok = 0;
     }
-    return 1;
+    --crash_note_guard_depth;
+    return ok;
+}
+/* The sampler catches access violations only. A guard page continues the exception search. */
+static int sample_copy_guarded(uint8_t *dest, const unsigned char *source, size_t bytes) {
+    int ok = 1;
+    ++crash_note_guard_depth;
+    __try {
+        sample_copy_fn(dest, source, bytes);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        ok = 0;
+    }
+    --crash_note_guard_depth;
+    return ok;
 }
 #ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (memory_read, words_encode) */
 static int read_local(const void *source, void *dest, size_t bytes) {
     if (read_local_fast && bytes <= READ_LOCAL_FAST_MAX) {
-        if (!source) {
-            return 0;
-        }
-        __try {
-            sample_copy_fn(dest, source, bytes);
-        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ||
-                                    GetExceptionCode() == EXCEPTION_GUARD_PAGE
-                            ? EXCEPTION_EXECUTE_HANDLER
-                            : EXCEPTION_CONTINUE_SEARCH) {
+        if (!source || !read_copy_guarded(dest, source, bytes)) {
             return 0;
         }
         fp_patch_view(source, dest, bytes);
@@ -48,13 +58,7 @@ static int read_local(const void *source, void *dest, size_t bytes) {
 }
 /* The probe's per-tick samplers (gate.actor, gate.body, shield state): always a guarded copy. */
 static int sample_read(const void *source, void *dest, size_t bytes) {
-    if (!source) {
-        return 0;
-    }
-    __try {
-        sample_copy_fn(dest, source, bytes);
-    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
-                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+    if (!source || !sample_copy_guarded(dest, source, bytes)) {
         return 0;
     }
     fp_patch_view(source, dest, bytes);

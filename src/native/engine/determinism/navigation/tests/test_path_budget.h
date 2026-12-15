@@ -58,6 +58,7 @@ static void test_fast_reads(void) {
         assert(read_local(source + 3, copy, READ_LOCAL_FAST_MAX) &&
                !memcmp(copy, source + 3, READ_LOCAL_FAST_MAX));
         assert(!read_local(NULL, copy, 8) && !read_local((void *)16, copy, 8));
+        assert(!crash_note_guard_depth);
     }
     /* Fast reads take no system call up to the limit; larger ones do. */
     read_local_fast = 1;
@@ -70,8 +71,10 @@ static void test_fast_reads(void) {
     assert(page);
     assert(VirtualProtect(page + 0x1000, 0x1000, PAGE_NOACCESS, &old));
     assert(read_local(page + 0x1000 - 8, copy, 8) && !read_local(page + 0x1000 - 8, copy, 9));
+    assert(!crash_note_guard_depth);
     assert(VirtualProtect(page + 0x1000, 0x1000, PAGE_READWRITE | PAGE_GUARD, &old) &&
            !read_local(page + 0x1000, copy, 8));
+    assert(!crash_note_guard_depth);
     assert(VirtualFree(page, 0, MEM_RELEASE));
     read_local_fast = saved;
     puts("fast reads: same bytes as ReadProcessMemory, faults fail the read, large reads stay system calls PASS");

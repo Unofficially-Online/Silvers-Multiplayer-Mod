@@ -7,6 +7,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(hown_mode), int), "c_api.
 _Static_assert(_Generic(&(hown_mode), volatile int *: 1, default: 0) == 0, "c_api.rs state hown_mode: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_why), const char *), "c_api.rs state hown_why: not the C type");
 _Static_assert(_Generic(&(hown_why), volatile const char **: 1, default: 0) == 0, "c_api.rs state hown_why: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_judge_installed), int), "c_api.rs state hown_judge_installed: not the C type");
+_Static_assert(_Generic(&(hown_judge_installed), volatile int *: 1, default: 0) == 0, "c_api.rs state hown_judge_installed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_judge_why), const char *), "c_api.rs state hown_judge_why: not the C type");
+_Static_assert(_Generic(&(hown_judge_why), volatile const char **: 1, default: 0) == 0, "c_api.rs state hown_judge_why: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_blur_installed), int), "c_api.rs state hown_blur_installed: not the C type");
+_Static_assert(_Generic(&(hown_blur_installed), volatile int *: 1, default: 0) == 0, "c_api.rs state hown_blur_installed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_blur_why), const char *), "c_api.rs state hown_blur_why: not the C type");
+_Static_assert(_Generic(&(hown_blur_why), volatile const char **: 1, default: 0) == 0, "c_api.rs state hown_blur_why: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_asked), volatile int64_t), "c_api.rs state hown_asked: not the C type");
 _Static_assert(_Generic(&(hown_asked), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hown_asked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_made), volatile int64_t), "c_api.rs state hown_made: not the C type");
@@ -33,6 +41,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(hown_own_test), unsigned)
 _Static_assert(_Generic(&(hown_own_test), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state hown_own_test: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_arm), int (int mode)), "c_api.rs function hown_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_intact), int (void)), "c_api.rs function hown_intact: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_judge_refresh), void (void)), "c_api.rs function hown_judge_refresh: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_judge_site), void (uint8_t *out, int32_t rel)), "c_api.rs function hown_judge_site: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hown_frame), void (void)), "c_api.rs function hown_frame: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_sweep), void (void)), "c_api.rs function hown_sweep: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_restore), void (void)), "c_api.rs function hown_restore: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hown_status), int (char *out, size_t capacity)), "c_api.rs function hown_status: not the C prototype");

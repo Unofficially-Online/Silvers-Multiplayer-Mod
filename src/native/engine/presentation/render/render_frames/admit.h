@@ -124,6 +124,8 @@ static unsigned rf_admit(tick_fn original, void *frame, unsigned char loading, c
             continue;
         }
         rf_plan_due = in.due;
+        stall_before_render(ms, ms - rf_gap_started,
+                            !in.held); /* the waiting HUD (presentation/ui/stall_ui.h) */
         return rf_render(original, frame, loading, late, at + in.estimate - in.due);
     }
 }

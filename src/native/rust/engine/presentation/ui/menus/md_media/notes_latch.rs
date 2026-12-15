@@ -21,11 +21,13 @@ pub fn action(node: Address, exec: Address, frame: Address) {
     STATE.actions.fetch_add(1, SeqCst);
     let marked = c_api::fullscreen_before();
     c_api::action(node, exec, frame);
-    c_api::fullscreen_after(marked, c_api::show_slot());
+    let owner = c_api::show_slot();
+    let show = present(owner);
+    c_api::fullscreen_after(marked, show);
     let made = STATE.made.get();
     STATE.made.set(outer);
     if !made.is_null() {
-        begin(made, c_api::show_slot());
+        begin(made, owner, show);
     }
 }
 
@@ -38,7 +40,8 @@ pub fn conv_add(note: Address, person: Address, third: Address, fourth: usize, f
     }
     let owner = c_api::conversation_owner();
     STATE.conv_adds.fetch_add(1, SeqCst);
-    begin(note, if owner != 0 { owner } else { c_api::show_slot() });
+    let made_by = if owner != 0 { owner } else { c_api::show_slot() };
+    begin(note, made_by, present(made_by));
 }
 
 /// The action's call of the Notification's constructor: X4's, and the notification it made is latched (C:
@@ -49,4 +52,60 @@ pub fn make(owner_object: Address) -> Address {
         STATE.made.set(made);
     }
     made
+}
+
+/// A scoped call follows its player. World stories and unscoped hails use X4's player one.
+fn unowned(scope: u32, slots: u32, world: bool, ai: bool) -> u32 {
+    if (1..=slots).contains(&scope) { scope } else { u32::from(scope == 0 && (world || ai)) }
+}
+
+/// Choose the visible client without changing the owner used by the simulation.
+fn present(owner: u32) -> u32 {
+    if owner != 0 {
+        return owner;
+    }
+    let command = c_api::present_slot();
+    let scope = c_api::scope_slot();
+    if command != 0 {
+        STATE.present_cmd.fetch_add(1, SeqCst);
+        return command;
+    }
+    let world = scope == 0 && c_api::world_frame() != 0;
+    let ai = scope == 0 && !world && c_api::ai_frame() != 0;
+    let slot = unowned(scope, c_api::player_slots(), world, ai);
+    if slot != 0 {
+        let counter = if ai {
+            &STATE.present_ai
+        } else if world {
+            &STATE.present_world
+        } else {
+            &STATE.present_scope
+        };
+        counter.fetch_add(1, SeqCst);
+    }
+    slot
+}
+
+/// Client selection outside an owned mission frame.
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+
+    /// Invalid scopes do not borrow an unrelated player's call.
+    #[test]
+    fn story_scope() {
+        assert_eq!(unowned(0, 8, true, false), 1);
+        assert_eq!(unowned(0, 8, false, false), 0);
+        assert_eq!(unowned(8, 8, true, false), 8);
+        assert_eq!(unowned(9, 8, true, false), 0);
+    }
+
+    /// A pilot talking to the canonical player outside every scope has only one audience.
+    #[test]
+    fn pilot_hail() {
+        assert_eq!(unowned(0, 8, false, true), 1);
+        assert_eq!(unowned(3, 8, false, true), 3);
+        assert_eq!(unowned(9, 8, false, true), 0);
+        assert_eq!(unowned(0, 8, false, false), 0);
+    }
 }

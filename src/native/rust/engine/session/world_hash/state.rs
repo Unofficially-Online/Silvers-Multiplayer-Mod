@@ -60,10 +60,8 @@ pub struct Classes {
 /// The finds and observers tests and neighbours set (NULL by default).
 #[repr(C)]
 pub struct Hooks {
-    /// Every item of a capture with its live object (world_hash_member_note; the motion watch).
+    /// Every item of a capture with its live object (world_hash_member_note, used by the capture test).
     pub member_note: Cell<ItemNote>,
-    /// Every item once its hashes are final (world_hash_after_item; the hybrid census).
-    pub after_item: Cell<ItemNote>,
     /// The open capture's raw find (world_hash_find_raw).
     pub find_raw: Cell<FindFn>,
     /// The health and controller rows' find; NULL: X4's (world_health_find; tests).
@@ -305,12 +303,7 @@ pub static STATE: State = State {
         cache: Cell::new([ClassCache { vtable: 0, flags: 0 }; CLASS_CACHE]),
         count: Cell::new(0),
     },
-    hooks: Hooks {
-        member_note: Cell::new(None),
-        after_item: Cell::new(None),
-        find_raw: Cell::new(None),
-        health_find: Cell::new(None),
-    },
+    hooks: Hooks { member_note: Cell::new(None), find_raw: Cell::new(None), health_find: Cell::new(None) },
     capture: Capture {
         find: Cell::new(None),
         total: Cell::new(0),

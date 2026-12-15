@@ -21,7 +21,7 @@ pub fn skip(ours: bool) -> bool {
 
 /// Clear the thread seen by the hook before releasing the pass.
 fn leave() {
-    c::hook_thread.set(0);
+    c::set_hook_thread(0);
     c::pass_thread.set(0);
 }
 
@@ -29,6 +29,8 @@ fn leave() {
 pub fn reset() {
     c::mode.set(OFF);
     leave();
+    c::set_hook_only(0);
+    c::clear_render();
     c::grown.set(0);
     c::relative.set(0);
     c::draw_skipped.set(0);
@@ -52,15 +54,59 @@ fn update(network: Address, zone: Address, view: Address) {
     }
     c::pass_thread.set(os::thread_id());
     if c::mode.get() == OBSERVE {
-        c::hook_thread.set(c::pass_thread.get());
+        c::set_hook_thread(c::pass_thread.get());
+    } else {
+        c::set_hook_only(c::pass_thread.get());
     }
     x4_needs::update(network, zone, view);
     leave();
+    if c::mode.get() == VIEW {
+        c::set_hook_only(1);
+    }
     c::count_calls();
     if let Some(objects) = saved {
         for (&object, &time) in objects.entries().iter().zip(&times) {
             object.offset(LAST_UPDATE_TIME).store_plain(time);
         }
+    }
+}
+
+/// Later than any member window. Preserve the original bits when restoring the timestamp.
+const HELD: u64 = 1.0e300_f64.to_bits();
+
+/// A nested render leaves an existing hold to its owner.
+fn hold_time(previous: Option<u64>) -> Option<u64> {
+    previous.filter(|&time| time != HELD)
+}
+
+/// Only the simulation pass advances traffic in view mode, even if a menu hides the scene.
+pub fn render(network: Address, zone: Address, view: Address) {
+    c::count_call(c::RENDER);
+    if c::mode.get() != VIEW || network.is_null() || ours() {
+        x4_needs::update(network, zone, view);
+        return;
+    }
+    let objects = Objects::read(network);
+    let mut saved = [None; LIMIT];
+    let mut count = 0;
+    for (&object, time) in objects.entries().iter().zip(&mut saved) {
+        let at = object.offset(LAST_UPDATE_TIME);
+        *time = hold_time(at.read());
+        if time.is_some() {
+            at.store_plain(HELD);
+            count += 1;
+        }
+    }
+    x4_needs::update(network, zone, view);
+    for (&object, time) in objects.entries().iter().zip(saved) {
+        if let Some(bits) = time {
+            object.offset(LAST_UPDATE_TIME).store_plain(bits);
+        }
+    }
+    c::count_render();
+    c::add_held(count);
+    if objects.entries().len() >= LIMIT {
+        c::count_render_full();
     }
 }
 
@@ -100,5 +146,21 @@ pub fn run(network: Address, zone: Address) {
     }
     if any {
         queues_log::note(network, Source::Pass);
+    }
+}
+
+/// Time ownership for the native render hook.
+#[cfg(test)]
+mod tests {
+    use super::{HELD, hold_time};
+
+    /// An outer hold, an unreadable object and ordinary time words take distinct paths.
+    #[test]
+    fn render_saves_readable_times_once() {
+        assert_eq!(hold_time(None), None);
+        assert_eq!(hold_time(Some(HELD)), None);
+        for time in [0.0_f64, -0.0, 5.0, f64::NAN] {
+            assert_eq!(hold_time(Some(time.to_bits())), Some(time.to_bits()));
+        }
     }
 }

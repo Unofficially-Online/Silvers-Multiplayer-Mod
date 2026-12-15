@@ -14,7 +14,7 @@
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern char gate_proposal_any[1];
+extern _Alignas(16) char gate_proposal_any[1];
 
 /* ---- Functions ---- */
 

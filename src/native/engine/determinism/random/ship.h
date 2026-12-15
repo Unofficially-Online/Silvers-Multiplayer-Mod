@@ -59,7 +59,6 @@ static void ship_execute(ship_fn original, ship_sample *s, unsigned actor, uint6
 }
 /* The hook: a fixture ship is keyed here; any other runs in actor_all's scope or as X4's. */
 static void ship_move(void *self) {
-    registry_observe_object(self, REGISTRY_SHIP);
     ship_fn original = (ship_fn)(X4P(SHIP_MOVE));
     ship_sample *s = NULL;
     unsigned actor = 0;

@@ -257,4 +257,5 @@ static inline int view_status(char *out, size_t capacity) {
 /* ---- C headers the Rust module still needs, in this order ---- */
 
 #include "determinism/attention/view_points/c_kept.h"
+#include "determinism/attention/view_points/slot_parent.h"
 #endif /* X4_RUST_SHELL_VIEW_POINTS_H */

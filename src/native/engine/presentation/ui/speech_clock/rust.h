@@ -33,6 +33,14 @@ int x4sclock_sclock_pins(void);
 static inline int sclock_pins(void) {
     return x4sclock_sclock_pins();
 }
+double x4sclock_sclock_again_reset(int used);
+static inline double sclock_again_reset(int used) {
+    return x4sclock_sclock_again_reset(used);
+}
+int x4sclock_sclock_below(double value);
+static inline int sclock_below(double value) {
+    return x4sclock_sclock_below(value);
+}
 double x4sclock_sclock_read(void);
 static inline double sclock_read(void) {
     return x4sclock_sclock_read();

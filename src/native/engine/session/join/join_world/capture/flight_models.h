@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: SPLM, the spline flight models, and the FLIGHT capture. Included by
  * session/join/join_world.h only. */
 
@@ -11,16 +12,19 @@
 #define JOIN_SPLM_EMB0 0x158u
 #define JOIN_SPLM_REQ_COUNT 0x448u
 #define JOIN_SPLM_CS 0x50u
+/* the C twin's only */
+#define JOIN_SPLM_SKIPS 11u /* the facts table spline_flight_control_model.unset_ranges */
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs spline_skips */
 static const struct {
     unsigned at, len;
-} join_splm_skip[] = {{0, 0x20},     {0x70, 0x50}, {0xf0, 0x20}, {0x158, 8}, {0x168, 0x30}, {0x1a8, 8},
-                      {0x1b8, 0x30}, {0x210, 8},   {0x268, 8},   {0x418, 8}, {0x428, 0x28}};
-#define JOIN_SPLM_SKIPS (sizeof(join_splm_skip) / sizeof(*join_splm_skip))
+} join_splm_skip[JOIN_SPLM_SKIPS] = {{0, 0x20},     {0x70, 0x50}, {0xf0, 0x20},  {0x158, 8},
+                                     {0x168, 0x30}, {0x1a8, 8},   {0x1b8, 0x30}, {0x210, 8},
+                                     {0x268, 8},    {0x418, 8},   {0x428, 0x28}};
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char join_splm_segs[JOIN_FLIGHT_SEGMENTS * JOIN_FLIGHT_SEGMENT];
 static uint64_t join_splm_pairs[JOIN_FLIGHT_PAIRS];
 /* A deque: its count, and for each entry in order its block into out. 0: implausible; an empty one reads n
  * 0. */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_splm_deque(const unsigned char *at, uintptr_t *out, uint32_t cap, uint32_t *n) {
     uint64_t d[5];
     *n = 0;
@@ -80,10 +84,9 @@ static int join_splm_composite(const unsigned char *cs, unsigned char head[JOIN_
     memset(head + 0x10, 0, 0x30);
     return 1;
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static uint32_t join_splm_mcap, join_splm_ecap, join_splm_scap;
 /* The scratch segments and pairs of one spline into SPLMSEG (part list*2 + kind, index element << 16 | k). */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_splm_push(join_tables *t, uint64_t portable, unsigned list, uint32_t element, uint64_t nseg,
                           uint64_t npair) {
     for (uint64_t k = 0; k < nseg; k++) {
@@ -231,15 +234,14 @@ static int join_splmseg_cmp(const void *a, const void *b) {
     }
     return x->index < y->index ? -1 : x->index > y->index;
 }
-#endif
 
 /* ---- SPLM's shape check ---- */
 
+/* in Rust: session/join/join_world/shapes_flight.rs */
 /* SPLM by portable ID, known flags, nothing under an uncarried record; SPLME exactly entries[0] then
  * entries[1] entries per model; SPLMSEG exactly each spline's segments (part list*2) and ceil(pairs/20) pair
  * records (part list*2+1), in (part, index) order, the BezierSpline vtable 0 in each segment, a pair record's
  * unused tail 0. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_splm_shape(const join_splm_rec *m, uint32_t nm, const join_splme_rec *e, uint32_t ne,
                            const join_spline_rec *g, uint32_t ng) {
     uint32_t ei = 0, gi = 0;
@@ -320,13 +322,11 @@ static int join_splm_shape(const join_splm_rec *m, uint32_t nm, const join_splme
     }
     return ei == ne && gi == ng;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- FLIGHT: a navigation controller's flight model and its Agent ---- */
 
 /* One navigation controller's FLIGHT record and the records that pair with it: AGENT, AGTT, PARAM, ROUTE and
  * SOLVER, then by model STEER, OMGS or SPLM, and for the linear model its spline. 0: a fault (join_note). */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_capture_flight(join_tables *t, const unsigned char *controller, uint64_t runtime,
                                uint64_t portable, uint32_t *fcap, uint32_t *scap, uint32_t *acap,
                                uint32_t *rcap, uint32_t *pcap, uint32_t *stcap, uint32_t *stpcap,

@@ -7,9 +7,14 @@ launcher's rounds come and go.
     python progresswin.py --file <json> --offscreen --shots DIR          the real window, placed off every screen; a
                                                                          picture of it at every new state (simulation)
 
-What it does: on top of every other window (never activated: it takes neither the keyboard nor the mouse focus from X4
-or anything else; clicks reach it without making it the active window), in the middle of the screen X4 was on, at that
-screen's scale. While X4's own window is up it shrinks to a banner at the top of that screen (X4's menu and load screen
+What it does: on top of X4 (never activated: it takes neither the keyboard nor the mouse focus from X4 or anything
+else; clicks reach it without making it the active window), in the middle of the screen X4 was on, at that screen's
+scale. It is not forced over other programs: when the player brings another program to the front, the window goes
+just behind it (z_action); it comes up again over X4, and once at every new state that needs the player's answer
+(attention_key). The player can drag it by its body anywhere (its place is kept in <repo>/.local/progress-window.json
+for the next start; a place on a screen that is gone falls back to the default) and minimize it (the _ control: a
+taskbar button while minimized; a click on it brings the window back; progress alone does not, a state that needs an
+answer does). While a wait runs it has no x (closing it would not stop the wait; the _ puts it away). While X4's own window is up it shrinks to a banner at the top of that screen (X4's menu and load screen
 stay usable); a first game's wait (not a restart) steps aside completely then (its page shows the same). It closes by
 itself when the file says the game runs (done) or the wait ended (closed), when the player closes it (the x), when a
 failure has been shown long enough (keep_s), and when the launcher is gone while X4 runs (it never covers a running game).
@@ -50,7 +55,7 @@ COMPACT_WIDTH = 1000
 PAD = 34
 
 PLAYER_STATES = {'you': ('this PC', ACCENT_LIGHT), 'away': ('restarting too', DIM), 'back': ('back', GOOD), 'in': ('in the game', GOOD), 'waiting': ('not back yet', WARN),
-                 'loading': ('still loading', WARN)}
+                 'loading': ('still loading', WARN), 'loaded': ('loaded', GOOD), 'dropped': ('did not load in time', WARN)}
 
 
 # ---- Win32 ----
@@ -115,6 +120,19 @@ if sys.platform == 'win32':
     user32.GetWindowRect.argtypes = [W.HWND, ctypes.POINTER(W.RECT)]
     user32.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, ctypes.c_int]
     user32.GetWindowLongW.argtypes = [W.HWND, ctypes.c_int]
+    user32.SetWindowLongW.argtypes = [W.HWND, ctypes.c_int, ctypes.c_long]
+    user32.SetWindowTextW.argtypes = [W.HWND, W.LPCWSTR]
+    user32.GetForegroundWindow.restype = W.HWND
+    user32.IsWindow.argtypes = [W.HWND]
+    user32.SetCapture.argtypes = [W.HWND]
+    user32.SetCapture.restype = W.HWND
+    MONITORENUMPROC = ctypes.WINFUNCTYPE(W.BOOL, W.HMONITOR, W.HDC, ctypes.POINTER(W.RECT), W.LPARAM)
+    user32.EnumDisplayMonitors.argtypes = [W.HDC, ctypes.POINTER(W.RECT), MONITORENUMPROC, W.LPARAM]
+    WINEVENTPROC = ctypes.WINFUNCTYPE(None, W.HANDLE, W.DWORD, W.HWND, W.LONG, W.LONG, W.DWORD, W.DWORD)
+    user32.SetWinEventHook.argtypes = [W.DWORD, W.DWORD, W.HMODULE, WINEVENTPROC, W.DWORD, W.DWORD, W.DWORD]
+    user32.SetWinEventHook.restype = W.HANDLE
+    user32.UnhookWinEvent.argtypes = [W.HANDLE]
+    kernel32.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, ctypes.POINTER(W.DWORD)]
     user32.MonitorFromWindow.argtypes = [W.HWND, W.DWORD]
     user32.MonitorFromWindow.restype = W.HMONITOR
     user32.MonitorFromPoint.argtypes = [W.POINT, W.DWORD]
@@ -161,12 +179,18 @@ if sys.platform == 'win32':
 
 WM_DESTROY, WM_PAINT, WM_ERASEBKGND, WM_TIMER = 0x0002, 0x000F, 0x0014, 0x0113
 WM_MOUSEACTIVATE, WM_LBUTTONUP, WM_PRINTCLIENT, WM_NCHITTEST = 0x0021, 0x0202, 0x0318, 0x0084
+WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_CAPTURECHANGED, WM_SYSCOMMAND, WM_SIZE = 0x0201, 0x0200, 0x0215, 0x0112, 0x0005
 MA_NOACTIVATE = 3
-WS_POPUP = 0x80000000
-WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x00000008, 0x00000080, 0x08000000
+SC_MINIMIZE, SC_RESTORE = 0xF020, 0xF120
+SIZE_RESTORED, SIZE_MINIMIZED = 0, 1
+WS_POPUP, WS_MINIMIZEBOX = 0x80000000, 0x00020000
+WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE, WS_EX_APPWINDOW = 0x00000008, 0x00000080, 0x08000000, 0x00040000
+GWL_EXSTYLE = -20
 SWP_NOACTIVATE, SWP_SHOWWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER = 0x0010, 0x0040, 0x0002, 0x0001, 0x0004
-SW_HIDE, SW_SHOWNOACTIVATE = 0, 4
+SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE = 0, 7, 4
 HWND_TOPMOST = -1
+EVENT_SYSTEM_FOREGROUND = 0x0003
+DRAG_PX = 4             # logical pixels the pointer moves before a press on the window's body is a drag, not a click
 DT_LEFT, DT_RIGHT, DT_CENTER, DT_VCENTER = 0x0, 0x2, 0x1, 0x4
 DT_WORDBREAK, DT_SINGLELINE, DT_CALCRECT, DT_NOPREFIX, DT_END_ELLIPSIS = 0x10, 0x20, 0x400, 0x800, 0x8000
 SRCCOPY = 0x00CC0020
@@ -315,6 +339,31 @@ def close_box(width, compact):
     return (width - 46, 10 if compact else 14, 34, 34)
 
 
+def closable(snap):
+    """The x is offered when the wait is over (a failure, a word for the player): while a wait runs, closing the window
+    would not stop it, so there is no x then (the _ puts the window away; owner 14 Dec: no close that looks like it
+    cancels a load)."""
+    return (snap or {}).get('state') != 'active'
+
+
+def controls(snap, width, compact):
+    """The window's controls at the top right, right to left: [(name, (x, y, w, h))] in logical pixels."""
+    x, y, w, h = close_box(width, compact)
+    out = []
+    if closable(snap):
+        out.append(('close', (x, y, w, h)))
+        x -= w + 6
+    out.append(('minimize', (x, y, w, h)))
+    return out
+
+
+def hit_control(snap, width, compact, x, y, scale):
+    for name, (bx, by, bw, bh) in controls(snap, width, compact):
+        if bx * scale <= x <= (bx + bw) * scale and by * scale <= y <= (by + bh) * scale:
+            return name
+    return None
+
+
 def draw_close(c, width, compact, hover=False):
     x, y, w, h = close_box(width, compact)
     if hover:
@@ -322,6 +371,16 @@ def draw_close(c, width, compact, hover=False):
     m = 11
     c.lines([(x + m, y + m), (x + w - m, y + h - m)], DIM, 2)
     c.lines([(x + w - m, y + m), (x + m, y + h - m)], DIM, 2)
+
+
+def draw_controls(c, snap, width, compact):
+    for name, (x, y, w, h) in controls(snap, width, compact):
+        if name == 'close':
+            draw_close(c, width, compact)
+        else:
+            m = 11
+            c.lines([(x + m, y + h - m), (x + w - m, y + h - m)], DIM, 2)
+    return len(controls(snap, width, compact))
 
 
 def draw_bar(c, x, y, w, h, fraction, anim, failed=False):
@@ -367,7 +426,7 @@ def paint_large(c, snap, anim, shown_fraction, width=WIDTH):
     c.fill(0, 0, width, 5, BAD if failed else ACCENT)
     y = 22
     c.text(PAD, y, inner, 'X4 ONLINE', 13, ACCENT_LIGHT if not failed else BAD, bold=True, wrap=False)
-    draw_close(c, width, False)
+    draw_controls(c, snap, width, False)
     y += 26
     title = snap.get('title') or 'X4 Online'
     y += c.text(PAD, y, inner - 30, title, 27, TEXT, bold=True)
@@ -589,9 +648,9 @@ def paint_compact(c, snap, anim, shown_fraction, width=COMPACT_WIDTH):
     failed = bad(snap)
     inner = width - 2 * 24
     c.fill(0, 0, 5, 400, BAD if failed else ACCENT)
-    draw_close(c, width, True)
+    count = draw_controls(c, snap, width, True)
     y = 14
-    y += c.text(24, y, inner - 50, short_title(snap), 20, TEXT, bold=True, wrap=False, h=30)
+    y += c.text(24, y, inner - 10 - 40 * count, short_title(snap), 20, TEXT, bold=True, wrap=False, h=30)
     y += 8
     loads = snap.get('loads') if not snap.get('failure') else None
     if loads:   # every player's load: no bar (X4 says nothing inside a pass), a tick per finished phase per player
@@ -775,6 +834,61 @@ def covered(hwnd):
     return False
 
 
+def work_areas():
+    """Every screen's work area now: [[left, top, right, bottom]]."""
+    areas = []
+
+    def each(hmon, _hdc, _rect, _data):
+        rects = monitor_rects(hmon)
+        if rects:
+            areas.append(rects[1])
+        return True
+    user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(each), 0)
+    return areas
+
+
+def process_image(pid):
+    """The file name of process pid's program ('x4.exe', lower case), or ''."""
+    if not pid:
+        return ''
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ''
+    try:
+        name, size = ctypes.create_unicode_buffer(1024), W.DWORD(1024)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+            return ''
+        return name.value.replace('/', '\\').rsplit('\\', 1)[-1].lower()
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def window_pid(hwnd):
+    pid = W.DWORD()
+    if hwnd:
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def class_name(hwnd):
+    name = ctypes.create_unicode_buffer(64)
+    if hwnd:
+        user32.GetClassNameW(hwnd, name, 64)
+    return name.value
+
+
+def is_above(hwnd, other):
+    """hwnd is above other in the z-order (walks up from other)."""
+    above = user32.GetWindow(other, 3) if other else None   # GW_HWNDPREV
+    for _ in range(4096):   # a z-order that changes under the walk ends it
+        if not above:
+            return False
+        if above == hwnd:
+            return True
+        above = user32.GetWindow(above, 3)
+    return False
+
+
 def monitor_rects(hmonitor):
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
@@ -895,9 +1009,170 @@ def press(snap, start=None):
     return True
 
 
+# ---- moving, minimizing, the z-order (pure: tests decide without a window) ----
+def attention_key(snap):
+    """What in this state asks for the player (a minimized window comes back for it, once): a failure or a word for the
+    player, a step that takes too long (it says what to do), the desync restart's notice, a step where the player
+    presses something (the game is ready). None while the wait only progresses."""
+    snap = snap or {}
+    state = snap.get('state')
+    if state in ('failed', 'info'):
+        return (state, str((snap.get('failure') or {}).get('title') or snap.get('title') or ''))
+    if state != 'active':
+        return None
+    if snap.get('stuck'):
+        return ('stuck', snap.get('step'))
+    if snap.get('restart'):
+        return ('restart', snap.get('kind'))
+    if 'press' in str(snap.get('step_label') or '').lower():
+        return ('press', snap.get('step'))
+    return None
+
+
+class MinimizeState:
+    """Minimized or not. The player's _ minimizes, the player's click (the taskbar button) restores; progress never
+    restores; a NEW attention key does, once (minimized again in the same state, it stays so)."""
+
+    def __init__(self):
+        self.minimized = False
+        self.seen = None
+
+    def minimize(self):
+        self.minimized = True
+
+    def restore(self):
+        self.minimized = False
+
+    def progress(self, snap):
+        """The state now; True when it is a new one that asks for the player (the window comes forward for it)."""
+        key = attention_key(snap)
+        new = key is not None and key != self.seen
+        self.seen = key
+        if new:
+            self.minimized = False
+        return new
+
+
+def fit_position(pos, size, areas, grip=(120, 40)):
+    """pos (left, top) for a window of size (w, h), or None when its top strip (where it is grabbed) would not be on a
+    screen's work area: at least grip[0] pixels of it side by side and grip[1] of its height (a screen gone, a smaller
+    screen): the window then opens on its default place."""
+    if not pos:
+        return None
+    x, y = int(pos[0]), int(pos[1])
+    w, h = int(size[0]), int(size[1])
+    need_w, need_h = min(grip[0], w), min(grip[1], h)
+    for left, top, right, bottom in areas:
+        overlap = min(x + w, right) - max(x, left)
+        if overlap >= need_w and top <= y and y + need_h <= bottom:
+            return (x, y)
+    return None
+
+
+SHELL_CLASSES = ('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'X4OnlineProgress')
+
+
+def front_kind(front, front_pid, front_class, front_image, game_pid, own_pids, exempt):
+    """What the window in front is: 'game' (an X4), 'ours' (the launcher, this window's process), 'none' (the
+    desktop, the taskbar, nothing, or the window that was in front when this one appeared or last asked for the
+    player: exempt) or 'other' (a program the player brought to the front)."""
+    if not front or front_class in SHELL_CLASSES or front == exempt:
+        return 'none'
+    if (game_pid and front_pid == game_pid) or front_image == 'x4.exe':
+        return 'game'
+    if front_pid and front_pid in own_pids:
+        return 'ours'
+    return 'other'
+
+
+def inherits_exempt(last_front, last_kind, last_visible):
+    """The window in front changed: when the one before was X4 / ours / the exempt one and it is gone (X4 closed for
+    its next start), Windows chose the new one, not the player: it is not 'another program' either."""
+    return bool(last_front) and last_kind in ('game', 'ours', 'none') and not last_visible
+
+
+def z_action(first_show, topmost, front, above_front, covered_now):
+    """'top' (topmost, over X4), 'below' (just behind the window in front) or 'keep' (no z-order change: several
+    progress windows on one PC never take turns, 13 Dec). Never an activation: every call is SWP_NOACTIVATE."""
+    if front == 'other':
+        return 'below' if (first_show or above_front) else 'keep'
+    if first_show or not topmost or covered_now:
+        return 'top'
+    return 'keep'
+
+
+def lane_shift(lane, scale):
+    return int((int(lane or 1) - 1) * 48 * scale)
+
+
+def settings_path():
+    """The window's own small settings file beside the launcher's (game.py: <repo>/.local; an installed X4 Online's is
+    under %LOCALAPPDATA%\\X4 Online)."""
+    try:
+        return Path(__file__).resolve().parents[3] / '.local' / 'progress-window.json'
+    except IndexError:
+        return None
+
+
+def load_places(path):
+    """{'large': (x, y), 'compact': (x, y)}: where the player put the window last (lane 1's place, physical pixels)."""
+    out = {}
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return out
+    if not isinstance(data, dict):
+        return out
+    for key in ('large', 'compact'):
+        value = data.get(key)
+        if isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in value):
+            out[key] = (value[0], value[1])
+    return out
+
+
+def save_place(path, key, pos):
+    """Keep one mode's place (the file's other keys stay)."""
+    if not path:
+        return False
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data['v'] = 1
+    data[key] = [int(pos[0]), int(pos[1])]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f'{path.name}.{os.getpid()}.new')
+        tmp.write_text(json.dumps(data) + '\n', encoding='utf-8')
+        os.replace(tmp, path)
+    except OSError:
+        return False
+    return True
+
+
+def taskbar_title(snap):
+    """The minimized window's taskbar text."""
+    snap = snap or {}
+    if snap.get('state') == 'active':
+        return f"X4 Online - {percent(snap.get('fraction'))} - {short_title(snap)}"
+    return f'X4 Online - {short_title(snap)}'
+
+
 # ---- the window ----
 class App:
-    def __init__(self, file, owner, offscreen=False, shots=None, clock=time.time):
+    def __init__(self, file, owner, offscreen=False, shots=None, clock=time.time, settings=None):
+        self.settings = None if offscreen else (Path(settings) if settings else settings_path())
+        self.places = {}           # the player's places by mode ('large' / 'compact'): lane 1's, physical pixels
+        self.drag = None           # a press on the body: {'down': (x, y), 'moved': bool}
+        self.mini = MinimizeState()
+        self.iconic = False        # shown minimized (a taskbar button)
+        self.exempt = None         # the window in front when this one appeared / last asked: not 'another program'
+        self.last_front = None
+        self.restyling = False
+        self.title_text = 'X4 Online'
         self.file = Path(file)
         self.owner = int(owner or 0)
         self.offscreen = offscreen
@@ -993,13 +1268,34 @@ class App:
             ml = mt = wl = wt = 0
             mr = wr = 1920
             mb = wb = 1080
-        lane_shift = int((int(snap.get('lane') or 1) - 1) * 48 * scale)
+        shift = lane_shift(snap.get('lane'), scale)
         if compact:
-            x, y = ml + (mr - ml - w) // 2, mt + int(18 * scale) + lane_shift
+            x, y = ml + (mr - ml - w) // 2, mt + int(18 * scale) + shift
         else:
-            x, y = wl + (wr - wl - w) // 2, wt + max(0, (wb - wt - h) // 2) + lane_shift
+            x, y = wl + (wr - wl - w) // 2, wt + max(0, (wb - wt - h) // 2) + shift
         if self.offscreen:
             x, y = -32000 + 10, -32000 + 10
+        self.scale = scale
+        own = self.player_place(compact, snap)
+        if own:
+            x, y, w, h = own
+        return x, y, w, h
+
+    def player_place(self, compact, snap):
+        """Where the player put the window (this mode), at the scale of the screen it is on; None: the default place
+        (never moved, or that place is on no screen now)."""
+        key = 'compact' if compact else 'large'
+        base = self.places.get(key)
+        if not base or self.offscreen:
+            return None
+        hmon = user32.MonitorFromPoint(W.POINT(int(base[0]) + 20, int(base[1]) + 20), 2)   # the nearest screen
+        scale = monitor_scale(hmon)
+        w = int((COMPACT_WIDTH if compact else WIDTH) * scale)
+        h = int(self.measure(compact, scale) * scale)
+        x, y = int(base[0]), int(base[1]) + lane_shift(snap.get('lane'), scale)
+        if self.drag is None and fit_position((x, y), (w, h), work_areas()) is None:
+            self.places.pop(key, None)   # a screen gone: the default place from now on
+            return None
         self.scale = scale
         return x, y, w, h
 
@@ -1021,20 +1317,114 @@ class App:
         if done:
             user32.DestroyWindow(self.hwnd)
             return
+        if self.mini.progress(self.snap):   # a new state that asks for the player: forward once, over what is in front
+            self.exempt = user32.GetForegroundWindow()
+            self.unminimize()
         if not show:
-            if self.visible:
+            if self.visible or self.iconic:
                 user32.ShowWindow(self.hwnd, SW_HIDE)
-                self.visible = False
+                self.visible = self.iconic = False
             return
+        if self.mini.minimized:
+            self.show_minimized()
+            return
+        if self.drag is not None and self.drag['moved']:
+            return   # the player is moving it: the pointer places it
         x, y, w, h = self.place(compact)
-        if not self.visible or covered(self.hwnd):
-            user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW)
-        else:   # on top already, or only under another launcher's progress window: no raise (they took turns, 13 Dec)
-            user32.SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOZORDER)
-        if not self.visible:
+        first = not self.visible
+        if first and user32.IsIconic(self.hwnd):   # out of minimized (hidden meanwhile): normal size first
+            user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+        self.stack(first, x, y, w, h)
+        if first:
             user32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
         self.visible, self.compact, self.size = True, compact, (w, h)
         user32.InvalidateRect(self.hwnd, None, False)
+
+    def front(self):
+        """(the window in front, its kind: front_kind)."""
+        fg = user32.GetForegroundWindow()
+        if fg != self.last_front:
+            if inherits_exempt(self.last_front, getattr(self, 'last_kind', None),
+                               bool(self.last_front) and bool(user32.IsWindowVisible(self.last_front))):
+                self.exempt = fg
+            self.last_front = fg
+        pid = window_pid(fg)
+        own = {os.getpid(), self.owner, int((self.snap or {}).get('owner') or 0)}
+        kind = front_kind(fg, pid, class_name(fg), process_image(pid), (self.snap or {}).get('x4_pid'), own, self.exempt)
+        self.last_kind = kind
+        return fg, kind
+
+    def stack(self, first, x=0, y=0, w=0, h=0, move=True):
+        """The z-order (z_action) with the place: over X4, behind a program the player brought to the front."""
+        if first and self.exempt is None:
+            self.exempt = user32.GetForegroundWindow()   # what was in front when the window appeared
+        fg, kind = self.front()
+        topmost = bool(user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
+        above = kind == 'other' and is_above(self.hwnd, fg)
+        cover = kind != 'other' and topmost and not first and covered(self.hwnd)
+        action = z_action(first, topmost, kind, above, cover)
+        flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | (0 if move else SWP_NOMOVE | SWP_NOSIZE)
+        if action == 'top':
+            user32.SetWindowPos(self.hwnd, W.HWND(HWND_TOPMOST), x, y, w, h, flags)
+        elif action == 'below':   # just behind the program in front (and no longer topmost)
+            user32.SetWindowPos(self.hwnd, fg, x, y, w, h, flags)
+        else:   # on top already, or only under another launcher's progress window: no raise (they took turns, 13 Dec)
+            user32.SetWindowPos(self.hwnd, None, x, y, w, h, flags | SWP_NOZORDER)
+        return action
+
+    def on_front_change(self, *_):
+        """Windows' foreground event: the z-order follows at once (not only at the next read)."""
+        try:
+            if self.visible and self.drag is None:
+                self.stack(False, move=False)
+        except Exception:   # noqa: BLE001 - a callback from Windows: never raise into it
+            pass
+
+    def restyle(self, taskbar):
+        """A taskbar button (while minimized) or none (the window as it always was: a tool window)."""
+        ex = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
+        want = (ex | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW if taskbar else (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+        if want == ex:
+            return
+        self.restyling = True
+        try:
+            user32.ShowWindow(self.hwnd, SW_HIDE)   # the taskbar notices a style change only on a new show
+            user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, ctypes.c_long(want & 0xFFFFFFFF).value)
+        finally:
+            self.restyling = False
+
+    def show_minimized(self):
+        title = taskbar_title(self.snap)
+        if title != self.title_text:
+            self.title_text = title
+            user32.SetWindowTextW(self.hwnd, title)
+        if self.iconic:
+            return
+        self.restyle(True)
+        self.restyling = True
+        try:
+            user32.ShowWindow(self.hwnd, SW_SHOWMINNOACTIVE)
+        finally:
+            self.restyling = False
+        self.visible, self.iconic = False, True
+
+    def minimize_now(self):
+        """The player's _ (or Windows' minimize)."""
+        self.mini.minimize()
+        self.drag = None
+        self.show_minimized()
+
+    def unminimize(self):
+        """Back as it was (the player's click, or a state that asks for the player); never activated."""
+        self.mini.restore()
+        if not self.iconic:
+            return
+        self.restyle(False)
+        self.iconic = False
+        self.visible = False   # the next update shows it on its place (no activation)
+        if self.title_text != 'X4 Online':
+            self.title_text = 'X4 Online'
+            user32.SetWindowTextW(self.hwnd, 'X4 Online')
 
     def animate(self):
         target = float((self.snap or {}).get('fraction') or 0.0)
@@ -1099,11 +1489,42 @@ class App:
             return 1
         if msg == WM_MOUSEACTIVATE:
             return MA_NOACTIVATE
+        if msg == WM_LBUTTONDOWN:
+            self.press_down(hwnd, lparam)
+            return 0
+        if msg == WM_MOUSEMOVE:
+            if self.drag is not None:
+                self.drag_to(hwnd, lparam)
+            return 0
+        if msg == WM_CAPTURECHANGED:
+            self.end_drag()
+            return 0
+        if msg == WM_SYSCOMMAND and wparam & 0xFFF0 == SC_RESTORE and self.iconic:
+            self.unminimize()   # the player's click on the taskbar button: back without taking the focus
+            self.update()
+            return 0
+        if msg == WM_SYSCOMMAND and wparam & 0xFFF0 == SC_MINIMIZE:
+            self.minimize_now()
+            return 0
+        if msg == WM_SIZE and not self.restyling:
+            if wparam == SIZE_MINIMIZED and not self.iconic:   # minimized by Windows (Win+M): as the player's _
+                self.minimize_now()
+            elif wparam == SIZE_RESTORED and self.iconic and not user32.IsIconic(hwnd):   # restored by Windows
+                self.mini.restore()
+                self.restyle(False)
+                self.iconic = self.visible = False
+                self.update()
+            return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
         if msg == WM_LBUTTONUP:
+            if self.end_drag():
+                return 0   # a drag, not a click
             x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
-            bx, by, bw, bh = close_box(COMPACT_WIDTH if self.compact else WIDTH, self.compact)
             s = getattr(self, 'scale', 1.0)
-            if bx * s <= x <= (bx + bw) * s and by * s <= y <= (by + bh) * s:
+            control = hit_control(self.snap or {}, COMPACT_WIDTH if self.compact else WIDTH, self.compact, x, y, s)
+            if control == 'minimize':
+                self.minimize_now()
+                return 0
+            if control == 'close':
                 self.exit_code = 0   # closed by the player (the launcher does not open it again for this wait)
                 mark_closed(self.file, self.snap)
                 user32.DestroyWindow(hwnd)
@@ -1156,8 +1577,53 @@ class App:
             return True
         return False
 
+    # moving by the body
+    def press_down(self, hwnd, lparam):
+        """A press: on a control or a button it stays a click (WM_LBUTTONUP); on the body it may become a drag."""
+        x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
+        s = getattr(self, 'scale', 1.0)
+        snap = self.snap or {}
+        width = COMPACT_WIDTH if self.compact else WIDTH
+        if hit_control(snap, width, self.compact, x, y, s):
+            return
+        if not self.compact:
+            box = button_box(snap)
+            if box and box[0] * s <= x <= (box[0] + box[2]) * s and box[1] * s <= y <= (box[1] + box[3]) * s:
+                return
+            if hit_button(snap, x, y, s):
+                return
+        self.drag = {'down': (x, y), 'moved': False}
+        user32.SetCapture(hwnd)
+
+    def drag_to(self, hwnd, lparam):
+        x, y = ctypes.c_short(lparam & 0xFFFF).value, ctypes.c_short((lparam >> 16) & 0xFFFF).value
+        dx, dy = x - self.drag['down'][0], y - self.drag['down'][1]
+        if not self.drag['moved'] and max(abs(dx), abs(dy)) < DRAG_PX * getattr(self, 'scale', 1.0):
+            return
+        self.drag['moved'] = True
+        rect = W.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        left, top = rect.left + dx, rect.top + dy   # the pointer's place relative to the window stays the same
+        user32.SetWindowPos(hwnd, None, left, top, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER)
+        self.places['compact' if self.compact else 'large'] = (
+            left, top - lane_shift((self.snap or {}).get('lane'), getattr(self, 'scale', 1.0)))
+
+    def end_drag(self):
+        """The press ends (button up, or the capture lost): True when it was a drag (its place is kept)."""
+        drag, self.drag = self.drag, None
+        if drag is None:
+            return False
+        if user32.GetCapture() == self.hwnd:
+            user32.ReleaseCapture()
+        if not drag['moved']:
+            return False
+        key = 'compact' if self.compact else 'large'
+        save_place(self.settings, key, self.places[key])
+        return True
+
     def run(self):
         dpi_aware()
+        self.places = load_places(self.settings) if self.settings else {}
         instance = kernel32.GetModuleHandleW(None)
         cls = WNDCLASSEXW()
         cls.cbSize = ctypes.sizeof(WNDCLASSEXW)
@@ -1167,7 +1633,8 @@ class App:
         cls.lpszClassName = 'X4OnlineProgress'
         user32.RegisterClassExW(ctypes.byref(cls))
         self.hwnd = user32.CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, 'X4OnlineProgress',
-                                           'X4 Online', WS_POPUP, -32000, -32000, 10, 10, None, None, instance, None)
+                                           'X4 Online', WS_POPUP | WS_MINIMIZEBOX, -32000, -32000, 10, 10, None, None,
+                                           instance, None)
         if not self.hwnd:
             raise OSError(f'CreateWindowExW failed ({ctypes.get_last_error()})')
         try:   # Windows 11: rounded corners
@@ -1176,11 +1643,17 @@ class App:
         except (OSError, AttributeError):
             pass
         user32.SetTimer(self.hwnd, 1, POLL_MS, None)
+        self.front_hook = WINEVENTPROC(self.on_front_change)   # kept: Windows calls it from this thread's loop
+        hook = user32.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, self.front_hook, 0, 0, 0)
         self.update()
         msg = W.MSG()
-        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-            user32.TranslateMessage(ctypes.byref(msg))
-            user32.DispatchMessageW(ctypes.byref(msg))
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+        finally:
+            if hook:
+                user32.UnhookWinEvent(hook)
         return int(msg.wParam)
 
 
@@ -1193,6 +1666,8 @@ def main(argv=None):
     parser.add_argument('--scale', type=float, default=1.0)
     parser.add_argument('--offscreen', action='store_true', help='the real window, off every screen (tests)')
     parser.add_argument('--shots', help='--offscreen: a picture at every new state into this folder')
+    parser.add_argument('--settings', help='the file that keeps where the player put the window (default: '
+                                           '<repo>/.local/progress-window.json)')
     o = parser.parse_args(argv)
     if sys.platform != 'win32':
         return 2
@@ -1201,7 +1676,7 @@ def main(argv=None):
         width, height, pixels = render(snap, o.scale, o.compact)
         write_png(o.shot, width, height, pixels)
         return 0
-    return App(o.file, o.owner, offscreen=o.offscreen, shots=o.shots).run()
+    return App(o.file, o.owner, offscreen=o.offscreen, shots=o.shots, settings=o.settings).run()
 
 
 if __name__ == '__main__':

@@ -90,6 +90,10 @@ x4::hub! {
 /// The module's state that is no hub.
 #[repr(C, align(16))]
 pub struct State {
+    /// Per-thread step caches, assigned in the same order as the existing slabs.
+    pub memo: [super::steps_find::Memo; CACHE_SLABS],
+    /// Requested step cache mode, latched at the seal.
+    pub memo_mode: x4::AtomicU32,
     /// The table's lock: records exclusive, lookups before the seal shared; the seal takes it once.
     pub lock: SrwLock,
     /// The per-thread caches, one thread each.
@@ -110,6 +114,8 @@ pub struct State {
 
 /// The one state.
 pub static STATE: State = State {
+    memo: [const { super::steps_find::Memo::new() }; CACHE_SLABS],
+    memo_mode: x4::AtomicU32::new(0),
     lock: SrwLock::new(),
     slabs: [const { CacheSlab::new() }; CACHE_SLABS],
     slab_next: AtomicI32::new(0),

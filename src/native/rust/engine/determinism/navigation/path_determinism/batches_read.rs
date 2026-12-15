@@ -50,6 +50,10 @@ pub struct Walked {
 
 /// The walk's running values; they keep what they held when a fault ends the walk (C's locals after __except).
 struct Running {
+    /// Reuse mode for this walk.
+    collect: u32,
+    /// Sequence records eligible for reuse.
+    retained: u64,
     /// Members walked.
     k: u32,
     /// Players' controllers admitted.
@@ -127,6 +131,28 @@ fn member_record(
         }
     }
     let e = TABLES.seq.at(r.k as usize);
+    // The link checks above still run for every controller. Only take the exact generation-hit branch
+    // of saved(), and only if the entire previous record (including admission) remains current.
+    let retain = r.collect != 0
+        && admitted != 0
+        && r.k < previous
+        && e.admitted == 1
+        && e.generation == STATE.keys.generation.get()
+        && e.node == node
+        && e.agent == agent
+        && e.object == object
+        && e.controller == controller
+        && e.runtime == id;
+    if retain {
+        r.retained += 1;
+        if r.collect == 1 {
+            r.missing += u64::from(e.saved == 0);
+            r.made += u64::from(e.saved != 0 && u32::from(e.klass) == c_api::KEY_CREATED);
+            r.walk = walk_member(r.walk, e.saved ^ u64::from(node == cursor));
+            r.k += 1;
+            return;
+        }
+    }
     let mut key = 0u64;
     let mut klass = c_api::KEY_NONE;
     let mut sealed_miss = 0u8;
@@ -180,6 +206,9 @@ fn member_record(
             pad: [0; 7],
         },
     );
+    if retain && TABLES.seq.at(r.k as usize) != e {
+        STATE.walk.mismatches.bump();
+    }
     r.walk = walk_member(r.walk, key ^ u64::from(node == cursor));
     r.k += 1;
 }
@@ -238,7 +267,13 @@ fn batches_walk(scope: &Scope, r: &mut Running, manager: Address, nav_vtable: Ad
 /// Walk the batches into the member table; false when the layout did not hold or a read faulted.
 pub fn walk(manager: Address, nav_vtable: Address, out: &mut Walked) -> bool {
     let previous = if STATE.walk.valid.is_set() { STATE.walk.members.get() } else { 0 };
+    if !STATE.walk.valid.is_set() {
+        super::phase(crate::determinism::step_checks::mode(c"X4MP_PATH_COLLECT"));
+    }
+    let _timer = (STATE.walk.collect.get() != 0).then(|| crate::determinism::cut_rows::OWN3.time());
     let mut r = Running {
+        collect: STATE.walk.collect.get(),
+        retained: 0,
         k: 0,
         players: 0,
         skip: 0,
@@ -251,6 +286,12 @@ pub fn walk(manager: Address, nav_vtable: Address, out: &mut Walked) -> bool {
     id_epoch(&STATE.keys.id_table, &STATE.keys.id_count, &STATE.keys.id_created, &STATE.keys.generation);
     if catch_scope(Filter::Any, |scope| batches_walk(scope, &mut r, manager, nav_vtable, previous)).is_err() {
         r.ok = false;
+    }
+    if r.retained != 0 {
+        STATE.walk.retained.set(STATE.walk.retained.get().wrapping_add(r.retained));
+        if r.collect == 1 {
+            STATE.keys.hits.set(STATE.keys.hits.get().wrapping_add(r.retained));
+        }
     }
     if r.k != previous {
         r.unchanged = false;

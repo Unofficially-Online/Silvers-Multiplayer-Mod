@@ -19,6 +19,7 @@ pub fn leave() {
         return;
     }
     STATE.open.set(false);
+    super::offset_hold::leave();
     let camera = STATE.camera.get();
     let chain = camera.offset(camera::MOVEMENT_CONTROLLER);
     let put = STATE.put.get().value() as u64;

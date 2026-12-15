@@ -34,6 +34,7 @@ const CONTEXT_RIP: usize = 0xf8;
 ///
 /// # Safety
 /// `dest` must be writable for `n` bytes (our own buffer). `source` may be anything.
+#[cfg(windows)]
 #[unsafe(naked)]
 pub unsafe extern "C" fn copy_raw(dest: *mut u8, source: *const u8, n: usize) -> u32 {
     // rdi and rsi are callee-saved in the Windows x64 ABI: kept in r9/r10 (volatile) around the copy.
@@ -54,6 +55,28 @@ pub unsafe extern "C" fn copy_raw(dest: *mut u8, source: *const u8, n: usize) ->
         "x4_guard_recovery_point:",
         "mov rdi, r9",
         "mov rsi, r10",
+        "xor eax, eax",
+        "ret",
+    )
+}
+
+/// Copy `n` bytes from `source` to `dest` (System V registers: dest rdi, source rsi, n rdx); 1, or 0 when a byte of
+/// `source` faulted (the recovery point, for the signal handler of the image layer).
+///
+/// # Safety
+/// As the Windows form.
+#[cfg(not(windows))]
+#[unsafe(naked)]
+pub unsafe extern "C" fn copy_raw(dest: *mut u8, source: *const u8, n: usize) -> u32 {
+    naked_asm!(
+        "mov rcx, rdx",
+        ".globl x4_guard_fault_point",
+        "x4_guard_fault_point:",
+        "rep movsb",
+        "mov eax, 1",
+        "ret",
+        ".globl x4_guard_recovery_point",
+        "x4_guard_recovery_point:",
         "xor eax, eax",
         "ret",
     )
@@ -107,6 +130,23 @@ fn install() -> bool {
 /// The bytes at `source` into `dest`; false when any byte of the source was unreadable (null source: false).
 #[inline]
 pub fn copy(dest: &mut [u8], source: *const u8) -> bool {
+    // Not Windows: the kernel's own checked copy (process_vm_readv) until the image layer's fault handler exists.
+    #[cfg(not(windows))]
+    {
+        let (dest_pointer, length) = (dest.as_mut_ptr(), dest.len());
+        // SAFETY: dest is a live mutable slice; the kernel reads the source and reports an unmapped byte.
+        return !source.is_null()
+            && unsafe {
+                crate::platform::win32::ReadProcessMemory(
+                    core::ptr::null_mut(),
+                    source,
+                    dest_pointer,
+                    length,
+                    core::ptr::null_mut(),
+                )
+            } != 0;
+    }
+    #[cfg(windows)]
     if source.is_null() || !install() {
         return false;
     }

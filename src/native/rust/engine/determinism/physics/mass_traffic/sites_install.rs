@@ -5,7 +5,7 @@ use super::c_api::{self, PassRef};
 use super::sites_patch::State;
 use super::types::{OBSERVE, OFF, SYNC};
 use super::x4_needs::Site;
-use super::{passes_hold, sites_patch};
+use super::{join_apply, passes_hold, sites_patch};
 
 /// Preserve an installation failure stage without counting a simulation failure.
 fn refused(reason: &'static core::ffi::CStr) -> bool {
@@ -36,6 +36,7 @@ fn install() -> bool {
     c_api::FIRST_SKIP.set(0);
     c_api::RESTORED.set(0);
     c_api::reset_failures();
+    join_apply::nowait_prepare(); // X4MP_TRAFFIC_NOWAIT, once with the shared patches
     c_api::reset_counters();
     if !sites_patch::install_required() {
         sites_patch::remove_required();
@@ -100,6 +101,7 @@ pub fn check() -> bool {
 
 /// A failed restore leaves the installation flags in place for another attempt.
 pub fn restore() {
+    join_apply::late_finish(true); // a nowait pass still pending: collected before the bytes go back
     c_api::publish(0);
     passes_hold::give_back();
     Site::Quit.remove();

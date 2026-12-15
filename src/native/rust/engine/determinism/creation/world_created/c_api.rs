@@ -222,6 +222,7 @@ x4::c_api! {
         lua_created_runtime = lua_export::created_runtime;
     }
     imports {
+        fn keep_live_alias() = "SESSION_BUFFER(created_live)";
         fn accept_ui() -> c_int = "accept_ui()";
         fn stats_active() -> c_int = "stats.active != 0";
         fn stats_issued() -> u64 = "(uint64_t)stats.issued";
@@ -285,7 +286,8 @@ x4::c_api! {
         type created_class_t = ClassEntry { vtable: vtable, kind: kind };
         type world_hash_item = CaptureItem { runtime: runtime, saved: saved, parent: parent, type: r#type,
             flags: flags, ctl: ctl, hash: hash, timing: timing, timing_length: timing_length, nav_raw: nav_raw,
-            nav_raw_length: nav_raw_length };
+            nav_raw_length: nav_raw_length, raw_hull: raw_hull, raw_shield: raw_shield,
+            raw_shield_changed: raw_shield_changed, raw: raw };
     }
     c_includes {
         "determinism/creation/world_created/c_kept.h";

@@ -45,8 +45,6 @@ static int thunk_recipe_valid(const thunk_recipe *r) {
         }
         case THUNK_NESTED:
             return r->size >= 17;
-        case THUNK_ROTATION_FORWARD:
-            return r->size >= 20;
         case THUNK_DEADLINE:
         case THUNK_READY:
             return r->size == 320;

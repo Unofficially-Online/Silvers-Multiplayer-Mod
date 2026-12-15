@@ -1,12 +1,17 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of versions 7 and 8: ROUTE, PARAM, DOCK. Included by
  * session/join/join_world.h only. */
 
 /* ---- Version 7: ROUTE ---- */
+#endif
 
+#ifndef X4MP_RUST_JOIN_WORLD
 /* X4's own clear and push of a path vector: each destroyed entry releases its reference's registration, each
  * copy registers its own. */
 typedef void (*join_route_clear_fn)(void *vector);
 typedef void (*join_route_push_fn)(void *vector, const void *point);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static void join_route_clear_native(void *vector) {
     ((void (*)(void *))(void *)(X4P(JOIN_ROUTE_CLEAR)))(vector);
 }
@@ -15,6 +20,7 @@ static void join_route_push_native(void *vector, const void *point) {
 }
 static join_route_clear_fn join_route_clear = join_route_clear_native; /* tests replace them */
 static join_route_push_fn join_route_push = join_route_push_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/flight_routes.rs */
 /* The joiner's runtime ID of a carried reference (0 none). *ok 0 when the session's had no portable ID or the
  * joiner no object. */
@@ -116,6 +122,14 @@ static int join_admit_route(const join_tables *s, const join_tables *mine) {
         }
         int ok = 1;
         uint64_t ids[JOIN_ROUTE_REFS];
+        /* the forced reference in the joiner's IDs; never the ship itself */
+        const int forced = (h->flags & JOIN_ROUTE_FORCED) != 0;
+        const uint64_t override =
+                forced ? join_route_runtime(mine, join_route_forced(h), h->flags, JOIN_ROUTE_FORCE_BIT, &ok)
+                       : 0;
+        if (override && override == runtime) {
+            ok = 0;
+        }
         for (unsigned i = 0; i < JOIN_ROUTE_REFS; i++) {
             ids[i] = join_route_runtime(mine, h->ref[i], h->flags, i, &ok);
         }
@@ -192,6 +206,10 @@ static int join_admit_route(const join_tables *s, const join_tables *mine) {
         int changed = 0;
         for (unsigned i = 0; i < 4; i++) {
             changed |= join_poke((uintptr_t)agent + join_route_ids_at[i], &ids[1 + i], 8);
+        }
+        /* an explicit 0 clears a stale override; a head without the flag leaves it alone */
+        if (forced && join_poke((uintptr_t)agent + JOIN_AGENT_FORCED_REF, &override, 8)) {
+            changed = 1;
         }
         for (unsigned i = 0; i < 6; i++) {
             changed |= join_poke((uintptr_t)agent + join_route_bytes_at[i], h->data + 4 + i, 1);

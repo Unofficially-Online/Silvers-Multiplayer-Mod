@@ -31,6 +31,52 @@ fn capture(frames: &mut [*mut c_void; REFUSAL_WALK]) -> usize {
     stack::capture(1, frames)
 }
 
+/// Only a frame-thread call with no open simulation scope can belong to the local presentation.
+fn presentation_only(scope: u32, open: bool, on_frame: bool) -> bool {
+    scope == 0 && open && on_frame
+}
+
+/// Keep the first skipped presentation call for the status without recording a refusal.
+fn present_skip(k: u32, why: CText) {
+    if c_api::present_skip_add() != 1 {
+        return;
+    }
+    let mut frames = [core::ptr::null_mut::<c_void>(); REFUSAL_WALK];
+    let got = guard::catch(Filter::AccessViolation, || capture(&mut frames)).unwrap_or(0);
+    c_api::present_first(c_api::issued(), k, why);
+    let base = image::base().addr();
+    for frame in frames.iter().take(got) {
+        if c_api::present_frames() == REFUSAL_CALLERS {
+            break;
+        }
+        let at = frame.addr();
+        if base != 0 && at > base && image::rva900(at - base) < IMAGE_RVA_END {
+            c_api::present_caller_add(image::rva900(at - base) as u32);
+        }
+    }
+}
+
+/// Skips followed by the first call's tick, slot, reason and image callers.
+pub fn present_text(row: &mut Row<'_>) {
+    row.append_text(" slot_present_skips=").append_i64(c_api::present_skips());
+    if !row.fits() || c_api::present_why().is_null() {
+        return;
+    }
+    row.append_char(b'/').append_u64(c_api::present_tick());
+    row.append_char(b'/').append_uint(c_api::present_slot());
+    row.append_char(b'/').append_ctext(c_api::present_why()).append_char(b'/');
+    let frames = c_api::present_frames();
+    for i in 0..frames {
+        if i != 0 {
+            row.append_char(b',');
+        }
+        row.append_hex(c_api::present_caller(i));
+    }
+    if frames == 0 {
+        row.append_char(b'-');
+    }
+}
+
 /// A refused entry counted; the first of the session kept for the stop's row: the tick, the slot, the scope
 /// that was open, frame thread or not, the thread, the why and the image's first callers.
 fn note_refusal(k: u32, why: CText) {
@@ -87,6 +133,11 @@ pub fn scope_begin(k: u32, s: *const PslotSlot, why: CText) -> bool {
 pub fn call_begin(k: u32, s: *const PslotSlot, why: CText, outer: &mut u32) -> bool {
     *outer = 0;
     let j = c_api::scope_slot();
+    let open = j == 0 && c_api::presentation_open() != 0;
+    if presentation_only(j, open, open && scope_store::frame_thread()) {
+        present_skip(k, why);
+        return false;
+    }
     let cannot_switch = j != 0 && (c_api::switch_on() == 0 || !(2..=PLAYER_SLOTS).contains(&j) || j == k);
     if !scope_store::frame_thread() || cannot_switch {
         c_api::record_refused_add(s);
@@ -394,4 +445,19 @@ pub fn authority(controller: *mut c_void) -> Option<bool> {
     let ship = me.offset(controller::OBJECT).read::<Address>().filter(|ship| !ship.is_null());
     let in_universe = ship.and_then(|ship| ship.offset(component::IN_UNIVERSE.offset).read::<u8>());
     Some(in_universe.is_none_or(|flag| flag == 0))
+}
+
+#[cfg(test)]
+/// Boundary cases for this module.
+mod tests {
+    use super::presentation_only;
+
+    /// Only an unnested presentation call may bypass a controller switch.
+    #[test]
+    fn preserve_nested_scope_switches_and_thread_refusals() {
+        assert!(presentation_only(0, true, true));
+        assert!(!presentation_only(0, false, true));
+        assert!(!presentation_only(0, true, false));
+        assert!(!presentation_only(3, true, true));
+    }
 }

@@ -49,8 +49,6 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(dclk_given), uint64_t[DCL
 _Static_assert(_Generic(&(dclk_given), volatile uint64_t (*)[DCLK_SITES]: 1, default: 0) == 0, "c_api.rs state dclk_given: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(dclk_offset_test), double (*)(void)), "c_api.rs state dclk_offset_test: not the C type");
 _Static_assert(_Generic(&(dclk_offset_test), double (*volatile (*))(void): 1, default: 0) == 0, "c_api.rs state dclk_offset_test: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(fxc_armed), int), "c_api.rs state fxc_armed: not the C type");
-_Static_assert(_Generic(&(fxc_armed), volatile int *: 1, default: 0) == 0, "c_api.rs state fxc_armed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(dclk_frame_enter), void (void)), "c_api.rs function dclk_frame_enter: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(dclk_frame_leave), void (void)), "c_api.rs function dclk_frame_leave: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(dclk_enter_call), int (unsigned site, double **slot, double *saved)), "c_api.rs function dclk_enter_call: not the C prototype");

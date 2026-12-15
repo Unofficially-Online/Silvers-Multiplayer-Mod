@@ -35,7 +35,7 @@ def catalog(game_dir=None, cache=None, log=print):
     gamestarts, _ = tools()
     install = Path(game_dir) if game_dir else game.find_install()
     root = gamedata.unpack(install, cache or gamedata.default_cache(), log)
-    return gamestarts.Catalog(root, root, tuple(game.extra_folders()))
+    return gamestarts.Catalog(root, root, tuple(gamedata.extra_order(install)))   # X4's load order of the mods
 
 
 def starts(game_dir=None, cache=None, show_all=False, log=print):
@@ -85,6 +85,7 @@ class NewSessionOptions:
     focus: bool = True                           # False: that window never keeps the keyboard focus or the cursor
     fixture_ships: bool = False                  # True: slots without --start fly fixture ships (the form before 24 Nov)
     seta: str = ''                               # build_play_overlay.py --seta: the session's SETA rule ('': its default, all)
+    relations: str = ''                          # build_play_overlay.py --relations: factions, between the companies ('': allied)
 
 
 def own_starts(o, cat, log=print):
@@ -99,7 +100,8 @@ def own_starts(o, cat, log=print):
     missing = [k for k in range(2, o.players + 1) if k not in starts]
     if o.fixture_ships or not missing:
         return starts, omit
-    why = gamestarts.per_player_refusal(cat.record(o.base_start), world=True)
+    rec = cat.record(o.base_start)
+    why = gamestarts.per_player_refusal(rec, world=True, galaxy=gamestarts.galaxy_of(rec))
     if why:
         log(f"slots {', '.join(map(str, missing))}: fixture ships ({why})")
         return starts, omit
@@ -167,6 +169,7 @@ def new_session(o, log=print):
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(save), '--gate-dll', str(o.gate_dll),
            '--out', str(out / 'overlay'), '--players', str(o.players), '--mode', o.mode, '--minutes', repr(o.minutes),
            '--session', str(out / 'session.json')] + (['--open', o.open] if o.open else []) + (['--seta', o.seta] if o.seta else [])
+    cmd += ['--relations', o.relations] if o.relations else []
     for item in o.sets:
         cmd += ['--set', item]
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)

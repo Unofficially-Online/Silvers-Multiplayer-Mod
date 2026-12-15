@@ -45,11 +45,6 @@ pub fn actor_id(slot: u32) -> u64 {
     actor_id_c(slot)
 }
 
-/// The registry sees a ship's kill (registry_observe_object, the DEATH kind).
-pub fn registry_observe_death(this: Opaque) {
-    registry_observe_death_c(this);
-}
-
 /// A slot ship's kill: its method and killer noted for the death lines (pilot_death; read only).
 pub fn cause_note(this: Opaque, source: Opaque, reason: u32, killer: Opaque) {
     cause_note_c(this, source, reason, killer);
@@ -160,7 +155,6 @@ x4::c_api! {
             "hash_ok(X4P(DEATH_LISTENER), 180, \"acf5deebe3cd68de95084938ccf71d601f4c5f1d1f18b2ecf4826ee85d43a99e\")";
         fn actor_component_c(slot: c_uint) -> Address = "actor_components[slot]";
         fn actor_id_c(slot: c_uint) -> u64 = "actor_ids[slot]";
-        fn registry_observe_death_c(this: Opaque) = "registry_observe_object(this, REGISTRY_DEATH)";
         fn cause_note_c(this: Opaque, source: Opaque, reason: c_uint, killer: Opaque) =
             "pdeath_cause_note(this, source, reason, killer)";
         fn world_identity_key_c(runtime: u64, klass: &mut c_uint) -> u64 =

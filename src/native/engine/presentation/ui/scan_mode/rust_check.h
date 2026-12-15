@@ -25,6 +25,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(scm_pins), int (void)), "
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_scan_pins), int (void)), "c_api.rs function scm_scan_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_mode_on), int (unsigned slot)), "c_api.rs function scm_mode_on: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_scan_step), int (unsigned char *player, double now)), "c_api.rs function scm_scan_step: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(scm_level_result), int (int prior, int own)), "c_api.rs function scm_level_result: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(scm_hud_edges), void (unsigned k, unsigned char *player, unsigned char *ship, double now)), "c_api.rs function scm_hud_edges: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_frame_slot), int (unsigned k, double now)), "c_api.rs function scm_frame_slot: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_scan_script), int (void)), "c_api.rs function scm_scan_script: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(scm_scan_diag), int (char *out, size_t capacity)), "c_api.rs function scm_scan_diag: not the C prototype");

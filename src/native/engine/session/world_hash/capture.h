@@ -80,9 +80,9 @@ static int world_capture_open(uint64_t tick, unsigned schema, world_hash_find_fn
             world_static_now = 1;
         }
     }
-    /* The per-item observers (motion watch zones, hybrid census) and WORLD_STATIC rows describe one tick: no
+    /* The observer and WORLD_STATIC rows describe one tick: no
      * spread with them. */
-    if (spread && (world_static_nticks || world_hash_member_note || world_hash_after_item)) {
+    if (spread && (world_static_nticks || world_hash_member_note)) {
         world_hash_stage = "spread_observers";
         return 0;
     }

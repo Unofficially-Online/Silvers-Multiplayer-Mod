@@ -33,7 +33,7 @@ static uint64_t test_glocal_alloc(test_rid_process *p, const uint32_t *frames, u
 static void test_guidance_local(void) {
     const uint32_t saved_active = stats.active;
     const DWORD saved_ui = ui_thread;
-    void *saved_map = *(void **)(X4P(RID_MAP));
+    unsigned char *saved_map = test_rid_map();
     const int saved_created = created_installed, saved_armed = script_rng_armed,
               saved_cue = script_rng_cue_installed, saved_timed = md_timed_armed;
     const unsigned saved_mask = script_rng_mask;
@@ -106,10 +106,10 @@ static void test_guidance_local(void) {
     rid_remove_native = test_rid_remove_native;
     rid_assign_native = test_rid_assign_stub;
     rid_allocate_native = test_rid_allocate;
-    *(void **)(X4P(RID_MAP)) = a.map;
+    test_rid_select(a.map);
     assert(rid_local_build(a.map));
     memcpy(lists_a, rid_local, sizeof(rid_local));
-    *(void **)(X4P(RID_MAP)) = b.map;
+    test_rid_select(b.map);
     assert(rid_local_build(b.map));
     memcpy(lists_b, rid_local, sizeof(rid_local));
     InterlockedExchange(&rid_active, 1);
@@ -324,7 +324,7 @@ static void test_guidance_local(void) {
     md_timed_armed = saved_timed;
     script_rng_mask = saved_mask;
     memcpy(md_timed_installed, saved_sites, sizeof(saved_sites));
-    *(void **)(X4P(RID_MAP)) = saved_map;
+    test_rid_select(saved_map);
     stats.active = saved_active;
     ui_thread = saved_ui;
     created_installed = saved_created;

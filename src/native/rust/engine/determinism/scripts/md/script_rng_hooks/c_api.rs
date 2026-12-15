@@ -133,6 +133,15 @@ x4::c_api! {
         fn unkeyed_rows() -> i64 = "script_rng_unkeyed_rows";
         fn cue_path_refusals() -> i64 = "InterlockedCompareExchange64(&cue_path_refusals, 0, 0)";
         fn cue_path_refusal() -> CText = "cue_path_refusal";
+        fn wake_digest() -> u64 = "script_rng_wake_digest";
+        fn wake_steps() -> u64 = "script_rng_wake_steps";
+        fn ai_digest() -> u64 = "script_rng_ai_digest";
+        fn ai_steps() -> u64 = "script_rng_ai_steps";
+        fn wake_tick() -> u64 = "script_rng_wake_last.tick";
+        fn wake_source(i: c_uint) -> c_uint = "script_rng_wake_last.src[i]";
+        fn ai_tick() -> u64 = "script_rng_ai_last.tick";
+        fn ai_outer() -> c_uint = "script_rng_ai_last.exec_outer";
+        fn ai_keyset() -> u64 = "script_rng_ai_last.exec_keyset";
         fn tally_tick(last: c_int) -> u64 = "(last ? &script_rng_last : &script_rng_now)->tick";
         fn tally_entries(last: c_int) -> c_uint = "(last ? &script_rng_last : &script_rng_now)->entries";
         fn tally_outer(last: c_int) -> c_uint = "(last ? &script_rng_last : &script_rng_now)->outer";

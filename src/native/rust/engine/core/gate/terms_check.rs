@@ -53,7 +53,9 @@ fn word_u128(rva: u32) -> (u64, u64) {
 }
 
 /// C's terms in C's order.
-static TERMS: [Term; 105] = [
+static TERMS: [Term; 99] = [
+    both(c"!minimize_owned()", || c_api::minimize_owned_c() == 0),
+    both(c"!sl_setup_owned()", || c_api::sl_setup_owned_c() == 0),
     both(c"*(uint64_t*)(image+WORD_RVA)!=patched_word", || {
         image::address(WORD_RVA).load_plain::<u64>() != c_api::patched_word_c()
     }),
@@ -81,6 +83,7 @@ static TERMS: [Term; 105] = [
     both(c"!pt_owned()", || c_api::pt_owned_c() == 0),
     both(c"!wr_owned()", || c_api::wr_owned_c() == 0),
     both(c"!iorder_owned()", || c_api::iorder_owned_c() == 0),
+    both(c"!uhf_owned()", || c_api::uhf_owned_c() == 0),
     both(c"!gshadow_owned()", || c_api::gshadow_owned_c() == 0),
     both(c"!gplay_owned()", || c_api::gplay_owned_c() == 0),
     both(c"!gturn_owned()", || c_api::gturn_owned_c() == 0),
@@ -92,21 +95,17 @@ static TERMS: [Term; 105] = [
     both(c"!mt_owned()", || c_api::mt_owned_c() == 0),
     both(c"!rc_owned()", || c_api::rc_owned_c() == 0),
     both(c"!wfire_owned()", || c_api::wfire_owned_c() == 0),
-    both(c"!motion_order_owned()", || c_api::motion_order_owned_c() == 0),
     both(c"!ptrace_owned()", || c_api::ptrace_owned_c() == 0),
     both(c"!sorder_owned()", || c_api::sorder_owned_c() == 0),
     owned_only(c"!cplay_owned()", || c_api::cplay_owned_c() == 0),
     both(c"!erng_owned()", || c_api::erng_owned_c() == 0),
     both(c"!eev_owned()", || c_api::eev_owned_c() == 0),
     both(c"!brng_owned()", || c_api::brng_owned_c() == 0),
-    both(c"!spr_owned()", || c_api::spr_owned_c() == 0),
     both(c"!ul_owned()", || c_api::ul_owned_c() == 0),
     both(c"!noct_owned()", || c_api::noct_owned_c() == 0),
     owned_only(c"!nmesh_owned()", || c_api::nmesh_owned_c() == 0),
     both(c"!pmath_owned()", || c_api::pmath_owned_c() == 0),
-    both(c"!spo_owned()", || c_api::spo_owned_c() == 0),
     both(c"!nrw_owned()", || c_api::nrw_owned_c() == 0),
-    both(c"!wai_owned()", || c_api::wai_owned_c() == 0),
     both(c"!scw_owned()", || c_api::scw_owned_c() == 0),
     both(c"!navs_owned()", || c_api::navs_owned_c() == 0),
     both(c"!xrcp_owned()", || c_api::xrcp_owned_c() == 0),
@@ -115,21 +114,16 @@ static TERMS: [Term; 105] = [
     both(c"!pbud_owned()", || c_api::pbud_owned_c() == 0),
     both(c"!ptf_owned()", || c_api::ptf_owned_c() == 0),
     both(c"!bpose_owned()", || c_api::bpose_owned_c() == 0),
-    both(c"!sw_owned()", || c_api::sw_owned_c() == 0),
     both(c"!ll_owned()", || c_api::ll_owned_c() == 0),
     both(c"!oc_owned()", || c_api::oc_owned_c() == 0),
     both(c"!po_owned()", || c_api::po_owned_c() == 0),
     both(c"!ma_owned()", || c_api::ma_owned_c() == 0),
-    both(c"!br_owned()", || c_api::br_owned_c() == 0),
     both(c"!eco_owned()", || c_api::eco_owned_c() == 0),
+    both(c"!slotw_owned()", || c_api::slotw_owned_c() == 0),
     both(c"(attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word)", || {
         c_api::attention_installed_c() != 0
             && image::address(c_api::attention_entry_c()).load_plain::<u64>()
                 != c_api::attention_patched_word_c()
-    }),
-    both(c"(mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word)", || {
-        c_api::mass_installed_c() != 0
-            && image::address(c_api::mass_entry_c()).load_plain::<u64>() != c_api::mass_patched_word_c()
     }),
     both(c"(death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener)", || {
         c_api::death_installed_c() != 0
@@ -255,22 +249,6 @@ static TERMS: [Term; 105] = [
             c_api::interrupt_event_installed_c() != 0
                 && image::address(c_api::interrupt_event_entry_c()).load_plain::<u64>()
                     != c_api::interrupt_event_at_c()
-        },
-    ),
-    both(c"(damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word)", || {
-        c_api::damage_installed_c() != 0
-            && image::address(c_api::damage_entry_c()).load_plain::<u64>() != c_api::damage_patched_word_c()
-    }),
-    both(c"(contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word)", || {
-        c_api::contact_installed_c() != 0
-            && image::address(c_api::contact_entry_c()).load_plain::<u64>() != c_api::contact_patched_word_c()
-    }),
-    both(
-        c"(contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_pro",
-        || {
-            c_api::contact_properties_installed_c() != 0
-                && image::address(c_api::contact_properties_entry_c()).load_plain::<u64>()
-                    != c_api::contact_properties_patched_word_c()
         },
     ),
     both(c"(gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word)", || {

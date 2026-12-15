@@ -6,10 +6,37 @@ use x4::os;
 
 use super::c_api;
 use super::state::{STATE, bump};
-use super::types::{ENDED, FINISHED};
+use super::types::{ENDED, FINISHED, GRACE};
+
+/// The slot whose event is opening a menu, or zero outside a delivery.
+pub fn event_slot() -> u32 {
+    if STATE.armed.get() != 0 { STATE.event_slot.get() } else { 0 }
+}
+
+/// A secondary slot can claim an unowned start, never a later event or an existing conversation.
+fn assignable(event: usize, owner: u32, slot: u32, slots: u32) -> bool {
+    event == 0 && owner == 0 && (2..=slots).contains(&slot)
+}
+
+/// The owner is known before the started event enters the scope that delivers it.
+fn take_md(i: usize) {
+    if STATE.armed.get() == 0 || i != 0 || STATE.owner.get() != 0 || os::thread_id() != c_api::ui_thread() {
+        return;
+    }
+    let k = super::starts_queue::owner(c_api::show_slot());
+    if assignable(i, STATE.owner.get(), k, c_api::player_slots()) {
+        STATE.owner.set(k);
+        STATE.owner_tick.set(c_api::issued());
+        STATE.owner_left_idle.set(0);
+        STATE.owner_grace.set(GRACE);
+        STATE.pending.set(0);
+        bump(&STATE.md_taken);
+    }
+}
 
 /// Event `i` dispatched in its owner's scope; X4's dispatch answers (cvo_dispatch).
 pub fn dispatch(i: usize, event: Opaque, listener: Opaque, source: Opaque, time: f64) -> u64 {
+    take_md(i);
     let armed = STATE.armed.get() != 0;
     let mut k = if armed { STATE.owner.get() } else { 0 };
     let mut entered = false;
@@ -42,7 +69,12 @@ pub fn dispatch(i: usize, event: Opaque, listener: Opaque, source: Opaque, time:
         }
     }
     let original = STATE.original.get()[i].expect("cvo_original");
+    let previous = STATE.event_slot.get();
+    if os::thread_id() == c_api::ui_thread() {
+        STATE.event_slot.set(if k <= c_api::player_slots() { k } else { 0 });
+    }
     let result = original(event, listener, source, time);
+    STATE.event_slot.set(previous);
     if entered {
         if !c_api::missions_leave(k) {
             bump(&STATE.leave_failed);
@@ -51,4 +83,21 @@ pub fn dispatch(i: usize, event: Opaque, listener: Opaque, source: Opaque, time:
         c_api::missions_generate(0);
     }
     result
+}
+
+/// Ownership never migrates just because a new script frame is running.
+#[cfg(test)]
+mod tests {
+    use super::assignable;
+
+    /// The started event is index zero and slot one can already answer an unowned conversation.
+    #[test]
+    fn only_unowned_starts() {
+        assert!(assignable(0, 0, 2, 8));
+        assert!(assignable(0, 0, 8, 8));
+        assert!(!assignable(0, 0, 1, 8));
+        assert!(!assignable(0, 0, 9, 8));
+        assert!(!assignable(1, 0, 2, 8));
+        assert!(!assignable(0, 3, 2, 8));
+    }
 }

@@ -44,6 +44,10 @@ int x4pnat_pnat_ui_hold(void);
 static inline int pnat_ui_hold(void) {
     return x4pnat_pnat_ui_hold();
 }
+int x4pnat_pnat_start_controls(uint64_t tick, uint64_t take, int present, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight);
+static inline int pnat_start_controls(uint64_t tick, uint64_t take, int present, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight) {
+    return x4pnat_pnat_start_controls(tick, take, present, refresh, counter, contexts, flight);
+}
 int x4pnat_pnat_pass(uint64_t tick, uint8_t *controller, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight, uint8_t (*authority)(void *));
 static inline int pnat_pass(uint64_t tick, uint8_t *controller, void (*refresh)(char), uint32_t *counter, const uint8_t *contexts, const uint8_t *flight, uint8_t (*authority)(void *)) {
     return x4pnat_pnat_pass(tick, controller, refresh, counter, contexts, flight, authority);

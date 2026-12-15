@@ -7,7 +7,7 @@ use x4::Address;
 use x4::c::{Opaque, Reader, flag, refer};
 use x4::data::{ai_director, exec_state};
 
-use super::types::{ACTORS, Dispatch, Frame, NAME_BYTES, OriginScope, Sample};
+use super::types::{ACTORS, Dispatch, Frame, NAME_BYTES, Sample};
 use super::{entry_install, lua_export, origin_track, owners_find, runs_execute, runs_observe, scripts_read};
 
 /// Address of a live stack record or a fixture's sample.
@@ -49,18 +49,6 @@ pub fn read_value(source: Address, frame: &Frame) -> bool {
 /// Preserve the result of the second identity read even when the ID is zero.
 pub fn read_id(source: Address, frame: &Frame) -> bool {
     read_word(source, Address::new(frame.id.as_ptr() as usize)) != 0
-}
-
-/// One registry scope receives the exact TLS and RNG pointers observed at entry.
-pub fn origin_enter(
-    scope: Address,
-    caller: usize,
-    exec: Opaque,
-    context: Address,
-    tls: Opaque,
-    rng: Address,
-) {
-    origin_enter_c(scope, caller, exec, context, tls, rng);
 }
 
 /// Both script entry points zero the returned hash on a refused name.
@@ -122,17 +110,6 @@ x4::c_api! {
         fn ship_number(actor: f64) -> c_int = "actor_number_is_ship(actor)";
         fn actor_seed(domain: u64, tick: u64, actor: c_uint, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "actor_seed(domain, tick, actor, stream, ordinal, detail)";
-        fn observe_chain(entity: Address) = "registry_observe_chain(entity, REGISTRY_AI)";
-        fn observe_ai(exec: Opaque, context: Address, caller: Address) =
-            "registry_observe_ai(exec, context, caller)";
-        fn origin_tls() -> Opaque = "registry_origin_tls()";
-        fn origin_rng(tls: Opaque) -> Address = "(unsigned char *)registry_origin_rng(tls)";
-        fn origin_enter_c(scope: Address, caller: usize, exec: Opaque, context: Address,
-                          tls: Opaque, rng: Address) =
-            "registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_AI, caller, exec, context, NULL, 0, 0, 0, tls, (uint64_t *)(void *)rng)";
-        fn origin_leave(scope: Address) =
-            "registry_origin_leave((registry_origin_scope *)(void *)scope, 0)";
-        fn origin_abort(scope: Address) = "registry_origin_abort((registry_origin_scope *)(void *)scope)";
     }
     constants {
         ACTOR_CAPACITY = ACTORS;
@@ -148,7 +125,6 @@ x4::c_api! {
             previous: previous, exec: exec, value: value, id: id, valid: valid
         };
         type ai_origin_dispatch = Dispatch { previous: previous, owner: owner, consumed: consumed };
-        type registry_origin_scope = OriginScope {};
     }
     c_includes {
         "determinism/scripts/ai/c_kept_swap.h";

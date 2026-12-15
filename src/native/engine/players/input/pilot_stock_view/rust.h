@@ -15,6 +15,10 @@
 
 /* ---- Functions ---- */
 
+uint8_t *x4pview_pview_alloc_page(void);
+static inline uint8_t *pview_alloc_page(void) {
+    return x4pview_pview_alloc_page();
+}
 int x4pview_pview_install(void);
 static inline int pview_install(void) {
     return x4pview_pview_install();

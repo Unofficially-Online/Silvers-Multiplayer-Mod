@@ -37,6 +37,7 @@ fn slot_holds(vtable: &Global, slot: Slot, function: &Function) -> bool {
 /// Every pin and slot matches; then X4's detach and the three vtables are kept. A miss names its RVA in
 /// pin_failed_rva (pwcam_pins, the probe of gate.pilot_present_walk_camera / _seat_camera).
 pub fn pins() -> bool {
+    STATE.foreign.set(c_api::patched_offset() != 0);
     for function in PINS {
         if !c_api::pin_hash(function) {
             c_api::set_pin_failed_rva(function.rva);

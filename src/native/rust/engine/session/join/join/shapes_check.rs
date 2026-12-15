@@ -407,7 +407,7 @@ fn ares_srcs(t: TablesOut, version: u32) -> Shaped {
         .all(|(i, a)| a.source != 0 && a.kind <= 3 && a.flags & !1 == 0 && (i == 0 || t.lstn_order(i) < 0));
     require(lstn_ok, c"lstn_shape")?;
     let undk = t.undk_records();
-    let undk_ok = undk.iter().all(|a| a.flags & !0x1f == 0 && a.reserved == 0 && zero(&a.state[8..16]));
+    let undk_ok = undk.iter().all(|a| a.flags & !0x3f == 0 && a.reserved == 0 && zero(&a.state[8..16]));
     require(keyed(undk, |r| r.portable) && undk_ok, c"undk_shape")?;
     require(each(t.srcs_records(), srcs_ok), c"srcs_shape")
 }

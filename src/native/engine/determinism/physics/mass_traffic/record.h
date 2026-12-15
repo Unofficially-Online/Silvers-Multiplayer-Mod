@@ -17,6 +17,11 @@ static int mt_region_synced_now(void) {
     if (!mt_on_region_thread()) {
         return 0;
     }
+    /* A nowait pass started at the join, the MoveWorker parked: waiting for another park would stall its
+     * collection. */
+    if (mt_late_pending()) {
+        return 1;
+    }
     LARGE_INTEGER frequency, t0, t;
     QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&t0);

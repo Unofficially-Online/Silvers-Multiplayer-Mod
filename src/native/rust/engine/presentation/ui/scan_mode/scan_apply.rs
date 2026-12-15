@@ -44,6 +44,7 @@ pub fn scan_step(player_object: Address, now: f64) -> i32 {
         if progress >= 1.0 {
             c_api::finish(player_object, target, level);
             STATE.scan_finished.set(STATE.scan_finished.get() + 1);
+            c_api::hud_finish_c(player_object);
         }
         return 1;
     }

@@ -29,6 +29,7 @@ static unsigned pstk_frame_events, pstk_flight, pstk_flight_known;
 static volatile LONG64 pstk_recorded, pstk_dropped, pstk_replayed, pstk_records, pstk_staged_count,
         pstk_space_local, pstk_space_replayed, pstk_cursor_calls, pstk_injected, pstk_overflows,
         pstk_max_events, pstk_unfocused, pstk_cursor_unfocused, pstk_aim_unfocused, pstk_local_unfocused;
+static volatile LONG64 pstk_quiet_kept;
 /* The trigger of the record applied at each slot's last tick (native_gate_pilot_fire). */
 static uint64_t pstk_fire_tick[PILOT_SLOTS];
 /* Each slot's camera pick of the replayed tick (PSTK_FLAG_PICK, pilot_bomb): tick, portable ID (0 none). */
@@ -55,10 +56,10 @@ static const char *const pstk_held_names[] = {
         "Auto roll",           "Stop ship in menus", "Aim assist",          "Aim assist",
         "Aim assist",          "Aim assist",         "Aim assist",          "Aim assist",
         "Aim assist",          "Aim assist",         "Collision avoidance", "Toggle boost",
-        "Shoot at the cursor", "Throttle axis",      "Inverted steering",   "Inverted steering",
-        "Yaw into roll",       "Yaw into roll",      "Yaw into roll",       "Yaw into roll",
+        "Shoot at the cursor", "Inverted steering",  "Inverted steering",   "Yaw into roll",
+        "Yaw into roll",       "Yaw into roll",      "Yaw into roll",       "Control settings",
         "Control settings",    "Control settings",   "Control settings",    "Control settings",
-        "Control settings",    "Control settings",   "Aim assist",          "Aim assist"};
+        "Control settings",    "Aim assist",         "Aim assist"};
 _Static_assert(sizeof(pstk_held_names) / sizeof(*pstk_held_names) == PSTK_HELD, "a name per held setting");
 
 /* ---- Declared here, defined in parts and modules included later ---- */
@@ -92,6 +93,8 @@ int *x4pfbody_state_pfbody_armed(void);
 #define pfbody_armed (*x4pfbody_state_pfbody_armed())
 #endif
 static int pfbody_status(char *out, size_t capacity); /* players/on_foot/pilot_foot_body.h */
+static int pfground_status(char *out, size_t capacity);
+static int pfwhy_status(char *out, size_t capacity);
 #ifndef X4MP_RUST_PILOT_TELEPORT
 static int ptele_armed;
 #else /* the Rust state as players/slots/pilot_teleport/rust.h declares it, needed before it */

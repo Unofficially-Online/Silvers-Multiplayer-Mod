@@ -104,7 +104,7 @@ pub struct ViewkCand {
     /// The component's portable key.
     pub portable: u64,
     /// The component.
-    pub object: usize,
+    pub object: Address,
 }
 
 /// One view cache specification entry as X4 holds it (C's join_spec_entry).
@@ -194,7 +194,7 @@ pub fn capture_viewk(t: Tables) {
         if (f0 | f1) & VIEWK_PENDING == 0 {
             continue;
         }
-        if cand.count() >= VIEWK_MAX / 2 || !cand.push(&ViewkCand { portable, object: object.value() }) {
+        if cand.count() >= VIEWK_MAX / 2 || !cand.push(&ViewkCand { portable, object }) {
             break;
         }
     }
@@ -204,7 +204,7 @@ pub fn capture_viewk(t: Tables) {
     let ids = c_api::grav_ids();
     for c in cand.records() {
         for rel in 0..2u32 {
-            let block = Address::new(c.object).offset(VIEW_SLOTS + (cur ^ rel) as usize * VIEW_STRIDE);
+            let block = c.object.offset(VIEW_SLOTS + (cur ^ rel) as usize * VIEW_STRIDE);
             let mut r = ViewkRecord { portable: c.portable, rel, flags: 0, vflags: 0, count: 0 };
             let _ = read_in_place(reader, block.offset(VIEW_FLAGS), &mut r.vflags);
             let n = viewk_children(block, ids).unwrap_or_else(|| {

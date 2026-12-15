@@ -88,10 +88,7 @@ pub fn attention_compute(rule: AttentionRule, object: Option<Component>) -> c_in
         c_api::cutscene_anchors_place();
     }
     universe_word().store_address(shadow_record());
-    for (index, &point) in points.iter().enumerate().take(count) {
-        if c_api::hybrid_point_counts(index as u32, object) == 0 {
-            continue;
-        }
+    for &point in points.iter().take(count) {
         best = best.max(level_from_point(point, rule, object));
         counted += 1;
     }

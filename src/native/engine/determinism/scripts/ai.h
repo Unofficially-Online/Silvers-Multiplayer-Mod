@@ -104,7 +104,6 @@ static unsigned ai_actor(void *context) {
     if (!x4_ai_script_context_read_entity_at((unsigned char *)context, &entity, 8)) {
         return 0;
     }
-    registry_observe_chain(entity, REGISTRY_AI);
     for (unsigned depth = 0; entity && depth < 16; depth++) {
         uint64_t id;
         if (!x4_component_read_runtime_id_at(entity, &id, 8)) {
@@ -195,8 +194,6 @@ static __attribute__((noinline)) void ai_run(void *exec) {
     uintptr_t caller = (uintptr_t)__builtin_return_address(0);
     ai_origin_frame frame;
     int entered = ai_origin_begin(&frame, exec, caller);
-    registry_origin_scope origin;
-    int origin_entered = 0;
     ai_run_fn original = ai_dispatch_original;
     __try {
         unsigned char *es = exec;
@@ -210,15 +207,8 @@ static __attribute__((noinline)) void ai_run(void *exec) {
             original(exec);
             goto done;
         }
-        void *context = (void *)(value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE),
-             *origin_tls = registry_origin_tls();
-        registry_origin_enter(&origin, REGISTRY_ORIGIN_AI, caller, exec, context, NULL, 0, 0, 0, origin_tls,
-                              registry_origin_rng(origin_tls));
-        origin_entered = 1;
+        void *context = (void *)(value - X4_OFF_AI_SCRIPT_CONTEXT_SCRIPT_REF_BASE);
         unsigned actor = ai_actor(context);
-        if (!actor) {
-            registry_observe_ai(exec, context, (void *)caller);
-        }
         if (!actor) {
             original(exec);
             goto done;
@@ -246,16 +236,10 @@ static __attribute__((noinline)) void ai_run(void *exec) {
         }
         ai_execute(original, s, actor, rng, exec);
         memcpy(&s->pc_after, es + X4_OFF_EXEC_STATE_PROGRAM_COUNTER, 8);
-    done:
-        if (origin_entered) {
-            registry_origin_leave(&origin, 0);
-        }
+    done:;
     } __finally {
         if (AbnormalTermination()) {
             ++ai_failures;
-            if (origin_entered) {
-                registry_origin_abort(&origin);
-            }
         }
         ai_origin_end(&frame, entered);
     }

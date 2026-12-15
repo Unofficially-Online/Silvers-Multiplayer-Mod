@@ -423,6 +423,8 @@ def argument_sets(params, out):
             return '"text%d"' % pattern if kind.startswith('const') else 'TEST_STATUS_DUMP_TEXT'
         if re.fullmatch(r'(const\s+)?char\s*\*\*', kind):
             return 'TEST_STATUS_DUMP_NAME'
+        if re.fullmatch(r'const\s+scen_voice\s*\*', kind):
+            return 'test_status_dump_voices()'
         return 'test_status_dump_record()'
     sets = []
     if len(scalars) >= 3:
@@ -532,7 +534,10 @@ def null_calls(rows, tree):
     null around the call (and put back), or a const char * parameter given as null."""
     texts = file_scope_texts(tree)
     defined = {}
-    for name in sorted(tree):
+    # A generated forwarder such as rust.h can sort before status.h and hide every text in the C body.
+    # Index the original definitions first, keeping forwarders as a fallback for names only they define.
+    shells = {'rust.h', 'rust_lua.h', 'rust_check.h'}
+    for name in sorted(tree, key=lambda path: (Path(path).name in shells, path)):
         source = (ENGINE/name).read_text(encoding='utf-8', errors='replace').replace('\r\n', '\n')
         for f in functions(source):
             defined.setdefault(f['name'], (source, f))

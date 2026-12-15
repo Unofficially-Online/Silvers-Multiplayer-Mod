@@ -15,6 +15,13 @@ const PREV_MASK: u64 = 0xffff_ffff;
 
 /// Move the head to `base` (C's rid_apply); false with the stage set: nothing changed.
 pub fn apply(map: Address, base: u32) -> bool {
+    if STATE.again_on.get() != 0
+        && !map.offset(id_registry::proposed::BANKS).load_plain::<Address>().is_null()
+        && !map.offset(id_registry::proposed::SECOND_BANK).load_plain::<Address>().is_null()
+        && !super::map_again::rebuild(map, base)
+    {
+        return false;
+    }
     let c = map_read::counts(map);
     let last = BLOCK_LAST;
     STATE.stage.set(CText::of(c"head_past_base"));

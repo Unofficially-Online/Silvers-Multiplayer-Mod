@@ -8,3 +8,5 @@ static void *volatile *mpp_faction_cell_native(void) {
     return pnat_base ? uitrade_player_faction() : NULL;
 }
 static void *volatile *(*mpp_faction_cell)(void) = mpp_faction_cell_native; /* tests replace it */
+
+#include "x4/mission_owners/commands.h"

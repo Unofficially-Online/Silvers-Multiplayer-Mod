@@ -109,7 +109,7 @@ def validate(plan):
     if not isinstance(slots, list) or not 1 <= len(slots) <= MAX_SLOTS:
         raise Refused('slots')
     P = {'mode': plan['mode'], 'tick': plan['tick'], 'occupied': occupied, 'reputation': reputation, 'slots': [], 'relations': []}
-    ships, player_slots = set(), 0
+    ships, leaders = set(), {}   # factions: company (faction) -> its leader, the first slot of it
     for k, s in enumerate(slots, 1):
         _keys(s, SLOT_KEYS, 'slot_invalid')
         row = {'index': k, 'faction': s.get('faction')}
@@ -143,12 +143,12 @@ def validate(plan):
             if s.get('faction') != 'player':
                 raise Refused('faction_mode')
         else:
-            if s.get('faction') not in ('player', pool(k)):
+            # A company: the player faction, slot k's own pool faction, or an earlier slot's company (a group of
+            # players in one company: the company's first slot is its leader, the others its members).
+            if s.get('faction') not in ('player', pool(k)) and s.get('faction') not in leaders:
                 raise Refused('faction_invalid')
-            player_slots += s['faction'] == 'player'
+            leaders.setdefault(s['faction'], k)
         P['slots'].append(row)
-    if player_slots > 1:
-        raise Refused('faction_duplicate')
     relations = plan.get('relations', [])
     if not isinstance(relations, list):
         raise Refused('relations')
@@ -157,10 +157,14 @@ def validate(plan):
         if relations:
             raise Refused('relations_mode')
     else:
+        # One row per pair of companies, named by their leaders (with one company per slot: every pair of slots).
+        heads = set(leaders.values())
         seen = set()
         for r in relations:
             _keys(r, RELATION_KEYS, 'relation_invalid')
             if not _int(r.get('a'), 1, n) or not _int(r.get('b'), 1, n) or r['a'] >= r['b']:
+                raise Refused('relation_pair')
+            if r['a'] not in heads or r['b'] not in heads:
                 raise Refused('relation_pair')
             if r.get('relation') not in RELATIONS:
                 raise Refused('relation_invalid')
@@ -168,7 +172,8 @@ def validate(plan):
                 raise Refused('relation_duplicate')
             seen.add((r['a'], r['b']))
             P['relations'].append({'a': r['a'], 'b': r['b'], 'relation': r['relation']})
-        if len(relations) != n * (n - 1) // 2:
+        c = len(heads)
+        if len(relations) != c * (c - 1) // 2:
             raise Refused('relation_missing')
         P['relations'].sort(key=lambda r: (r['a'], r['b']))
     # Different starts: saved ships warped to a fixed sector-local point after ownership, in list order;
@@ -259,6 +264,8 @@ def _kits(plan, P, n):
         seen.add(slot)
         if factions and P['slots'][slot - 1]['faction'] == 'player':
             raise Refused('kit_player_slot')   # the player faction's start is the session base
+        if factions and next(s['index'] for s in P['slots'] if s['faction'] == P['slots'][slot - 1]['faction']) != slot:
+            raise Refused('kit_member')   # one start per company: its leader's
         if not _ident(r.get('gamestart')):
             raise Refused('kit_gamestart')
         if not _int(r.get('money'), 0, MONEY_MAX):
@@ -346,8 +353,10 @@ def steps(P, plan_digest=None):
     def add(step, slot, text):
         out.append({'step': step, 'slot': slot, 'text': text})
     add('begin', 0, None)
+    prepared = set()
     for row in P['slots']:
-        if factions and row['faction'] != 'player':
+        if factions and row['faction'] != 'player' and row['faction'] not in prepared:   # once per company
+            prepared.add(row['faction'])
             add('faction', row['index'], f"faction={row['faction']} mirror={1 if P['reputation'] == 'mirror' else 0}")
     for row in P['slots']:
         add('ship', row['index'], f"ship={ship_label(row)} source={'saved' if 'ship' in row else 'create'} faction={row['faction']}")
@@ -386,12 +395,14 @@ def steps(P, plan_digest=None):
     return out
 
 
-def relations_for(players, default='neutral', overrides=None):
-    """Complete pair list for a factions plan; overrides maps (a, b) -> relation name."""
+def relations_for(players, default='neutral', overrides=None, heads=None):
+    """Complete pair list for a factions plan; overrides maps (a, b) -> relation name. heads: the companies' leader
+    slots (default: every slot its own company)."""
     overrides = dict(overrides or {})
+    heads = sorted(heads or range(1, players + 1))
     rows = []
-    for a in range(1, players + 1):
-        for b in range(a + 1, players + 1):
+    for a in heads:
+        for b in [h for h in heads if h > a]:
             rows.append({'a': a, 'b': b, 'relation': overrides.pop((a, b), default)})
     if overrides:
         raise ValueError(f'relation override for unknown pair {sorted(overrides)[0]}')
@@ -399,11 +410,13 @@ def relations_for(players, default='neutral', overrides=None):
 
 
 def build_plan(players, mode, ships=None, relation='neutral', overrides=None, occupied_ship=PLAYER_SHIP, occupied='player',
-               reputation='mirror', tick=20, creates=None, starts=None, kits=None):
+               reputation='mirror', tick=20, creates=None, starts=None, kits=None, companies=None):
     """Session plan for N slots. ships: saved IDs per slot (default DEFAULT_SHIPS); creates maps slot ->
     create spec (replaces that slot's saved ship). In factions mode slot k owns x4lan_player<k>, except the
     slot flying the occupied player ship, which keeps the vanilla player faction unless occupied='pool'.
-    starts: list of {object, sector, x, y, z[, yaw]} placements (saved ship ID; saved sector ID or sector macro)."""
+    starts: list of {object, sector, x, y, z[, yaw]} placements (saved ship ID; saved sector ID or sector macro).
+    companies (factions): maps slot -> an earlier slot whose company it joins (a group of players in one company);
+    kits of such members are dropped (one start per company: its leader's)."""
     ships = list(ships or DEFAULT_SHIPS[:players])
     creates = dict(creates or {})
     if mode == 'coop' and overrides:
@@ -418,11 +431,18 @@ def build_plan(players, mode, ships=None, relation='neutral', overrides=None, oc
         else:
             row['faction'] = 'player' if row.get('ship') == occupied_ship and occupied == 'player' else pool(k)
         slots.append(row)
+    for k, j in sorted(dict(companies or {}).items()):
+        if mode != 'factions' or not 1 <= j < k <= players:
+            raise ValueError(f'slot {k} cannot join slot {j}\'s company')
+        slots[k - 1]['faction'] = slots[j - 1]['faction']
+    heads = sorted({s['faction']: k for k, s in reversed(list(enumerate(slots, 1)))}.values())
+    if kits and companies:
+        kits = [r for r in kits if r.get('slot') in heads]
     if creates:
         raise ValueError(f'create spec for unknown slot {sorted(creates)[0]}')
     plan = {'version': VERSION, 'mode': mode, 'tick': tick, 'occupied': occupied, 'reputation': reputation, 'slots': slots}
     if mode == 'factions':
-        plan['relations'] = relations_for(players, relation, overrides)
+        plan['relations'] = relations_for(players, relation, overrides, heads)
     if starts:
         plan['starts'] = [dict(s) for s in starts]
     if kits:

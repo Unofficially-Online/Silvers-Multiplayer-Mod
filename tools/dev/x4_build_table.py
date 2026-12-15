@@ -84,8 +84,63 @@ def source_text(path):
         for f in others:
             if not is_facts(f):
                 used.update(IDENT.findall(STRING.sub('""', COMMENT.sub(' ', f.read_text(encoding='utf-8', errors='replace')))))
-        _facts_texts[key] = used_facts(path.read_text(encoding='utf-8', errors='replace'), used)
+        text = path.read_text(encoding='utf-8', errors='replace')
+        used.update(rust_pinned_facts(text, engine.parent / 'rust'))
+        _facts_texts[key] = used_facts(text, used)
     return _facts_texts[key]
+
+
+RUST_SHA = re.compile(r'c"([0-9a-f]{64})"')
+
+
+def rust_pinned_facts(facts_text, rust):
+    """The facts of the generated header whose SHA-256 pin a Rust source of the tree checks by its digest (a Rust
+    module's mem::hash_ok_at with the fact's bytes); without this a Rust-only pin gets no row and is refused on every
+    later build. The generated bindings themselves do not count."""
+    shas = set()
+    if rust.is_dir():
+        for f in rust.rglob('*.rs'):
+            if 'target' in f.parts or f.name == 'generated.rs':
+                continue
+            shas.update(RUST_SHA.findall(f.read_text(encoding='utf-8', errors='replace')))
+    names = set()
+    for line in facts_text.split('\n'):
+        m = FACT_LINE.match(line)
+        if m and any(x in shas for x in SHA.findall(line)):
+            names.add(m.group(1) or m.group(2))
+    return names | rust_named_facts(facts_text, rust)
+
+
+RUST_MOD = re.compile(r'^pub mod (\w+) \{', re.M)
+RUST_CONST = re.compile(r'^\s*pub const ([A-Z][A-Z0-9_]*): (?:Global|Function|Site)\b', re.M)
+
+
+def rust_named_facts(facts_text, rust):
+    """The facts a Rust source names (its class or area and the constant, as x4::data::<area>::...::NAME): their C
+    names X4_RVA_<AREA>_<NAME>, so a global or a function only Rust reads is mapped on the later builds too."""
+    gen = rust / 'x4/src/generated.rs'
+    if not gen.is_file():
+        return set()
+    text = gen.read_text(encoding='utf-8', errors='replace')
+    defined = set(re.findall(r'#define\s+(X4_RVA_\w+)', facts_text))
+    mods = [(mm.start(), mm.group(1)) for mm in RUST_MOD.finditer(text)]
+    starts = [a for a, _ in mods]
+    by_name = collections.defaultdict(set)   # NAME -> {area}
+    for mm in RUST_CONST.finditer(text):
+        i = bisect.bisect_right(starts, mm.start()) - 1
+        if i >= 0:
+            by_name[mm.group(1)].add(mods[i][1])
+    used = set()
+    for f in rust.rglob('*.rs'):
+        if 'target' in f.parts or f.name == 'generated.rs':
+            continue
+        idents = set(IDENT.findall(COMMENT.sub(' ', f.read_text(encoding='utf-8', errors='replace'))))
+        for name in idents & by_name.keys():
+            for area in by_name[name] & idents:
+                c = f'X4_RVA_{area.upper()}_{name}'
+                if c in defined:
+                    used.add(c)
+    return used
 
 
 def used_facts(text, used):

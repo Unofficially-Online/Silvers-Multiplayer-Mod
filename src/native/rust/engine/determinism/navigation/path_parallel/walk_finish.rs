@@ -172,6 +172,7 @@ pub fn walk_finish() -> bool {
     let (members, full) = leaders_and_turns(t);
     timings.last_members.set(members);
     timings.last_full.set(full);
+    super::dock_group::merge(t);
     let (g, largest) = groups_build(t);
     STATE.ngroups.set(g);
     timings.last_groups.set(g);

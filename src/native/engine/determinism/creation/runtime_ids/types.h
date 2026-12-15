@@ -21,11 +21,13 @@
 #define RID_DEFAULT_BASE 0x10000u
 #define RID_BASE_MAX 0x80000u
 #define RID_BLOCK_LAST 0x100000u /* the last slot of block 0 */
+#define RID_LIMIT_MAX (RID_BLOCK_LIMIT * RID_BLOCK_LAST)
 #define RID_FREE_MIN 0x19000u    /* EnsureFreeSlots appends a block below this */
 /* A diagnostic build may take deeper stacks and a larger table (-DRID_FRAMES=16u -DRID_CALLERS=8192u). */
 #ifndef RID_CALLERS
 #define RID_CALLERS 2048u
 #endif
+#define RID_CALLERS_LATE 256u
 #ifndef RID_FRAMES
 #define RID_FRAMES 8u
 #endif
@@ -126,3 +128,5 @@ typedef struct {
 #define RID_BODY_RET_B 0x51bc65u
 #define RID_BODY_PENDING 64u
 #endif
+
+#include "x4/runtime_ids/load.h"

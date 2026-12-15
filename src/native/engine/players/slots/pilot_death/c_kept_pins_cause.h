@@ -2,9 +2,14 @@
 
 /* ---- Pins ---- */
 
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PSUIT_FILTER_VTABLE 0x2b9f320u /* the eject's ware filter "tagged equipment" (suit_kit.h) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: suit_state.rs */
 static int psuit_filter_ok(void);
 static void pvehk_equip(unsigned k, unsigned char *suit); /* a suit's weapon groups and bombs (suit_kit.h) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (x4_needs.rs PINS) */
 static const struct {
     unsigned rva, size;
     const char *sha;
@@ -71,6 +76,7 @@ static const struct {
         {0x6cd8b0, 0x27,
          "9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32"}}; /* the suit's slot 829 (its setter
                                           0x745e00 not: the creation trace hooks that entry) */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (pins_verify) */
 /* Once, at the arming: every function of the table, X4's player-killed slot and the suit's movement
  * setter. */
@@ -123,9 +129,11 @@ static void pdeath_event(const char *kind, unsigned k) {
 /* X4's KillEvent of a ship names the kill method and the killer. Kept per slot: the last kill of its ship, or
  * of the ship it had at its last death or loss (the event may come after the pass that saw the death). Read
  * only; a delivery off the UI thread is counted, not kept (the record: pdeath_cause_t in types.h). */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static pdeath_cause_t pdeath_causes[PILOT_SLOTS];
 static uint64_t pdeath_cause_ships[PILOT_SLOTS];
 static volatile LONG64 pdeath_causes_noted, pdeath_causes_elsewhere;
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (cause_note) */
 static void pdeath_cause_note(void *self, void *source, unsigned method, void *killer) {
     uint64_t id = 0, by = 0;

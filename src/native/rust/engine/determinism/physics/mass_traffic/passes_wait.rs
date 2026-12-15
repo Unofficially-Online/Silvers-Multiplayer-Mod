@@ -4,8 +4,8 @@ use x4::data::thread_state;
 use x4::{Address, lockstep, os};
 
 use super::c_api::{self, PassRef};
-use super::stalls_sample;
 use super::types::{OBSERVE, OFF, STALL_MS, SYNC};
+use super::{join_apply, stalls_sample};
 
 /// The two callers have different fallbacks for an unavailable performance frequency.
 pub fn microseconds(start: i64, now: i64, frequency: i64) -> Option<i64> {
@@ -87,7 +87,10 @@ fn wait(pass: PassRef, task: Address, timeout: u32) -> bool {
                 sampled = true;
             }
             c_api::pause(&start);
-            c_api::draw_due();
+            // not in a nowait collection, which runs inside the next step's path release
+            if !join_apply::late_pending() {
+                c_api::draw_due();
+            }
             if pass.ready_byte(task).load_plain::<u8>() != 0 {
                 break;
             }

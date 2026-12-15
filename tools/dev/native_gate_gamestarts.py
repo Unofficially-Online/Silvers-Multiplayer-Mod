@@ -8,13 +8,16 @@ by what it touches and put into one class (reports/LOCKSTEP-STARTS-20261101.txt)
   a  per-player safe       only player-level parts (ship and loadout, money, inventory, blueprints, research,
                            position, reputation toward factions)
   b  session base only     at least one world-level part (pre-placed or player-owned stations, plot cues, start MD
-                           with world effects, relations between NPC factions, universe settings, another galaxy).
+                           with world effects, relations between NPC factions, universe settings).
                            It can be the session's own start (the save every client loads), never a second player's.
   c  per-player, rebuilt   world-level parts that this code rebuilds deterministically, each listed and applied by
                            the identity plan at the same tick on every client (today: the start MD's map uncover,
                            a literal sector list passed to the stock library action)
   -  refused               not a playable stock start here (tutorials, Timelines scenarios, debug and test starts,
-                           the station designer, another galaxy)
+                           the station designer)
+
+The galaxy is no class: a start of another galaxy (a total conversion's) hosts a session in that galaxy, and
+slots 2..N then take starts of that same galaxy only (per_player_refusal's galaxy).
 
 A start is never applied in part without saying so: a per-player start whose class is b or refused, or whose parts
 this code does not know, is refused at session setup, naming the start and the parts that block it. MD effects of a
@@ -46,7 +49,9 @@ BASE = 'base'
 # Stock extensions in load order (alphabetical: none of them edits another's start).
 STOCK_EXTENSIONS = ('ego_dlc_boron', 'ego_dlc_mini_01', 'ego_dlc_mini_02', 'ego_dlc_pirate', 'ego_dlc_split',
                     'ego_dlc_terran', 'ego_dlc_timelines')
-MAIN_GALAXY = os.environ.get('X4LS_MAIN_GALAXY') or 'xu_ep2_universe_macro'   # test only: a total conversion's galaxy (SWI: swi_galaxy_macro)
+MAIN_GALAXY = os.environ.get('X4LS_MAIN_GALAXY') or 'xu_ep2_universe_macro'   # the default galaxy (env: tests only)
+# A start in another galaxy (a total conversion's: a mod's own galaxy macro) can be hosted: the session's galaxy FOLLOWS
+# the host's start (slot 1), and every slot 2..N takes a start of that same galaxy (per_player_refusal's galaxy).
 CLASSES = ('a', 'b', 'c', '-')
 # Tags of starts that are not a game in the shared universe (gamestart tags="...").
 REFUSED_TAGS = {'tutorial': 'tutorial', 'nosave': 'no saving (tutorial/hub/designer)', 'timelineshub': 'Timelines hub',
@@ -199,12 +204,25 @@ def _parent_map(root):
     return {child: parent for parent in root.iter() for child in parent}
 
 
-def apply_diff(root, diff, source='diff'):
+def apply_diff(root, diff, source='diff', errors=None):
     """Apply a stock <diff> (add/replace/remove, the subset stock gamestarts and god files use) in place.
-    A selector that matches nothing fails unless the operation is silent, as the game logs it."""
+    A selector that matches nothing fails unless the operation is silent, as the game logs it. errors: a list to
+    collect each failed operation's reason in, the operation skipped (as X4 does: it logs a failed patch operation and
+    goes on with the next): a mod's diff; None (the stock files): the first failure raises."""
     if diff.tag != 'diff':
         raise CatalogError(f'{source}: not a diff')
+    if errors is None:
+        return _apply_ops(root, list(diff), source)
     for op in diff:
+        try:
+            _apply_ops(root, [op], source)
+        except CatalogError as error:
+            errors.append(str(error))
+    return root
+
+
+def _apply_ops(root, ops, source):
+    for op in ops:
         if op.tag is ET.Comment:
             continue
         sel = op.get('sel')
@@ -275,20 +293,37 @@ def extensions(root, extra=()):
     return names
 
 
-def load_library(libraries, name, extra=()):
-    """The base library file with every present stock extension's diff applied, and the list of sources."""
+def is_stock(ext):
+    return ext == BASE or ext in STOCK_EXTENSIONS
+
+
+def load_library(libraries, name, extra=(), errors=None):
+    """The base library file with every present stock extension's diff applied, and the list of sources.
+    errors: a list that collects what of an EXTRA extension's (a mod's) file could not be applied (an unreadable file,
+    a file that is no diff, a failed operation), that part skipped as X4 skips it; the stock files stay strict. None:
+    the first problem raises, a mod's too."""
     root, sources = None, []
     for ext in extensions(libraries, extra):
         path = Path(libraries) / ext / 'libraries' / name
         if not path.is_file():
             continue
-        tree = parse(path)
+        lenient = errors is not None and not is_stock(ext)
+        try:
+            tree = parse(path)
+        except CatalogError as error:
+            if not lenient:
+                raise
+            errors.append(f'{ext}/libraries/{name}: {error}')
+            continue
         if root is None:
             if ext != BASE:
                 raise CatalogError(f'{name}: {ext} patches a library the base game does not have')
             root = tree
         elif tree.tag == 'diff':
-            apply_diff(root, tree, f'{ext}/libraries/{name}')
+            apply_diff(root, tree, f'{ext}/libraries/{name}', errors if lenient else None)
+        elif lenient:
+            errors.append(f'{ext}/libraries/{name} is not a diff (left out)')
+            continue
         else:
             raise CatalogError(f'{ext}/libraries/{name} is not a diff')
         sources.append(ext)
@@ -297,15 +332,21 @@ def load_library(libraries, name, extra=()):
     return root, sources
 
 
-def god_entries(libraries, extra=()):
+def god_entries(libraries, extra=(), errors=None):
     """start id -> world parts the galaxy generator (god.xml) creates only for that start. Each file is scanned
-    as it is (a diff adds its stations inside <add>); no diff needs applying for that."""
+    as it is (a diff adds its stations inside <add>); no diff needs applying for that. errors: as load_library's."""
     out = {}
     for ext in extensions(libraries, extra):
         path = Path(libraries) / ext / 'libraries' / 'god.xml'
         if not path.is_file():
             continue
-        root = parse(path)
+        try:
+            root = parse(path)
+        except CatalogError as error:
+            if errors is None or is_stock(ext):
+                raise
+            errors.append(f'{ext}/libraries/god.xml: {error}')
+            continue
         parents = _parent_map(root)
         for node in root.iter():
             if node.tag is ET.Comment:
@@ -388,15 +429,22 @@ def _uncover(cue):
     return {'sectors': ordered, 'station_faction': faction, 'shipyards': yards == 'true'}
 
 
-def md_keys(scripts, extra=()):
+def md_keys(scripts, extra=(), errors=None):
     """start id -> cues (MD) or scripts (AI) that run only for that start: {source, cue, how, effects, uncover}.
-    Keyed means a cue with module="<id>" (the whole subtree) or a player.module == '<id>' test (its cue)."""
+    Keyed means a cue with module="<id>" (the whole subtree) or a player.module == '<id>' test (its cue).
+    errors: as load_library's (a mod's unreadable script is left out)."""
     out = {}
     for ext in extensions(scripts, extra):
         for kind in ('md', 'aiscripts'):
             directory = Path(scripts) / ext / kind
             for path in sorted(directory.glob('*.xml')) if directory.is_dir() else ():
-                root = parse(path)
+                try:
+                    root = parse(path)
+                except CatalogError as error:
+                    if errors is None or is_stock(ext):
+                        raise
+                    errors.append(f'{ext}/{kind}/{path.name}: {error}')
+                    continue
                 if root.tag not in ('mdscript', 'aiscript'):
                     continue
                 for start, entry in _keyed(root):
@@ -548,9 +596,9 @@ def describe(start, god=(), md=()):
             rec['presentation'].append(tag)
         elif tag == 'location':
             galaxy = child.get('galaxy')
-            if galaxy != MAIN_GALAXY:
-                rec['world'].append(f'galaxy {galaxy}')
-                rec['refused'].append(f'galaxy {galaxy} (not the shared main galaxy)')
+            if not galaxy:
+                rec['refused'].append('location without a galaxy')
+            rec['galaxy'] = galaxy or MAIN_GALAXY
             loc = {'zone': child.get('zone'), 'sector': child.get('sector')}
             pos, rot = child.find('position'), child.find('rotation')
             if pos is not None:
@@ -656,14 +704,23 @@ def classify(rec):
     return 'a', []
 
 
-def per_player_refusal(rec, klass=None, world=False):
+def galaxy_of(rec):
+    """The galaxy macro a start places the player in (MAIN_GALAXY when its record names none)."""
+    return rec.get('galaxy') or MAIN_GALAXY
+
+
+def per_player_refusal(rec, klass=None, world=False, galaxy=None):
     """None when slot k may take this start in a shared session; else the reason (start id and blocking parts).
     world: the ship-only form (module text): a class b start's world-level parts are left out by the caller's own word,
-    and a place may be a sector position instead of a zone."""
+    and a place may be a sector position instead of a zone. galaxy: the session's galaxy (the galaxy of the host's
+    start, galaxy_of; None: MAIN_GALAXY): a start of another galaxy is refused."""
     klass = klass or classify(rec)[0]
     reasons = classify(rec)[1]
     if klass == '-' or (klass == 'b' and not world):
         return f"start {rec['id']} is class {klass}: " + '; '.join(reasons)
+    session_galaxy = galaxy or MAIN_GALAXY
+    if galaxy_of(rec) != session_galaxy:
+        return f"start {rec['id']}: another galaxy than the host's ({galaxy_of(rec)}; the host's: {session_galaxy})"
     if klass == 'b' and rec['unknown']:
         return f"start {rec['id']}: parts this reader does not know: " + '; '.join(rec['unknown'])
     loc = rec['player'].get('location', {})
@@ -701,13 +758,26 @@ def base_form(rec):
     if loc.get('kind') == 'docked' and ship:
         return 'docked'
     if loc.get('kind') == 'on_foot' and rec['id'] in SEATED_STARTS:
-        return 'seat'
+        # 'foot' (the default since 15 Dec): the player stays where X4 put it, on foot beside that ship, and the ship is
+        # slot 1's (the capture finds it and names it in the save; the gate's walking start, as a continue of a save with
+        # player 1 on foot). 'seat' (X4LS_START_SEAT=1): the form before, seated in the ship and undocked.
+        return 'seat' if os.environ.get('X4LS_START_SEAT') == '1' else 'foot'
+    if loc.get('kind') == 'on_foot' and not ship and (loc.get('zone') or loc.get('sector')):
+        # 'shipless' (15 Dec: Queen's Herald, Stranded, Boso): the player owns no ship at the start; it walks where X4
+        # put it (a briefing room aboard another faction's ship, a cell, its headquarters) until it sits down in a ship,
+        # which then becomes slot 1's (the gate's shipless walking start: slot 1's saved ID is SHIPLESS_SHIP).
+        return 'shipless'
     return None
+
+
+# Slot 1's saved ID in a shipless session: the late-hull placeholder of slot 1 (launcher milestone.LATE_HULL_BASE + 1),
+# which no save object holds; the gate (pilot_native pass_apply, pilot_foot starts_latch) knows it by this value.
+SHIPLESS_SHIP = '7f4c415445000001'
 
 
 def session_base_refusal(rec):
     """None when the start can be the session's own start (the snapshot capture: player in a ship in open space of
-    the main galaxy, fixture spawned next to it)."""
+    the start's galaxy, fixture spawned next to it)."""
     klass, reasons = classify(rec)
     if klass == '-':
         return f"start {rec['id']} is refused: " + '; '.join(reasons)
@@ -720,23 +790,79 @@ def session_base_refusal(rec):
     return None
 
 
+def hostable(rec, mode='coop'):
+    """None when a hosted game can have this start (slot 1 = the session base, slots 2..N its ship-only form beside it,
+    launcher hoststarts.table); else the plain reason why not yet. The one call besides classify() that the start finder
+    of mods (modstart lane) uses. mode: coop or factions (the same rule today)."""
+    if mode not in ('coop', 'factions'):
+        return f'mode {mode!r}'
+    # a start of any galaxy: the session's galaxy follows it, so its slots 2..N are checked in that galaxy
+    return session_base_refusal(rec) or per_player_refusal(rec, world=True, galaxy=galaxy_of(rec))
+
+
 class Catalog:
     """Every stock start of one game data set."""
 
     def __init__(self, libraries, scripts, extra=()):
         self.libraries, self.scripts = Path(libraries), Path(scripts)
-        root, self.sources = load_library(libraries, 'gamestarts.xml', extra)
-        self.god = god_entries(libraries, extra)
-        self.md = md_keys(scripts, extra)
+        self.extra = tuple(extra)
+        self._origins = None
+        # problems: what of a mod's data X4 would skip and this catalog skips too (a failed diff operation, an unreadable
+        # file); broken: {start id: why} for a start whose definition this catalog cannot read (listed, never hosted).
+        # The stock data stays strict: a problem there raises as before.
+        self.problems = []
+        self.broken = {}
+        root, self.sources = load_library(libraries, 'gamestarts.xml', extra, self.problems)
+        # the New Game menu's groups (<groups><group group="N" name=...> of the game, <group id=...> of a mod): a start
+        # of another group (the developers' tests) is not in X4's own menu
+        groups = root.find('groups')
+        self.menu_groups = {key for g in (groups if groups is not None else ()) if isinstance(g.tag, str)
+                            for key in (g.get('group'), g.get('id')) if key}
+        self.god = god_entries(libraries, extra, self.problems)
+        self.md = md_keys(scripts, extra, self.problems)
         self.starts = {}
         for g in root.findall('gamestart'):
             sid = g.get('id')
             if not sid or sid in self.starts:
+                if self.extra and sid:
+                    self.problems.append(f'gamestart id {sid!r} repeated (the first one kept)')
+                    continue
                 raise CatalogError(f'gamestart id {sid!r} missing or repeated')
             self.starts[sid] = g
-        self.records = {sid: describe(g, self.god.get(sid, ()), self.md.get(sid, ())) for sid, g in self.starts.items()}
+        self.records = {}
+        for sid, g in self.starts.items():
+            try:
+                self.records[sid] = describe(g, self.god.get(sid, ()), self.md.get(sid, ()))
+            except Exception as error:   # a mod's start of a shape this reader does not know: listed with the reason
+                if not self.extra:
+                    raise
+                self.broken[sid] = f'its definition could not be read ({type(error).__name__}: {error})'[:200]
         orphans = sorted(set(self.god) - set(self.starts))
         self.orphans = orphans   # god.xml entries keyed to a start id that does not exist (logged by the report)
+
+    def origins(self):
+        """{start id: the extension that brings it}: BASE for the base game's and the stock extensions' starts, else the
+        extra extension (a mod: mods.py) whose gamestarts diff adds it, found by loading the library with the extra
+        extensions one more at a time (each in the load order, so a diff that needs an earlier one still applies)."""
+        if self._origins is None:
+            origins = {}
+            present = [e for e in self.extra if (self.libraries / e).is_dir()]
+            for count in range(len(present) + 1):
+                root, _ = load_library(self.libraries, 'gamestarts.xml', present[:count], [])
+                for g in root.findall('gamestart'):
+                    origins.setdefault(g.get('id'), present[count - 1] if count else BASE)
+            self._origins = origins
+        return self._origins
+
+    MENU_HIDDEN_TAGS = frozenset(('tutorial', 'nosave', 'timelineshub', 'stationdesigner'))
+
+    def in_menu(self, sid):
+        """Whether X4's own New Game menu lists this start: its group is one of the menu's and no tag puts it elsewhere
+        (the tutorials, the Timelines hub, the station designer)."""
+        g = self.starts.get(sid)
+        if g is None or g.get('group') not in self.menu_groups:
+            return False
+        return not (set((g.get('tags') or '').split()) & self.MENU_HIDDEN_TAGS)
 
     def record(self, sid):
         if sid not in self.records:
@@ -784,11 +910,12 @@ def zone_sector(zone):
     return m[1]
 
 
-def template(catalog, sid, world=False):
+def template(catalog, sid, world=False, galaxy=None):
     """The resolved per-player start of a class a/c start (values only; refuses everything else). world: the ship-only
-    form of a class b start; the world-level parts it leaves out are listed in 'world_omitted'."""
+    form of a class b start; the world-level parts it leaves out are listed in 'world_omitted'. galaxy: the session's
+    (per_player_refusal)."""
     rec = catalog.record(sid)
-    why = per_player_refusal(rec, world=world)
+    why = per_player_refusal(rec, world=world, galaxy=galaxy)
     if why:
         raise CatalogError(why)
     p = rec['player']

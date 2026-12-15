@@ -92,6 +92,17 @@ static int uibuild_encode(const uibuild_claim *c, const uint64_t *frame, uibuild
             case 'u':
                 uibuild_u64(w, a);
                 break;
+            case 'K': {
+                unsigned list = 0;
+                uint32_t index = 0;
+                if (!uibuild_task_find(uirep_component(uiguard_arg(frame, 0)), a, &list, &index)) {
+                    w->why = "task";
+                } else {
+                    uibuild_u8(w, list);
+                    uibuild_u32(w, index);
+                }
+                break;
+            }
             case 'b':
                 uibuild_u8(w, a & 0xffu);
                 break;
@@ -245,21 +256,23 @@ static int uibuild_other_ship(const uibuild_claim *c, const uint64_t *a, unsigne
 static int uibuild_flush(const char *reason);
 static int uibuild_append(unsigned kind, unsigned id, unsigned flags, const unsigned char *payload,
                           unsigned length, uibuild_writer *strings) {
-    if (UIBUILD_RECORD_HEAD + length > UIBUILD_BATCH_MAX - UIBUILD_HEAD) {
+    const unsigned limit = uibuild_batch_limit(), head = uibuild_record_head();
+    if ((!uibuild_stream.enabled && length > UINT16_MAX) || head + length > limit - UIBUILD_HEAD) {
         return 0;
     }
-    if (uibuild_open_records >= UIBUILD_RECORDS_MAX ||
-        uibuild_open_length + UIBUILD_RECORD_HEAD + length > UIBUILD_BATCH_MAX - UIBUILD_HEAD) {
+    if (uibuild_open_records >= uibuild_records_limit() ||
+        uibuild_open_length + head + length > limit - UIBUILD_HEAD) {
         return -1;
     }
     unsigned char *r = uibuild_open + uibuild_open_length;
     r[0] = (unsigned char)kind;
     r[1] = (unsigned char)id;
     r[2] = (unsigned char)flags;
-    r[3] = (unsigned char)length;
-    r[4] = (unsigned char)(length >> 8);
-    memcpy(r + UIBUILD_RECORD_HEAD, payload, length);
-    uibuild_open_length += UIBUILD_RECORD_HEAD + length;
+    for (unsigned i = 0; i + 3 < head; i++) {
+        r[3 + i] = (unsigned char)(length >> (8 * i));
+    }
+    memcpy(r + head, payload, length);
+    uibuild_open_length += head + length;
     uibuild_open_claim[uibuild_open_records] = (unsigned char)(kind == 'N' ? id + 1 : 0);
     uibuild_tokens[uibuild_open_records] = 0;
     ++uibuild_open_records;

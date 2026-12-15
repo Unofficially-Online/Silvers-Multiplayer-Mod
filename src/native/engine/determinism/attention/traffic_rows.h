@@ -52,7 +52,8 @@ static int tp_skip(int ours) {
 }
 static void tp_reset(void) {
     tp_mode = TP_OFF;
-    tp_thread = tp_hook_thread = 0;
+    tp_thread = tp_render_state.skip = tp_render_state.only = 0;
+    tp_render_state.calls = tp_render_state.held = tp_render_state.full = 0;
     tp_zones = tp_calls = tp_place_skipped = tp_filter_skipped = tp_draw_skipped = tp_relative = tp_grown = 0;
     for (unsigned k = 0; k < 2; k++) {
         tp_late[k] = tp_early[k] = tp_place[k] = tp_filter[k] = 0;

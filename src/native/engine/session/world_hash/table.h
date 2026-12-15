@@ -35,6 +35,9 @@ static int world_hash_init(void) {
     if (!world_hash_items) {
         return 0;
     }
+    SESSION_BUFFER(world_hash_items);
+    SESSION_BUFFER(world_hash_changed);
+    SESSION_BUFFER(world_hash_created);
     for (unsigned i = 0; i < WORLD_IDENTITY_CAPACITY; i++) {
         if (world_identities[i].runtime) {
             if (world_hash_count == count) {

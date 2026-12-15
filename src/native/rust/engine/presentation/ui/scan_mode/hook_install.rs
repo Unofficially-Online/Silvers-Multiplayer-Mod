@@ -62,5 +62,6 @@ pub fn arm() -> bool {
     c_api::set_armed(1);
     STATE.why.set(CText::of(c"-"));
     scan_arm();
+    super::hud_apply::arm();
     true
 }

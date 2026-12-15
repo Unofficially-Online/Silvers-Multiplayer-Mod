@@ -21,8 +21,6 @@ x4::c_api! {
         fn actor_component(index: c_uint) -> Address = "actor_components[index]";
         fn actor_id(index: c_uint) -> u64 = "actor_ids[index]";
         fn ship_number(actor: f64) -> c_int = "actor_number_is_ship(actor)";
-        fn observe_owner(controller: Address, offset: c_uint) =
-            "registry_observe_owner(controller, offset, REGISTRY_PARAMS)";
         fn installed() -> c_int = "params_installed";
         fn set_installed(value: c_int) = "params_installed = value";
         fn set_restored(value: c_int) = "params_restored = value";

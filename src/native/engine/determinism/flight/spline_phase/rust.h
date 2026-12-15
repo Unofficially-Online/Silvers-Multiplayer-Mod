@@ -56,50 +56,14 @@ CRITICAL_SECTION **x4scw_state_scw_steer_lock(void);
 #define scw_steer_lock (*x4scw_state_scw_steer_lock())
 const uint64_t **x4scw_state_scw_steer_at(void);
 #define scw_steer_at (*x4scw_state_scw_steer_at())
-uint64_t *x4scw_state_scw_from(void);
-#define scw_from (*x4scw_state_scw_from())
-uint64_t *x4scw_state_scw_to(void);
-#define scw_to (*x4scw_state_scw_to())
 volatile int64_t *x4scw_state_scw_calls(void);
 #define scw_calls (*x4scw_state_scw_calls())
 volatile int64_t *x4scw_state_scw_in_frame_calls(void);
 #define scw_in_frame_calls (*x4scw_state_scw_in_frame_calls())
-volatile int64_t *x4scw_state_scw_rows(void);
-#define scw_rows (*x4scw_state_scw_rows())
-volatile int64_t *x4scw_state_scw_dropped(void);
-#define scw_dropped (*x4scw_state_scw_dropped())
 volatile int64_t *x4scw_state_scw_failures(void);
 #define scw_failures (*x4scw_state_scw_failures())
 const char **x4scw_state_scw_stage(void);
 #define scw_stage (*x4scw_state_scw_stage())
-const uint64_t **x4scw_state_scw_route_deque(void);
-#define scw_route_deque (*x4scw_state_scw_route_deque())
-const uint64_t **x4scw_state_scw_steer_deque(void);
-#define scw_steer_deque (*x4scw_state_scw_steer_deque())
-uint64_t *x4scw_state_rqw_from(void);
-#define rqw_from (*x4scw_state_rqw_from())
-uint64_t *x4scw_state_rqw_to(void);
-#define rqw_to (*x4scw_state_rqw_to())
-volatile int64_t *x4scw_state_rqw_rows(void);
-#define rqw_rows (*x4scw_state_rqw_rows())
-volatile long *x4scw_state_scw_parked(void);
-#define scw_parked (*x4scw_state_scw_parked())
-volatile long *x4scw_state_scw_point(void);
-#define scw_point (*x4scw_state_scw_point())
-volatile int64_t *x4scw_state_scw_d_route_n(void);
-#define scw_d_route_n (*x4scw_state_scw_d_route_n())
-volatile int64_t *x4scw_state_scw_d_steer_n(void);
-#define scw_d_steer_n (*x4scw_state_scw_d_steer_n())
-volatile int64_t *x4scw_state_scw_d_route_us(void);
-#define scw_d_route_us (*x4scw_state_scw_d_route_us())
-volatile int64_t *x4scw_state_scw_d_steer_us(void);
-#define scw_d_steer_us (*x4scw_state_scw_d_steer_us())
-volatile int64_t *x4scw_state_scw_d_route_max(void);
-#define scw_d_route_max (*x4scw_state_scw_d_route_max())
-volatile int64_t *x4scw_state_scw_d_steer_max(void);
-#define scw_d_steer_max (*x4scw_state_scw_d_steer_max())
-uint64_t *x4scw_state_scw_d_xh(void);
-#define scw_d_xh (*x4scw_state_scw_d_xh())
 volatile int64_t *x4scw_state_scw_route_us_sum(void);
 #define scw_route_us_sum (*x4scw_state_scw_route_us_sum())
 volatile int64_t *x4scw_state_scw_steer_us_sum(void);
@@ -108,14 +72,6 @@ volatile int64_t *x4scw_state_scw_route_us_max(void);
 #define scw_route_us_max (*x4scw_state_scw_route_us_max())
 volatile int64_t *x4scw_state_scw_steer_us_max(void);
 #define scw_steer_us_max (*x4scw_state_scw_steer_us_max())
-int *x4scw_state_scw_xform_on(void);
-#define scw_xform_on (*x4scw_state_scw_xform_on())
-volatile int64_t *x4scw_state_scw_xform_rows(void);
-#define scw_xform_rows (*x4scw_state_scw_xform_rows())
-uint64_t *x4scw_state_scw_cur_key(void);
-#define scw_cur_key (*x4scw_state_scw_cur_key())
-uint32_t *x4scw_state_scw_cur_index(void);
-#define scw_cur_index (*x4scw_state_scw_cur_index())
 volatile long *x4scw_state_scw_delay_ms(void);
 #define scw_delay_ms (*x4scw_state_scw_delay_ms())
 volatile int64_t *x4scw_state_scw_delayed(void);
@@ -124,38 +80,24 @@ uint8_t (*x4scw_state_scw_original(void))[7];
 #define scw_original (*x4scw_state_scw_original())
 unsigned (*x4scw_state_scw_entries(void))[2];
 #define scw_entries (*x4scw_state_scw_entries())
-unsigned (*x4scw_state_scw_xform_sites(void))[2];
-#define scw_xform_sites (*x4scw_state_scw_xform_sites())
 
 /* ---- Functions ---- */
 
-uint64_t x4scw_scw_fnv(uint64_t hash, const void *data, size_t size);
-static inline uint64_t scw_fnv(uint64_t hash, const void *data, size_t size) {
-    return x4scw_scw_fnv(hash, data, size);
-}
-uint64_t x4scw_scw_route_key(const void *request);
-static inline uint64_t scw_route_key(const void *request) {
-    return x4scw_scw_route_key(request);
-}
-uint64_t x4scw_scw_steer_key(const void *job);
-static inline uint64_t scw_steer_key(const void *job) {
-    return x4scw_scw_steer_key(job);
-}
-int x4scw_scw_steer_shape(const void *job, double *distance, double *radius);
-static inline int scw_steer_shape(const void *job, double *distance, double *radius) {
-    return x4scw_scw_steer_shape(job, distance, radius);
-}
-void x4scw_scw_job_done(int steer, uint64_t key, int64_t us);
-static inline void scw_job_done(int steer, uint64_t key, int64_t us) {
-    x4scw_scw_job_done(steer, key, us);
+void x4scw_scw_job_done(int steer, int64_t us);
+static inline void scw_job_done(int steer, int64_t us) {
+    x4scw_scw_job_done(steer, us);
 }
 int x4scw_scw_phase_drain(unsigned point);
 static inline int scw_phase_drain(unsigned point) {
     return x4scw_scw_phase_drain(point);
 }
-void x4scw_scw_phase_hold(long kind);
-static inline void scw_phase_hold(long kind) {
-    x4scw_scw_phase_hold(kind);
+void x4scw_scw_phase_hold(void);
+static inline void scw_phase_hold(void) {
+    x4scw_scw_phase_hold();
+}
+int x4scw_scw_delay_arm(double ms);
+static inline int scw_delay_arm(double ms) {
+    return x4scw_scw_delay_arm(ms);
 }
 void x4scw_scw_delay_wait(void);
 static inline void scw_delay_wait(void) {
@@ -185,18 +127,6 @@ int x4scw_scw_pins(void);
 static inline int scw_pins(void) {
     return x4scw_scw_pins();
 }
-int32_t x4scw_scw_xform_rel(unsigned i, const void *target);
-static inline int32_t scw_xform_rel(unsigned i, const void *target) {
-    return x4scw_scw_xform_rel(i, target);
-}
-int x4scw_scw_xform_state(unsigned i);
-static inline int scw_xform_state(unsigned i) {
-    return x4scw_scw_xform_state(i);
-}
-int x4scw_scw_xform_pins(void);
-static inline int scw_xform_pins(void) {
-    return x4scw_scw_xform_pins();
-}
 int x4scw_scw_overlaps(const void *source, size_t bytes);
 static inline int scw_overlaps(const void *source, size_t bytes) {
     return x4scw_scw_overlaps(source, bytes);
@@ -204,10 +134,6 @@ static inline int scw_overlaps(const void *source, size_t bytes) {
 void x4scw_scw_unpatch_copy(const void *source, void *copy, size_t bytes);
 static inline void scw_unpatch_copy(const void *source, void *copy, size_t bytes) {
     x4scw_scw_unpatch_copy(source, copy, bytes);
-}
-int x4scw_scw_xform_switch(int install);
-static inline int scw_xform_switch(int install) {
-    return x4scw_scw_xform_switch(install);
 }
 int x4scw_scw_install(void);
 static inline int scw_install(void) {

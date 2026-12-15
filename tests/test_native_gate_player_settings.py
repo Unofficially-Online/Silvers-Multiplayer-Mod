@@ -22,9 +22,12 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import test_native_gate_ui_faction as fac  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-PSS_H = module(ENGINE/'presentation/ui/menus/player_settings.h')
+# with the test tables, which sit in c_shared.h since the Rust switch (838d1dc0a; included by sites.h and rust.h)
+PSS_H = (module(ENGINE/'presentation/ui/menus/player_settings.h') +
+         (ENGINE/'presentation/ui/menus/player_settings/c_shared.h').read_text(encoding='utf-8'))
 FACTION_H = module(ENGINE/'players/factions/ui_faction.h')
 PRESENT_H = module(ENGINE/'players/slots/pilot_present.h')
+REPLAY_H = (ENGINE/'presentation/ui/replay/ui_replay.h').read_text(encoding='utf-8')
 REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 FFI_H = X4RE/'data/x4_ffi.h'
@@ -69,7 +72,9 @@ class MirrorTests(unittest.TestCase):
             self.assertTrue(any(o <= at < o + s for o, s, _, _ in rows), name)
 
     def test_the_family_and_the_presentation_call_it(self):
-        self.assertIn('#include "presentation/ui/menus/player_settings.h"', FACTION_H)
+        # included by ui_replay.h right after the faction family (5a85cadc7: it stays C when ui_faction is Rust)
+        self.assertIn(code('#include "players/factions/ui_faction.h"\n#include "presentation/ui/menus/player_settings.h"'),
+                      code(REPLAY_H))
         self.assertIn('pss_apply_enter(slot)', FACTION_H)
         self.assertIn('pss_view_enter(pstk_capture_slot)', FACTION_H)
         self.assertIn(code('if(!pss_pass(tick))'), code(FACTION_H))

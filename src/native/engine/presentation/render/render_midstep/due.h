@@ -5,6 +5,23 @@ static int rmid_skip_why(const char *why, uint64_t *counter) {
     ++*counter;
     return 0;
 }
+/* Hold only a full half-step picture. A short gap already has a nearer deadline. */
+static int64_t rmid_walk_due(int64_t due, int64_t offset, int64_t half, int64_t next, int64_t interval) {
+    wsm_clear_shift();
+    if (wsm_armed && wsm_mode != WSM_OFF && offset == half) {
+        const int64_t seen = wsm_seen(), lag = wsm_lag(1);
+        const int64_t start = seen >= rmid_step_start ? seen : rmid_step_start + lag;
+        const int64_t cap =
+                rf_refresh >= RF_REFRESH_MIN ? rf_freq() / (2 * (int64_t)rf_refresh) : interval / 2;
+        int64_t shift = 0;
+        const int64_t held = wsm_mid_due(due, start, half, wsm_lag(0), cap, &shift);
+        if (wsm_plan(shift, held > next - interval / 2)) {
+            due = held;
+        }
+    }
+    return due;
+}
+
 static int rmid_due_plan(int64_t now) {
     const int64_t step = gate_tick_hz ? rf_freq() / (int64_t)gate_tick_hz : 0,
                   interval = rf_interval > 0 ? rf_interval : step / 2;
@@ -46,6 +63,7 @@ static int rmid_due_plan(int64_t now) {
     if (due > next - interval / 2) {
         return 0; /* too close to the next picture */
     }
+    due = rmid_walk_due(due, offset, half, next, interval);
     rmid_due = due;
     double s = (double)(due - anchor) /
                (double)rdisp_unit(

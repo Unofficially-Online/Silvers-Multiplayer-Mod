@@ -163,6 +163,16 @@ pub fn home_key(slot: u32, input: u32) -> bool {
     is(home_key_c(slot, input))
 }
 
+/// Rebuild a validated construction map event in the caller's replay scope.
+pub fn plan_run(slot: u32, data: &[u8], why: Why) -> bool {
+    is(plan_run_c(slot, data.as_ptr(), why.as_c()))
+}
+
+/// Construction map capture and apply counters.
+pub fn plan_status(part: &mut [u8]) -> c_int {
+    plan_status_c(part.as_mut_ptr().cast(), part.len())
+}
+
 /// The component slots' event run (presentation/ui/menus/ui_compslot's uics_run); false = stop with `why`.
 pub fn compslot_run(slot: u32, data: &[u8], why: Why) -> bool {
     is(compslot_run_c(slot, data.as_ptr(), why.as_c()))
@@ -353,6 +363,16 @@ pub fn trade_event_ok(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
 /// presentation/ui/menus/ui_build's rule for its parts (uibuild_event_ok).
 pub fn build_event_ok(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
     is(build_ok_c(slot, code, data.as_ptr(), data.len() as c_uint, why.as_c()))
+}
+
+/// presentation/ui/menus/ui_bulk's rule for its parts (uibulk_event_ok).
+pub fn bulk_event_ok(slot: u32, data: &[u8], why: Why) -> bool {
+    is(bulk_ok_c(slot, data.as_ptr(), data.len() as c_uint, why.as_c()))
+}
+
+/// presentation/ui/menus/ui_bulk's hold for an accepted event (uibulk_hold_push): 1 held, 0 not held, -1 refused.
+pub fn bulk_hold_push(code: u32, data: &[u8]) -> c_int {
+    bulk_hold_push_c(code, data.as_ptr(), data.len() as c_uint)
 }
 
 /// players/factions/ui_faction's rule for its parts (uifac_event_ok).
@@ -647,7 +667,7 @@ x4::c_api! {
         uirep_pins_checked: c_int = STATE.pins_checked;
         uirep_replaying: Volatile<c_long> = STATE.replaying;
         uirep_stopped: c_int = STATE.stopped;
-        uirep_queue: [Event; 2048] = STATE.queue;
+        uirep_queue: [Event; 8192] = STATE.queue;
         uirep_queue_head: c_uint = STATE.queue_head;
         uirep_queue_count: c_uint = STATE.queue_count;
         uirep_ring: [[Staged; 64]; 8] = STATE.ring;
@@ -754,6 +774,8 @@ x4::c_api! {
         fn uirep_check_of(runtime: u64) -> u32 = refs_encode::check_of(runtime);
         fn uirep_put_ref(out: *mut u8, runtime: u64) = refs_encode::put_ref(reference_mut(out), runtime);
         fn uirep_get_ref(bytes: *const u8, check: *mut u32) -> u64 = get_ref_c(bytes, check);
+        fn uipev_event_ok(slot: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
+            flag(sections_verify::event_ok(slot, op::PLAN_EVENT, slice(data, n as usize), Why::from_c(why)));
         fn uirep_event_ok(slot: c_uint, op: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
             flag(sections_verify::event_ok(slot, op, slice(data, n as usize), Why::from_c(why)));
         fn uirep_section_ok(slot: c_uint, b: *const u8, n: c_uint, capture16: *mut u16, why: *mut *const c_char) -> c_int =
@@ -825,6 +847,7 @@ x4::c_api! {
             receipts_write::frame_text(slice_mut(out.cast::<u8>(), capacity));
     }
     imports {
+        fn command_note(slot: u32, id: u64) = "mpp_cmd_note(slot, id)";
         fn hook_rva(i: c_uint) -> c_uint = "uirep_hooks[i].rva";
         fn hook_prefix(i: c_uint) -> c_uint = "uirep_hooks[i].prefix";
         fn hook_bytes_c(i: c_uint, out: *mut u8) = "memcpy(out, uirep_hooks[i].bytes, sizeof uirep_hooks[i].bytes)";
@@ -898,6 +921,9 @@ x4::c_api! {
         fn spec_returns_c(hook: c_uint) -> c_uint = "(unsigned)uirep_spec_of(hook)->returns";
         fn queue_length_c(data: *const u8, n: c_uint) -> c_uint = "uirep_queue_length(data, n)";
         fn build_before_push(op: c_uint) = "uibuild_before_push(op)";
+        fn bulk_hold_push_c(op: c_uint, data: *const u8, length: c_uint) -> c_int =
+            "uibulk_hold_push(op, data, length)";
+        fn bulk_take_check(tick: u64) = "uibulk_take_check(tick)";
         fn armed_c() -> c_int = "uirep_armed";
         fn families() -> c_uint = "uirep_families";
         fn capturing_c() -> c_int = "pstk_capturing";
@@ -914,6 +940,8 @@ x4::c_api! {
             "uitrade_event_ok(slot, op, data, n, why)";
         fn build_ok_c(slot: c_uint, op: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
             "uibuild_event_ok(slot, op, data, n, why)";
+        fn bulk_ok_c(slot: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
+            "uibulk_event_ok(slot, data, n, why)";
         fn faction_ok_c(slot: c_uint, op: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
             "uifac_event_ok(slot, op, data, n, why)";
         fn missions_ok_c(slot: c_uint, op: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int =
@@ -984,8 +1012,12 @@ x4::c_api! {
         fn death_armed_c() -> c_int = "pdeath_armed";
         fn death_mask() -> c_uint = "pdeath_dead";
         fn home_key_c(slot: c_uint, input: c_uint) -> c_int = "pvehk_home_key(slot, input)";
+        fn plan_run_c(slot: c_uint, data: *const u8, why: *mut *const c_char) -> c_int = "uipev_run(slot, data, why)";
+        fn plan_status_c(out: *mut c_char, capacity: usize) -> c_int = "uipev_status(out, capacity)";
         fn compslot_run_c(slot: c_uint, data: *const u8, why: *mut *const c_char) -> c_int = "uics_run(slot, data, why)";
         fn construct_ui(enter: c_int) = "uicons_cid_ui(enter)";
+        fn codes_ui(enter: c_int) = "uicode_ui(enter)";
+        fn codes_installed() = "uicode_installed()";
         fn frame_top() = "scf_frame_top()";
         fn ui_depth_enter() -> c_long = "InterlockedIncrement(&uirep_ui_depth)";
         fn ui_depth_leave() -> c_long = "InterlockedDecrement(&uirep_ui_depth)";
@@ -1025,8 +1057,8 @@ x4::c_api! {
         UIREP_H_STOP = hook::STOP;
         UIREP_H_CS_SINGLE = hook::CS_SINGLE;
         UIREP_H_CS_MULTI = hook::CS_MULTI;
-        UIREP_FAMILY_MISSILES = family::MISSILES;
-        UIREP_FAMILIES = family::ALL;
+        #[c_define_early] UIREP_FAMILY_MISSILES = family::MISSILES;
+        #[c_define_early] UIREP_FAMILIES = family::ALL;
         UIREP_S_TARGET_SET = site::TARGET_SET;
         UIREP_S_TARGET_CLEAR = site::TARGET_CLEAR;
         PILOT_SLOTS = PILOT_SLOTS;
@@ -1067,6 +1099,7 @@ x4::c_api! {
         UIREP_OP_LUA_GLOBAL = op::LUA_GLOBAL;
         UIREP_OP_MISSION = op::MISSION;
         UIREP_OP_CONVERSATION = op::CONVERSATION;
+        UIPEV_OP = op::PLAN_EVENT;
         UICS_OP = op::COMPSLOT;
         UITRADE_OP_LUA = op::TRADE_LUA;
         UITRADE_OP_FFI = op::TRADE_FFI;
@@ -1074,16 +1107,24 @@ x4::c_api! {
         UIINV_KINDS = INVENTORY_KINDS;
         UIBUILD_OP_PART = op::BUILD_PART;
         UIFAC_OP_PART = op::FACTION_PART;
-        UIREP_FAMILY_TRAVEL = family::TRAVEL;
-        UIREP_FAMILY_TARGET = family::TARGET;
-        UIREP_FAMILY_ORDERS = family::ORDERS;
-        UIREP_FAMILY_AUTOPILOT = family::AUTOPILOT;
-        UIREP_FAMILY_DOCK = family::DOCK;
-        UIREP_FAMILY_WEAPONS = family::WEAPONS;
-        UIREP_FAMILY_FLIGHT = family::FLIGHT;
-        UIREP_FAMILY_QUEUE = family::QUEUE;
-        UIREP_FAMILY_EVENTS = family::EVENTS;
-        UIREP_FAMILY_INVENTORY = family::INVENTORY;
+        UIBULK_OP_PART = op::BULK_PART;
+        // The families: C users before this module's shell read them from x4/rust_early.h.
+        #[c_define_early] UIREP_FAMILY_TRAVEL = family::TRAVEL;
+        #[c_define_early] UIREP_FAMILY_TARGET = family::TARGET;
+        #[c_define_early] UIREP_FAMILY_ORDERS = family::ORDERS;
+        #[c_define_early] UIREP_FAMILY_AUTOPILOT = family::AUTOPILOT;
+        #[c_define_early] UIREP_FAMILY_DOCK = family::DOCK;
+        #[c_define_early] UIREP_FAMILY_WEAPONS = family::WEAPONS;
+        #[c_define_early] UIREP_FAMILY_FLIGHT = family::FLIGHT;
+        #[c_define_early] UIREP_FAMILY_QUEUE = family::QUEUE;
+        #[c_define_early] UIREP_FAMILY_EVENTS = family::EVENTS;
+        #[c_define_early] UIREP_FAMILY_TRADE = family::TRADE;
+        #[c_define_early] UIREP_FAMILY_MISSIONS = family::MISSIONS;
+        #[c_define_early] UIREP_FAMILY_BUILD = family::BUILD;
+        #[c_define_early] UIREP_FAMILY_ASSETS = family::ASSETS;
+        #[c_define_early] UIREP_FAMILY_CONVERSATION = family::CONVERSATION;
+        #[c_define_early] UIREP_FAMILY_FACTION = family::FACTION;
+        #[c_define_early] UIREP_FAMILY_INVENTORY = family::INVENTORY;
     }
     layouts {
         type uirep_event = Event { op: op, length: length, data: data };

@@ -30,6 +30,22 @@ pub const AGENT_MODEL: usize = 0xf10;
 pub const AGENT_SOLVER: usize = 0xf80;
 /// The Agent's command and probe block (C's JOIN_AGCB_AT).
 pub const AGCB_AT: usize = 0x6e0;
+/// native_gate_join_probe_roles: the obstacle probe's rays in one bank (C's JOIN_PROBE_COUNT).
+pub const PROBE_COUNT: usize = 18;
+/// One bank of probe vectors, 16 bytes a ray (C's JOIN_PROBE_BANK).
+pub const PROBE_BANK: usize = PROBE_COUNT * 16;
+/// The two banks of probe vectors in AGCB's block (C's JOIN_PROBE_VECTORS).
+pub const PROBE_VECTORS: usize = 0x50;
+/// The two banks' cached hit targets, runtime IDs (C's JOIN_PROBE_TARGET).
+pub const PROBE_TARGET: usize = 0x3b0;
+/// The two banks' target-relative positions (C's JOIN_PROBE_POINT).
+pub const PROBE_POINT: usize = 0x3c0;
+/// AGCB's bytes up to the first pathing vector, which NAV or PBNK restore by role (C's JOIN_PROBE_BYTES).
+pub const PROBE_BYTES: usize = AGCB_BYTES - 16;
+const _: () = assert!(
+    PROBE_POINT + 32 == super::nav_capture::NAV_PROBE_DUE && AGCB_AT + PROBE_BYTES == 0xad0,
+    "AGCB ends at the pathing banks"
+);
 /// A component's pending view cache flags (C's JOIN_PEND_AT).
 pub const PEND_AT: usize = 0x1e0;
 /// View 0's pose pointer; view 1's is one stride further (C's JOIN_PEND_VIEW_POSE).
@@ -83,13 +99,52 @@ pub fn nav_agent(object: Address) -> Address {
     reader.read::<usize>(controller.offset(CONTROLLER_AGENT)).map_or(Address::NULL, Address::new)
 }
 
+/// native_gate_join_probe_roles: the two probe banks swapped when the read selector is 1, which packs physical to
+/// role order and unpacks role to physical order (C's join_probe_order).
+pub fn probe_order(block: &mut [u8], read: u32) {
+    if read == 0 {
+        return;
+    }
+    for (at, stride) in [(PROBE_VECTORS, PROBE_BANK), (PROBE_TARGET, 8), (PROBE_POINT, 16)] {
+        let (first, second) = block[at..at + 2 * stride].split_at_mut(stride);
+        first.swap_with_slice(second);
+    }
+}
+
+/// The two cached hit targets as portable keys (no `mine`) or this client's runtime IDs; zero stays no target, so
+/// no raw runtime ID names an unrelated object on the other client (C's join_probe_targets).
+pub fn probe_targets(block: &mut [u8], mine: Option<Tables>) {
+    for i in 0..2 {
+        let slot = &mut block[PROBE_TARGET + 8 * i..PROBE_TARGET + 8 * i + 8];
+        let id = u64::from_ne_bytes(slot.try_into().expect("a target ID"));
+        if id == 0 {
+            continue;
+        }
+        let id = match mine {
+            Some(mine) => c_api::runtime_of(mine, id),
+            None => super::nav_capture::nav_key(id),
+        };
+        slot.copy_from_slice(&id.to_ne_bytes());
+    }
+}
+
 /// AGCB's record of a controller's Agent (C's join_capture_agcb): true recorded or nothing to record, false out of
-/// memory (with C's note).
+/// memory or, with native_gate_join_probe_roles, unreadable selectors (with C's note).
 pub fn capture_agcb(t: Tables, controller: Address, portable: u64) -> bool {
     let reader = c_api::reader();
     let mut r = AgcbRecord { portable, block: [0; AGCB_BYTES] };
+    let roles = c_api::probe_roles_on.get() != 0;
+    let bytes = if roles { PROBE_BYTES } else { AGCB_BYTES };
     let agent = reader.read::<usize>(controller.offset(CONTROLLER_AGENT)).unwrap_or(0);
-    let ok = agent != 0 && reader.read_into(Address::new(agent + AGCB_AT), &mut r.block);
+    let ok = agent != 0 && reader.read_into(Address::new(agent + AGCB_AT), &mut r.block[..bytes]);
+    if ok && roles {
+        let Some((read, _)) = super::route_capture::param_selectors() else {
+            return c_api::note_text(c"agcb,check=selectors");
+        };
+        probe_order(&mut r.block, read);
+        probe_targets(&mut r.block, None);
+        t.add_flags(FLAG_PROBE_ROLES);
+    }
     if ok && !t.push_agcb(&r) {
         return c_api::note_text(c"memory");
     }

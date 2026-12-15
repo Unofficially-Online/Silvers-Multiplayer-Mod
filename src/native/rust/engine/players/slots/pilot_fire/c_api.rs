@@ -2,7 +2,7 @@
 //! pilot_attack, pilot_death, pilot_join_modules, pilot_aim_present, hit_native, the gate and the tests read it);
 //! the step, the receipt, the rows, arming, the stop and the lookups under their C names; the X4 calls (start
 //! and stop shooting, the magazine refill, <shoot_at>); the kept C part's pins, and the neighbours' C it reads
-//! (pilot_inputs' slots and window, pilot_stock, pilot_native, ui_replay, hybrid, pilot_aim, pilot_attack,
+//! (pilot_inputs' slots and window, pilot_stock, pilot_native, ui_replay, pilot_aim, pilot_attack,
 //! scan_long, world_identity, the gate's counters).
 use core::ffi::{c_char, c_int, c_uint, c_void};
 
@@ -179,11 +179,6 @@ pub fn replay_weapons() -> bool {
     is(replay_weapons_c())
 }
 
-/// Slot `slot`'s (1-based) sector is a hybrid sector's own.
-pub fn hybrid_private(slot: c_uint) -> bool {
-    is(hybrid_private_c(slot))
-}
-
 /// pfire_status: the row, or 0 when pilot attack's part does not fit.
 fn status_c(out: *mut c_char, capacity: usize) -> c_int {
     let mut row = Row::begin_c(out, capacity);
@@ -312,7 +307,6 @@ x4::c_api! {
         fn replay_missiles_c() -> c_int = "(uirep_families & UIREP_FAMILY_MISSILES) != 0";
         fn replay_weapons_c() -> c_int = "(uirep_families & UIREP_FAMILY_WEAPONS) != 0";
         fn replay_slot_player(slot: c_uint) -> Address = "(unsigned char *)uirep_slot_player(slot)";
-        fn hybrid_private_c(slot: c_uint) -> c_int = "hyb_slot_private(slot)";
         fn aim_receipt_take() -> u64 = "paim_receipt_take()";
     }
     constants {

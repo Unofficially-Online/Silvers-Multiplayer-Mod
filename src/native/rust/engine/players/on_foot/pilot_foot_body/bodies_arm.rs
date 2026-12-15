@@ -60,6 +60,7 @@ fn counters_clear() {
     STATE.room_notices.store(0, Ordering::Relaxed);
     STATE.rooms_home.store(0, Ordering::Relaxed);
     STATE.rooms_moved.store(0, Ordering::Relaxed);
+    c_api::ground_reset();
 }
 
 /// Arms before the first tick on the UI thread: pins, the running filter object, X4's functions from the image;

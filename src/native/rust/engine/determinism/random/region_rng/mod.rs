@@ -4,6 +4,7 @@
 //! and the slot check stay C (c_kept.h). C: determinism/random/region_rng.h; card
 //! RESHAPE/inventory/port/cards/determinism-random-region_rng.md.
 pub mod c_api;
+mod changed_fields;
 mod fields_walk;
 mod lua_export;
 mod ordinals_count;

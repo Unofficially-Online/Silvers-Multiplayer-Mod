@@ -7,6 +7,8 @@
  * History: docs/native/history/md_presentation.md */
 
 #ifndef X4MP_RUST_MD_PRESENTATION /* the C module; Rust: src/native/rust/engine */
+static unsigned cvo_event_slot_now(void); /* conversation_owner.h, included after this module */
+
 /* How it works.
  * The 13 actions below are Scripts::*Action objects; MD's interpreter calls their vtable slot 3.
  * Each slot points at a wrapper. In an MD frame of a cue that slot k owns (mpp_show_slot), a client whose
@@ -44,8 +46,19 @@ static int mdp_menu_on;
 static int mdp_help_on;
 /* Counters of the status row: the frame thread, interlocked. */
 static volatile LONG64 mdp_runs, mdp_skips[MDP_ACTIONS];
-static volatile LONG64 mdp_menu_kept, mdp_menu_cancelled;
-static volatile LONG64 mdp_help_held;
+static struct {
+    struct {
+        uint64_t id, tick;
+        unsigned slot;
+    } signals[MDP_SIGNALS];
+    unsigned signal_count;
+    volatile LONG64 kept, cancelled, talk_held, help_held;
+} mdp_counts;
+#define mdp_signal_count mdp_counts.signal_count
+#define mdp_menu_kept mdp_counts.kept
+#define mdp_menu_cancelled mdp_counts.cancelled
+#define mdp_menu_talk_held mdp_counts.talk_held
+#define mdp_help_held mdp_counts.help_held
 /* The menu state's arming: the frame thread, at arming and the stop. */
 static int mdm_armed;
 static const char *mdm_why = "-";
@@ -69,14 +82,11 @@ static unsigned mdp_help_owner(void) {
 
 /* ---- open_menu and a running conversation ---- */
 
-/* The conversation manager that open_menu would cancel for this node, or NULL.
- * The same branch as the menu by name in players/slots/pilot_death.h. */
-static unsigned char *mdp_menu_cancels(const void *node) {
+/* The conversation menu itself updates the manager on every client. A menu opened by name
+ * inside an unowned cue during a conversation event belongs to the event's player. */
+static int mdp_named_menu(const void *node) {
     uint32_t type = 0;
-    if (!read_local((const unsigned char *)node + 8, &type, 4) || type == MDP_CONV_MENU) {
-        return NULL;
-    }
-    return conv_running(image);
+    return read_local((const unsigned char *)node + 8, &type, 4) && type != MDP_CONV_MENU;
 }
 
 /* ---- The wrapper ---- */
@@ -85,8 +95,12 @@ static unsigned char *mdp_menu_cancels(const void *node) {
 static void mdp_run(unsigned i, void *node, void *exec, void *frame) {
     /* open_menu would cancel a running conversation: decided alike on every client. */
     if (i == MDP_OPEN_MENU && mdp_menu_on && mdp_armed && stats.active && GetCurrentThreadId() == ui_thread) {
-        const unsigned k = mpp_show_slot();
-        unsigned char *manager = k ? mdp_menu_cancels(node) : NULL;
+        const unsigned cue = mpp_show_slot();
+        const unsigned event = cue ? 0 : cvo_event_slot_now();
+        const int named = (cue || event) && mdp_named_menu(node);
+        const unsigned talk = named ? event : 0;
+        const unsigned k = cue ? cue : talk;
+        unsigned char *manager = named ? conv_running(image) : NULL;
         if (manager) {
             const unsigned owner = cvo_owner_now() ? cvo_owner_now() : 1u;
             /* Another slot's conversation: not cancelled, and X4 opens no menu then. */
@@ -103,14 +117,19 @@ static void mdp_run(unsigned i, void *node, void *exec, void *frame) {
                 return;
             }
         }
+        if (talk && talk != stats.slot) {
+            InterlockedIncrement64(&mdp_menu_talk_held);
+            InterlockedIncrement64(&mdp_skips[i]);
+            return;
+        }
     }
     if (mdp_foreign()) {
         InterlockedIncrement64(&mdp_skips[i]);
         return;
     }
     /* The help of a frame nobody owns: on one client only. */
-    if (i <= MDP_HELP_LAST && mdp_help_on && mdp_armed && stats.active && GetCurrentThreadId() == ui_thread &&
-        !mpp_show_slot() && mdp_help_owner() != stats.slot) {
+    if ((i <= MDP_HELP_LAST || i == MDP_FADE) && mdp_help_on && mdp_armed && stats.active &&
+        GetCurrentThreadId() == ui_thread && !mpp_show_slot() && mdp_help_owner() != stats.slot) {
         InterlockedIncrement64(&mdp_help_held);
         InterlockedIncrement64(&mdp_skips[i]);
         return;
@@ -136,6 +155,7 @@ MDP_WRAP(9)
 MDP_WRAP(10)
 MDP_WRAP(11)
 MDP_WRAP(12)
+#include "presentation/ui/menus/md_presentation/signals.h"
 #include "presentation/ui/menus/md_presentation/c_kept_slot.h" /* the wrappers' table, the slot swap */
 /* Every slot back that still holds our wrapper; 1 when none of ours is left. */
 static int mdp_uninstall(void) {
@@ -187,7 +207,9 @@ static int mdp_arm(void) {
     mdp_armed = 1;
     mdp_why = "-";
     mdp_menu_kept = mdp_menu_cancelled = 0;
+    mdp_menu_talk_held = 0;
     mdp_help_held = 0;
+    mdp_signal_install();
     mdp_menu_on = hash_ok(X4P(MDP_MENU_PIN), MDP_MENU_PIN_SIZE, MDP_MENU_PIN_SHA) &&
                   hash_ok(X4P(CONV_CANCEL), CONV_CANCEL_SIZE, CONV_CANCEL_SHA);
     return 1;
@@ -202,6 +224,7 @@ static int mdp_help(int on) {
 }
 /* The session's end: the stock functions back in their slots. */
 static void mdp_restore(void) {
+    mdp_signal_uninstall();
     mdp_help_on = 0;
     if (!mdp_armed) {
         return;
@@ -246,6 +269,13 @@ static int mdp_status(char *out, size_t capacity) {
         status_append_text(&row, i ? "/" : "");
         status_append_i64(&row, mdp_skips[i]);
     }
+    status_i64(&row, "talk", mdp_menu_talk_held);
+    status_key(&row, "signals");
+    status_append_int(&row, mdp_signal_installed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, mdp_signal_noted);
+    status_append_text(&row, "/");
+    status_append_i64(&row, mdp_signal_shown);
     return status_end(&row);
 }
 

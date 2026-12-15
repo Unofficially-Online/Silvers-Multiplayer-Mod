@@ -13,7 +13,7 @@ use x4::{Address, image};
 
 use super::state::STATE;
 use super::types::{BOX_FLOATS, HEAD_BYTES, Kept, LAST_SLOT, Matrix, PAGE_BYTES, STUB, TRAMPOLINE};
-use super::{cylinder_resolve, doors_install, presence_resolve};
+use super::{cylinder_resolve, door_locks, doors_install, presence_resolve};
 
 /// X4's presence test: (unused, entity, component, trigger) -> its bool in the low byte (pfdoor_present_fn).
 pub type PresentFn = extern "C" fn(*mut void, *mut void, *mut void, *mut void) -> u64;
@@ -99,6 +99,13 @@ pub fn relative(player: Address, m: &mut Matrix, now: f64, component: Opaque) {
     relative_into(player, m.m.as_mut_ptr(), now, component);
 }
 
+/// How far outside the cylinder the player stands, accepting the C test's arrays.
+fn excess_at(place: *const f32, trigger_box: *const f32) -> f32 {
+    let place = refer(place.cast::<[f32; 3]>()).expect("pfdoor_excess place");
+    let floats = refer(trigger_box.cast::<[f32; BOX_FLOATS]>()).expect("pfdoor_excess box");
+    cylinder_resolve::excess(place, floats)
+}
+
 /// pfdoor_in_cylinder on C's arrays (tests).
 fn in_cylinder_at(place: *const f32, trigger_box: *const f32) -> bool {
     let place = refer(place.cast::<[f32; 3]>()).expect("pfdoor_in_cylinder place");
@@ -123,13 +130,27 @@ x4::c_api! {
                 Opaque::of_value(unused as usize), Opaque::of_value(entity as usize), Opaque::of_value(component as usize), Opaque::of_value(trigger_at as usize));
         fn pfdoor_in_cylinder(place: *const f32, trigger_box: *const f32) -> c_int =
             flag(in_cylinder_at(place, trigger_box));
+        fn pfdoor_excess(place: *const f32, trigger_box: *const f32) -> f32 = excess_at(place, trigger_box);
+        fn pfwhy_replace(valid: c_int, previous: u64, window: u64, best: f32, distance: f32) -> c_int =
+            flag(cylinder_resolve::replace(valid != 0, previous, window, best, distance));
+        #[hook] fn pflock_refresh(player: *mut void) = door_locks::refresh(Address::new(player as usize));
         fn pfdoor_install(on: c_int) = doors_install::install(on != 0);
+        fn pfentry_walk(k: c_uint, player: Address, room: *mut void, now: f64) -> c_int =
+            door_locks::entry_walk(k, player, Address::new(room as usize), now);
     }
     imports {
         fn pnat_base() -> Address = "pnat_base";
         fn slots_page() -> Address = "pslot_page";
         fn slots_page_alloc() -> Address = "(pslot_page = pslot_alloc_page())";
         fn head_byte(i: c_uint) -> u8 = "pfdoor_head[i]";
+        fn refresh_locks(player: Address) = "pflock_native(player)";
+        fn canonical() -> Address = "pflock_installed ? pflock_truth_of() : NULL";
+        fn lock_table() = "AcquireSRWLockExclusive(&pflock_lock)";
+        fn release_table() = "ReleaseSRWLockExclusive(&pflock_lock)";
+        fn count_lock_update() = "(void)InterlockedIncrement64(&pflock_updates)";
+        fn count_lock_fault() = "(void)InterlockedIncrement64(&pflock_faults)";
+        fn count_changes(n: i64) = "(void)InterlockedExchangeAdd64(&pflock_changed, n)";
+        fn install_locks(on: c_int) = "pflock_install(on)";
         fn installed() -> c_int = "pfdoor_installed";
         fn set_installed(on: c_int) = "(void)(pfdoor_installed = on)";
         fn transport_installed() -> c_int = "pftr_installed";
@@ -145,14 +166,36 @@ x4::c_api! {
         fn slot_player(k: c_uint) -> Address = "pslots[k].player";
         fn issued() -> u64 = "stats.issued";
         fn count_asks() = "(void)InterlockedIncrement64(&pfdoor_asks)";
+        // the booth doors held closed during a carry (pilot_foot_transport's pftr_door_held)
+        fn door_held(component: Opaque, trigger_at: Opaque) -> c_int = "pftr_door_held(component, trigger_at)";
+        fn count_door_hit() = "(void)InterlockedIncrement64(&pftr_door_hits)";
+        fn count_door_closing() = "(void)InterlockedIncrement64(&pftr_door_closing)";
         fn count_slot_asks() = "(void)InterlockedIncrement64(&pfdoor_slot_asks)";
         fn count_opened() = "(void)InterlockedIncrement64(&pfdoor_opened)";
         fn count_other_room() = "(void)InterlockedIncrement64(&pfdoor_other_room)";
         fn count_far() = "(void)InterlockedIncrement64(&pfdoor_far)";
+        fn why_reset() = "pfwhy_reset()";
+        fn first_player() -> Address = "pslot_p1";
+        fn why_own(player: Address, component: Opaque, trigger_at: Opaque, answer: c_int) =
+            "pfwhy_own_of(player, component, trigger_at, answer)";
+        fn why_guest(player: Address, component: Opaque, mine: Address, theirs: Address, answer: c_int, distance: f32) =
+            "pfwhy_guest(player, component, mine, theirs, answer, distance)";
+        // X4LS_DOOR_TRACE (c_kept_why.h)
+        fn entry_on() -> c_int = "pfentry_on";
+        fn entry_arm() = "pfentry_arm()";
+        fn entry_yes(trigger_at: Opaque) = "pfentry_yes(trigger_at)";
+        fn entry_sample(k: c_uint, player: Address) = "pfentry_sample(k, player)";
+        fn entry_record(k: c_uint, player: Address, room: Address, now: f64, component: Address, record: Address) =
+            "pfentry_record(k, player, room, now, component, record)";
+        fn first_walking() -> c_int = "pfoot_state == PFOOT_WALKING";
         fn counters_clear() =
             "(void)(pfdoor_asks = pfdoor_slot_asks = pfdoor_opened = pfdoor_other_room = pfdoor_far = 0)";
     }
     constants {
+        PFLOCK_MEMORY = door_locks::MEMORY;
+        PFLOCK_NODES = door_locks::NODES;
+        PFLOCK_RECORDS = door_locks::RECORDS;
+        PFLOCK_TABLE = door_locks::CAPACITY;
         PILOT_SLOTS = LAST_SLOT;
         PVIEW_PAGE = PAGE_BYTES;
         PFDOOR_PRESENT = player::proposed::pin::TRIGGER_ENTITY_PRESENT.rva;
@@ -168,5 +211,9 @@ x4::c_api! {
     }
     layouts {
         type pfdoor_kept = Kept { component: component, trigger: trigger, tick: tick, present: present, valid: valid };
+    }
+    c_includes {
+        "players/on_foot/pilot_foot_doors/c_kept_lock.h";
+        "players/on_foot/pilot_foot_doors/c_kept_why.h";
     }
 }

@@ -269,6 +269,7 @@ static int noct_arm(int mode, unsigned delay, int snapshot) {
     if (snapshot && !noct_snap_scratch) {
         noct_snap_scratch = VirtualAlloc(NULL, (size_t)NOCT_SNAP_PARTS * NOCT_SNAP_ENTRY,
                                          MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(noct_snap_scratch);
     }
     if (snapshot && !noct_snap_event) {
         noct_snap_event = CreateEventW(NULL, TRUE, FALSE, NULL);

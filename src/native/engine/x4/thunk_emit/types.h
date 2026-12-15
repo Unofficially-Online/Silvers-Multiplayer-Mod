@@ -11,7 +11,6 @@ enum thunk_kind {
     THUNK_READY,             /* the NPC ready stub (determinism/scripts/npc/npc_ready.h) */
     THUNK_UNWIND_TRAMPOLINE, /* TRAMPOLINE with an r11 jump back and unwind info (x4/thunk_unwind.h) */
     THUNK_UNWIND_PAIR,       /* PAIR, likewise */
-    THUNK_ROTATION_FORWARD   /* r8 = rdi, r9 = r13, then a jump to our code */
 };
 /* A slot: where and how big, its kind, X4's entry (a 9.00 RVA) and its copied prologue, where the jump to our
  * code sits (dispatch), and our code. */

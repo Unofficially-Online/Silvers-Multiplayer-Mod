@@ -179,6 +179,12 @@ x4::c_api! {
         fn mt_quiet(tick: u64) -> c_int = flag(join_apply::quiet(tick));
         fn mt_quiet_at(tick: u64, now: u64) -> c_int = flag(join_apply::quiet_at(tick, now));
         fn mt_join(tick: u64, timeout: c_uint) -> c_int = flag(join_apply::join(tick, timeout));
+        fn mt_nowait_prepare() = join_apply::nowait_prepare();
+        fn mt_stride_now() -> c_uint = join_apply::stride_now();
+        fn mt_late_pending() -> c_int = flag(join_apply::late_pending());
+        fn mt_late_finish(stopping: c_int) = join_apply::late_finish(stopping != 0);
+        fn mt_join_frame(tick: u64, timeout: c_uint, loading: u8) -> c_int =
+            flag(join_apply::join_frame(tick, timeout, loading));
         fn mt_stride_arm(n: c_uint) -> c_int = flag(join_apply::arm_stride(n));
         fn mt_install_patches() -> c_int = flag(sites_patch::install_required());
         fn mt_quit_install() -> c_int = flag(Call::Quit.optional());
@@ -241,6 +247,10 @@ x4::c_api! {
         fn draw_due() = "rmid_draw_due(0)";
         fn active() -> c_long = "InterlockedCompareExchange(&mt_active, 0, 0)";
         fn publish(active: c_long) = "InterlockedExchange(&mt_active, active)";
+        fn late_running() -> c_long = "InterlockedCompareExchange(&mt_late_running, 0, 0)";
+        fn set_late_running(running: c_long) = "InterlockedExchange(&mt_late_running, running)";
+        fn set_late_tick(tick: i64) = "InterlockedExchange64(&mt_late_tick, tick)";
+        fn take_late_tick() -> i64 = "InterlockedExchange64(&mt_late_tick, 0)";
         fn active_value() -> c_long = "mt_active";
         fn waits() -> i64 = "InterlockedCompareExchange64(&mt_worker_waits, 0, 0)";
         fn wakes() -> i64 = "InterlockedCompareExchange64(&mt_worker_wakes, 0, 0)";
@@ -311,6 +321,12 @@ x4::c_api! {
         QUIET_TO: u64 = "mt_quiet_to";
         QUIET_HOLDS: u64 = "mt_quiet_holds";
         POSE_DONE: c_int = "mt_pose_done";
+        NOWAIT: c_uint = "mt_nowait";
+        LATE_TIMEOUT: c_uint = "mt_late_timeout";
+        LATE_FRAME: c_int = "mt_late_frame";
+        LATE_DEFERS: u64 = "mt_late_defers";
+        LATE_JOINS: u64 = "mt_late_joins";
+        LATE_BAD: u64 = "mt_late_bad";
     }
     constants {
         MT_OFF = OFF;

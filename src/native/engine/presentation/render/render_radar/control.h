@@ -62,12 +62,14 @@ static int rradar_check(void) {
         rradar_stage = "armed";
         InterlockedExchange(&rradar_active, 1);
     }
+    rrbars_check(); /* A changed site stops the bars alone. */
     return !InterlockedCompareExchange64(&rradar_failures, 0, 0);
 }
 /* finish(): nothing new from here; a slot 10 call in flight puts its banks back in its own __finally. */
 static void rradar_restore(void) {
     InterlockedExchange(&rradar_active, 0);
     rradar_pending = 0;
+    rrbars_restore();
     if (!rradar_armed) {
         return;
     }

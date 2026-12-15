@@ -25,3 +25,19 @@ typedef struct {
     uint64_t tick;
     int present, valid;
 } pfdoor_kept;
+
+/* Private update call and the last near-page slot, after the view event stub. */
+#define PFLOCK_SITE 0x7130a4u
+#define PFLOCK_REFRESH X4_RVA_PLAYER_REFRESH_INTERACTABLES
+#define PFLOCK_STUB 0xfe0u
+#define PFLOCK_MEMORY X4_OFF_PLAYER_INTERACTABLES
+#define PFLOCK_ENTRY_BYTES 32u
+#define PFLOCK_RECORD_BYTES 104u
+#define PFLOCK_STATE 16u
+#define PFLOCK_QUEUED 20u /* the entry's queue and count (X4LS_DOOR_TRACE's door_box) */
+#define PFLOCK_COUNT 24u
+#define PFLOCK_LOCKED 28u
+#define PFLOCK_NODES 4096u /* bounds of a walk (X4's memories hold tens of rooms, a few triggers each) */
+#define PFLOCK_RECORDS 65536u
+#define PFLOCK_TABLE 4096u /* X4's own player's records kept for one update */
+typedef void (*pflock_refresh_fn)(void *player);

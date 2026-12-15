@@ -50,6 +50,26 @@ int *x4fpred_state_fpred_frame_valid(void);
 #define fpred_frame_valid (*x4fpred_state_fpred_frame_valid())
 rdisp_xf *x4fpred_state_fpred_frame_pose(void);
 #define fpred_frame_pose (*x4fpred_state_fpred_frame_pose())
+int *x4fpred_state_fpred_last_valid(void);
+#define fpred_last_valid (*x4fpred_state_fpred_last_valid())
+rdisp_xf *x4fpred_state_fpred_last_shown(void);
+#define fpred_last_shown (*x4fpred_state_fpred_last_shown())
+int (*x4fpred_state_fpred_raw(void))[2];
+#define fpred_raw (*x4fpred_state_fpred_raw())
+double (*x4fpred_state_fpred_raw_yes(void))[2];
+#define fpred_raw_yes (*x4fpred_state_fpred_raw_yes())
+int *x4fpred_state_fpred_live_now(void);
+#define fpred_live_now (*x4fpred_state_fpred_live_now())
+int *x4fpred_state_fpred_raw_scale_on(void);
+#define fpred_raw_scale_on (*x4fpred_state_fpred_raw_scale_on())
+fpred_fit (*x4fpred_state_fpred_raw_fit(void))[2];
+#define fpred_raw_fit (*x4fpred_state_fpred_raw_fit())
+uint64_t *x4fpred_state_fpred_step_n(void);
+#define fpred_step_n (*x4fpred_state_fpred_step_n())
+double *x4fpred_state_fpred_step_cp_m(void);
+#define fpred_step_cp_m (*x4fpred_state_fpred_step_cp_m())
+double *x4fpred_state_fpred_step_cr_rad(void);
+#define fpred_step_cr_rad (*x4fpred_state_fpred_step_cr_rad())
 int *x4fpred_state_fpred_lat_open(void);
 #define fpred_lat_open (*x4fpred_state_fpred_lat_open())
 uint64_t (*x4fpred_state_fpred_lat_n(void))[2];
@@ -67,7 +87,7 @@ int (*(*x4fpred_state_fpred_raw_test(void)))(int *, float *);
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern int fpred_armed;
+extern _Alignas(16) int fpred_armed;
 
 /* ---- Functions ---- */
 
@@ -99,6 +119,14 @@ void x4fpred_fpred_sample(unsigned char *anchor, unsigned char *room, const rdis
 static inline void fpred_sample(unsigned char *anchor, unsigned char *room, const rdisp_xf *m2, int landed, int air) {
     x4fpred_fpred_sample(anchor, room, m2, landed, air);
 }
+void x4fpred_pflook_begin(pflook_spread *s, const double *turn);
+static inline void pflook_begin(pflook_spread *s, const double *turn) {
+    x4fpred_pflook_begin(s, turn);
+}
+void x4fpred_pflook_picture(pflook_spread *s);
+static inline void pflook_picture(pflook_spread *s) {
+    x4fpred_pflook_picture(s);
+}
 void x4fpred_fpred_frame(double s_cam, double s_time);
 static inline void fpred_frame(double s_cam, double s_time) {
     x4fpred_fpred_frame(s_cam, s_time);
@@ -114,6 +142,22 @@ static inline int fpred_pose(rdisp_xf *out) {
 void x4fpred_fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_xf *out);
 static inline void fpred_eval(const fpred_slot *p, double s_cam, double s_time, rdisp_xf *out) {
     x4fpred_fpred_eval(p, s_cam, s_time, out);
+}
+void x4fpred_fpred_fit_add(fpred_fit *f, double x, double y);
+static inline void fpred_fit_add(fpred_fit *f, double x, double y) {
+    x4fpred_fpred_fit_add(f, x, y);
+}
+double x4fpred_fpred_fit_unexplained(const fpred_fit *f);
+static inline double fpred_fit_unexplained(const fpred_fit *f) {
+    return x4fpred_fpred_fit_unexplained(f);
+}
+double x4fpred_fpred_raw_scale(unsigned axis);
+static inline double fpred_raw_scale(unsigned axis) {
+    return x4fpred_fpred_raw_scale(axis);
+}
+double x4fpred_fpred_raw_k(unsigned axis);
+static inline double fpred_raw_k(unsigned axis) {
+    return x4fpred_fpred_raw_k(axis);
 }
 double x4fpred_fpred_fit_gain(const fpred_fit *f);
 static inline double fpred_fit_gain(const fpred_fit *f) {

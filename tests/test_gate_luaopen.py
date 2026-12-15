@@ -18,12 +18,16 @@ class GateLuaOpen(unittest.TestCase):
         if part.exists() and '#include "core/gate/luaopen.h"' in gate:
             gate = gate.replace('#include "core/gate/luaopen.h"', part.read_text(encoding="utf-8"))
         table = (RUST / "luaopen" / "methods.rs").read_text(encoding="utf-8")
-        names = re.findall(r"^\s*METHOD\(\s*(\w+)\s*\)", gate, re.MULTILINE)
-        self.assertTrue(names, "no METHOD entries in the C gate")
-        capacity = re.search(r"lua_CFunction callbacks\[(\d+)\];", gate)
-        self.assertIsNotNone(capacity, "missing Lua callback array")
-        self.assertEqual(len(names), int(capacity[1]), "resize the callback array when the method list changes")
-        self.assertEqual(names, re.findall(r'c"(\w+)"', table))
+        listed = (CORE / "gate" / "methods.h").read_text(encoding="utf-8")
+        self.assertIn("lua_CFunction callbacks[GATE_METHOD_COUNT];", gate, "missing Lua callback array")
+        self.assertEqual(gate.count('#include "core/gate/methods.h"'), 2, "the count, then the list")
+        names = re.findall(r"^\s*METHOD\(\s*(\w+)\s*\)", listed, re.MULTILINE)
+        self.assertTrue(names, "no METHOD entries in core/gate/methods.h")
+        capacity = re.search(r"#define GATE_METHOD_COUNT (\d+)", listed)
+        self.assertIsNotNone(capacity, "missing GATE_METHOD_COUNT")
+        self.assertEqual(len(names), int(capacity[1]), "run tools/dev/rust_shell.py --write")
+        self.assertEqual(names, re.findall(r'c"(\w+)"', table), "run tools/dev/rust_shell.py --write")
+        self.assertNotIn("METHOD(sha256);", gate, "the list lives in core/gate/methods.h only")
 
 
 if __name__ == "__main__":

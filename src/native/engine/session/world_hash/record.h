@@ -3,8 +3,8 @@
 
 /* Census record (native_gate_world_record = N files, on): after each published capture but the first, the
  * rows of the objects whose hashes changed go to <profile>/x4lan-census-<k>.txt, k the capture's number mod
- * N: a WORLD_RECORD_1 header, then one fixed-width row per object (saved key, type, flags, parent, the first
- * 8 bytes of each domain hash). tools/dev/census_record_diff.py names the objects two clients disagree on.
+ * N: a WORLD_RECORD_2 header, then one fixed-width row per object (saved key, type, flags, parent, the first
+ * 8 bytes of each domain hash, hull, shield and shield change time). Compare with census_record_diff.py.
  * Read-only, on a writer thread; a failure is counted and logged, never a stop. */
 static WCHAR world_record_prefix[MAX_PATH];
 static unsigned world_record_keep, world_record_prefix_length;
@@ -39,6 +39,16 @@ static void world_record_row(const world_hash_item *item, char *out) {
             *p++ = h[item->hash[d][j] & 15u];
         }
     }
+    const uint64_t raw[3] = {item->raw_hull, item->raw_shield, item->raw_shield_changed};
+    for (unsigned k = 0; k < 3u; k++) {
+        *p++ = ' ';
+        if (item->raw & (k ? 2u : 1u)) {
+            world_record_hex(p, raw[k], 16);
+        } else {
+            memset(p, '-', 16);
+        }
+        p += 16;
+    }
     *p = '\n';
 }
 /* The record of the last published capture into buffer: its length, 0 when it does not fit (rows: the rows
@@ -49,7 +59,7 @@ world_record_text(char *buffer, size_t capacity,
     const unsigned total = world_hash_count + world_hash_created_count,
                    n = world_hash_changes < WORLD_RECORD_ROWS_MAX ? world_hash_changes
                                                                   : WORLD_RECORD_ROWS_MAX;
-    int head = snprintf(buffer, capacity, "WORLD_RECORD_1 tick=%llu objects=%u changed=%u rows=%u state=%s\n",
+    int head = snprintf(buffer, capacity, "WORLD_RECORD_2 tick=%llu objects=%u changed=%u rows=%u state=%s\n",
                         (unsigned long long)world_hash_tick, total, world_hash_changes, n, world_hash_state);
     if (head <= 0 || (size_t)head + (size_t)n * WORLD_RECORD_ROW > capacity) {
         return 0;
@@ -187,7 +197,7 @@ static int world_record_write(uint64_t tick) {
     world_record_job_t *j = &world_record_job;
     char *buffer = malloc(capacity);
     const int head = buffer ? snprintf(buffer, 1024,
-                                       "WORLD_RECORD_1 tick=%llu objects=%u changed=%u rows=%u state=%s\n",
+                                       "WORLD_RECORD_2 tick=%llu objects=%u changed=%u rows=%u state=%s\n",
                                        (unsigned long long)world_hash_tick, total, world_hash_changes, n,
                                        world_hash_state)
                             : 0;
@@ -256,6 +266,19 @@ static int world_record_write(uint64_t tick) {
         world_record_max_us = world_record_last_us;
     }
     return world_record_thread || world_record_stage[0] == 'w';
+}
+/* An early split can still identify load-only differences while the first census is published. */
+static __attribute__((unused)) int world_record_first_whole(void) {
+    if (world_hash_scans != 1 || world_capture_is_open) {
+        world_record_stage = "not_first";
+        return 0;
+    }
+    InterlockedExchange(&world_record_full_next, 1);
+    const int ok = world_record_write(world_hash_tick);
+    if (!ok) {
+        InterlockedExchange(&world_record_full_next, 0);
+    }
+    return ok;
 }
 static int world_record_status(char *out, size_t capacity) {
     world_record_settle(0);

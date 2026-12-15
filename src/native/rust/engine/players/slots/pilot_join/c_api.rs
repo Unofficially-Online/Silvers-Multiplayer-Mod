@@ -154,6 +154,7 @@ x4::c_api! {
         fn pjoin_stock_unpack() = tables_decode::stock_unpack();
         fn pjoin_seat_unpack(k: c_uint) = words_apply::seat_unpack(k);
         fn pjoin_pk_unpack(k: c_uint) = words_apply::pk_unpack(k);
+        fn pjoin_attn_rebuilt(k: c_uint) = resume_apply::attn_rebuilt(k);
         fn pjoin_hex_raw(out: *mut c_char, capacity: usize, n: c_int, data: *const u8, size: usize) -> c_int =
             tables_encode::hex_raw(slice_mut(out.cast::<u8>(), capacity), n, slice(data, size));
         fn pjoin_hex_put(out: *mut c_char, capacity: usize, n: c_int, data: *const u8, size: usize) -> c_int =
@@ -218,6 +219,9 @@ x4::c_api! {
         fn package_line(name: CText, out: *mut c_char, capacity: usize) -> c_int = "join_package_line(name, out, capacity)";
         fn tick_base() -> u64 = "join_tick_base()";
         fn code_hold(begin: c_int) = "join_code_hold(begin)";
+        fn rebuild_attention(runtime: u64, created: u64) -> c_int = "join_attn_rebuilt(runtime, created)";
+        fn pk_attn_on() -> c_int = "pjoin_pk_attn_on";
+        fn pk_attn_count(index: u32) -> u64 = "pjoin_pk_attn_count[index]";
         fn slot_mask() -> c_uint = "pslot_mask";
         fn slot_player(k: c_uint) -> Address = "pslots[k].player";
         fn slot_controller(k: c_uint) -> Address = "pslots[k].controller";

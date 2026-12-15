@@ -1,7 +1,5 @@
 //! The receipt's PSTOCK_1 part of this tick (C: pilot_stock/frame_text.h): PSTOCK_1:tick:events:hash:flight:
-//! settings, then |S<k>:events:hash:flight per stock slot 2..N ('h' for the flight of a slot whose ship is
-//! its sector's, native_gate_hybrid), then the other modules' parts. Clients compare it byte for byte: never
-//! reorder.
+//! settings, then |S<k>:events:hash:flight per stock slot 2..N, then the other receipt parts.
 use core::ffi::{c_int, c_uint};
 
 use x4::Row;
@@ -32,7 +30,6 @@ pub fn frame_text(out: &mut [u8]) -> c_int {
             continue;
         }
         let fresh = c_api::slot_frame_tick(row_index) == c_api::frame_tick();
-        let private = c_api::hybrid_private(slot);
         let (events, hash) = if fresh {
             (c_api::slot_frame_count(row_index), c_api::slot_frame_hash(row_index))
         } else {
@@ -45,11 +42,7 @@ pub fn frame_text(out: &mut [u8]) -> c_int {
             .append_text(":")
             .append_hex64(hash)
             .append_text(":");
-        if private {
-            row.append_text("h");
-        } else {
-            row.append_uint(c_api::slot_frame_flight(row_index));
-        }
+        row.append_uint(c_api::slot_frame_flight(row_index));
     }
     if row.fits() && c_api::foot_armed() {
         let mut more = 0;

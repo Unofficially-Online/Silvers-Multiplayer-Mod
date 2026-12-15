@@ -184,6 +184,14 @@ def relation_override(text):
     return (int(m[1]), int(m[2])), m[3]
 
 
+def company_join(text):
+    """K=J: factions mode, slot K plays in slot J's company (J < K; a group of players in one company)."""
+    m = re.fullmatch(r'(\d+)=(\d+)', text)
+    if not m or not 1 <= int(m[2]) < int(m[1]):
+        raise argparse.ArgumentTypeError("a company join is K=J: slot K joins the company of an earlier slot J")
+    return int(m[1]), int(m[2])
+
+
 def create_spec(text):
     """K=MACRO@X,Y,Z[/YAW][#SEED]: a ship MD creates at the setup tick in the occupied ship's sector, at
     sector-local metres (snapshot 005: the fixture area is at y=100000, e.g. 3=ship_arg_s_fighter_01_a_macro@0,100000,-600)."""
@@ -390,7 +398,8 @@ def plan_of(args):
     # inventory and library come back through native_gate_continue instead).
     kits = [world['slots'][k]['kit'] for k in sorted(world['slots'], key=int) if world['slots'][k].get('kit')] if world else None
     return identity.build_plan(args.players, args.mode, ships, args.relations, dict(args.relation or []), args.occupied_ship,
-                               args.occupied, args.reputation, args.setup_tick, creates, starts, kits)
+                               args.occupied, args.reputation, args.setup_tick, creates, starts, kits,
+                               dict(getattr(args, 'company', None) or []))
 
 
 def ui_replay_lines(args):
@@ -970,6 +979,8 @@ def echo_args(args):
             out += [flag, value]
     for (a, b), name in args.relation or []:
         out += ['--relation', f'{a}-{b}={name}']
+    for k, j in getattr(args, 'company', None) or []:
+        out += ['--company', f'{k}={j}']
     for s in args.start or []:
         out += ['--start', f"{s['target']}={s['sector']}@{s['x']},{s['y']},{s['z']}/{s['yaw']}"]
     if args.start_counterparts:
@@ -1028,6 +1039,8 @@ def build_parser():
                         help="also move each moved fixture actor's battle counterpart (+1500 m z)")
     common.add_argument('--relations', choices=sorted(identity.RELATIONS), default='neutral', help='factions mode: every slot pair')
     common.add_argument('--relation', type=relation_override, action='append', help='factions mode: A-B=allied|neutral|hostile')
+    common.add_argument('--company', type=company_join, action='append',
+                        help="factions mode: K=J, slot K plays in slot J's company (J < K; default: every slot its own)")
     common.add_argument('--occupied', choices=identity.OCCUPIED, default='player',
                         help='factions mode: the occupied player ship keeps `player` (default) or moves to its pool faction')
     common.add_argument('--occupied-ship', type=sandbox.saved_id, default=identity.PLAYER_SHIP)

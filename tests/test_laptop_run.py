@@ -651,6 +651,10 @@ class Machines(unittest.TestCase):
         # first"). The driver's sitecustomize makes any launcher profile id a launcher client in the tree's session
         # module when it is imported; tried here on a stand-in package (the real module of this process stays as it is).
         import importlib.util
+        # the hook widens the real launcher session module at once when this process imported it already (its TARGET
+        # before the stand-in is set): keep that module's own function, put back below (a later test reads its signature)
+        real = sys.modules.get('lockstep.launcher.session')
+        real_other = getattr(real, 'other_clients', None)
         with tempfile.TemporaryDirectory() as tmp:
             hook_dir = Path(tmp) / 'pyhook'
             with mock.patch.dict(lr.os.environ, {'PYTHONPATH': 'C:/older'}):
@@ -682,6 +686,8 @@ class Machines(unittest.TestCase):
                 sys.path[:] = [p for p in sys.path if p != str(Path(tmp) / 'pkg')]
                 for name in [n for n in sys.modules if n.startswith('x4mpstandin')]:
                     del sys.modules[name]
+                if real_other is not None:
+                    real.other_clients = real_other
 
     def test_beside_on_a_shared_machine(self):
         self.assertEqual(lr.beside_env({'shared': True}, {'A': '1'}), {'A': '1', 'X4LS_BESIDE': '1'})

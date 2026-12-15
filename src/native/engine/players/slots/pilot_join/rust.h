@@ -81,6 +81,10 @@ void x4pjoin_pjoin_pk_unpack(unsigned k);
 static inline void pjoin_pk_unpack(unsigned k) {
     x4pjoin_pjoin_pk_unpack(k);
 }
+void x4pjoin_pjoin_attn_rebuilt(unsigned k);
+static inline void pjoin_attn_rebuilt(unsigned k) {
+    x4pjoin_pjoin_attn_rebuilt(k);
+}
 int x4pjoin_pjoin_hex_raw(char *out, size_t capacity, int n, const uint8_t *data, size_t size);
 static inline int pjoin_hex_raw(char *out, size_t capacity, int n, const uint8_t *data, size_t size) {
     return x4pjoin_pjoin_hex_raw(out, capacity, n, data, size);

@@ -267,6 +267,14 @@ x4::c_api! {
         pfoot_walking_starts: Volatile<i64> = STATE.walking_starts;
         pfoot_fp_refresh: Option<extern "C" fn(c_char)> = STATE.fp_refresh;
         pfoot_k1_held: c_int = STATE.k1_held;
+        pfoot_lua_menus: c_int = STATE.lua_menus;
+        pfoot_lua_menus_tick: u64 = STATE.lua_menus_tick;
+        pfoot_stale_run: c_uint = STATE.stale_run;
+        pfoot_stale_on: c_int = STATE.stale_on;
+        pfoot_unstuck_due: c_int = STATE.unstuck_due;
+        pfoot_stale_episodes: Volatile<i64> = STATE.stale_episodes;
+        pfoot_stale_passes: Volatile<i64> = STATE.stale_passes;
+        pfoot_unstuck_calls: Volatile<i64> = STATE.unstuck_calls;
         pfoot_k1_ignored: Volatile<i64> = STATE.k1_ignored;
         pfoot_k1_fixed: Volatile<i64> = STATE.k1_fixed;
         pfoot_k1_enabled: Volatile<i64> = STATE.k1_enabled;
@@ -334,6 +342,7 @@ x4::c_api! {
         fn pfoot_flight_grace(tick: u64) -> c_int = flag(check_resolve::flight_grace(tick));
         fn pfoot_pins() -> c_int = flag(pins_verify::pins());
         fn pfoot_own_walking() -> c_int = spaces_resolve::own_walking();
+        fn pfoot_walk_controls() -> c_int = flag(spaces_resolve::walk_controls());
         fn pfoot_reset_state() -> c_int = { foot_arm::reset_state(); 1 };
         fn pfoot_arm_using() -> c_int = flag(foot_arm::arm_using());
         fn pfoot_pass() -> c_int = flag(pass_apply::pass());
@@ -379,11 +388,16 @@ x4::c_api! {
         fn slots_armed() -> c_int = "pfslot_armed";
         fn own_walking() -> c_int = "pfslot_own_walking()";
         fn canon_seated() -> c_int = "pfslot_canon_seated()";
+        fn own_choices(slot: c_uint) -> c_int = "cvo_own_choices(slot)";
+        fn other_speaking(slot: c_uint) -> c_int = "cvo_other_speaking(slot)";
         fn plan_canon() = "pres_plan_canon()";
         fn adopt_ok(tick: u64, ship: Address) -> c_int = "pveh_adopt_ok(tick, ship)";
         fn claim() -> c_int = "pfoot_claim()";
         fn guard_armed() -> c_int = "uiguard_armed_now()";
         fn claim_ready() -> c_int = "pfoot_claim_ready()";
+        fn stale_reset() = "(void)(pfoot_stale_row_count = 0)";
+        fn stale_note(opening: c_int, was: c_uint, left: c_uint, seat: c_int, talk: c_int, requested: c_uint, due: c_int) =
+            "pfoot_stale_note(opening, was, left, seat, talk, requested, due)";
         fn issued() -> u64 = "stats.issued";
         fn ui_thread() -> c_uint = "ui_thread";
         fn accept_ui() -> c_int = "accept_ui()";

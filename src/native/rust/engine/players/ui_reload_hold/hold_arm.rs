@@ -30,6 +30,10 @@ pub fn arm() -> bool {
     STATE.first_tick.set(0);
     STATE.passes.set(0);
     STATE.why.set(CText::of(c"-"));
+    STATE.leave.set(0);
+    STATE.dropped.set(0);
+    STATE.dropped_since.set(0);
+    c_api::test_read();
     STATE.armed.set(1);
     true
 }

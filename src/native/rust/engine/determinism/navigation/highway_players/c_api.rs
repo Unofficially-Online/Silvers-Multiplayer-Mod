@@ -2,7 +2,7 @@
 //! the kept C part's trampolines call (c_kept.h), X4's functions with raw pointers, and the C neighbours.
 use core::ffi::{c_char, c_int, c_uint, c_void};
 
-use x4::c::{Volatile, flag};
+use x4::c::{Volatile, c_long, flag};
 use x4::{Address, CText, Row};
 
 use super::lua_export;
@@ -137,6 +137,9 @@ x4::c_api! {
         hwp_released: Volatile<i64> = STATE.released;
         hwp_full: Volatile<i64> = STATE.full;
         hwp_no_highway: Volatile<i64> = STATE.no_highway;
+        hwp_camera_local: Volatile<i64> = STATE.camera_local;
+        hwp_local_mask: Volatile<c_long> = STATE.local_mask;
+        hwp_last_local_tick: Volatile<i64> = STATE.last_local_tick;
         hwp_stale: Volatile<i64> = STATE.stale;
         hwp_shared: Volatile<i64> = STATE.shared;
         hwp_fn: Functions = STATE.functions;
@@ -184,6 +187,8 @@ x4::c_api! {
         lua_highway_players_status = lua_export::highway_players_status;
     }
     imports {
+        fn first_ship() -> Address = "pilot_slots[0].dead ? NULL : pilot_slots[0].object";
+        fn issued() -> u64 = "stats.issued";
         fn seated_ship_c(k: c_uint) -> Address = "(pslots[k].seated && pslots[k].ship ? pslots[k].ship : NULL)";
         fn site_kind_c(i: c_uint) -> c_uint = "hwp_sites[i].kind";
         fn site_context_c(i: c_uint) -> c_uint = "hwp_sites[i].ctx";

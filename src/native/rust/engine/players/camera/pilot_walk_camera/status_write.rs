@@ -21,4 +21,8 @@ pub fn status(row: &mut Row) {
     row.append_text("/").append_i64(STATE.long.load(Ordering::Relaxed));
     row.key("cam_aged").append_i64(STATE.aged.load(Ordering::Relaxed));
     row.append_text("/").append_i64(STATE.age_faults.load(Ordering::Relaxed));
+    if STATE.foreign.is_set() {
+        row.append_text(" cam_foreign=X4_VR:GetOffset/").append_i64(STATE.holds.load(Ordering::Relaxed));
+        row.append_text("/").append_i64(STATE.hold_lost.load(Ordering::Relaxed));
+    }
 }

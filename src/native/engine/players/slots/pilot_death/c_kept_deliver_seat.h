@@ -8,8 +8,11 @@
  * the slot with a minus sign: nothing to leave, still forwarded. One that cannot open: delivered as before,
  * counted.
  * Status: deliver=in/out/inside/unseated. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_delivered_scoped, pvehk_delivered_plain, pvehk_delivered_inside,
         pvehk_delivered_unseated;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (deliver.rs) */
 static int pvehk_deliver_enter(void *source) {
     if (!source || !pvehk_events_more) {
         return 0;
@@ -46,6 +49,7 @@ static void pvehk_deliver_forward(int scope, void *event, double time) {
         pvehk_forward((unsigned)k, event, time);
     }
 }
+#endif
 
 /* ---- Due events nobody on the player listens for ---- */
 
@@ -54,16 +58,31 @@ static void pvehk_deliver_forward(int scope, void *event, double time) {
  * lookup answers an entry that is not empty and has nothing behind it: X4 batches the event and the forward
  * hands it on. Installed after the event order's pin of the whole pass, and only with it.
  * Status: due=installed/batched/why. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DUE_SITE 0x99bcf6u
 #define PVEHK_DUE_PIN 0x99bcdfu
 #define PVEHK_DUE_PIN_SIZE 0x70u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_DUE_PIN_SHA "845bcac9e15b207c9195c5ed42ddcdedc028d0649d0d18d3ebd2bb8711b66851"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DUE_STUB 0x500u /* on the slots' near page, after the area jobs' (0x4a0, 0x4c0) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static __declspec(align(16)) unsigned char pvehk_due_fake[0x30];
 static unsigned char pvehk_due_patched[5];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_due_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const char *pvehk_due_why = "-";
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_due_batched;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (deliver.rs) */
 static int pvehk_due_none(unsigned char *entry) {
     unsigned char *begin = NULL, *end = NULL;
     return !entry || !read_local(entry + 8, &begin, 8) || !read_local(entry + 0x10, &end, 8) || begin == end;
@@ -129,6 +148,7 @@ static void pvehk_due_restore(void) {
         pvehk_due_installed = 0;
     }
 }
+#endif
 
 /* Pilot death, part: the events of a slot's seat change, posted on its player as X4 posts them on its own. */
 
@@ -136,7 +156,10 @@ static void pvehk_due_restore(void) {
 
 /* The same event dispatched at once inside slot k's scope (the event_player_* kind). flag: the byte at +0x28
  * of a 0x30-byte event (TeleportSuccessfulEvent's; players/slots/pilot_teleport.h). */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pvehk_event_test_flag; /* tests: the flag of the last post */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (seat_events.rs) */
 static void pvehk_event_now_flag(unsigned k, unsigned vtable, unsigned size, uint64_t first, uint64_t second,
                                  unsigned char flag, double now) {
     unsigned char *const player = pslots[k].player;
@@ -258,3 +281,4 @@ static void pvehk_changed(unsigned k, uint64_t old_object, uint64_t old_room) {
         pvehk_event_now(k, PVEHK_EVENT_TELEPORT, PVEHK_EVENT_TELEPORT_SIZE, old_room, room, now);
     }
 }
+#endif

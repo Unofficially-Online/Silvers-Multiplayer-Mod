@@ -11,7 +11,7 @@ use super::state::STATE;
 /// (C: laud_restore).
 pub fn restore() {
     if STATE.installed.get() != 0 {
-        let mut clean: c_int = 1;
+        let mut clean: c_int = c_api::alert_restore();
         if c_api::take_site_ours() {
             clean &= c_api::take_site_restore();
         }
@@ -42,9 +42,15 @@ pub fn reset() {
         &STATE.collect_p1,
         &STATE.collect_dropped,
         &STATE.collect_own,
+        &STATE.alert_own,
+        &STATE.alert_dropped,
+        &STATE.alert_other,
+        &STATE.alert_runs,
+        &STATE.alert_x4,
     ] {
         counter.store(0, Ordering::SeqCst);
     }
+    c_api::alert_reset();
     STATE.last.set(0);
     STATE.walk_off.set(0);
 }

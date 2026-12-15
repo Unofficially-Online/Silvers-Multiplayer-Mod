@@ -53,6 +53,7 @@ pub fn set_scope(f: &Frame, at: Opaque, entry: &Entry, rng: Address) -> bool {
     STATE.sources.with_mut(|sources| sources[source as usize] = sources[source as usize].wrapping_add(1));
     let mut now = STATE.now.get();
     now.entries = now.entries.wrapping_add(1);
+    now.src[source as usize] = now.src[source as usize].wrapping_add(1);
     STATE.now.set(now);
     if f.depth.get() > STATE.depth_max.get() {
         STATE.depth_max.set(f.depth.get());

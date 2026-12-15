@@ -6,12 +6,41 @@ static uint64_t world_hash_dead_zones;
 static int world_dead_zone(unsigned type, const void *parent, uint64_t saved) {
     return type == WORLD_DEAD_ZONE_TYPE && !parent && (saved >> 63);
 }
+/* Decode only the sixteen lowercase hex digits accepted in the shield text. */
+static int world_raw_hex(const unsigned char *text, uint64_t *out) {
+    uint64_t v = 0;
+    for (unsigned i = 0; i < 16u; i++) {
+        const unsigned c = text[i];
+        if (c >= '0' && c <= '9') {
+            v = (v << 4) | (c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            v = (v << 4) | (c - 'a' + 10u);
+        } else {
+            return 0;
+        }
+    }
+    *out = v;
+    return 1;
+}
+static void world_raw_health(world_hash_item *item, const world_hash_data *health) {
+    if (health->length < 8) {
+        return;
+    }
+    memcpy(&item->raw_hull, health->data, 8);
+    item->raw = 1;
+    if (health->length >= 40 && world_raw_hex(health->data + 8, &item->raw_shield) &&
+        world_raw_hex(health->data + 24, &item->raw_shield_changed)) {
+        item->raw = 3;
+    }
+}
 static int world_hash_record(world_hash_item *item, world_hash_data data[WORLD_HASH_DOMAINS],
                              unsigned char *object) {
     world_hash_stage = "topology";
     item->type = item->flags = item->ctl = 0;
     item->parent = 0;
     item->nav_raw_length = 0;
+    item->raw = 0;
+    item->raw_hull = item->raw_shield = item->raw_shield_changed = 0;
     if (object) {
         uintptr_t vt = 0;
         unsigned char *up = NULL;
@@ -60,6 +89,7 @@ static int world_hash_record(world_hash_item *item, world_hash_data data[WORLD_H
                 !world_hash_add(&data[1], shield, (unsigned)strlen(shield))) {
                 return 0;
             }
+            world_raw_health(item, &data[1]);
         }
         if (classes & 2) {
             unsigned char *controller;

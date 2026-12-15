@@ -48,11 +48,6 @@ pub fn sync_thread_game_time(entry: Address) {
     entry.as_c_fn::<extern "C" fn()>().expect("SyncThreadGameTime")();
 }
 
-/// The fx clock diagnostic's count of one effect draw (fxc_draw_note).
-pub fn draw_note(object: Address) {
-    draw_note_c(object.as_c().cast::<c_void>());
-}
-
 /// X4's effect draw through the state's function (set when the slot was taken), called unchecked as C does.
 pub fn draw_original(object: Address, a2: u64, a3: u64, a4: f32, a5: f32, a6: u64) {
     let draw = STATE.patches.draw_original.get().expect("fxc_draw_original");
@@ -154,7 +149,6 @@ x4::c_api! {
         dclk_calls: [u64; DCLK_SITES] = STATE.calls;
         dclk_given: [u64; DCLK_SITES] = STATE.given;
         dclk_offset_test: Option<extern "C" fn() -> f64> = STATE.offset_test;
-        fxc_armed: c_int = STATE.fx_armed;
     }
     functions {
         fn dclk_frame_enter() = times_compute::enter();
@@ -186,7 +180,6 @@ x4::c_api! {
         fn sample_read_int(at: Address, value: &mut i32) -> c_int = "sample_read(at, value, 4)";
         fn sample_read_float(at: Address, value: &mut f32) -> c_int = "sample_read(at, value, 4)";
         fn sample_read_pointer(at: Address, value: &mut Address) -> c_int = "sample_read(at, value, 8)";
-        fn draw_note_c(object: *mut c_void) = "fxc_draw_note(object)";
         fn draw_slot_c() -> *mut c_void = "(void *)fxc_draw_slot";
         fn draw_slot_set_c(entry: *mut c_void) = "(void)(fxc_draw_slot = entry)";
         fn srow_done(name: CText, out: *mut c_char, capacity: usize, n: c_int) -> c_int =

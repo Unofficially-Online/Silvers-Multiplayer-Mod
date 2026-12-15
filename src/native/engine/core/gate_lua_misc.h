@@ -29,7 +29,7 @@ static int lua_qpc_us(lua_State *L) {
 /* ---- Build ---- */
 
 #if defined(_WIN32) /* the Windows gate's builds (x4/builds.h); the Linux gate has one */
-/* Six answers: number, name, the RVAs the build's table does not hold, the addresses it cannot map back. */
+/* Build, mapping misses in both directions and the known patches seen by the pins. */
 static int lua_x4_build(lua_State *L) {
     p_lua_pushnumber(L, x4_builds[x4_build].number);
     p_lua_pushlstring(L, x4_builds[x4_build].name, strlen(x4_builds[x4_build].name));
@@ -37,7 +37,11 @@ static int lua_x4_build(lua_State *L) {
     p_lua_pushnumber(L, (double)x4_unmapped_first);
     p_lua_pushnumber(L, (double)x4_unmapped_back);
     p_lua_pushnumber(L, (double)x4_unmapped_back_first);
-    return 6;
+    char foreign[256];
+    int seen = foreign_status(foreign, sizeof(foreign));
+    p_lua_pushnumber(L, (double)seen);
+    p_lua_pushlstring(L, foreign, strlen(foreign));
+    return 8;
 }
 #endif
 

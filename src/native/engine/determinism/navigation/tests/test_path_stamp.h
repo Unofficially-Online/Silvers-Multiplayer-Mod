@@ -210,12 +210,45 @@ static void test_path_stamp(void) {
     world_identities = identities;
     world_identity_count = 0;
     world_identity_sealed = 0;
+    const uint64_t first_runtime = 0xd1000, first_saved = 0x90000;
     for (unsigned i = 0; i < TPST_SHIPS; i++) {
         if (i % 9) {
-            assert(world_identity_record(0xd1000 + i * 5,
-                                         0x90000 + (i * 17) % TPST_SHIPS)); /* every ninth has no saved ID */
+            assert(world_identity_record(first_runtime + i * 5, first_saved + (i * 17) % TPST_SHIPS));
         }
     }
+#if defined(X4MP_RUST_WORLD_IDENTITY) && defined(X4MP_RUST_PATH_DETERMINISM)
+    {
+        const uint64_t issued = stats.issued;
+        const LONG64 epoch = world_id_epoch;
+        char row[3200];
+        for (unsigned mode = 2; mode; --mode) {
+            assert(SetEnvironmentVariableA("X4MP_ID_STEP", mode == 1 ? "1" : "2"));
+            world_identity_sealed = 0;
+            world_identity_seal();
+            uint32_t r = 55;
+            for (unsigned j = 0; j < 4096; ++j) {
+                r = r * 1664525u + 1013904223u;
+                unsigned i = j < 2 ? j : r % TPST_SHIPS;
+                uint64_t key = first_runtime + i * 5;
+                uint64_t expected = i % 9 ? first_saved + (i * 17) % TPST_SHIPS : 0;
+                stats.issued = j / 64;
+                assert(world_identity_lookup(key) == expected && world_identity_lookup(key) == expected);
+                assert(!world_identity_lookup(key + (UINT64_C(1) << 40)));
+                assert(world_identity_lookup(key) == expected);
+            }
+            assert(path_det_status(row, sizeof(row)) && strstr(row, "memo_mismatch=0") &&
+                   !strstr(row, "memo_hits=0"));
+            assert((strstr(row, "memo_saved=0") != NULL) == (mode == 2));
+        }
+        assert(SetEnvironmentVariableA("X4MP_ID_STEP", "0"));
+        world_identity_sealed = 0;
+        world_identity_seal();
+        world_identity_sealed = 0;
+        world_id_epoch = epoch;
+        stats.issued = issued;
+        printf("world identity step memo, misses, hits, collisions and reseal PASS\n");
+    }
+#endif
     for (unsigned k = 0; k < 2; k++) {
         tpst_w[k] = calloc(1, sizeof(tpst_world));
         assert(tpst_w[k]);
@@ -225,6 +258,10 @@ static void test_path_stamp(void) {
     path_det_seq_valid = path_det_items_valid = 0;
     uint64_t events = 0, plain = 0, late = 0;
     for (unsigned restamp = 0; restamp < 2; restamp++) {
+#ifdef X4MP_RUST_PATH_STAMP
+        pstamp_steps = 0;
+        assert(SetEnvironmentVariableA("X4MP_PLAIN_STAMPS", restamp ? "1" : "2"));
+#endif
         path_det_restamp = (LONG)restamp;
         tpst_now = 1.0;
         tpst_bank = 0;
@@ -275,6 +312,13 @@ static void test_path_stamp(void) {
                        !memcmp(tpst_w[0]->entries[i], tpst_w[1]->entries[i], 32));
             }
         }
+#ifdef X4MP_RUST_PATH_STAMP
+        char direct[1024];
+        assert(pstamp_status(direct, sizeof(direct)) && strstr(direct, "stamp_mismatch=0") &&
+               strstr(direct, restamp ? "stamp_direct=1" : "stamp_direct=2") &&
+               !strstr(direct, "stamp_calls=0"));
+        assert(SetEnvironmentVariableA("X4MP_PLAIN_STAMPS", "0"));
+#endif
     }
     assert(events > 500 && plain > 5 * late && late > 500); /* the steps held every kind */
     /* Time that stands still: the plain stamps refuse (the whole walk then refuses as ever); nothing is stored. */

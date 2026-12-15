@@ -88,6 +88,7 @@ struct FdSet {
     sockets: [Socket; FD_SETSIZE],
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetTickCount64() -> u64;
     fn ioctlsocket(socket: Socket, command: i32, argument: *mut u32) -> i32;
@@ -125,6 +126,8 @@ unsafe extern "system" {
     ) -> i32;
     fn GetEnvironmentVariableA(name: *const core::ffi::c_char, out: *mut u8, size: u32) -> u32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetTickCount64, ioctlsocket, WSAGetLastError, send, recv, BCryptGenRandom, socket, bind, getpeername, getsockname, sendto, recvfrom, closesocket, select, GetEnvironmentVariableA};
 
 /// sizeof(struct sockaddr_in).
 const ADDRESS_BYTES: i32 = core::mem::size_of::<SocketAddress>() as i32;

@@ -681,7 +681,7 @@ class ContinueTests(unittest.TestCase):
         (data / 'ego_dlc_terran/md/gs_terran1.xml').write_text(CADET_STEPS, encoding='utf-8')
         first = json.loads(json.dumps(FIRST))
         plots = copies.story_entries(CADET, 'x4ep1_gamestart_terran1', 2, data)
-        self.assertEqual(plots[0]['watch'], 3)
+        self.assertEqual(plots[0]['watch'], 7)
         first['slots']['2']['plots'] = plots
         keeper = saves.Collector(runs, keep=2, log=lambda *_: None, context={'session': first, 'recipe': dict(RECIPE)})
         for row in (slot_row(18000, 1, int('69539', 16), int('69534', 16)).replace(NAME, 'periodic-t18000'),

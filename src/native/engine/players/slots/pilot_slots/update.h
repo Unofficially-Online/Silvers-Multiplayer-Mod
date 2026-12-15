@@ -4,11 +4,7 @@
 
 /* ---- Refusals ---- */
 
-static void pslot_note_refusal(unsigned k, const char *why) {
-    InterlockedIncrement64(&pslot_refusals);
-    if (pslot_refusal.why) {
-        return;
-    }
+static inline void pslot_record_call(pslot_call_record *record, unsigned k, const char *why, int refused) {
     void *frames[16];
     USHORT got = 0;
     __try {
@@ -18,18 +14,29 @@ static void pslot_note_refusal(unsigned k, const char *why) {
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         got = 0;
     }
-    pslot_refusal.tick = stats.issued;
-    pslot_refusal.slot = k;
-    pslot_refusal.scope = pstk_scope_slot;
-    pslot_refusal.frame = (unsigned)pslot_frame_thread();
-    pslot_refusal.thread = GetCurrentThreadId();
-    pslot_refusal.frames = 0;
-    for (USHORT i = 0; i < got && pslot_refusal.frames < 6; i++) {
+    record->tick = stats.issued;
+    record->slot = k;
+    if (refused) {
+        record->scope = pstk_scope_slot;
+        record->frame = (unsigned)pslot_frame_thread();
+        record->thread = GetCurrentThreadId();
+    } else {
+        record->why = why;
+    }
+    record->frames = 0;
+    for (USHORT i = 0; i < got && record->frames < 6; i++) {
         const uintptr_t at = (uintptr_t)frames[i], base = (uintptr_t)image;
         if (base && at > base && X4RB(base, at) < 0x8000000u) {
-            pslot_refusal.rva[pslot_refusal.frames++] = (uint32_t)(X4RB(base, at));
+            record->rva[record->frames++] = (uint32_t)(X4RB(base, at));
         }
     }
+}
+static void pslot_note_refusal(unsigned k, const char *why) {
+    InterlockedIncrement64(&pslot_refusals);
+    if (pslot_refusal.why) {
+        return;
+    }
+    pslot_record_call(&pslot_refusal, k, why, 1);
     pslot_refusal.why = why;
 }
 static int pslot_scope_begin(unsigned k, pslot_slot *s, const char *why) {
@@ -52,6 +59,13 @@ static int pslot_scope_begin(unsigned k, pslot_slot *s, const char *why) {
 static int pslot_call_begin(unsigned k, pslot_slot *s, const char *why, unsigned *outer) {
     *outer = 0;
     const unsigned j = pstk_scope_slot;
+    /* A local presentation call has no counterpart in the simulation on the other clients. */
+    if (!j && pres_open && pslot_frame_thread()) {
+        if (InterlockedIncrement64(&pslot_present_skips) == 1) {
+            pslot_record_call(&pslot_present_first, k, why, 0);
+        }
+        return 0;
+    }
     if (!pslot_frame_thread() || (j && (!pslot_switch_on || j < 2 || j > PILOT_SLOTS || j == k))) {
         InterlockedIncrement64(&s->refused);
         pslot_note_refusal(k, why);
@@ -120,6 +134,38 @@ static int pslot_refusal_text(char *out, size_t capacity) {
         n += more;
     }
     return n;
+}
+
+static int pslot_present_text(char *out, size_t capacity) {
+    int n = snprintf(out, capacity, " slot_present_skips=%lld", (long long)pslot_present_skips);
+    if (n < 0 || (size_t)n >= capacity) {
+        return 0;   /* 0: it did not fit */
+    }
+    if (!pslot_present_first.why) {
+        return n;
+    }
+    int more = snprintf(out + n, capacity - (size_t)n, "/%llu/%u/%s/",
+                        (unsigned long long)pslot_present_first.tick, pslot_present_first.slot,
+                        pslot_present_first.why);
+    if (more < 0) {
+        return 0;
+    }
+    n += more;
+    for (unsigned i = 0; i < pslot_present_first.frames && (size_t)n < capacity; i++) {
+        more = snprintf(out + n, capacity - (size_t)n, "%s%x", i ? "," : "", pslot_present_first.rva[i]);
+        if (more < 0) {
+            return 0;
+        }
+        n += more;
+    }
+    if (!pslot_present_first.frames && (size_t)n < capacity) {
+        more = snprintf(out + n, capacity - (size_t)n, "-");
+        if (more < 0) {
+            return 0;
+        }
+        n += more;
+    }
+    return (size_t)n < capacity ? n : 0;
 }
 
 /* ---- Answers outside the scope ---- */

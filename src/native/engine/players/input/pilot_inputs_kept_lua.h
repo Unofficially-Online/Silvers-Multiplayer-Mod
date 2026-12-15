@@ -46,16 +46,23 @@ static int lua_pilot_absent(lua_State *L) {
 }
 static int lua_pilot_handover(lua_State *L) {
     double slot = p_lua_tonumber(L, 1), tick = p_lua_tonumber(L, 2);
-    p_lua_pushnumber(L, accept_ui() && stats.active && isfinite(slot) && floor(slot) == slot && slot >= 2 &&
-                                slot <= PILOT_SLOTS && isfinite(tick) && floor(tick) == tick && tick > 0 &&
-                                pilot_handover_apply((unsigned)slot, (uint64_t)tick, stats.issued));
+    const int ok = accept_ui() && stats.active && isfinite(slot) && floor(slot) == slot && slot >= 2 &&
+                   slot <= PILOT_SLOTS && isfinite(tick) && floor(tick) == tick && tick > 0 &&
+                   pilot_handover_apply((unsigned)slot, (uint64_t)tick, stats.issued);
+    if (ok) {
+        rrc_join_signal(0, (uint64_t)tick + 1u);
+    }
+    p_lua_pushnumber(L, ok);
     return 1;
 }
 static int lua_pilot_abort(lua_State *L) {
     double slot = p_lua_tonumber(L, 1);
-    p_lua_pushnumber(L, accept_ui() && stats.active && isfinite(slot) && floor(slot) == slot && slot >= 2 &&
-                                slot <= PILOT_SLOTS &&
-                                pilot_abort_apply((unsigned)slot, stats.issued, wire_lookahead));
+    const int ok = accept_ui() && stats.active && isfinite(slot) && floor(slot) == slot && slot >= 2 &&
+                   slot <= PILOT_SLOTS && pilot_abort_apply((unsigned)slot, stats.issued, wire_lookahead);
+    if (ok) {
+        rrc_join_signal(0, 0);
+    }
+    p_lua_pushnumber(L, ok);
     return 1;
 }
 /* gate.pilot_absent_state() / gate.pilot_absent_restore(text): the join package's copy of the absent slots (a
@@ -231,6 +238,14 @@ static int pilot_why_text(char *out, size_t capacity) {
         }
         n += more;
     }
+    if (n > 0 && (size_t)n < capacity && pslot_armed) {
+        const int written = pslot_present_text(out + n, capacity - (size_t)n);
+        if (written > 0) {
+            n += written;
+        } else {
+            out[n] = 0;
+        }
+    }
     if (n > 0 && (size_t)n < capacity && pdeath_armed) {
         n += snprintf(out + n, capacity - (size_t)n, " death=%s death_why=%s", pdeath_stage, pdeath_why);
     }
@@ -277,6 +292,7 @@ static int lua_pilot_why(lua_State *L) {
 /* gate.arm_early(file path, arm second): the launcher's earlier common second to load at, from a file of the
  * profile; 0 when there is none (no file, another arm second, not earlier, unreadable). Asked every frame in
  * the start menu; reads one small file and binds to no thread. */
+#ifndef X4MP_RUST_PILOT_INPUTS
 static int lua_arm_early(lua_State *L) {
     const char *path = p_lua_tolstring(L, 1, NULL);
     const double arm = p_lua_tonumber(L, 2);
@@ -301,6 +317,7 @@ static int lua_arm_early(lua_State *L) {
     p_lua_pushnumber(L, early);
     return 1;
 }
+#endif
 
 /* ---- Another slot's container magnet ---- */
 
@@ -346,11 +363,15 @@ static int pmag_text(char *out, size_t capacity) {
 #define PMAG_FEEDBACK 0x1257a20u
 #define PMAG_MANAGER 0x6cf1890u
 typedef void (*pmag_feedback_fn)(void *manager, int id, int state, int kind, void *unused, float value);
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static void (*pmag_feedback_test)(int state); /* tests: in place of X4's feedback */
+#endif
 static const unsigned char pmag_case_head[6] = {0x0f, 0xb6, 0xd3,
                                                 0x49, 0x8b, 0xc8}; /* movzx edx,bl; mov rcx,r8 */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static volatile LONG64 pmag_own, pmag_kept, pmag_plain;
 static int pmag_pins_state; /* 0 not yet checked, 1 held, -1 refused */
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS
 static uint32_t pmag_call_target(unsigned site) {
     unsigned char b[5];
@@ -427,3 +448,35 @@ static int lua_pilot_magnet(lua_State *L) {
     return 1;
 }
 #endif
+
+#include "x4/ui/person_look.h"
+
+/* A read-only report of the talk target and the room listeners visible to this player. */
+static int lua_person_look(lua_State *L) {
+    double id = p_lua_tonumber(L, 1);
+    char out[320];
+    int n = 0;
+    if (accept_ui() && pnat_base && isfinite(id) && id >= 1 && id < 9007199254740992.0 && floor(id) == id) {
+        const unsigned k = pstk_capture_slot ? pstk_capture_slot : 1u;
+        unsigned char *npc = uirep_component((uint64_t)id);
+        unsigned char *own = k == 1 ? pslot_p1 : k <= PILOT_SLOTS ? pslots[k].player : NULL;
+        if (!own && k == 1) {
+            own = x4_talk_player(pnat_base);
+        }
+        if (npc) {
+            n = pfppl_look(npc, own, x4_talk_vtable(pnat_base), x4_talk_none(pnat_base), out, sizeof(out));
+        }
+        /* Count the message sources that listen on this person's room. */
+        if (n > 0) {
+            const int more =
+                    snprintf(out + n, sizeof(out) - (size_t)n, " scanned=%d", phr_room_listened(npc));
+            n = more > 0 && (size_t)(n + more) < sizeof(out) ? n + more : n;
+        }
+    }
+    if (n > 0) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}

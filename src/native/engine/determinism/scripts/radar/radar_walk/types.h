@@ -19,7 +19,9 @@
 enum {
     RWALK_OFF,
     RWALK_ON,
-    RWALK_CHECK
+    RWALK_CHECK,
+    RWALK_LEAN,
+    RWALK_LEAN_CHECK
 };
 typedef struct {
     void **begin, **end, **room;

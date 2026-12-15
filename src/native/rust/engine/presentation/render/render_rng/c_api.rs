@@ -94,6 +94,7 @@ x4::c_api! {
         fn smooth_sample() = "rsm_sample()";
         fn shots_sample() = "rshot_sample()";
         fn foot_sample() = "rfoot_sample()";
+        fn presenting_other() -> c_int = "(int)(pres_active && pres_slot >= 2)";
         fn present_enter() -> c_int = "predict_present_enter()";
         fn present_leave(entered: c_int) = "predict_present_leave(entered)";
         fn display_enter() -> c_int = "rdisp_enter()";
@@ -110,10 +111,8 @@ x4::c_api! {
         fn radar_leave(entered: c_int) = "rradar_leave(entered)";
         fn aim_enter() -> c_int = "paimp_enter()";
         fn aim_leave(entered: c_int) = "paimp_leave(entered)";
-        fn map_watch_render() = "mwatch_render()";
         fn display_clock_enter() = "dclk_frame_enter()";
         fn display_clock_leave() = "dclk_frame_leave()";
-        fn fx_clock_render() = "fxc_render()";
         fn ring_enter() -> c_int = "scl_ring_enter()";
         fn ring_leave(entered: c_int) = "scl_ring_leave(entered)";
         fn foot_frame() = "rfoot_frame()";

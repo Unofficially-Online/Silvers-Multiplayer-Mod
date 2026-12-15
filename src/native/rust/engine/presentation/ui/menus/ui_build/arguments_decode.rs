@@ -62,6 +62,23 @@ pub fn decode(spec: &[u8], r: &mut RecordReader, record: u32, a: &mut [u64], mar
                     return -1;
                 }
             }
+            b'K' => {
+                let list = u8(r);
+                let index = u32(r);
+                if r.why.is_null() && list >= super::x4_needs::TASK_LISTS {
+                    r.why = CText::of(c"task");
+                }
+                if r.why.is_null() && r.run != 0 {
+                    a[i] = if a[0] == 0 {
+                        0
+                    } else {
+                        super::tasks_find::at(c_api::component_of(a[0]), list, index)
+                    };
+                    if a[i] == 0 && marks.gone == 0 {
+                        marks.gone = 1;
+                    }
+                }
+            }
             b'u' => a[i] = u64(r),
             b'b' => a[i] = u64::from(u8(r)),
             b's' => a[i] = string(r, false).value() as u64,

@@ -1,7 +1,7 @@
 /* Conversation cancel: a menu one player opens never ends another player's conversation.
  * X4 cancels the world's one conversation whenever its UI opens a menu, but a menu is one client's own.
- * At the menu-open call sites the cancel answers from the conversation's owner: another player's
- * conversation goes on and the menu opens; the own one is kept and X4 does not open that menu.
+ * A local cancel from another player keeps the conversation. The owner sends back, close and skip
+ * for replay in the same step on every client. Outside local input and menus, X4 handles its own calls.
  * No switch of its own: armed with conversation_owner (native_gate_conversation_slots, on in every session).
  * Limits: when X4's code differs from the pinned build it stays off; the CONVERSATION_OWNER row says so.
  * History: docs/native/history/conversation_cancel.md */
@@ -25,41 +25,96 @@ static unsigned char cvc_patched[5];
 static int cvc_installed;
 static const char *cvc_why = "off";
 static cvc_fn cvc_original_test;   /* tests: in place of the trampoline */
-/* Cancel calls kept for another player, refused for this client's own, passed to X4: interlocked. */
-static volatile LONG64 cvc_kept, cvc_refused, cvc_passed;
+/* Interlocked capture counters and the handler verified at install. */
+static struct {
+    volatile LONG64 kept, refused, passed, sent;
+    volatile LONG64 sites[CVC_SITES], phases[CVC_PHASES];
+    volatile LONG64 dialog[CVC_DIALOG_KEYS * CVC_OUTCOMES];
+    volatile LONG64 applied, skipped;
+    cvc_dialog_fn handler;
+    int (*current)(void);
+} cvc_input;
+#define cvc_kept cvc_input.kept
+#define cvc_refused cvc_input.refused
+#define cvc_passed cvc_input.passed
+#define cvc_sent cvc_input.sent
+#define cvc_site_hits cvc_input.sites
+#define cvc_phase_hits cvc_input.phases
+#define cvc_dialog cvc_input.dialog
+#define cvc_skip_applied cvc_input.applied
+#define cvc_skip_refused cvc_input.skipped
+#define cvc_dialog_ptr cvc_input.handler
+#define cvc_conv_current_test cvc_input.current
+
 static int view_cas_bytes(unsigned rva, const unsigned char *expected, const unsigned char *value,
                           unsigned n);   /* determinism/attention/view_points/view_points.h */
 
 /* ---- The rule ---- */
 
-/* 1 a menu open that keeps another player's conversation, 0 refused (this client's own), -1 X4's own call. */
-static int cvc_rule(uintptr_t ret_rva) {
-    int site = 0;
+static int cvc_site_of(uintptr_t rva) {
     for (unsigned i = 0; i < CVC_SITES; i++) {
-        site |= ret_rva == cvc_sites[i];
+        if (cvc_sites[i] == rva) {
+            return (int)i;
+        }
     }
-    if (!site || !stats.active || GetCurrentThreadId() != ui_thread) {
+    return -1;
+}
+
+/* Local input dispatch also covers scripted keys in the probe. Its other calls remain native. */
+static int cvc_phase(void) {
+    if (!uirep_capture_now()) {
         return -1;
     }
+    if (uirep_dispatch_depth > 0) {
+        return 0;
+    }
+    if (InterlockedCompareExchange(&rid_probe_frame, 0, 0)) {
+        return -1;
+    }
+    return uirep_ui_depth > 0 ? 1 : pres_open ? 2 : 3;
+}
+
+static int cvc_owner_rule(void) {
     const unsigned owner = cvo_owner_now() ? cvo_owner_now() : 1u, own = stats.slot ? stats.slot : 1u;
     return owner != own;
 }
-/* Kept and refused calls answer without X4's cancel; every other call runs X4's code by the trampoline. */
+
+static int cvc_rule(uintptr_t ret_rva) {
+    if (!stats.active || GetCurrentThreadId() != ui_thread) {
+        return -1;
+    }
+    return cvc_site_of(ret_rva) < 0 && cvc_phase() < 0 ? -1 : cvc_owner_rule();
+}
+
 static unsigned char cvc_dispatch(uintptr_t ret_rva, void *manager, unsigned char force) {
     const int rule = cvc_rule(ret_rva);
+    if (rule >= 0) {
+        const int site = cvc_site_of(ret_rva), phase = site < 0 ? cvc_phase() : -1;
+        if (site >= 0) {
+            InterlockedIncrement64(&cvc_site_hits[site]);
+        } else if (phase >= 0) {
+            InterlockedIncrement64(&cvc_phase_hits[phase]);
+        }
+    }
     if (rule == 1) {
         InterlockedIncrement64(&cvc_kept);
         return 1;
     }
     if (rule == 0) {
+        if (uimis_send_dialog(UIMIS_C_CANCEL)) {
+            InterlockedIncrement64(&cvc_sent);
+            return 1;
+        }
         InterlockedIncrement64(&cvc_refused);
         return 0;
     }
     InterlockedIncrement64(&cvc_passed);
-    return (cvc_original_test ? cvc_original_test : (cvc_fn)(void *)(cvc_page + CVC_TRAMPOLINE))(manager,
-                                                                                                 force);
+    const cvc_fn native = cvc_original_test ? cvc_original_test : (cvc_fn)(void *)(cvc_page + CVC_TRAMPOLINE);
+    return native(manager, force);
 }
 #include "presentation/ui/replay/conversation_cancel/c_kept.h" /* cvc_cancel: both builds */
+#include "presentation/ui/replay/conversation_cancel/dialog.h"
+
 /* ---- Install, check, restore ---- */
 
 /* The entry's bytes and every site a call of the entry. */
@@ -138,17 +193,21 @@ static int cvc_install(void) {
     const int32_t rel = (int32_t)((intptr_t)(cvc_page + CVC_STUB) - (intptr_t)(X4P(CVC_ENTRY) + 5));
     cvc_patched[0] = 0xe9;
     memcpy(cvc_patched + 1, &rel, 4);
-    cvc_kept = cvc_refused = cvc_passed = 0;
+    cvc_kept = cvc_refused = cvc_passed = cvc_sent = 0;
+    cvc_counts_reset();
     if (!view_cas_bytes(CVC_ENTRY, cvc_head, cvc_patched, 5)) {
         cvc_why = "entry";
         return 0;
     }
+    unsigned char *dialog = X4B(image, CVC_DIALOG);
+    cvc_dialog_ptr = hash_ok(dialog, CVC_DIALOG_SIZE, CVC_DIALOG_SHA) ? (cvc_dialog_fn)(void *)dialog : NULL;
     cvc_installed = 1;
     cvc_why = "-";
     return 1;
 }
 /* X4's bytes back at the stop; cvc_why says restore when the entry is no longer ours. */
 static void cvc_restore(void) {
+    cvc_dialog_ptr = NULL;
     if (cvc_installed && view_cas_bytes(CVC_ENTRY, cvc_patched, cvc_head, 5)) {
         cvc_installed = 0;
         cvc_why = "off";

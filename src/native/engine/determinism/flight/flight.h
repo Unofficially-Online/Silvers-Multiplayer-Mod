@@ -361,11 +361,6 @@ static void flight_update(void *self, void *slot, float dt, double time, unsigne
 }
 static void flight_update_body(void *self, void *slot, float dt, double time, unsigned char cheap,
                                unsigned char player) {
-    void *registry_agent;
-    if (registry_is_observing() &&
-        x4_flight_control_model_read_agent_at((unsigned char *)self, &registry_agent, 8)) {
-        registry_observe_owner(registry_agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_FLIGHT);
-    }
     flight_fn original = (flight_fn)(X4P(FLIGHT_UPDATE));
     flight_sample *sample = NULL;
     unsigned actor = 0;

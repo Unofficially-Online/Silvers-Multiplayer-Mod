@@ -8,7 +8,6 @@ use super::types::ACTORS;
 /// A one-based fixture number. The registry observes even a successfully read null entity.
 pub fn actor(context: Address) -> Option<u32> {
     let mut entity = Address::new(context.offset(ai_script_context::ENTITY).read::<usize>()?);
-    c_api::observe_chain(entity);
     for _ in 0..16 {
         if entity.is_null() {
             return None;

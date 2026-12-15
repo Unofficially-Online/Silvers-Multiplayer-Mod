@@ -10,47 +10,80 @@
  * Every client alike.
  * Status: computer=on/installed/seen/forwarded/unscoped/hazard atmosphere click/clicks moved/kept. */
 /* mov rdx,rsi; mov rcx,rdi before the hazard post's call at 0x711e5e */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_HAZARD 0x711e58u
 #define PVEHK_COMPUTER_HAZARD_RESUME 0x711e5eu
 #define PVEHK_COMPUTER_HAZARD_NAME 0x2b4a9f0u /* "entering_hazardous_region" (its lea at 0x711ded) */
 #define PVEHK_COMPUTER_ATMOSPHERE 0x711bd4u /* call 0x99a3f0: the atmosphere post */
 #define PVEHK_COMPUTER_ATMOSPHERE_PIN 0x711b45u
 #define PVEHK_COMPUTER_ATMOSPHERE_PIN_SIZE 0x94u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_COMPUTER_ATMOSPHERE_SHA "95f5ba39f7188e21d174782baa19b1451270fcd3f4d2238011cde5d9e6a96092"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_ATMOSPHERE_NAME 0x2b4aa10u /* "entering_atmosphere" (its lea at 0x711b63) */
+#endif
 /* on the slots' near page (PSND_STUB_ROOM) */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_HAZARD_STUB 0xb00u
 #define PVEHK_COMPUTER_ATMOSPHERE_STUB 0xbc0u /* ...and the 0x20 after it */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const unsigned char pvehk_computer_hazard_movs[6] = {0x48, 0x8b, 0xd6,
                                                             0x48, 0x8b, 0xcf}; /* mov rdx,rsi; mov rcx,rdi */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_computer_player_pins_ok, pvehk_computer_hazard_installed,
         pvehk_computer_atmosphere_installed, pvehk_hazard_click_installed;
 static unsigned char pvehk_computer_hazard_patched[6], pvehk_computer_atmosphere_patched[5],
         pvehk_hazard_click_patched[5];
+#endif
 /* The hazard warning's click: X4 plays it at the universe's player's sound interface, so player k's clicks
  * sounded at player 1's place. While a slot k's player's Move runs (hzc_moving) the emitter is that player's
  * own. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_HAZARD_CLICK HZC_CLICK_CALL /* call 0x14e94f0 */
 #define PVEHK_HAZARD_SOUND 0x14e94f0u
 #define PVEHK_HAZARD_SOUND_SIZE 0x9au
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_HAZARD_SOUND_SHA "c6341a89f5403d65aaacf6aa1cf3f56a5f7b77c4328eef78a0b4f826722565bb"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_HAZARD_CLICK_STUB 0xbe0u /* on the slots' near page, after the atmosphere's */
 #define PVEHK_PLAYER_SOUND_INTERFACE 0x30u /* a player's sound interface (0x9f7de0's +0x30) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 typedef uintptr_t (*pvehk_sound_fn)(void *, void *, void *, void *, void *, void *, int, float, float, short,
                                     double, int, void *, void *);
-static volatile LONG64 pvehk_clicks_moved, pvehk_clicks_kept;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
+static volatile LONG64 pvehk_clicks_moved, pvehk_clicks_kept, pvehk_clicks_played, pvehk_clicks_dropped;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static pvehk_sound_fn pvehk_sound_test; /* tests: in place of 0x14e94f0 */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_forward) */
 static uintptr_t pvehk_hazard_click(void *manager, void *sound, void *emitter, void *r9, void *a5, void *a6,
                                     int a7, float a8, float a9, short a10, double a11, int a12, void *a13,
                                     void *a14) {
     unsigned char *const moving = (unsigned char *)hzc_moving;
+    unsigned slot = moving && moving == pslot_p1 ? 1u : 0u;
     int moved = 0;
     for (unsigned k = 2; moving && !moved && k <= PILOT_SLOTS; k++) {
         if (pslots[k].player == moving) {
             emitter = moving + PVEHK_PLAYER_SOUND_INTERFACE;
+            slot = k;
             moved = 1;
         }
+    }
+    if (slot && stats.active && slot != stats.slot) {
+        InterlockedIncrement64(&pvehk_clicks_dropped);
+        return 0;
+    }
+    if (slot) {
+        InterlockedIncrement64(&pvehk_clicks_played);
     }
     InterlockedIncrement64(moved ? &pvehk_clicks_moved : &pvehk_clicks_kept);
     return (pvehk_sound_test ? pvehk_sound_test
@@ -58,24 +91,41 @@ static uintptr_t pvehk_hazard_click(void *manager, void *sound, void *emitter, v
             manager, sound, emitter, r9, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14);
 }
 #endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_ENGAGED 0x72c0a6u /* mov rdx,r14; mov rcx,rsi before the engaged post at 0x72c0ac */
 #define PVEHK_COMPUTER_ENGAGED_RESUME 0x72c0acu
 #define PVEHK_COMPUTER_ENGAGED_PIN 0x72bf40u
 #define PVEHK_COMPUTER_ENGAGED_PIN_SIZE 0x171u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_COMPUTER_ENGAGED_SHA "b80da66133fb3a0946916ecba2d8541ba67b340aa2eb7f42c1fef77464652302"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_DISENGAGED 0x72bcabu /* call 0x99a3f0: the disengaged post */
 #define PVEHK_COMPUTER_DISENGAGED_PIN 0x72bb20u
 #define PVEHK_COMPUTER_DISENGAGED_PIN_SIZE 0x190u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_COMPUTER_DISENGAGED_SHA "fdfffadae05bce9a6e09eef0b206bb169860c7c96df7f2b50216d791807c6ec2"
+#endif
 /* on the slots' near page (PSND_STUB_ROOM) */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_COMPUTER_ENGAGED_STUB 0xdc0u
 #define PVEHK_COMPUTER_DISENGAGED_STUB 0xe80u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const unsigned char pvehk_computer_movs[6] = {0x49, 0x8b, 0xd6,
                                                      0x48, 0x8b, 0xce}; /* mov rdx,r14; mov rcx,rsi */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_computer_on, pvehk_computer_installed;
 static unsigned char pvehk_computer_engaged_patched[6], pvehk_computer_disengaged_patched[5];
 static volatile LONG64 pvehk_computer_seen, pvehk_computer_forwarded, pvehk_computer_unscoped;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static void *(*pvehk_computer_fn)(void *player, void **out); /* tests: in place of 0x703ac0 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_pins.rs) */
 static int pvehk_computer_pins(void) {
     return hash_ok(X4P(PVEHK_COMPUTER_ENGAGED_PIN), PVEHK_COMPUTER_ENGAGED_PIN_SIZE,
                    PVEHK_COMPUTER_ENGAGED_SHA) &&
@@ -84,6 +134,7 @@ static int pvehk_computer_pins(void) {
            hash_ok(X4P(SPL_SPEAKER), SPL_SPEAKER_SIZE,
                    SPL_SPEAKER_SHA); /* 0x703ac0, the player's computer among its children */
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_forward) */
 /* A player's ship computer (0x703ac0), NULL none. */
 static unsigned char *pvehk_computer_of(unsigned char *player) {
@@ -154,8 +205,10 @@ static void pvehk_computer_note(unsigned char *source, unsigned char *event, dou
     }
 }
 #endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static uintptr_t (*pvehk_computer_post_test)(void *source, void *event, double time,
                                              unsigned char immediate); /* tests: X4's post */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_forward) */
 static uintptr_t pvehk_computer_post(unsigned char *source, unsigned char *event, double time,
                                      unsigned char immediate) {
@@ -169,6 +222,7 @@ static uintptr_t pvehk_computer_post(unsigned char *source, unsigned char *event
 #endif
 /* The player update's two posts: each a call of the immediate post with its signal's name; the hazard check's
  * block as X4 shipped it (its hash reads this module's patch as X4's bytes). */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_pins.rs) */
 static uint32_t pvehk_call_target(unsigned site) {
     int32_t rel;
     memcpy(&rel, X4P(site) + 1, 4);
@@ -195,6 +249,7 @@ static int pvehk_computer_player_pins(void) {
            pvehk_lea_target(0x711b63u) == PVEHK_COMPUTER_ATMOSPHERE_NAME &&
            !memcmp(X4P(PVEHK_COMPUTER_ATMOSPHERE_NAME), atmosphere, sizeof(atmosphere));
 }
+#endif
 
 /* ---- Arming, install, check, restore ---- */
 
@@ -338,9 +393,11 @@ static int pvehk_computer_status(char *out, size_t capacity) {
     if (!pvehk_input_text(input, sizeof(input))) {
         strcpy(input, "-");
     }
-    const int m = snprintf(out + n, capacity - (size_t)n, " hold=%d/%lld/%lld/%lld handover=%d/%lld input=%s",
+    const int m = snprintf(out + n, capacity - (size_t)n,
+                           " hold=%d/%lld/%lld/%lld handover=%d/%lld input=%s click_owner=%lld/%lld",
                            pvehk_hold_installed, (long long)pvehk_hold_own, (long long)pvehk_hold_kept,
-                           (long long)pvehk_hold_steer, pvehk_handover_on, (long long)pvehk_handovers, input);
+                           (long long)pvehk_hold_steer, pvehk_handover_on, (long long)pvehk_handovers, input,
+                           (long long)pvehk_clicks_played, (long long)pvehk_clicks_dropped);
     return m > 0 && (size_t)m < capacity - (size_t)n ? n + m : 0;
 }
 #endif
@@ -348,7 +405,9 @@ static int pvehk_computer_status(char *out, size_t capacity) {
 /* ---- Player sound: the gate tick's check (stop 221) ---- */
 
 /* The player sound sites: pilot_present's sound entry and source, the computer's sites, ship_open's slot. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs sound_why */
 static const char *psnd_why = "-";
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (computer_forward) */
 static int psnd_installed(void) {
     return pres_sound_installed || pres_source_installed || pvehk_computer_installed || sopen_installed;

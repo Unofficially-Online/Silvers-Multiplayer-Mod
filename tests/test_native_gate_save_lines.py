@@ -179,6 +179,23 @@ class SaveLines(unittest.TestCase):
         self.same_header(self.header_save([line.replace('[0x91]', '[0x3]') for line in walking], name='h5.xml.gz'))   # no ship
         self.same_header(self.header_save(['   <component class="npc" id="[0xd0]"/>'], name='h6.xml.gz'))   # no player
 
+    def test_header_of_a_shipless_start(self):
+        """15 Dec (starts-3): a shipless start (Queen's Herald: on foot in a briefing room aboard an NPC ship) names no
+        ship of the player's, even the one it stands in; its sector and room are read; outside a room the room is None."""
+        import native_gate_scenarios as scenarios
+        aboard_npc = ['   <component class="ship_l" macro="ship_npc_macro" id="[0xe0]" owner="boron">',
+                      '    <component class="room" macro="r" id="[0xe1]">', '     <component class="player" id="[0xe2]"/>',
+                      '    </component>', '   </component>']
+        got = scenarios.snapshot_header(self.header_save(aboard_npc, name='s1.xml.gz'), shipless=True)
+        self.assertEqual(got['player'], {'ship': None, 'macro': None, 'sector': 'cluster_1_sector001_macro', 'aboard': False,
+                                         'room': '00000000000000e1', 'place': 'room', 'shipless': True})
+        self.assertEqual(scenarios.snapshot_header(self.header_save(aboard_npc, name='s2.xml.gz'))['player']['ship'],
+                         '00000000000000e0')   # without the flag: the NPC ship, as before
+        loose = ['   <component class="player" id="[0xe3]"/>']
+        got = scenarios.snapshot_header(self.header_save(loose, name='s3.xml.gz'), shipless=True)
+        self.assertEqual((got['player']['room'], got['player']['place'], got['player']['sector']),
+                         (None, None, 'cluster_1_sector001_macro'))
+
     def test_header_of_a_save_in_another_shape_is_read_by_elementtree(self):
         path = self.write('<savegame><info><game start="s" seed="1"/></info><component class="ship_s" macro="m" id="[0x5]">'
                           '<component class="player" id="[0x6]"/></component></savegame>', 'one-line.xml.gz')

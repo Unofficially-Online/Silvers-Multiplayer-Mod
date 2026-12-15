@@ -23,9 +23,28 @@ static const char *mdv_why = "-";
 /* Counters of the status row: interlocked. */
 static volatile LONG64 mdv_actions, mdv_started, mdv_replaced, mdv_failed, mdv_interactive, mdv_full,
         mdv_timeouts, mdv_gone, mdv_ui_starts, mdv_ui_none, mdv_ui_stops, mdv_ui_releases, mdv_ui_hidden,
-        mdv_ui_shown, mdv_hidden_starts, mdv_refills;
-static volatile LONG64 mdv_answers, mdv_answers_gone;
-static volatile LONG64 mdv_conv_adds;
+        mdv_ui_shown, mdv_hidden_starts;
+static struct {
+    volatile LONG64 refills, swaps, kept;
+    int on;
+} mdv_line;
+#define mdv_refills mdv_line.refills
+#define mdv_line_swaps mdv_line.swaps
+#define mdv_line_kept mdv_line.kept
+#define mdv_line_on mdv_line.on
+static struct {
+    volatile LONG64 conv_adds, answers, gone, scoped, refused, foreign, scope, world, command, ai;
+} mdv_counts;
+#define mdv_answers mdv_counts.answers
+#define mdv_answers_gone mdv_counts.gone
+#define mdv_answers_scoped mdv_counts.scoped
+#define mdv_answers_refused mdv_counts.refused
+#define mdv_answers_foreign mdv_counts.foreign
+#define mdv_present_scope mdv_counts.scope
+#define mdv_present_world mdv_counts.world
+#define mdv_present_cmd mdv_counts.command
+#define mdv_present_ai mdv_counts.ai
+#define mdv_conv_adds mdv_counts.conv_adds
 
 /* ---- The picture table ---- */
 
@@ -86,4 +105,29 @@ static int mdv_running(const mdv_t *e) {
         return 0;
     }
     return mdv_find_listed(manager, NULL, e->cutscene) ? e->cutscene : 0;
+}
+
+/* Who draws the picture is independent of the owner used for replacement and simulation. */
+static unsigned mdv_present(unsigned owner) {
+    if (owner) {
+        return owner;
+    }
+    const unsigned cmd = mpp_present_slot(), scope = pstk_scope_slot;
+    if (cmd) {
+        InterlockedIncrement64(&mdv_present_cmd);
+        return cmd;
+    }
+    if (scope && scope <= PILOT_SLOTS) {
+        InterlockedIncrement64(&mdv_present_scope);
+        return scope;
+    }
+    if (!scope && script_rng_current && script_rng_current->id.kind == SCRIPT_RNG_MD) {
+        InterlockedIncrement64(&mdv_present_world);
+        return 1;
+    }
+    if (!scope && script_rng_current && script_rng_current->id.kind == SCRIPT_RNG_AI) {
+        InterlockedIncrement64(&mdv_present_ai);
+        return 1;
+    }
+    return 0;
 }

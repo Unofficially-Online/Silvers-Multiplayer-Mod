@@ -3,7 +3,10 @@
 /* ---- Held inputs ---- */
 
 /* What a slot 1 record left held (states and ranges): released at the seat, on every client. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char pdeath_held[2][512];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (dying.rs) */
 static void pdeath_note(const pstk_event *x) {
     if ((x->kind == PSTK_STATE || x->kind == PSTK_RANGE) && x->id < 512) {
         pdeath_held[x->kind == PSTK_RANGE][x->id] = x->value != 0;
@@ -280,3 +283,4 @@ static int pdeath_seat(unsigned k, unsigned char *controller) {
     pdeath_event("live", k);
     return 1;
 }
+#endif

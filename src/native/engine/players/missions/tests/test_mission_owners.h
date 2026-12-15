@@ -17,10 +17,20 @@ static unsigned tmo_active_own_slot =
 static int tmo_active_own(unsigned k, uint64_t id) {
     return k == tmo_active_own_slot && id == tmo_active_own_id;
 }
+/* The three missions in the manager below are slot 2's mission, an unowned mission and a course. */
+static int tmo_course(uint64_t id) {
+    return id == 84;
+}
+static unsigned tmo_course_owner(uint64_t id) {
+    return id == 82 ? 2u : 0u;
+}
 static unsigned tmo_local_slot = 1;
 static unsigned tmo_local(void) {
     return tmo_local_slot;
 } /* the client the slot 1 frame test plays */
+static unsigned tmo_owner_table(uint64_t id) {
+    return mpp_owner_of(id);
+}
 static unsigned tmo_mission_owner(uint64_t id) {
     return id == 0x52 ? 2u : id == 0x54 ? 3u : 0u;
 } /* slot 2's 0x52, slot 3's 0x54, the rest nobody's */
@@ -81,6 +91,7 @@ static unsigned char *tmo_claim_tree;
 static unsigned char *tmo_claim_cue(uint64_t id) {
     return id == 0x900u ? tmo_claim_tree : NULL;
 }
+#include "x4/mission_owners/test_crew.h"
 static void test_mission_owners(void) {
     test_mission_faction();
     mpp_switch_on =
@@ -313,6 +324,7 @@ static void test_mission_owners(void) {
                        mpp_ai_conflicts == 1); /* slot 3's crew inside slot 2's scope */
                 pstk_scope_slot = 0;
             }
+#include "x4/mission_owners/test_commands.h"
             pslots[2].ship = ship2;
             pslots[2].seated = seated2;
             pslots[2].walking = walking2;
@@ -953,6 +965,285 @@ static void test_mission_owners(void) {
             mpp_active_refused = mpp_active_repaired = 0;
             memcpy(manager + UIMIS_MISSIONS, was, 16);
             TMO_SET(0x52, 0);
+        }
+        /* Two clients continue the same save. Only one of them ends the saved course. */
+#include "players/missions/tests/mission_course.h"
+        /* An unowned plot mission made active in a frame outside any slot scope. The first and third
+         * entries belong to other slots. The second is the local choice and the fourth the new mission. */
+        {
+            enum {
+                second = 82,
+                local_pick,
+                third,
+                plot
+            };
+            static _Alignas(16) unsigned char missions[4 * UIMIS_MISSION_SIZE];
+            const uintptr_t four[2] = {(uintptr_t)missions, (uintptr_t)missions + sizeof(missions)};
+            const uintptr_t gone[2] = {four[0], four[1] - UIMIS_MISSION_SIZE};
+            uintptr_t was[2];
+            memcpy(was, manager + UIMIS_MISSIONS, sizeof(was));
+            for (unsigned i = 0; i < 4; i++) {
+                const uint64_t id = second + i;
+                memcpy(missions + i * UIMIS_MISSION_SIZE, &id, sizeof(id));
+            }
+            memcpy(manager + UIMIS_MISSIONS, four, sizeof(four));
+            const DWORD ui_was = ui_thread;
+            script_rng_frame *const current_was = script_rng_current;
+            const unsigned scope_was = pstk_scope_slot;
+            const uint64_t issued_was = stats.issued;
+            ui_thread = GetCurrentThreadId();
+            script_rng_current = NULL;
+            pstk_scope_slot = pres_open = 0;
+            mpp_local_slot_test = tmo_local;
+            tmo_local_slot = 1;
+            mpp_mission_owner_test = tmo_mission_owner;
+            mpp_active_open = mpp_a1_open = 0;
+            mpp_a1_known = 1;
+            mpp_actor_slot = 0;
+            mpp_actor_step = 0;
+            mpp_new_kept = mpp_new_refused = mpp_new_given = mpp_actor_noted = 0;
+            memset(mpp_active, 0, sizeof(mpp_active));
+            memset(mpp_course, 0, sizeof(mpp_course));
+            memset(mpp_course_base, 0, sizeof(mpp_course_base));
+            stats.issued = 1000;
+            assert(!mpp_actor_note(2, "craft") && !mpp_actor_note(0, "research"));
+            assert(!mpp_actor_note(PILOT_SLOTS + 1, "research") && !mpp_actor_note(2, NULL));
+            assert(!mpp_actor_noted && !mpp_actor_slot);
+            mpp_active[1] = mpp_a1_left = local_pick;
+            TMO_SET(local_pick, 1);
+#define TMO_PLOT()                               \
+    do {                                         \
+        assert(mpp_a1_enter(1) == MPP_FRAME_A1); \
+        TMO_SET(plot, 3);                        \
+        mpp_a1_leave();                          \
+    } while (0)
+            TMO_PLOT();
+            assert(mpp_active[1] == local_pick && TMO_ACTIVE(local_pick, 1) && !mpp_active[2]);
+            assert(mpp_new_refused == 1 && !mpp_new_given && !mpp_new_kept);
+            assert(mpp_actor_note(2, "research") && mpp_actor_slot == 2 && mpp_actor_noted == 1);
+            stats.issued = 1014;
+            TMO_PLOT();
+            assert(mpp_active[1] == local_pick && TMO_ACTIVE(local_pick, 1) && mpp_active[2] == plot);
+            assert(mpp_new_given == 1 && mpp_new_refused == 2 && !mpp_actor_slot);
+            mpp_active[2] = 0;
+            mpp_active[1] = mpp_a1_left = plot;
+            TMO_SET(plot, 3);
+            assert(mpp_a1_enter(1) == MPP_FRAME_A1);
+            TMO_SET(0, 0);
+            memcpy(manager + UIMIS_MISSIONS, gone, sizeof(gone));
+            mpp_gone_seen = 0;
+            mpp_a1_leave();
+            memcpy(manager + UIMIS_MISSIONS, four, sizeof(four));
+            assert(!mpp_active[1] && TMO_ACTIVE(0, 0) && mpp_gone_seen == 1);
+            assert(mpp_gone_recs[0].tick == 1014 && mpp_gone_recs[0].id == plot);
+            assert(!strcmp(mpp_gone_recs[0].frame, "-"));
+            assert(mpp_actor_note(2, "research_cancel") && mpp_actor_note(2, "research"));
+            stats.issued = 1500;
+            TMO_PLOT();
+            assert(!mpp_active[1] && TMO_ACTIVE(0, 0) && mpp_active[2] == plot);
+            mpp_active[2] = 0;
+            TMO_PLOT();
+            assert(mpp_active[1] == plot && TMO_ACTIVE(plot, 3) && !mpp_active[2] && mpp_new_kept == 1);
+            mpp_active[1] = mpp_a1_left = local_pick;
+            TMO_SET(local_pick, 1);
+            assert(mpp_actor_note(1, "research"));
+            TMO_PLOT();
+            assert(mpp_active[1] == plot && TMO_ACTIVE(plot, 3));
+            assert(mpp_new_given == 3 && mpp_new_refused == 3);
+            mpp_active[1] = mpp_a1_left = local_pick;
+            TMO_SET(local_pick, 1);
+            assert(mpp_actor_note(2, "research"));
+            stats.issued += MPP_ACTOR_WINDOW + 1;
+            TMO_PLOT();
+            assert(mpp_active[1] == local_pick && !mpp_active[2] && mpp_new_refused == 4 && !mpp_actor_slot);
+            assert(mpp_actor_note(PILOT_SLOTS, "research"));
+            TMO_PLOT();
+            assert(mpp_active[1] == local_pick && mpp_active[PILOT_SLOTS] == plot && mpp_new_given == 4);
+            const LONG64 refused = mpp_active_refused;
+            assert(mpp_actor_note(2, "research"));
+            assert(mpp_a1_enter(1) == MPP_FRAME_A1);
+            TMO_SET(third, 2);
+            mpp_a1_leave();
+            assert(mpp_active[1] == local_pick && TMO_ACTIVE(local_pick, 1));
+            assert(mpp_active_refused == refused + 1 && !mpp_active[2] && mpp_actor_slot == 2);
+            tmo_local_slot = 2;
+            mpp_actor_slot = 0;
+            mpp_active[2] = mpp_active[PILOT_SLOTS] = 0;
+            assert(mpp_actor_note(2, "research"));
+            TMO_PLOT();
+            assert(mpp_active[1] == local_pick && TMO_ACTIVE(local_pick, 1) && mpp_active[2] == plot);
+#undef TMO_PLOT
+            char text[2048];
+            assert(mpp_status(text, sizeof(text)) > 0);
+            assert(strstr(text, " newactive=1/6/5/8 gone_by=1/1014:55:-"));
+            mpp_gone_seen = 0;
+            tmo_local_slot = 1;
+            mpp_mission_owner_test = NULL;
+            mpp_local_slot_test = NULL;
+            ui_thread = ui_was;
+            script_rng_current = current_was;
+            pstk_scope_slot = scope_was;
+            stats.issued = issued_was;
+            mpp_actor_slot = 0;
+            mpp_actor_step = 0;
+            mpp_new_kept = mpp_new_refused = mpp_new_given = mpp_actor_noted = 0;
+            memset(mpp_active, 0, sizeof(mpp_active));
+            memset(mpp_course, 0, sizeof(mpp_course));
+            mpp_a1_known = 0;
+            mpp_a1_left = 0;
+            mpp_active_refused = mpp_active_repaired = 0;
+            memcpy(manager + UIMIS_MISSIONS, was, sizeof(was));
+            TMO_SET(second, 0);
+        }
+        /* Slot one, two guests and the last slot each create a boarding mission. Only the
+         * initiating player's active mission may change, even when the creation is unscoped. */
+        {
+            uintptr_t was[2];
+            memcpy(was, manager + UIMIS_MISSIONS, 16);
+            const uintptr_t three[2] = {(uintptr_t)list, (uintptr_t)list + 3 * UIMIS_MISSION_SIZE};
+            for (unsigned i = 0; i < 3; ++i) {
+                memcpy(list + i * UIMIS_MISSION_SIZE, &(uint64_t){82u + i}, 8);
+            }
+            memcpy(manager + UIMIS_MISSIONS, three, 16);
+            static _Alignas(16) unsigned char root[512], another[512];
+            static script_rng_frame boarding;
+            static mpp_owner_rec owners_was[MPP_OWNERS];
+            memcpy(owners_was, mpp_owners, sizeof(owners_was));
+            const unsigned count_was = mpp_count, once_was = mpp_once_count;
+            memset(&boarding, 0, sizeof(boarding));
+            boarding.id.kind = SCRIPT_RNG_MD;
+            strcpy(boarding.id.name, "Boarding.OperationCreated");
+            const DWORD ui_was = ui_thread;
+            script_rng_frame *const current_was = script_rng_current;
+            const unsigned scope_was = pstk_scope_slot;
+            ui_thread = GetCurrentThreadId();
+            script_rng_current = NULL;
+            pstk_scope_slot = pres_open = mpp_active_open = 0;
+            mpp_local_slot_test = tmo_local;
+            mpp_mission_owner_test = tmo_owner_table;
+            mpp_a1_open = 0;
+            mpp_a1_known = 1;
+            mpp_active_refused = 0;
+            mpp_expect_count = 0;
+            mpp_expect_seq = 0;
+            mpp_expect_pushed = mpp_expect_claimed = mpp_expect_dropped = 0;
+            memset(mpp_course, 0, sizeof(mpp_course));
+            memset(mpp_course_base, 0, sizeof(mpp_course_base));
+            const char *create = "CreateBoardingOperation";
+            const unsigned callers[] = {1, 2, 3, PILOT_SLOTS};
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned k = callers[i], j = k == 2 ? 3u : 2u;
+                mpp_count = mpp_once_count = 0;
+                tmo_cue(root, vt, 83, NULL);
+                memset(mpp_active, 0, sizeof(mpp_active));
+                mpp_active[1] = 82;
+                mpp_active[j] = 84;
+                if (k >= 2) {
+                    mpp_active[k] = 84;
+                }
+                mpp_a1_left = 82;
+                TMO_SET(82, 0);
+                tmo_local_slot = 1;
+                assert(mpp_expect_push(k, create) && mpp_expect_count == 1);
+                assert(!mpp_expect_push(k, "StartBoardingOperation") && !mpp_expect_push(k, NULL));
+                script_rng_current = &boarding;
+                mpp_created_root(root);
+                script_rng_current = NULL;
+                assert(mpp_owner_of(83) == k && !mpp_expect_count && mpp_expect_claimed == (LONG64)i + 1);
+                const LONG64 refused = mpp_active_refused;
+                assert(mpp_a1_enter(1) == MPP_FRAME_A1 && TMO_ACTIVE(82, 0));
+                TMO_SET(83, 1);
+                mpp_a1_leave();
+                if (k == 1) {
+                    assert(mpp_active[1] == 83 && TMO_ACTIVE(83, 1) && mpp_active_refused == refused);
+                } else {
+                    assert(mpp_active[1] == 82 && TMO_ACTIVE(82, 0) && mpp_active_refused == refused + 1);
+                    mpp_active_enter(k, 0);
+                    assert(mpp_active_open == k && TMO_ACTIVE(84, 2));
+                    TMO_SET(83, 1);
+                    mpp_active_leave(k, 1);
+                    assert(mpp_active[k] == 83 && mpp_active[1] == 82 && TMO_ACTIVE(82, 0));
+                    mpp_active_enter(k, 1);
+                    assert(TMO_ACTIVE(83, 1));
+                    mpp_active_leave(k, 0);
+                    assert(TMO_ACTIVE(82, 0) && mpp_active[k] == 83);
+                }
+                mpp_active_enter(j, 0);
+                assert(TMO_ACTIVE(84, 2));
+                TMO_SET(83, 1);
+                mpp_active_leave(j, 1);
+                assert(mpp_active[j] == 84 && mpp_active_refused == refused + (k == 1 ? 1 : 2));
+                for (unsigned player = 2; player <= PILOT_SLOTS; ++player) {
+                    if (player != j && player != k) {
+                        assert(!mpp_active[player]);
+                    }
+                }
+            }
+            /* The right event consumes the oldest entry, even if its root already has an owner. */
+            mpp_count = mpp_once_count = 0;
+            tmo_cue(root, vt, 83, NULL);
+            tmo_cue(another, vt, 85, NULL);
+            const uint64_t t2 = mpp_expect_push(2, create), t8 = mpp_expect_push(8, create);
+            assert(t2 && t8 && t2 != t8 && mpp_expect_count == 2);
+            mpp_created_root(root);
+            assert(!mpp_owner_of(83) && mpp_expect_count == 2);
+            script_rng_current = &boarding;
+            strcpy(boarding.id.name, "Boarding.OperationCreated.Speak_Helper");
+            mpp_created_root(root);
+            assert(!mpp_owner_of(83) && mpp_expect_count == 2);
+            strcpy(boarding.id.name, "GM_Scan.Start");
+            mpp_created_root(root);
+            assert(!mpp_owner_of(83) && mpp_expect_count == 2);
+            strcpy(boarding.id.name, "Boarding.OperationCreated");
+            boarding.id.kind = SCRIPT_RNG_MD + 1;
+            mpp_created_root(root);
+            assert(!mpp_owner_of(83) && mpp_expect_count == 2);
+            boarding.id.kind = SCRIPT_RNG_MD;
+            mpp_claim_id(3, 85);
+            mpp_created_root(another);
+            assert(mpp_owner_of(85) == 3 && mpp_expect_count == 1);
+            mpp_created_root(root);
+            assert(mpp_owner_of(83) == 8 && !mpp_expect_count);
+            const uint64_t first = mpp_expect_push(2, create), second = mpp_expect_push(3, create);
+            const LONG64 drops = mpp_expect_dropped;
+            mpp_expect_cancel(first);
+            assert(mpp_expect_count == 1 && mpp_expect_slots[0] == 3 && mpp_expect_dropped == drops + 1);
+            mpp_expect_cancel(first);
+            mpp_expect_cancel(0);
+            assert(mpp_expect_count == 1 && mpp_expect_dropped == drops + 1);
+            mpp_expect_cancel(second);
+            assert(!mpp_expect_count);
+            mpp_count = 0;
+            tmo_cue(root, vt, 83, NULL);
+            mpp_created_root(root);
+            assert(!mpp_owner_of(83));
+            assert(!mpp_expect_push(0, create) && !mpp_expect_push(PILOT_SLOTS + 1, create));
+            mpp_armed = 0;
+            assert(!mpp_expect_push(2, create));
+            mpp_armed = 1;
+            for (unsigned i = 0; i < 8; ++i) {
+                assert(mpp_expect_push(2, create));
+            }
+            assert(!mpp_expect_push(2, create) && mpp_expect_dropped == drops + 3);
+            static char status[8192];
+            assert(mpp_status(status, sizeof(status)) > 0 && strstr(status, " expect=16/5/3/8"));
+            mpp_expect_count = 0;
+            mpp_expect_seq = 0;
+            mpp_expect_pushed = mpp_expect_claimed = mpp_expect_dropped = 0;
+            memcpy(mpp_owners, owners_was, sizeof(owners_was));
+            mpp_count = count_was;
+            mpp_once_count = once_was;
+            mpp_mission_owner_test = NULL;
+            mpp_local_slot_test = NULL;
+            tmo_local_slot = 1;
+            ui_thread = ui_was;
+            script_rng_current = current_was;
+            pstk_scope_slot = scope_was;
+            memset(mpp_active, 0, sizeof(mpp_active));
+            mpp_a1_known = mpp_a1_left = 0;
+            mpp_active_refused = mpp_active_open = 0;
+            memcpy(manager + UIMIS_MISSIONS, was, 16);
+            TMO_SET(82, 0);
         }
 #undef TMO_SET
         /* Not armed: nothing moves. */
@@ -1783,6 +2074,7 @@ static void test_mission_owners(void) {
         }
         pstk_scope_slot = 0;
         mpp_notice_scoped = mpp_notice_param = 0;
+#include "x4/tests/test_collection_notice.h"
         /* groups (native_gate_shared_groups): an event frame of any other script nobody owns whose object is player 2's
          * ship or player 2 is slot 2's (its scope; the instances it makes), with the notices' rule off too; player 1's
          * ship, nobody's ship, a value that is no component, the parameter or the open scope alone, and the switch off

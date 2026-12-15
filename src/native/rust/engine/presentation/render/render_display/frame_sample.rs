@@ -2,7 +2,7 @@
 use x4::{image, os};
 
 use super::state::{account, bump};
-use super::types::{AUTO, INTERPOLATE, MID, RENDER, SMOOTH, STEADY, STEP};
+use super::types::{AUTO, BEST, INTERPOLATE, MID, RENDER, SMOOTH, STEADY, STEP};
 use super::{c_api as c, camera_sample as camera, clock_compute as clock, items_sample};
 use super::{pace_measure as pace, wide_sample, x4_needs as x};
 
@@ -51,17 +51,31 @@ fn automatic(estimate: i64, kind: i32, step: i64) {
     }
 }
 
+/// Reuse a smooth estimate when the display already sampled one for this frame.
+fn walking_present(mode: i32, estimate: i64, sample: impl FnOnce() -> i64) -> i64 {
+    if matches!(mode, SMOOTH | AUTO | BEST) { estimate } else { sample() }
+}
+
 /// Compute both presentation times before handing the draw to the pacing queue.
 fn presentation() {
     let present = clock::present(false);
     let step = clock::tick();
     let kind = kind();
     let mut estimate = present;
+    let mut alternatives = None;
     match c::clock_mode.get() {
         STEADY => c::s_time.set(clock::steady(present, c::issued(), step)),
         SMOOTH => {
             estimate = clock::present(true);
             c::s_time.set(smooth(estimate, kind, step));
+        }
+        BEST => {
+            let gap = ordinary(kind);
+            estimate = clock::present(true);
+            let adjusted = estimate.wrapping_add(pace::late(kind));
+            let (s, times) = super::best_clock::draw(adjusted, c::issued(), step, gap);
+            c::s_time.set(s);
+            alternatives = Some(times);
         }
         AUTO => {
             estimate = clock::present(true);
@@ -70,8 +84,13 @@ fn presentation() {
         _ if c::render_frame.get() != 0 => c::s_time.set(ordinary(kind)),
         _ => {}
     }
+    if c::walk_armed() != 0 {
+        let at = walking_present(c::clock_mode.get(), estimate, || clock::present(true));
+        c::walk_clock(c::issued(), c::s_time.get(), at.wrapping_add(pace::late(kind)), clock::unit(step));
+        c::set_foot_shift(c::walk_shift());
+    }
     clock::judder(present, c::issued(), c::s_time.get(), step);
-    pace::drawn(c::issued() as f64 + c::s_time.get(), kind, estimate);
+    pace::drawn(c::issued() as f64 + c::s_time.get(), kind, estimate, alternatives);
 }
 
 /// The camera and moving items select interpolation independently.
@@ -111,6 +130,7 @@ pub fn sample() {
     c::s_camera.set(0.0);
     c::s_world.set(0.0);
     c::s_time.set(0.0);
+    c::set_foot_shift(0.0);
     if c::running() == 0 || c::fps() == 0 {
         return;
     }
@@ -119,9 +139,6 @@ pub fn sample() {
     c::s_world.set(displacement(c::motion_mode.get()));
     c::s_camera.set(displacement(c::camera_mode.get()));
     c::in_window.set(1);
-    if c::render_frame.get() == 0 {
-        c::crowd_sample();
-    }
     if c::armed.get() == 0 || c::active() == 0 || c::render_frame.get() != 0 {
         return;
     }
@@ -131,5 +148,21 @@ pub fn sample() {
     match c::bank_at(image::address(x::VIEW_INDEX)) {
         Some(bank @ 0..=1) => step_sample(bank),
         _ => reset(),
+    }
+}
+
+/// The walking view must sample a smooth presentation at most once per draw.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Steady and ordinary presentation need a separate estimate for the eye.
+    #[test]
+    fn walk_reuses_display_estimate_only_for_smooth_modes() {
+        for mode in [SMOOTH, AUTO, BEST] {
+            assert_eq!(walking_present(mode, 7, || panic!("second estimate")), 7);
+        }
+        assert_eq!(walking_present(STEADY, 7, || 12), 12);
+        assert_eq!(walking_present(0, 7, || 12), 12);
     }
 }

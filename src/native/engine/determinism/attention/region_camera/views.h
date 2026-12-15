@@ -176,13 +176,13 @@ static int rc_fill_frame(void *viewpoint, uint64_t tick) {
  * Region::Move. Two stubs: GetOffset (the camera's offset, kept for the loop) and GetTransformRelativeTo (the
  * object in the camera's zone): an object near another latched view point in its cluster, outside a highway,
  * gets the camera's offset as its position, so X4's own test keeps it. Status field_views=keeps,highway. */
+#ifndef X4MP_RUST_REGION_CAMERA
 /* 0xedc629 in Field::vfunc10: Camera::GetOffset 0x97a300(camera, &offset, time, zone) */
 #define RC_FV_OFFSET_CALL 60u
 /* 0xedc734: GetTransformRelativeTo 0x3db8a0(object, &out, time, zone, 0); mov r8, rsi */
 #define RC_FV_GTR_CALL 61u
 #define RC_FV_FACTOR RCF_FV_FACTOR /* the 1.0201 Field::vfunc10 multiplies the radius' square by */
 #define RC_FV_FAR 1.0e18f
-#ifndef X4MP_RUST_REGION_CAMERA
 static volatile LONG64 rc_fv_keeps, rc_fv_highways, rc_fv_foreign;
 typedef void *(*rc_fv_offset_fn)(void *, float *, double, void *);
 static rc_fv_offset_fn rc_fv_offset_native; /* tests only: 0x97a300 */

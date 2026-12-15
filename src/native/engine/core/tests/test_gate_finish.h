@@ -23,11 +23,18 @@ static void test_gate_finish_word(uint64_t value, uint64_t changed) {
 static void test_gate_finish_held(void) {
     uint64_t value = 1234567890123456789ull, changed = value + 1000003;
     test_gate_finish_word(value, changed);
-    creation_restore_failures = 1; /* a module whose bytes did not come back */
+    assert(!spawn_rng_armed && !spawn_rng_installed);
+    const uint64_t saved = spawn_rng_patched_word;
+    const int restored = spawn_rng_restored;
+    spawn_rng_patched_word = test_gate_finish_u64(SPAWN_RNG_ENTRY) ^ 1;
+    spawn_rng_armed = spawn_rng_installed = 1;
     finish(1);
     assert(!stats.restored && !installed && !stats.active && stats.reason == 1);
     assert(test_gate_finish_u64(WORD_RVA) == value);
-    creation_restore_failures = 0;
+    assert(spawn_rng_installed && !spawn_rng_restored);
+    spawn_rng_armed = spawn_rng_installed = 0;
+    spawn_rng_restored = restored;
+    spawn_rng_patched_word = saved;
     test_gate_finish_word(value, changed);
     finish(5);
     assert(stats.restored && !installed && stats.reason == 5); /* without the portable wire: the new reason */

@@ -228,6 +228,104 @@ static void test_move_rng(void) {
         bclk_answers = bclk_observed = bclk_refined = 0;
         stats.issued = 501;
     }
+    /* Two clients see different elapsed samples on load. Check the end tick and both digests. */
+    {
+        const uint64_t m = 0x0000000700000015ULL, later = 0x0000000700000016ULL,
+                       character = 0x0000000400004321ULL;
+        uint64_t over[2] = {0, 0}, digest[2] = {0, 0}, x4[2] = {0, 0};
+        double start[2] = {0, 0};
+        bclk_now_override = test_bclk_now;
+        bclk_x4_override = test_bclk_x4;
+        ui_thread = GetCurrentThreadId();
+        for (int mode = 2; mode >= 1; mode--) {
+            for (int client = 0; client < 2; client++) {
+                double elapsed = 0, whole = 0;
+                memset(bclk_entries, 0, sizeof(bclk_entries));
+                bclk_answers = bclk_observed = bclk_refined = 0;
+                bclk_load_mode = 0;
+                bclk_installed = 1;
+                bclk_clock_on = 1;
+                bclk_observe_on = 1;
+                stats.issued = 0;
+                assert(!bclk_load_arm(3) && bclk_load_arm(mode) && bclk_load_mode == mode &&
+                       bclk_load_arm(mode));
+                bclk_inside = 1;
+                bclk_npc = 0x534a8;
+                test_bclk_time = 100.0;
+                test_bclk_x4_elapsed = client ? 0.0 : 0.1333;
+                test_bclk_x4_remaining = client ? 2.9667 : 2.8334;
+                bclk_observe(NULL, character, m); /* a boot-frame ask */
+                assert(mode == 2 ? (bclk_load_boot == 1 && !bclk_observed)
+                                 : (bclk_observed == 1 && !bclk_load_boot));
+                memset(bclk_entries, 0, sizeof(bclk_entries));
+                bclk_observed = 0;
+                stats.issued = 1;
+                test_bclk_time = 100.0333;
+                test_bclk_x4_elapsed = client ? 0.0333 : 0.1667;
+                bclk_observe(NULL, character, m);
+                assert(bclk_observed == 1 && bclk_load_notes == 1 && bclk_load_t0 == 100.0333);
+                bclk_entry_t *e = bclk_entry(0x534a8, bclk_motion_key(m), 0);
+                assert(e && e->observed &&
+                       (mode == 2 ? (e->start == 100.0333 && isinf(e->seen) && bclk_load_applied == 1)
+                                  : (fabs(e->start - (client ? 100.0 : 99.8666)) < 1e-9 &&
+                                     !bclk_load_applied)));
+                stats.issued = 2;
+                test_bclk_time = 100.0667;
+                test_bclk_x4_elapsed += client ? 0.0333 : 0.1;
+                bclk_observe(NULL, character, m);
+                assert(mode == 2 ? !bclk_refined : bclk_refined == 1); /* the rule's note is never refined */
+                for (uint64_t t = 3; t < 200 && !over[client]; t++) {
+                    stats.issued = t;
+                    test_bclk_time = 100.0 + t / 30.0;
+                    if (bclk_clock(m, &elapsed, &whole) && elapsed >= whole) {
+                        over[client] = t;
+                    }
+                }
+                /* Started after t0 + the slack: X4's note, refinable. */
+                stats.issued = 300;
+                test_bclk_time = 110.0;
+                test_bclk_x4_elapsed = 0.5;
+                test_bclk_x4_remaining = 1.0;
+                bclk_observe(NULL, character, later);
+                e = bclk_entry(0x534a8, bclk_motion_key(later), 0);
+                assert(e && fabs(e->start - 109.5) < 1e-9 && !isinf(e->seen) && bclk_load_notes == 1);
+                digest[client] = bclk_load_digest;
+                x4[client] = bclk_load_x4_digest;
+                start[client] = bclk_entry(0x534a8, bclk_motion_key(m), 0)->start;
+                {
+                    char status[600];
+                    assert(mrng_status(status, sizeof(status)) > 0 &&
+                           strstr(status, mode == 2 ? " load=2/1/1/1/" : " load=1/1/0/0/"));
+                }
+                if (client) {
+                    assert(digest[0] == digest[1] && x4[0] != x4[1]);
+                    if (mode == 2) {
+                        assert(over[0] == over[1] && over[0] == 91 &&
+                               start[0] == start[1]); /* 100.0333 + 3.0 at 100 + 91/30 */
+                    } else {
+                        assert(over[0] == 85 &&
+                               over[1] == 91); /* X4's copies: 99.8 + 3.0001 and 100.0001 + 3.0 */
+                    }
+                    over[0] = over[1] = 0;
+                }
+                stats.issued = 5;
+                assert(!bclk_load_arm(mode == 2 ? 1 : 2) &&
+                       bclk_load_mode == mode); /* no change after the first step */
+            }
+        }
+        bclk_inside = 0;
+        bclk_npc = 0;
+        bclk_clock_on = 0;
+        bclk_observe_on = 0;
+        bclk_installed = 0;
+        bclk_load_mode = 0;
+        bclk_load_reset();
+        bclk_x4_override = NULL;
+        bclk_now_override = NULL;
+        memset(bclk_entries, 0, sizeof(bclk_entries));
+        bclk_answers = bclk_observed = bclk_refined = 0;
+        stats.issued = 501;
+    }
     /* A play outside its body's Move: the asks inside a Move name the character's body (key: its 24-bit index and type byte);
      * a play in the simulation's own scope elsewhere is that body's, one in a client's own scope (sim 0) is nobody's; a
      * character two bodies asked about is nobody's either. */

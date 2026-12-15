@@ -13,7 +13,7 @@ pub const REF_TEXT: usize = 40;
 /// Lower-case hex digits.
 const DIGITS: &[u8; 16] = b"0123456789abcdef";
 
-/// `bytes` as lower-case hex, two digits a byte (C's motion_watch_hex); the text's length.
+/// `bytes` as lower-case hex, two digits a byte (C's row_hex_bytes); the text's length.
 fn hex_text(bytes: &[u8], out: &mut [u8]) -> usize {
     for (i, byte) in bytes.iter().enumerate() {
         out[2 * i] = DIGITS[usize::from(byte >> 4)];

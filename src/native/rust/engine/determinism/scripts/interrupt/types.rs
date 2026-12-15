@@ -155,10 +155,6 @@ pub struct Run {
 #[repr(C, align(8))]
 pub struct PilotScope(pub Cell<[u8; 64]>);
 
-/// The registry origin's scope record on our stack, by size only (S34): registry_origin.h links and fills it.
-#[repr(C, align(8))]
-pub struct OriginScope(pub Cell<[u8; 296]>);
-
 /// The script RNG's frame on our stack (C's script_rng_frame by its size; script_rng fills it).
 #[repr(C, align(16))]
 pub struct FrameScope(pub Cell<[u8; FRAME_BYTES]>);

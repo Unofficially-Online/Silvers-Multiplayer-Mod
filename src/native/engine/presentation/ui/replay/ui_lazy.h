@@ -1,9 +1,9 @@
 /* UI lazy: what one client's UI looks at never brings a station's state up to date in the simulation.
- * X4 updates cargo, trade offers, units in flight, builds and map ship refreshes lazily, when something asks,
+ * X4 updates cargo, trade offers, unit capacity, builds and map ship refreshes lazily, when something asks,
  * and each client's UI asks at its own times. A query from the UI (Lua or the map's drawing) is skipped; the
  * simulation's own calls run keyed per container, so whoever asks first gets the same result.
  * Turn on: native_gate_ui_lazy = 'key' (on in every session; also 'observe', 'block'). Stop 170.
- * Limits: the UI shows the state the simulation last brought a container to; rows: native_gate_ui_lazy_rows.
+ * Unit capacity is computed without updating the cache. Other queries show the last simulation state.
  * History: docs/native/history/ui_lazy.md */
 
 #ifndef X4MP_RUST_UI_LAZY /* the C module; Rust: src/native/rust/engine */

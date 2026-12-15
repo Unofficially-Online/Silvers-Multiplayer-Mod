@@ -9,6 +9,7 @@ mod hook_install;
 mod hook_restore;
 mod lua_export;
 mod owner_filter;
+mod signals;
 mod state;
 mod status_write;
 mod types;

@@ -67,7 +67,7 @@ void (*(*x4pt_state_pt_hazard_after(void)))(void *, uint64_t, unsigned);
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern volatile int64_t pt_calls;
+extern _Alignas(16) volatile int64_t pt_calls;
 
 /* ---- Functions ---- */
 

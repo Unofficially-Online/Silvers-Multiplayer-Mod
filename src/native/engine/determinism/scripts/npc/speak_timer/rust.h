@@ -28,9 +28,23 @@ const char **x4spt_state_speak_timer_stage(void);
 #define speak_timer_stage (*x4spt_state_speak_timer_stage())
 speak_timer_site_t (*x4spt_state_speak_timer_sites(void))[SPEAK_TIMER_SITES];
 #define speak_timer_sites (*x4spt_state_speak_timer_sites())
+speak_timer_site_t *x4spt_state_speak_duration_site(void);
+#define speak_duration_site (*x4spt_state_speak_duration_site())
 
 /* ---- Functions ---- */
 
+int x4spt_speak_timer_block_ok(void);
+static inline int speak_timer_block_ok(void) {
+    return x4spt_speak_timer_block_ok();
+}
+uint32_t x4spt_speak_duration_search(uint32_t page, uint32_t line, uint32_t count);
+static inline uint32_t speak_duration_search(uint32_t page, uint32_t line, uint32_t count) {
+    return x4spt_speak_duration_search(page, line, count);
+}
+double x4spt_speak_duration_seconds(uint32_t points);
+static inline double speak_duration_seconds(uint32_t points) {
+    return x4spt_speak_duration_seconds(points);
+}
 int x4spt_speak_timer_pins(void);
 static inline int speak_timer_pins(void) {
     return x4spt_speak_timer_pins();

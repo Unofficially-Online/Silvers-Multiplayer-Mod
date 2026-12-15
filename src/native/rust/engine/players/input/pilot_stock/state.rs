@@ -128,6 +128,8 @@ pub struct State {
     pub aim_unfocused: AtomicI64,
     /// The status row's counter (Interlocked; pstk_local_unfocused).
     pub local_unfocused: AtomicI64,
+    /// Quiet proposal ticks that preserved events for the next record.
+    pub quiet_kept: AtomicI64,
     /// The trigger of the record applied at each slot's last tick (pstk_fire_tick).
     pub fire_tick: Cell<[u64; PILOT_SLOTS]>,
     /// Each slot's primary trigger held (pstk_fire_on).
@@ -224,6 +226,7 @@ pub static STATE: State = State {
     cursor_unfocused: AtomicI64::new(0),
     aim_unfocused: AtomicI64::new(0),
     local_unfocused: AtomicI64::new(0),
+    quiet_kept: AtomicI64::new(0),
     fire_tick: Cell::new([0; PILOT_SLOTS]),
     fire_on: Cell::new([0; PILOT_SLOTS]),
     fire2_on: Cell::new([0; PILOT_SLOTS]),

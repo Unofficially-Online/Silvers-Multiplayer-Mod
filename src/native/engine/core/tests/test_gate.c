@@ -13,7 +13,6 @@
 #include "diagnostics/tests/test_status_row.h"
 #include "diagnostics/tests/test_status_builder.h"
 #include "diagnostics/tests/test_status_dump.h" /* off unless X4LAN_STATUS_DUMP: the rows to a file */
-#include "diagnostics/watches/tests/test_crowd_watch.h"
 #include "players/on_foot/tests/test_pilot_foot_agent.h"
 #include "diagnostics/tests/test_mem_count.h"
 #include "x4/tests/test_code_protect.h"
@@ -36,7 +35,6 @@
 #include "core/tests/test_verify.h"
 #include "core/tests/test_sites.h"
 #include "core/tests/test_gate_answers.h"
-#include "core/tests/test_coverage_win.h"
 #include "core/tests/test_gate_owned.h"
 #include "core/tests/test_gate_actor.h"
 #include "core/tests/test_gate_poll.h"
@@ -45,6 +43,9 @@
 #include "core/tests/test_gate_finish.h"
 #include "core/tests/test_gate_tick.h"
 #include "core/tests/test_gate_start.h"
+#ifdef X4MP_TEST_LUAOPEN
+#include "core/tests/test_gate_luaopen.h"
+#endif
 #include "core/tests/test_sample.h"
 #include "session/tests/test_world_reader.h"
 #include "determinism/physics/tests/test_bullet_cadence.h"
@@ -73,9 +74,7 @@
 #include "determinism/navigation/tests/test_tempzone_order.h"
 #include "determinism/scripts/radar/tests/test_gravidar_posts.h"
 #include "determinism/scripts/radar/tests/test_gravidar_wide.h"
-#include "determinism/scripts/tests/test_command_order.h"
 #include "determinism/attention/view_points/tests/test_view_points.h"
-#include "determinism/attention/tests/test_hybrid.h"
 #include "diagnostics/census/tests/test_sample_profile.h"
 #include "diagnostics/census/tests/test_attention_census.h"
 #include "presentation/ui/replay/tests/test_ui_keys.h"
@@ -94,24 +93,29 @@
 #include "determinism/scripts/tests/test_engine_event.h"
 #include "determinism/random/tests/test_engine_rng.h"
 #include "determinism/float/tests/test_portable_math.h"
+#include "x4/tests/test_speech_language.h"
+#include "players/camera/tests/test_talk_look.h"
 #include "determinism/navigation/tests/test_path_parallel.h"
 #include "determinism/navigation/tests/test_path_stamp.h"
 #include "determinism/scripts/radar/tests/test_gravidar_overlap.h"
 #include "determinism/scripts/radar/tests/test_gravidar_players.h"
 #include "determinism/scripts/radar/tests/test_gravidar_shadow.h" /* after the image mapper (determinism/float/tests/test_portable_math.h) */
 #include "determinism/float/tests/test_exact_reciprocal.h"
+#include "determinism/float/tests/test_area_range.h"
 #include "determinism/float/tests/test_fp_env.h"
 #include "core/tests/test_tick.h"
 #include "determinism/navigation/tests/test_path_budget.h"
 #include "core/tests/test_scope_flags.h"
 #include "determinism/threads/tests/test_traffic_signal.h"
 #include "determinism/physics/tests/test_physics_calls.h"
+#include "diagnostics/tests/test_damage_ring.h"
+#include "diagnostics/tests/test_desync_rings.h"
 #include "determinism/scripts/radar/tests/test_radar_walk.h"
 #include "presentation/render/tests/test_texture_find.h"
 #include "determinism/threads/tests/test_worker_layout.h"
 #include "determinism/physics/tests/test_contact_orient.h"
 #include "determinism/float/tests/test_decimal.h"
-#include "diagnostics/watches/tests/test_motion_watch.h"
+#include "diagnostics/tests/test_motion_digest.h"
 #include "players/input/tests/test_pilot_inputs.h"
 #include "players/input/tests/test_pilot_native.h"
 #include "players/input/tests/test_pilot_aim.h"
@@ -126,6 +130,7 @@
 #include "players/camera/tests/test_pilot_eye.h"
 #include "players/camera/tests/test_pilot_walk_camera.h"
 #include "players/camera/tests/test_pilot_hud_zone.h"
+#include "players/camera/tests/test_pilot_hud_rooms.h"
 #include "players/slots/tests/test_pilot_transit.h"
 #include "determinism/navigation/tests/test_highway_players.h"
 #include "determinism/flight/tests/test_dock_store.h"
@@ -140,6 +145,7 @@
 #include "presentation/ui/replay/tests/test_ui_replay.h"
 #include "presentation/ui/replay/tests/test_ui_guard.h"
 #include "presentation/ui/menus/tests/test_ui_build.h"
+#include "presentation/ui/menus/tests/test_ui_bulk.h"
 #include "players/missions/tests/test_ui_missions.h"
 #include "presentation/ui/menus/tests/test_ui_trade.h"
 #include "players/factions/tests/test_ui_faction.h"
@@ -150,7 +156,7 @@
 #include "session/join/tests/test_join_passes.h"
 #include "session/join/tests/test_join_pctl.h"
 #include "players/slots/tests/test_pilot_death_foot.h"
-#include "players/input/tests/test_pilot_device.h"
+#include "players/input/tests/test_pilot_slot_made.h"
 #include "players/input/tests/test_pilot_predict.h"
 #include "presentation/render/tests/test_own_predict.h"
 #include "players/input/tests/test_pilot_early.h"
@@ -597,144 +603,6 @@ static void test_interrupt_event_original(void *context) {
     ++test_calls;
     test_rng += 234;
     *(uint32_t *)((unsigned char *)context + 0x188) |= 4;
-}
-static double test_damage_original(void *group, void *victim, double amount, int priority, double time) {
-    assert(victim == &test_rng && amount == 2.75 && priority == 3 && time == 7.0);
-    ++test_calls;
-    *(double *)((unsigned char *)group + 0x68) -= amount;
-    *(double *)((unsigned char *)group + 0x70) = time;
-    return amount;
-}
-static void *test_contact_a, *test_contact_b, *test_contact_manifold;
-static void test_contact_original(void *self, void *a, void *b, void *manifold, void *settings,
-                                  unsigned char added) {
-    assert(self == &test_calls && a == test_contact_a && b == test_contact_b &&
-           manifold == test_contact_manifold && added == 1);
-    ++test_calls;
-    ((unsigned char *)settings)[0x18] = 1;
-}
-static void *test_contact_component, *test_contact_motion;
-static void test_contact_properties_original(void *component) {
-    assert(component == test_contact_component);
-    ++test_calls;
-    *(uint32_t *)((unsigned char *)test_contact_motion + 0x70) = 19;
-}
-static void test_contacts(void) {
-    unsigned char bodies[2][0x80] = {{0}}, records[2][0x40] = {{0}}, components[2][0x270] = {{0}};
-    unsigned char motion[0x80] = {0}, manifold[0x850] = {0}, settings[64] = {0}, saved[0x850];
-    void *scene = X4P(0x5000);
-    *(void **)(X4P(0x38f0748)) = scene;
-    void *shape = X4P(0x2000);
-    *(void **)shape = X4P(0x3000);
-    for (unsigned i = 0; i < 2; i++) {
-        *(void **)components[i] = X4P(0x4000);
-        *(uint64_t *)(components[i] + 8) = 100 + i;
-        *(void **)records[i] = components[i];
-        *(void **)(bodies[i] + 0x50) = records[i];
-        *(void **)(records[i] + 0x18) = scene;
-        *(void **)(components[i] + 0x260 + i * 8) = records[i];
-        *(void **)(bodies[i] + 0x40) = shape;
-        *(uint32_t *)(bodies[i] + 0x70) = 10 + i;
-    }
-    *(void **)(bodies[0] + 0x48) = motion; /* Body 2 is static, with no motion properties. */
-    *(uint32_t *)(motion + 0x70) = 7;
-    *(uint32_t *)(motion + 0x74) = 9;
-    *(uint16_t *)(bodies[0] + 0x74) = 4;
-    bodies[0][0x77] = 2;
-    bodies[0][0x78] = 2;
-    bodies[0][0x79] = 0x15;
-    actor_components[0] = components[0];
-    actor_ids[0] = 100;
-    assert(contact_actor(bodies[0]) == 1 && !contact_actor(bodies[1]));
-    actor_ids[0] = 999;
-    assert(!contact_actor(bodies[0]));
-    actor_ids[0] = 100;
-    *(unsigned *)(manifold + 0x30) = 2;
-    *(unsigned *)(manifold + 0x440) = 2;
-    *(float *)(manifold + 0x20) = 0.25f;
-    *(float *)(manifold + 0x40) = 3.0f;
-    *(float *)(manifold + 0x450) = 4.0f;
-    memcpy(saved, manifold, sizeof(saved));
-    test_calls = 0;
-    test_contact_a = bodies[0];
-    test_contact_b = bodies[1];
-    test_contact_manifold = manifold;
-    contact_event e = {0};
-    contact_failures = 0;
-    contact_observe(test_contact_original, &e, &test_calls, bodies[0], bodies[1], manifold, settings, 1);
-    assert(test_calls == 1 && !contact_failures && e.count == 2 && e.bodies[0].actor == 1 &&
-           !e.bodies[1].actor);
-    assert(e.bodies[0].record_kind == 0 && e.bodies[1].record_kind == 1);
-    assert(e.bodies[0].active_index == 7 && e.bodies[0].island_index == 9 && e.bodies[0].scene == 0 &&
-           e.bodies[0].layer == 4 && e.bodies[0].broadphase_layer == 2 && e.bodies[0].motion_type == 2 &&
-           e.bodies[0].flags == 0x15);
-    assert(e.bodies[1].active_index == UINT32_MAX && e.bodies[1].island_index == UINT32_MAX);
-    assert(!memcmp(manifold, saved, sizeof(saved)) && !e.settings[0][6] && e.settings[1][6] == 1);
-    assert(e.points[0][0][0] == 0x40400000 && e.points[1][0][0] == 0x40800000 &&
-           e.bodies[1].velocity[0] == 0);
-    *(unsigned *)(manifold + 0x440) = 65;
-    contact_observe(test_contact_original, &e, &test_calls, bodies[0], bodies[1], manifold, settings, 1);
-    assert(test_calls == 2 && contact_failures == 1 && e.count == 0);
-    unsigned char system[0x1c8] = {0}, iface[16] = {0}, manager[0x18] = {0}, xbody[16] = {0};
-    void *body_list[11] = {0};
-    *(void **)((unsigned char *)scene + 0x20) = system;
-    *(void **)(system + 0x1b8) = iface;
-    *(void **)(iface + 8) = manager;
-    *(uint64_t *)manager = 11;
-    *(void **)(manager + 0x10) = body_list;
-    body_list[10] = bodies[0];
-    *(void **)(records[0] + 0x10) = xbody;
-    *(uint32_t *)(xbody + 8) = 10;
-    *(uint32_t *)(records[0] + 0x28) = 8;
-    *(uint32_t *)(records[0] + 0x2c) = 4;
-    test_contact_component = components[0];
-    test_contact_motion = motion;
-    contact_failures = 0;
-    test_calls = 0;
-    contact_properties_event property = {0};
-    contact_properties_observe(test_contact_properties_original, &property, components[0]);
-    assert(test_calls == 1 && !contact_failures && property.before[0].present &&
-           !property.before[1].present && property.before[0].body.active_index == 7 &&
-           property.after[0].body.active_index == 19 && property.after[0].group == 8 &&
-           property.after[0].filter == 4);
-    contact_properties_body property_body;
-    *(uint32_t *)(xbody + 8) = 0x80000a;
-    assert(!contact_properties_read(components[0], 0, &property_body));
-    *(uint32_t *)(xbody + 8) = 10;
-    *(void **)records[0] = components[1];
-    assert(!contact_properties_read(components[0], 0, &property_body));
-    *(void **)records[0] = components[0];
-    assert(!contact_properties_read(components[0], 2, &property_body));
-    assert(!contact_properties_install());
-    contact_properties_original_word = 321;
-    contact_properties_patched_word = 654;
-    *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) = 654;
-    contact_properties_installed = 1;
-    contact_properties_restore();
-    assert(contact_properties_restored && !contact_properties_installed &&
-           *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) == 321);
-    *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) = 987;
-    contact_properties_installed = 1;
-    contact_properties_restore();
-    assert(!contact_properties_restored && contact_properties_installed &&
-           *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) == 987);
-    contact_properties_installed = 0;
-    contact_failures = 0;
-    actor_components[0] = NULL;
-    actor_ids[0] = 0;
-    assert(!contact_install());
-    contact_original_word = 123;
-    contact_patched_word = 456;
-    *(uint64_t *)(X4P(CONTACT_ENTRY)) = 123;
-    assert(contact_swap(123, 456) && !contact_swap(123, 789));
-    contact_installed = 1;
-    contact_restore();
-    assert(contact_restored && !contact_installed && *(uint64_t *)(X4P(CONTACT_ENTRY)) == 123);
-    *(uint64_t *)(X4P(CONTACT_ENTRY)) = 789;
-    contact_installed = 1;
-    contact_restore();
-    assert(!contact_restored && contact_installed && *(uint64_t *)(X4P(CONTACT_ENTRY)) == 789);
-    contact_installed = 0;
 }
 static void test_dock_shape_identity(void) {
     unsigned char anchors[2][0x78] = {{0}}, modules[2][0x78] = {{0}}, middle[0x78] = {0};
@@ -1414,266 +1282,6 @@ static void test_actor_registry_roles(void) {
     assert(actor_seed(7, 11, 16, 13, 17, 19) != seed);
     memset(dynamic_ships, 0, sizeof(dynamic_ships));
 }
-static void *test_dynamic_object;
-static void *test_dynamic_find(void *map, uint64_t runtime, unsigned flags) {
-    assert(map && flags == 4);
-    return runtime == 999 ? test_dynamic_object : NULL;
-}
-#include "determinism/creation/tests/test_registry_raw.h"
-#include "determinism/creation/tests/test_registry_origin_identity.h"
-#include "determinism/creation/tests/test_registry_origin.h"
-static DWORD WINAPI test_pending_update_thread(LPVOID object) {
-    registry_record_update(object, 999, REGISTRY_AI);
-    return GetCurrentThreadId();
-}
-static void test_dynamic_registry(void) {
-    const char *macro = "ship_arg_xl_builder_01_a_macro";
-    uint64_t handle = 0, runtime = 0;
-    assert(registry_handle("0000000500000003", 16, &handle) && handle == 0x500000003ULL);
-    assert(!registry_handle("8000000500000003", 16, &runtime));
-    assert(!registry_handle("0000000503000003", 16, &runtime));
-    assert(!registry_handle("0000000500000000", 16, &runtime));
-    assert(!registry_handle("000000050000000Z", 16, &runtime));
-    assert(registry_runtime_text("18446744073709551615", 20, &runtime) && runtime == UINT64_MAX);
-    assert(!registry_runtime_text("18446744073709551616", 20, &runtime));
-    assert(!registry_runtime_text("12ULL", 5, &runtime));
-    assert(registry_reserve(handle, macro, strlen(macro), "player", 6, 5) == 15);
-    assert(registry_reserve(handle, macro, strlen(macro), "player", 6, 5) == 15 && dynamic_ship_count == 1);
-    assert(!registry_reserve(handle, macro, strlen(macro), "argon", 5, 5));
-    assert(!registry_reserve(handle, macro, strlen(macro), "player", 6, 6));
-    assert(!registry_reserve(handle - 1, macro, strlen(macro), "player", 6, 5));
-    for (unsigned i = 1; i < 16; i++) {
-        assert(registry_reserve(handle + i, macro, strlen(macro), "player", 6, 5) == 15 + i);
-    }
-    assert(!registry_reserve(handle + 16, macro, strlen(macro), "player", 6, 5));
-    memset(dynamic_ships, 0, sizeof(dynamic_ships));
-    dynamic_ship_count = 0;
-    assert(registry_reserve(handle, macro, strlen(macro), "player", 6, 5) == 15);
-    unsigned char object[0x400] = {0}, m[0x40] = {0}, faction[0x40] = {0}, controller[0xe0] = {0},
-                  agent[0xf20] = {0};
-    test_dynamic_object = object;
-    *(void **)object = X4P(0x2b7feb8);
-    *(uint64_t *)(object + 8) = 999;
-    *(void **)(object + 0x60) = m;
-    *(void **)m = X4P(0x2ba5430);
-    *(void **)(X4P(0x2ba5430) + 18 * 8) = X4P(0xefb10);
-    *(const char **)(m + 0x20) = macro;
-    *(uint64_t *)(m + 0x30) = strlen(macro);
-    *(uint64_t *)(m + 0x38) = 31;
-    *(void **)(X4P(0x2b7feb8) + 0x1610) = X4P(0x352af0);
-    *(void **)(X4P(0x2b7feb8) + 0x1620) = X4P(0x352b10);
-    *(void **)(object + 0x348) = faction;
-    *(void **)(X4P(0x2b99a88) + 0x1620) = X4P(0x352b10);
-    memcpy(faction + 0x10, "player", 7);
-    *(uint64_t *)(faction + 0x20) = 6;
-    *(uint64_t *)(faction + 0x28) = 15;
-    *(void **)(object + 0x200) = controller;
-    *(void **)controller = X4P(0x2c51158);
-    *(void **)(controller + 0x28) = object;
-    *(void **)(controller + 0x30) = agent + 0xad0;
-    *(void **)(controller + 0x40) = agent;
-    *(void **)(agent + 0xef0) = object;
-    void *found = NULL;
-    unsigned char *slots = NULL;
-    assert(registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots) && found == object &&
-           slots == agent + 0xad0);
-    faction[0x10] = 'a';
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_owner_name") &&
-           strstr(registry_identity_note, "owner_length=6 owner_capacity=15 owner_read=2 owner_name=alayer"));
-    faction[0x10] = 'p';
-    *(void **)(controller + 0x28) = m;
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_controller_owner") &&
-           strstr(registry_identity_note, "controller_owner=0"));
-    *(void **)(controller + 0x28) = object;
-    *(uint64_t *)(object + 8) = 998;
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_runtime") && strstr(registry_identity_note, "runtime_equal=0"));
-    *(uint64_t *)(object + 8) = 999;
-    *(void **)object = X4P(0x2b7feb0);
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_object_type") &&
-           strstr(registry_identity_note, "object_type=2b7feb0"));
-    *(void **)object = X4P(0x2b7feb8);
-    *(void **)m = X4P(0x2ba5428);
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_macro_type") &&
-           strstr(registry_identity_note, "macro_type=2ba5428"));
-    *(void **)m = X4P(0x2ba5430);
-    *(uint64_t *)(m + 0x30) = 64;
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_macro_name") &&
-           strstr(registry_identity_note,
-                  "macro_length=64 macro_capacity=31 macro_read=1 macro_name=unread"));
-    *(uint64_t *)(m + 0x30) = strlen(macro);
-    *(void **)(controller + 0x40) = NULL;
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_parameters") &&
-           strstr(registry_identity_note, "parameters=0 agent_owner=0"));
-    *(void **)(controller + 0x40) = agent;
-    unsigned char object_before[sizeof(object)];
-    memcpy(object_before, object, sizeof(object));
-    registry_describe_identity(object, 999);
-    assert(!memcmp(object_before, object, sizeof(object)) && strstr(registry_identity_note, "reads=1fff"));
-    assert(registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots) &&
-           !registry_identity_note[0]);
-    stats.active = 1;
-    boot_phase = 3;
-    stats.issued = 6;
-    ui_thread = GetCurrentThreadId();
-    *(void **)object = X4P(0x2b84a98);
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    registry_observe_object(object, REGISTRY_NAV);
-    assert(!registry_pending_count); /* Unsupported/base type cannot enroll. */
-    *(void **)object = X4P(0x2b9bff8);
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    registry_observe_object(object, REGISTRY_NAV);
-    assert(!registry_pending_count); /* Separate Large class remains unsupported. */
-    *(void **)object = X4P(0x2b99a88);
-    assert(registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    test_registry_raw(object, controller, agent);
-    test_registry_origin_identity(object, controller, agent);
-    test_registry_origin(object);
-    registry_md_installed = 1;
-    registry_observe_object(object, REGISTRY_NAV);
-    assert(registry_pending_count == 1 && registry_pending[0].runtime == 999 &&
-           registry_pending[0].kind == REGISTRY_NAV);
-    assert(registry_pending[0].order == 1 && registry_pending[0].thread == GetCurrentThreadId());
-    registry_pending_update first_update = registry_pending[0];
-    registry_record_update(object, 999, REGISTRY_AI);
-    assert(!memcmp(&first_update, &registry_pending[0], sizeof(first_update)));
-    HANDLE pending_worker = CreateThread(NULL, 0, test_pending_update_thread, object, 0, NULL);
-    assert(pending_worker);
-    assert(WaitForSingleObject(pending_worker, 1000) == WAIT_OBJECT_0);
-    DWORD pending_thread = 0;
-    assert(GetExitCodeThread(pending_worker, &pending_thread) && pending_thread != first_update.thread);
-    CloseHandle(pending_worker);
-    assert(!memcmp(&first_update, &registry_pending[0],
-                   sizeof(first_update))); /* Later worker cannot replace first kind/order/thread. */
-    unsigned char exec[0x40] = {0}, context[0x128] = {0}, script_data[0x30] = {0}, tls_data[0x320] = {0},
-                  tls_before[0x320];
-    *(void **)(context + 0xd8) = script_data;
-    *(void **)(context + 0x120) = object;
-    memcpy(script_data + 0x10, "order.wait", 11);
-    *(uint64_t *)(script_data + 0x20) = 10;
-    *(uint64_t *)(script_data + 0x28) = 15;
-    *(uint64_t *)(exec + 0x18) = 42;
-    *(double *)(tls_data + 0x300) = 1.5;
-    tls_data[0x314] = 1;
-    *(uint64_t *)(tls_data + 0x318) = 123456;
-    memcpy(tls_before, tls_data, sizeof(tls_data));
-    registry_stage = "reservation";
-    registry_attach_ai(exec, context, X4P(0x106e3fb), object, 999, 0, tls_data);
-    registry_pending_ai first_ai = registry_pending[0].ai;
-    assert(first_ai.order == 2 && first_ai.recorded && first_ai.reads == 31 && first_ai.tick == 6 &&
-           first_ai.pc == 42 && first_ai.type == 0x2b99a88 && first_ai.caller == 0x106e3fb &&
-           first_ai.ui == 1 && first_ai.view == 1 && !strcmp(first_ai.script, "order.wait") &&
-           !strcmp(first_ai.operation, "reservation") && !memcmp(tls_before, tls_data, sizeof(tls_data)));
-    *(uint64_t *)(exec + 0x18) = 43;
-    registry_stage = "status";
-    registry_attach_ai(exec, context, X4P(0x106e3fc), object, 999, 1, tls_data);
-    registry_observe_ai(exec, context, X4P(0x106e3fc));
-    assert(!memcmp(&first_ai, &registry_pending[0].ai,
-                   sizeof(first_ai))); /* First observation is immutable. */
-    assert(registry_md_order == 2);
-    registry_pending_ai unsupported = registry_read_ai(NULL, NULL, NULL, NULL, 0, NULL);
-    assert(unsupported.recorded && !unsupported.reads && !strcmp(unsupported.script, "unsupported"));
-    unsigned char other_object[sizeof(object)];
-    memcpy(other_object, object, sizeof(object));
-    *(uint64_t *)(other_object + 8) = 1000;
-    registry_attach_ai(exec, context, X4P(0x106e3fb), other_object, 1000, 0, tls_data);
-    assert(registry_pending_count == 1);
-    registry_record_update(other_object, 1000, REGISTRY_AI);
-    registry_attach_ai(NULL, NULL, NULL, other_object, 1000, 0, NULL);
-    unsupported = registry_pending[1].ai;
-    assert(unsupported.recorded && unsupported.reads == 1 && !strcmp(unsupported.script, "unsupported"));
-    registry_attach_ai(exec, context, X4P(0x106e3fb), other_object, 1000, 0, tls_data);
-    assert(!memcmp(&unsupported, &registry_pending[1].ai,
-                   sizeof(unsupported))); /* Failed first read cannot be replaced. */
-    memset(&registry_pending[1], 0, sizeof(registry_pending[1]));
-    registry_pending_count = 1;
-    registry_describe_identity(object, 999);
-    assert(strstr(registry_identity_note, "pending_tick=6 pending_kind=2"));
-    assert(!dynamic_ships[0].late_updates &&
-           !dynamic_ships[0].bound_tick); /* Diagnostic cannot enroll/classify it. */
-    assert(!registry_bind(15, 999, test_dynamic_find, object) && !strcmp(registry_stage, "late_update"));
-    assert(strstr(registry_identity_note, "object_type=2b99a88") &&
-           strstr(registry_identity_note, "pending_tick=6 pending_kind=2"));
-    assert(strstr(registry_identity_note, "pending_ai=1") &&
-           strstr(registry_identity_note, "ai_operation=reservation") &&
-           strstr(registry_identity_note, "ai_caller=106e3fb ai_pc=2a") &&
-           strstr(registry_identity_note, "ai_script=order.wait ai_order=2") &&
-           strstr(registry_identity_note, "pending_order=1 pending_thread="));
-    char update_receipt[384];
-    assert(registry_update_format(0, update_receipt, sizeof(update_receipt)) &&
-           strstr(update_receipt, "runtime=00000000000003e7 tick=6 kind=2 order=1 thread=") &&
-           strstr(update_receipt, "ai_order=2 ai_thread="));
-    assert(!registry_update_format(2, update_receipt, sizeof(update_receipt)) &&
-           !registry_update_format(0, update_receipt, 2));
-    assert(!actor_components[14] && !actor_ids[14] && !params_done[14] && !dynamic_ships[0].bound_tick);
-    assert(dynamic_ships[0].late_updates == 1 && dynamic_ships[0].first_update_tick == 6);
-    dynamic_ship recycled = {0};
-    assert(!registry_late_update(&recycled, 1000)); /* A new native ID is a new lifetime. */
-    registry_record_update(object, 999, REGISTRY_SHIP);
-    assert(registry_pending_count == 1 && registry_pending[0].kind == REGISTRY_NAV);
-    registry_pending_count = REGISTRY_PENDING_CAPACITY;
-    registry_record_update(object, 1000, REGISTRY_SHIP);
-    assert(registry_failures == 1);
-    registry_pending_count = 0;
-    registry_failures = 0;
-    memset(registry_pending, 0, sizeof(registry_pending));
-    actor_components[14] = object;
-    actor_ids[14] = 999;
-    dynamic_ships[0].bound_tick = 6;
-    dynamic_ships[0].first_update_tick = 0;
-    dynamic_ships[0].first_update_kind = 0;
-    dynamic_ships[0].late_updates = 0;
-    registry_preparing_actor = 15;
-    registry_record_update(object, 999, REGISTRY_PARAMS);
-    assert(!dynamic_ships[0].first_update_tick && !registry_failures);
-    ++ui_thread;
-    registry_record_update(object, 999, REGISTRY_PARAMS);
-    --ui_thread;
-    assert(dynamic_ships[0].first_update_tick == 6 && dynamic_ships[0].late_updates == 1 &&
-           registry_failures == 1);
-    registry_failures = 0;
-    dynamic_ships[0].late_updates = 0;
-    registry_record_update(object, 999, REGISTRY_NAV);
-    assert(dynamic_ships[0].late_updates == 1 &&
-           registry_failures == 1); /* Only intentional UI params are exempt. */
-    registry_preparing_actor = 0;
-    registry_failures = 0;
-    actor_components[14] = NULL;
-    actor_ids[14] = 0;
-    dynamic_ships[0].bound_tick = 0;
-    nav_sample first = {.tick = 6, .calls = 1, .initialized = 1, .rng_before = 123};
-    registry_nav_observe(15, &first);
-    first.tick = 7;
-    first.rng_before = 456;
-    registry_nav_observe(15, &first);
-    assert(registry_first_nav[0].tick == 6 && registry_first_nav[0].rng_before == 123);
-    memset(registry_first_nav, 0, sizeof(registry_first_nav));
-    world_identities = VirtualAlloc(NULL, sizeof(*world_identities) * WORLD_IDENTITY_CAPACITY,
-                                    MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(world_identities && world_identity_record(999, 123));
-    registry_observe_object(object, REGISTRY_NAV);
-    assert(!registry_pending_count);
-    assert(!registry_native_ship(15, 999, test_dynamic_find, object, &found, &slots));
-    assert(!strcmp(registry_stage, "identity_imported") && strstr(registry_identity_note, "imported=1"));
-    VirtualFree(world_identities, 0, MEM_RELEASE);
-    world_identities = NULL;
-    world_identity_count = 0;
-    memset(dynamic_ships, 0, sizeof(dynamic_ships));
-    dynamic_ship_count = 0;
-    registry_stage = "none";
-    InterlockedExchange(&registry_observing, 0);
-    registry_md_installed = 0;
-    registry_md_order = 0;
-    stats.active = 0;
-    stats.issued = 0;
-    boot_phase = 0;
-}
 #include "determinism/scripts/md/tests/test_script_rng.h"
 #include "determinism/scripts/md/tests/test_script_rng_md.h"
 #include "determinism/scripts/md/tests/test_script_rng_perf.h"
@@ -1683,18 +1291,18 @@ static void test_dynamic_registry(void) {
 #include "determinism/random/tests/test_region_rng.h"
 #include "determinism/scripts/radar/tests/test_gravidar_deadlines.h"
 #include "core/tests/test_options.h"
-#include "determinism/creation/tests/test_registry_md.h"
 #include "diagnostics/traces/tests/test_request.h"
 #include "x4/tests/test_thunk_page.h"
 #include "x4/tests/test_thunk_unwind.h"
 #include "core/net/tests/test_portable_clocks.h"
-#include "diagnostics/traces/tests/test_creation_trace.h"
-#include "determinism/creation/tests/test_registry_origin_image.h"
+#include "x4/tests/core/test_foreign_patches.h"
+#include "core/tests/test_shared_image.h"
 #include "core/net/tests/test_wire_v3.h"
 #include "core/net/tests/test_lookahead.h"
 #include "presentation/render/tests/test_render_frames.h"
 #include "presentation/render/tests/test_render_midstep.h"
 #include "presentation/ui/tests/test_ui_frames.h"
+#include "x4/tests/graphics/test_ui_half.h"
 #include "core/net/tests/test_adaptive.h"
 #include "core/tests/test_tick_rate.h" /* the dynamic step rate (core/tick_rate.h) */
 #include "core/net/tests/test_wire_crypto_gate.h"
@@ -1704,12 +1312,22 @@ static void test_dynamic_registry(void) {
 #include "presentation/render/tests/test_render_foot.h"
 #include "presentation/render/tests/test_render_smooth.h"
 #include "players/on_foot/tests/test_foot_predict.h"
+#include "presentation/render/tests/test_walk_smooth.h"
+#include "players/on_foot/tests/test_foot_look.h"
 #include "core/net/tests/test_peer.h"
 #include "determinism/creation/tests/test_world_created.h"
+#include "session/tests/test_image_restore.h"
+#include "x4/tests/session/test_value_lists.h"
 #include "determinism/creation/tests/test_runtime_ids.h"
+#include "determinism/creation/tests/test_recycle.h"
+#include "determinism/creation/tests/test_id_maps.h"
 #include "session/join/tests/test_join_ids.h"
 #include "determinism/creation/tests/test_guidance_local.h"
 #include "determinism/random/tests/test_swarm_seed.h"
+#include "x4/tests/loading/test_slot_walk.h"
+#include "x4/tests/test_fpc_seat.h"
+#include "x4/ui/tests/test_ui_plan_events.h"
+#include "presentation/ui/replay/tests/test_ui_codes.h"
 #include "determinism/creation/tests/test_portable_created.h"
 #include "determinism/creation/tests/test_created_load.h"
 #include "determinism/random/tests/test_spawn_rng.h"
@@ -1723,24 +1341,19 @@ static void test_dynamic_registry(void) {
 #include "presentation/render/tests/test_character_play.h"
 #include "determinism/random/tests/test_event_rng.h"
 #include "determinism/random/tests/test_build_rng.h"
-#include "diagnostics/census/tests/test_supply_rows.h"
 #include "presentation/ui/replay/tests/test_ui_lazy.h"
 #include "presentation/ui/replay/tests/test_ui_exports.h"
 #include "session/tests/test_userdata.h"
 #include "presentation/ui/menus/tests/test_ui_compslot.h"
 #include "players/tests/test_ui_reload_hold.h"
-#include "diagnostics/census/tests/test_supply_wants.h"
 #include "determinism/scripts/tests/test_loadout_order.h"
 #include "determinism/scripts/tests/test_order_canon.h"
 #include "determinism/scripts/tests/test_pick_order.h"
 #include "determinism/creation/tests/test_macro_arena.h"
-#include "diagnostics/census/tests/test_build_rows.h"
 #include "determinism/random/tests/test_economy_load.h"
-#include "determinism/float/tests/test_fp_redirect.h"
-#include "determinism/flight/tests/test_safe_pos_order.h"
-#include "diagnostics/watches/tests/test_nav_refresh_watch.h"
-#include "determinism/physics/tests/test_impulse.h"
-#include "diagnostics/traces/tests/test_ik_diag.h"
+#include "determinism/navigation/tests/test_nav_local_hold.h"
+#include "determinism/random/tests/test_load_steer.h"
+#include "determinism/random/tests/test_load_keys.h"
 #include "determinism/physics/tests/test_body_look.h"
 #include "presentation/render/tests/test_anim_clock.h"
 #include "determinism/random/tests/test_present_rng.h"
@@ -1749,10 +1362,12 @@ static void test_dynamic_registry(void) {
 #include "players/missions/tests/test_offer_discovery.h"
 #include "presentation/ui/menus/tests/test_md_presentation.h"
 #include "presentation/ui/menus/tests/test_md_media.h"
+#include "x4/ui/tests/test_speech_line.h"
 #include "presentation/ui/menus/tests/test_md_fullscreen.h"
 #include "determinism/attention/tests/test_view_cameras.h"
 #include "presentation/ui/tests/test_scan_long.h"
 #include "determinism/scripts/tests/test_timed_sweep.h"
+#include "players/input/tests/test_ctl_setpoint.h"
 #include "presentation/ui/tests/test_scan_mode.h"
 #include "session/tests/test_seta.h"
 #include "presentation/render/tests/test_parked.h"
@@ -1761,6 +1376,7 @@ static void test_dynamic_registry(void) {
 #include "players/factions/tests/test_faction_notices.h" /* company notices about a slot's ship or company */
 #include "presentation/render/tests/test_anim_listeners.h"
 #include "presentation/ui/tests/test_undock_screen.h"
+#include "session/tests/test_cutscene_keep.h"
 #include "determinism/navigation/tests/test_tempzone_local.h"
 #include "determinism/physics/tests/test_zone_pending.h"
 #include "players/factions/tests/test_faction_present.h"
@@ -1779,53 +1395,13 @@ static void test_dynamic_registry(void) {
 #include "players/on_foot/tests/test_pilot_foot_people.h"
 #include "players/slots/tests/test_pilot_teleport.h" /* after the image mapper and the slots' fixtures */
 #include "players/slots/tests/test_pilot_helm.h" /* after the image mapper */
-#include "diagnostics/watches/tests/test_spline_calc_watch.h"
+#include "determinism/flight/tests/test_spline_phase.h"
 #include "determinism/navigation/tests/test_nav_search.h"
-#include "diagnostics/traces/tests/test_step_chain.h"
 #include "determinism/navigation/tests/test_path_transforms.h"
 #include "determinism/physics/tests/test_body_pose.h"
 #include "presentation/ui/menus/tests/test_player_settings.h"
 #include "x4/tests/test_unwind_image.h"
 #include "core/tests/test_cpu_home.h"
-/* The coverage tool's .text bound on the image as a build lays it out (core/gate.c cov_in_text): its first byte and
- * its last byte are in, the byte after it is out. The bound was 9.00's .text size until 5 Dec: on the hotfix image the
- * last 0x170 bytes failed the second assertion. */
-static void test_cov_text_native_image(const char *path) {
-    FILE *file = fopen(path, "rb");
-    assert(file);
-    IMAGE_DOS_HEADER dos;
-    IMAGE_NT_HEADERS64 nt;
-    assert(fread(&dos, 1, sizeof(dos), file) == sizeof(dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
-           dos.e_lfanew > 0 && dos.e_lfanew < 4096);
-    assert(!fseek(file, dos.e_lfanew, SEEK_SET) && fread(&nt, 1, sizeof(nt), file) == sizeof(nt) &&
-           nt.OptionalHeader.SizeOfImage == 0x6fa9000);
-    unsigned char *prior = image, *copy = VirtualAlloc(NULL, nt.OptionalHeader.SizeOfImage,
-                                                       MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(copy);
-    assert(!fseek(file, 0, SEEK_SET) &&
-           fread(copy, 1, 0x1000, file) == 0x1000); /* the headers: cov_in_text reads the section table */
-    uint32_t text_start = 0, text_end = 0;
-    for (unsigned i = 0; i < nt.FileHeader.NumberOfSections; i++) {
-        IMAGE_SECTION_HEADER section;
-        assert(!fseek(file, dos.e_lfanew + sizeof(nt) + i * sizeof(section), SEEK_SET) &&
-               fread(&section, 1, sizeof(section), file) == sizeof(section));
-        if (!memcmp(section.Name, ".text", 6)) {
-            text_start = section.VirtualAddress;
-            text_end = section.VirtualAddress + section.Misc.VirtualSize;
-        }
-    }
-    fclose(file);
-    assert(text_start == 0x1000u && text_end > 0x1000u && text_end < nt.OptionalHeader.SizeOfImage);
-    image = copy;
-    assert(cov_in_text((uintptr_t)image + text_start) && cov_in_text((uintptr_t)image + text_end - 1) &&
-           !cov_in_text((uintptr_t)image + text_end) && !cov_in_text((uintptr_t)image + text_start - 1));
-    assert(cov_in_text((uintptr_t)X4P(0x1000u)) &&
-           cov_in_text((uintptr_t)X4P(0x1bc070bu))); /* 9.00's last .text byte, mapped */
-    image = prior;
-    VirtualFree(copy, 0, MEM_RELEASE);
-    cov_text_image = NULL;
-    printf("coverage .text bound from the image's own section table (end %x) PASS\n", text_end);
-}
 /* The heavy checks' turns: every check exactly once in any N gate ticks in a row, with N checks or more never two in one
  * tick; 1 is every tick. */
 static void test_check_turns(void) {
@@ -1867,23 +1443,41 @@ static void test_check_turns(void) {
  * half an hour for. The tests and the gate they call are optimized as before. */
 __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0); /* unbuffered: a crash keeps every line before it */
+#ifdef X4MP_TEST_LUAOPEN
+    if (argc > 1 && !strcmp(argv[1], "--luaopen")) {
+        test_gate_luaopen(argc, argv);
+        return 0;
+    }
+#endif
     assert(argc <= 2);
 #ifdef X4_RUST_BRIDGE
     printf("rust shells: %u constants and layout values of the Rust modules equal C's PASS\n",
            x4_rust_shell_checks());
 #endif
+    /* Check the shared defaults before any image or synthetic test can reset the modules. */
+    assert(pilot_controls_authority == 2 && !strcmp(pilot_stage, "off"));
+    assert(noct_keys_hash == 14695981039346656037ull); /* FNV-1a offset basis */
+    assert(noct_join_hold_ms == 300000u);
+    assert(rc_stop == RC_STOP_REASON && rc_tick == UINT64_MAX);
+    assert(rc_early_tick == UINT64_MAX && !rc_early_waits);
     unwind_added_hook =
             test_unwind_check_added; /* every stub entry a test adds is checked (x4/tests/test_unwind.h) */
     lookahead_redundant =
             0; /* the wire tests count every datagram; the redundancy has its own test (test_lookahead_wait) */
+    /* The step cuts are on when their variable is unset (determinism/step_checks.rs); the tests of the original
+     * paths run with them off, and each cut's own test sets 1 or 2 and puts 0 back. */
+    static const char *const step_cuts[] = {"X4MP_PM_FAST", "X4MP_PATH_COLLECT", "X4MP_PLAIN_STAMPS",
+                                            "X4MP_ID_STEP", "X4MP_REGION_DELTA"};
+    for (size_t i = 0; i < sizeof(step_cuts) / sizeof(step_cuts[0]); i++) {
+        assert(SetEnvironmentVariableA(step_cuts[i], "0"));
+    }
     if (argc == 2) {
         x4_select_file(argv[1]); /* the build of the image the native checks read (x4/builds.h) */
     }
     test_build_map();
     if (argc == 2) {
-        test_registry_md_native_image(argv[1]);
         test_request_native_image(argv[1]);
-        test_registry_origin_native_image(argv[1]);
+        test_shared_native_image(argv[1]);
         test_event_order_native_image(argv[1]);
         test_render_rng_native_image(argv[1]);
         test_fo_native_image(argv[1]);
@@ -1898,15 +1492,14 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_created_native_image(argv[1]);
         test_bullet_cadence_native_image(argv[1]);
         test_speak_timer_native_image(argv[1]);
+        test_speech_language_native_image(argv[1]);
         test_speech_clock_native_image(argv[1]);
         test_shield_canonical_native_image(argv[1]);
         test_gate_actor_native_image(argv[1]); /* gate.c part 10 (core/tests/test_gate_actor.h) */
         test_nav_cadence_native_image(argv[1]);
         test_nav_player_native_image(argv[1]);
-        test_command_order_native_image(argv[1]);
         test_region_camera_native_image(argv[1]);
         test_weapon_fire_native_image(argv[1]);
-        test_motion_watch_native_image(argv[1]);
         test_view_points_native_image(argv[1]);
         test_mass_traffic_native_image(argv[1]);
         test_predict_native_image(argv[1]);
@@ -1928,11 +1521,11 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_gravidar_posts_native_image(argv[1]);
         test_event_rng_native_image(argv[1]);
         test_build_rng_native_image(argv[1]);
-        test_supply_rows_native_image(argv[1]);
         test_ui_lazy_native_image(argv[1]);
         test_gravidar_wide_native_image(argv[1]);
         test_portable_math_native_image(argv[1]);
         test_exact_reciprocal_native_image(argv[1]);
+        test_area_range_native_image(argv[1]);
         test_fp_env_native_image(argv[1]);
         test_tick_native_image(argv[1]);
         test_tick_rate_native_image(argv[1]);
@@ -1940,24 +1533,26 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_scope_flags_native_image(argv[1]);
         test_traffic_signal_native_image(argv[1]);
         test_physics_calls_native_image(argv[1]);
+        test_damage_ring_native_image(argv[1]);
         test_radar_walk_native_image(argv[1]);
         test_texture_find_native_image(argv[1]);
         test_worker_layout_native_image(argv[1]);
         test_contact_orient_native_image(argv[1]);
         test_decimal_native_image(argv[1]);
-        test_supply_wants_native_image(argv[1]);
         test_loadout_order_native_image(argv[1]);
         test_order_canon_native_image(argv[1]);
         test_pick_order_native_image(argv[1]);
         test_macro_arena_native_image(argv[1]);
-        test_build_rows_native_image(argv[1]);
         test_economy_load_native_image(argv[1]);
+        test_load_steer_native_image(argv[1]);
+        test_load_keys_native_image(argv[1]);
         test_patk_native_image(argv[1]);
         test_pilot_slots_image(argv[1]);
         test_pilot_room_attention_image(argv[1]);
         test_pilot_eye_image(argv[1]);
         test_pilot_walk_camera_image(argv[1]);
         test_pilot_hud_zone_image(argv[1]);
+        test_pilot_hud_rooms_image(argv[1]);
         test_pilot_transit_image(argv[1]);
         test_highway_players_image(argv[1]);
         test_pilot_travel_image(argv[1]);
@@ -1976,6 +1571,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_pilot_foot_image(argv[1]);
         test_present_rng_image(argv[1]);
         test_player_gone_image(argv[1]);
+        test_id_maps_image(argv[1]);
     }
     if (argc == 2) {
         test_path_stamp_image(argv[1]);
@@ -1997,7 +1593,15 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_swarm_seed_native_image(argv[1]);
     }
     if (argc == 2) {
-        test_cov_text_native_image(argv[1]);
+        test_slot_walk_native_image(argv[1]);
+    }
+    if (argc == 2) {
+        test_fpc_seat_native_image(argv[1]);
+        test_fpc_external_native_image(argv[1]);
+        test_ui_plan_events_native_image(argv[1]);
+    }
+    if (argc == 2) {
+        test_ui_codes_native_image(argv[1]);
     }
     if (argc == 2) {
         test_solver_init_native_image(argv[1]);
@@ -2021,6 +1625,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_fpc_base_native_image(argv[1]);
     }
     if (argc == 2) {
+        test_talk_look_native_image(argv[1]);
         test_head_own_native_image(argv[1]);
     }
     if (argc == 2) {
@@ -2028,6 +1633,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_speech_pick_native_image(argv[1]);
     }
     if (argc == 2) {
+        test_cutscene_keep_native_image(argv[1]);
         test_tempzone_local_native_image(argv[1]);
     }
     if (argc == 2) {
@@ -2071,6 +1677,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     }
     if (argc == 2) {
         test_timed_sweep_native_image(argv[1]);
+        test_ctl_setpoint_native_image(argv[1]);
     }
     if (argc == 2) {
         test_display_clock_native_image(argv[1]);
@@ -2138,25 +1745,13 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_player_settings_native_image(argv[1]);
     }
     if (argc == 2) {
-        test_fp_redirect_native_image(argv[1]);
+        test_nav_refresh_predicate_native_image(argv[1]);
     }
     if (argc == 2) {
-        test_safe_pos_order_native_image(argv[1]);
-    }
-    if (argc == 2) {
-        test_nav_refresh_watch_native_image(argv[1]);
-    }
-    if (argc == 2) {
-        test_impulse_diag_native_image(argv[1]);
-    }
-    if (argc == 2) {
-        test_spline_calc_watch_native_image(argv[1]);
+        test_spline_phase_native_image(argv[1]);
     }
     if (argc == 2) {
         test_nav_search_native_image(argv[1]);
-    }
-    if (argc == 2) {
-        test_step_chain_native_image(argv[1]);
     }
     if (argc == 2) {
         test_path_transforms_native_image(argv[1]);
@@ -2182,6 +1777,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     }
     if (argc == 2) {
         test_ui_frames_native_image(argv[1]);
+        test_ui_half_native_image(argv[1]);
     }
     if (argc == 2) {
         test_render_radar_native_image(argv[1]);
@@ -2198,8 +1794,8 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     x4_build =
             0; /* the synthetic tests below build 9.00's layout; the image tests select the image's build (test_wq_build_enter) */
     test_mem_count();
+    test_mem_session_release();
     test_code_protect();
-    test_registry_md_options();
     test_actor_registry_roles();
     char first[9] = "unchange", second[9] = "unchange";
     const char *prefix = "NGGO|2|test|1|61";
@@ -2229,19 +1825,15 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_status_builder();
     test_status_row(); /* first: the modules as the program starts them */
     test_status_dump("start");
-    test_crowd_watch();
     test_pilot_foot_agent();
     assert(image);
     assert(image);
-    test_contacts();
     test_dock_shape_identity();
     test_dock_extra_shape_identity();
     test_world_identity();
     test_world_hash_semantics();
     test_world_reader_equivalence();
     test_snapshot_fixture();
-    test_dynamic_registry();
-    test_registry_md();
     test_world_wait();
     test_ai_wait();
     test_path_determinism();
@@ -2276,6 +1868,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_cpu_home();
     test_ai_schedule();
     test_event_order();
+    test_desync_rings();
     test_gravidar_watch();
     test_speech_time();
     test_world_created();
@@ -2287,7 +1880,15 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_world_nav_hash();
     test_join_body();
     test_runtime_ids();
+    test_runtime_ids_recycle();
+    test_id_maps();
     test_runtime_ids_local();
+    test_runtime_ids_again();
+    test_runtime_ids_again_evict();
+    test_image_restore();
+    test_again_values();
+    test_players_drop();
+    test_gravidar_time_again();
     test_join_ids();
     test_guidance_local();
     test_runtime_ids_ui_elements();
@@ -2299,13 +1900,15 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_verify();
     test_sites();
     test_gate_answers();
-    test_coverage_win();
     test_gate_owned();
     test_sample_primitives();
     test_bullet_cadence();
     test_speak_timer();
+    test_speech_language();
     test_speech_clock();
+    test_speech_clock_again();
     test_cutscene_ready();
+    test_cutscene_keep();
     test_nav_cadence();
     test_nav_probe_init();
     test_nav_player();
@@ -2317,13 +1920,20 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_view_events();
     test_map_specs();
     test_local_audio();
+    test_local_audio_alert();
     test_pilot_collect();
     test_fpc_base();
+    test_talk_look();
     test_head_own();
+    test_head_own_judge();
+    test_head_own_blur();
     test_foot_figure();
     test_pilot_foot_transport();
     test_pilot_foot_doors();
+    test_pilot_foot_door_why();
+    test_pilot_foot_door_locks();
     test_pilot_foot_people();
+    test_pilot_foot_people_look();
     test_pilot_helm();
     test_pilot_stand_seed();
     test_pilot_stand_settle();
@@ -2337,7 +1947,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_gravidar_posts();
     test_gravidar_wide();
     test_gravidar_wide_sort();
-    test_command_order();
     test_view_points();
     test_view_connect();
     test_view_rows();
@@ -2346,11 +1955,11 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_view_mask();
     test_view_present();
     test_view_phantoms();
-    test_hybrid();
     test_sample_profile();
     test_attention_census();
     test_ui_keys();
     test_mass_traffic();
+    test_mass_traffic_nowait();
     test_mass_traffic_quit();
     test_closed_window();
     test_player_gone();
@@ -2360,6 +1969,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_gravidar_digest();
     test_attention_all();
     test_region_camera();
+    test_rc_load_traffic();
     test_region_camera_poses();
     test_mining_near_core();
     test_rc_field_fill();
@@ -2367,6 +1977,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_rc_field_stores();
     test_rc_traffic_rows();
     test_rc_traffic_pass();
+    test_rc_traffic_keep();
     test_rc_standins();
     test_field_scan();
     test_quiet_cells();
@@ -2375,34 +1986,36 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_engine_rng();
     test_engine_event();
     test_portable_math();
-    test_safe_pos_order();
-    test_nav_refresh_watch();
+    test_nav_refresh_predicate();
     test_nav_local_hold();
-    test_nav_store_owner();
-    test_impulse_diag();
-    test_ik_diag();
-    test_object_watch();
     test_body_look();
     test_anim_clock();
     test_anim_clock_contexts();
     test_anim_clock_catch_up();
     test_present_rng();
+    test_fpc_seat();
+    test_fpc_external();
+    test_ui_plan_events();
+    test_ui_codes();
     test_mission_owners();
     test_mission_owner_switch();
     test_mission_waypoint();
     test_offer_discovery();
     test_md_presentation();
+    test_md_signal_carry();
     test_md_media();
+    test_md_media_line();
     test_md_fullscreen();
     test_md_fullscreen_keys();
     test_md_menu_state();
     test_view_cameras();
     test_scan_long();
     test_timed_sweep();
-    test_fx_clock();
+    test_ctl_setpoint();
     test_display_clock();
     test_display_clock_main();
     test_scan_mode();
+    test_scan_mode_hud();
     test_seta();
     test_park();
     test_pilot_deliver();
@@ -2413,6 +2026,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_player_sound_stubs();
     test_player_sound_rules();
     test_hazard_click_rules();
+    test_hazard_click_client();
     test_autopilot_bar();
     test_autopilot_hold();
     test_player_sound_play();
@@ -2433,15 +2047,15 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_hud_boxes();
     test_conversation_owner();
     test_conversation_cancel();
+    test_conversation_cancel_input();
     test_pilot_aim();
     test_pilot_aim_present();
     test_speech_local();
     test_input_feedback();
-    test_spline_calc_watch();
     test_spline_phase();
-    test_route_queue_watch();
     test_nav_search();
     test_exact_reciprocal();
+    test_area_range();
     test_fp_env();
     test_tick();
     test_fast_reads();
@@ -2449,24 +2063,21 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_decimal();
     test_event_rng();
     test_build_rng();
-    test_supply_rows();
     test_ui_lazy();
     test_ui_exports();
     test_userdata();
     test_ui_compslot();
     test_ui_reload_hold();
-    test_supply_wants();
+    test_ui_reload_leave();
     test_loadout_order();
-    test_fp_redirect();
     test_order_canon();
     test_pick_order();
     test_macro_arena();
-    test_build_rows();
     test_economy_load();
-    test_motion_watch();
-    test_motion_zone();
-    test_motion_doors();
-    test_motion_spline();
+    test_load_steer();
+    test_load_keys();
+    test_slot_walk();
+    test_motion_digest();
     test_physics_trace();
     test_shape_order();
     test_nav_octree();
@@ -2487,22 +2098,27 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_pilot_native_controls();
     test_pilot_stock();
     test_pilot_slots();
+    test_pilot_slot_made();
     test_gate_poll();
     test_gate_step();
     test_pdeath_cause();
     test_psuit_slots();
     test_pvehk_menu_conversation();
+    test_pvehk_menu_undock();
     test_pilot_room_attention();
+    test_pilot_player_attention();
     test_pilot_slots_post();
     test_pilot_join_players();
     test_pilot_join_tables();
     test_pilot_join_modules();
+    test_pilot_join_attn();
     test_join_passes();
     test_join_pctl();
     test_pilot_eye();
     test_pilot_walk_camera();
     test_pilot_hud_zone();
     test_pilot_hud_zone_events();
+    test_pilot_hud_rooms();
     test_pilot_transit();
     test_highway_players();
     test_dock_store();
@@ -2521,12 +2137,12 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_ui_replay();
     test_ui_guard();
     test_ui_build();
+    test_ui_bulk();
     test_ui_missions();
     test_ui_trade();
     test_ui_faction();
     test_ui_construct();
     test_player_settings();
-    test_pilot_device();
     test_pilot_predict();
     test_own_predict();
     test_pilot_early();
@@ -2548,37 +2164,23 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_render_frames();
     test_render_midstep();
     test_ui_frames();
+    test_ui_half();
     test_adaptive();
     test_tick_rate();
     test_wire_crypto_gate();
     test_render_display();
     test_render_radar();
+    test_render_radar_bars();
     test_render_shots();
     test_render_shots_far();
     test_render_shots_bend();
     test_render_foot();
     test_render_smooth();
     test_foot_predict();
+    test_walk_smooth();
+    test_foot_look();
     test_peer();
     assert(image);
-    assert(!damage_install());
-    damage_original_word = 123;
-    damage_patched_word = 456;
-    *(uint64_t *)(X4P(DAMAGE_ENTRY)) = 123;
-    assert(damage_swap(123, 456) && !damage_swap(123, 789));
-    damage_installed = 1;
-    damage_restore();
-    assert(damage_restored && !damage_installed && *(uint64_t *)(X4P(DAMAGE_ENTRY)) == 123);
-    unsigned char damaged_group[0x78] = {0};
-    *(double *)(damaged_group + 0x68) = 100.0;
-    damage_event damaged = {0};
-    test_calls = 0;
-    assert(damage_observe(test_damage_original, &damaged, damaged_group, &test_rng, 2.75, 3, 7.0) == 2.75);
-    double old_charge, new_charge;
-    memcpy(&old_charge, &damaged.before[0], 8);
-    memcpy(&new_charge, &damaged.after[0], 8);
-    assert(test_calls == 1 && old_charge == 100.0 && new_charge == 97.25 && damaged.priority == 3 &&
-           !damage_failures);
     unsigned char radar_worker[0x7000] = {0};
     *(void **)radar_worker = X4P(0x2c68860);
     *(uint32_t *)(radar_worker + 0x40) = 2;
@@ -3934,25 +3536,6 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     assert(death_all_seed(75, 0x9fa51, 3) != death_all_seed(76, 0x9fa51, 3) &&
            death_all_seed(75, 0x9fa51, 3) != death_all_seed(75, 0x9fa52, 3) &&
            death_all_seed(75, 0x9fa51, 3) != death_all_seed(75, 0x9fa51, 4));
-    mass_original_word = 0x485810588948c48bULL;
-    mass_patched_word = 0x48909000000000e9ULL;
-    memcpy(X4P(MASS_ENTRY), &mass_original_word, 8);
-    assert(mass_swap(mass_original_word, mass_patched_word));
-    assert(!mass_swap(mass_original_word, 0));
-    mass_installed = 1;
-    mass_restore();
-    assert(mass_restored && !mass_installed && *(uint64_t *)(X4P(MASS_ENTRY)) == mass_original_word);
-    void *body_interface[1] = {iface};
-    uint32_t local_body_id = 0, found_id;
-    *(uint64_t *)manager = 1;
-    assert(mass_body(body_interface, &local_body_id, &found_id) == body && found_id == 0);
-    local_body_id = 0x1000000;
-    assert(!mass_body(body_interface, &local_body_id, &found_id));
-    local_body_id = 1;
-    assert(!mass_body(body_interface, &local_body_id, &found_id));
-    local_body_id = 0;
-    body_array[0] = (void *)((uintptr_t)body | 1);
-    assert(!mass_body(body_interface, &local_body_id, &found_id));
     attention_original_word = 0x8b4820ec83485740ULL;
     attention_patched_word = 0x8b489000000000e9ULL;
     memcpy(X4P(ATTENTION_ENTRY), &attention_original_word, 8);

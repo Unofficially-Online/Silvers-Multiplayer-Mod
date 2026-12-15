@@ -25,6 +25,9 @@ pub type ConnectFn = extern "C" fn(*mut void, *const void, *mut void, *mut void)
 /// X4's 'in the universe' setter down a component's children: (component, flag) (pfbody_mark_fn).
 pub type MarkFn = extern "C" fn(*mut void, u8);
 
+/// An event delivered inside the body guard: (player, context) (C's pfbody_delivery_fn).
+pub type DeliveryFn = extern "C" fn(*mut void, *mut void);
+
 /// X4's SetAttention: (component, flag) (pfbody_attention_fn).
 pub type AttentionFn = extern "C" fn(*mut void, c_int);
 

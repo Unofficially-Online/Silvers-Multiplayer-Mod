@@ -29,13 +29,17 @@ pub fn dispatch(event: Address, run_native: impl FnOnce()) {
 /// what it did; anything else is X4's own carry (pftr_carry). `ends` = from, from connection, to, to connection.
 pub fn carry(ends: [Address; 4], entity: Address, time: f64, run_native: impl FnOnce()) {
     let k = STATE.current.get();
+    let [from, source, to, target] = ends;
+    // the booth snapshots before and after it (status booth=, release 7c2bf1c34)
+    c_api::snap_carry(if k != 0 { k } else { 1 }, from, source, to, target);
     if k != 0 && entity.is_null() {
         match slot_carry(k, ends, time) {
             Outcome::Carried => c_api::count_carried(),
             Outcome::Idle => c_api::count_idle(),
             Outcome::Skipped => c_api::count_skipped(),
         }
-        return;
+    } else {
+        run_native();
     }
-    run_native();
+    c_api::snap_carried(if k != 0 { k } else { 1 }, from, source, to, target);
 }

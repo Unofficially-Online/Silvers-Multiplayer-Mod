@@ -127,6 +127,9 @@ pub fn status(row: &mut Row<'_>) {
         row.write_part(c_api::reload_hold_status);
     }
     if row.fits() {
+        row.write_part(c_api::plan_status);
+    }
+    if row.fits() {
         // the last activity starts/stops' callers (diagnostics), when they fit
         let mut act = [0u8; ACT_ROWS * (48 + 9 * ACT_FRAMES)];
         let capacity = act.len();

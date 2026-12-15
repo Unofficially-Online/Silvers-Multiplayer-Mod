@@ -8,6 +8,8 @@ pub const SPEAKERS: usize = 24;
 pub const KIND_READOUT: u32 = 0;
 /// A speaker noted at a request made in a player's own cue (C: SPL_KIND_CUE).
 pub const KIND_CUE: u32 = 1;
+/// An otherwise unowned line audible on a single client.
+pub const KIND_VOICE: u32 = 3;
 /// The person a player's conversation talks to, noted at its start's apply (C: SPL_KIND_CONV).
 pub const KIND_CONV: u32 = 2;
 /// Speak datas whose last start here is remembered (C: SPL_STARTED).
@@ -55,13 +57,15 @@ pub struct Speaker {
     pub owner: Cell<u32>,
     /// How it was noted (KIND_*).
     pub kind: Cell<u32>,
+    /// Presentation-only slot, kept separate from the simulation owner.
+    pub voice: Cell<u32>,
 }
-x4::cell_struct!(Speaker { id, owner, kind });
+x4::cell_struct!(Speaker { id, owner, kind, voice });
 
 impl Speaker {
     /// A free entry.
     pub const fn new() -> Self {
-        Self { id: Cell::new(0), owner: Cell::new(0), kind: Cell::new(0) }
+        Self { id: Cell::new(0), owner: Cell::new(0), kind: Cell::new(0), voice: Cell::new(0) }
     }
 }
 

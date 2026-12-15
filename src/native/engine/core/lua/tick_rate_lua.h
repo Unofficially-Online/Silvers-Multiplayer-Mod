@@ -48,6 +48,27 @@ static int lua_tick_now(lua_State *L) {
     p_lua_pushnumber(L, (double)trate_units);
     return 4;
 }
+/* Apply native_gate_pace_debt to local step deadlines in [from, to). A range of 0, 0 disables it. */
+static int lua_pace_debt(lua_State *L) {
+    const double a = p_lua_tonumber(L, 1), b = p_lua_tonumber(L, 2);
+    int ok = isfinite(a) && isfinite(b) && a >= 0 && b >= a && b <= 1e15 && a == floor(a) && b == floor(b);
+    if (ok) {
+        gate_pace_debt_from = (uint64_t)a;
+        gate_pace_debt_to = (uint64_t)b;
+    }
+    p_lua_pushnumber(L, ok);
+    return 1;
+}
+static int lua_pace_status(lua_State *L) {
+    char out[512];
+    int n = pace_status(out, sizeof(out));
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "core/tick_rate/rust_check.h"
 #endif

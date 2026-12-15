@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Pick order, part: the limits, modes, the four pick targets with their pins and original bytes, the
  * generators and the row type (included first by pick_order.h, and by rust.h when the module is Rust). */
 

@@ -35,6 +35,7 @@ mod slots_compute;
 mod squares_compute;
 mod state;
 mod steps_compute;
+mod suit_models;
 mod sums_compute;
 mod types;
 mod views_read;

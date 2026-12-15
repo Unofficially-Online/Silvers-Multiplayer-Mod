@@ -12,38 +12,11 @@ use x4::lua::Lua;
 use x4::{Row, tls};
 
 use super::c_api;
-use super::types::{ACTOR_CAPACITY, ACTOR_DYNAMIC_FIRST, GateStats, LOCKSTEP_RNG_SCHEMA, SHAPE_RECORDS};
+use super::types::{ACTOR_CAPACITY, GateStats, LOCKSTEP_RNG_SCHEMA, SHAPE_RECORDS};
 
 /// One number of the table: its key and C's value.
 type Number = (&'static CStr, extern "C" fn() -> f64);
 
-/// The schema numbers the probe checks first, in C's order.
-const SCHEMAS: [(&CStr, f64); 7] = [
-    (c"creation_trace_schema", 2.0),
-    (c"creation_rng_schema", 1.0),
-    (c"creation_rng_ack_schema", 1.0),
-    (c"creation_rng_ack2_schema", 2.0),
-    (c"registry_creation_schema", 1.0),
-    (c"registry_origin_schema", 1.0),
-    (c"registry_origin_identity_schema", 1.0),
-];
-
-/// The origin counters, read together under the registry's lock.
-const ORIGIN: [Number; 6] = [
-    (c"registry_origin_enabled", c_api::registry_origin_enabled_c),
-    (c"registry_origin_closed", c_api::registry_origin_closed_c),
-    (c"registry_origin_open", c_api::registry_origin_open_c),
-    (c"registry_origin_restore_open", c_api::registry_origin_restore_open_c),
-    (c"registry_origin_failures", c_api::registry_origin_failures_c),
-    (c"registry_origin_peak", c_api::registry_origin_peak_c),
-];
-
-/// The MD registry's schema number.
-const MD_SCHEMA: f64 = 2.0;
-/// The largest manifest or evidence text (C's buffers).
-const REGISTRY_TEXT: usize = 2048;
-/// The largest first-navigation text.
-const NAVIGATION_TEXT: usize = 4096;
 /// The largest snapshot boundary text.
 const BOUNDARY_TEXT: usize = 768;
 /// The largest flight init totals text.
@@ -52,23 +25,6 @@ const FLIGHT_TEXT: usize = 1024;
 const SHAPE_TEXT: usize = 4096;
 /// The two docks' first actor index (C's shape_extra[i - 12]: actors 13 and 14).
 const DOCK_FIRST_INDEX: u32 = 12;
-
-/// The MD registry's counters, in C's order (the open count read atomically).
-const MD: [Number; 9] = [
-    (c"registry_pending_count", c_api::registry_pending_count_c),
-    (c"registry_md_installed", c_api::registry_md_installed_c),
-    (c"registry_md_restored", c_api::registry_md_restored_c),
-    (c"registry_md_count", c_api::registry_md_count_c),
-    (c"registry_md_failures", c_api::registry_md_failures_c),
-    (c"registry_md_order", c_api::registry_md_order_c),
-    (c"registry_md_open", c_api::registry_md_open_c),
-    (c"registry_md_restore_open", c_api::registry_md_restore_open_c),
-    (c"registry_md_peak", c_api::registry_md_peak_c),
-];
-
-/// The dynamic ships' count and the registry's failures.
-const REGISTRY: [Number; 2] =
-    [(c"registry_count", c_api::registry_count_c), (c"registry_failures", c_api::registry_failures_c)];
 
 /// The snapshot's bound, prepared and enrolled counts and its failures.
 const SNAPSHOTS: [Number; 4] = [
@@ -113,7 +69,7 @@ const PATHS: [Number; 30] = [
 ];
 
 /// Every other module's counters (AI to shapes), in C's order.
-const MODULES: [Number; 126] = [
+const MODULES: [Number; 115] = [
     (c"ai_restored", c_api::ai_restored_c),
     (c"ai_calls", c_api::ai_calls_c),
     (c"ai_failures", c_api::ai_failures_c),
@@ -189,14 +145,6 @@ const MODULES: [Number; 126] = [
     (c"world_identity_failures", c_api::world_identity_failures_c),
     (c"world_identity_restored", c_api::world_identity_restored_c),
     (c"interrupt_step_restored", c_api::interrupt_step_restored_c),
-    (c"damage_restored", c_api::damage_restored_c),
-    (c"damage_calls", c_api::damage_calls_c),
-    (c"damage_failures", c_api::damage_failures_c),
-    (c"contact_restored", c_api::contact_restored_c),
-    (c"contact_calls", c_api::contact_calls_c),
-    (c"contact_failures", c_api::contact_failures_c),
-    (c"contact_properties_calls", c_api::contact_properties_calls_c),
-    (c"contact_properties_restored", c_api::contact_properties_restored_c),
     (c"shape_lifetime_calls", c_api::shape_lifetime_calls_c),
     (c"agent_restored", c_api::agent_restored_c),
     (c"agent_calls", c_api::agent_calls_c),
@@ -223,9 +171,6 @@ const MODULES: [Number; 126] = [
     (c"attention_calls", c_api::attention_calls_c),
     (c"attention_failures", c_api::attention_failures_c),
     (c"attention_inits", c_api::attention_inits_c),
-    (c"mass_restored", c_api::mass_restored_c),
-    (c"mass_calls", c_api::mass_calls_c),
-    (c"mass_failures", c_api::mass_failures_c),
     (c"death_restored", c_api::death_restored_c),
     (c"death_calls", c_api::death_calls_c),
     (c"death_failures", c_api::death_failures_c),
@@ -289,62 +234,6 @@ fn stats_last(lua: &mut Lua, s: &GateStats) {
     number(lua, c"reason", f64::from(s.reason));
     number(lua, c"restored", f64::from(s.restored));
     number(lua, c"slot", f64::from(s.slot));
-}
-
-/// registry_manifest (actor/handle/macro/owner) and registry_evidence (actor/handle/four ticks/first update
-/// kind/late updates) of every dynamic ship.
-fn registry_texts(lua: &mut Lua) {
-    let mut manifest = [0u8; REGISTRY_TEXT];
-    let mut evidence = [0u8; REGISTRY_TEXT];
-    let (m, e) = {
-        let mut rm = Row::begin(&mut manifest);
-        let mut re = Row::begin(&mut evidence);
-        for i in 0..c_api::dynamic_ship_count_c() {
-            let separator = if i > 0 { "," } else { "" };
-            let handle = c_api::dynamic_handle_c(i);
-            let actor = i + ACTOR_DYNAMIC_FIRST;
-            rm.append_text(separator).append_uint(actor).append_char(b'/').append_hex64(handle);
-            rm.append_char(b'/').append_ctext(c_api::dynamic_macro_c(i));
-            rm.append_char(b'/').append_ctext(c_api::dynamic_owner_c(i));
-            re.append_text(separator).append_uint(actor).append_char(b'/').append_hex64(handle);
-            re.append_char(b'/').append_u64(c_api::dynamic_reserved_c(i));
-            re.append_char(b'/').append_u64(c_api::dynamic_bound_c(i));
-            re.append_char(b'/').append_u64(c_api::dynamic_prepared_tick_c(i));
-            re.append_char(b'/').append_u64(c_api::dynamic_first_update_c(i));
-            re.append_char(b'/').append_uint(c_api::dynamic_first_kind_c(i));
-            re.append_char(b'/').append_uint(c_api::dynamic_late_c(i));
-        }
-        (rm.len(), re.len())
-    };
-    text(lua, c"registry_manifest", &manifest, m);
-    text(lua, c"registry_evidence", &evidence, e);
-}
-
-/// registry_navigation: each dynamic ship's first navigation update (ships without one left out).
-fn registry_navigation(lua: &mut Lua) {
-    let mut out = [0u8; NAVIGATION_TEXT];
-    let n = {
-        let mut row = Row::begin(&mut out);
-        for i in 0..c_api::dynamic_ship_count_c() {
-            let calls = c_api::first_nav_calls_c(i);
-            if calls == 0 {
-                continue;
-            }
-            let separator = if !row.is_empty() { "," } else { "" };
-            row.append_text(separator).append_uint(i + ACTOR_DYNAMIC_FIRST);
-            row.append_char(b'/').append_hex64(c_api::dynamic_handle_c(i));
-            row.append_char(b'/').append_u64(c_api::nav_tick_c(i));
-            row.append_char(b'/').append_u64(calls);
-            row.append_char(b'/').append_uint(c_api::nav_initialized_c(i));
-            row.append_char(b'/').append_hex64(c_api::nav_time_c(i));
-            row.append_char(b'/').append_hex64(c_api::nav_deadline_before_c(i));
-            row.append_char(b'/').append_hex64(c_api::nav_deadline_after_c(i));
-            row.append_char(b'/').append_hex64(c_api::nav_rng_before_c(i));
-            row.append_char(b'/').append_hex64(c_api::nav_rng_after_c(i));
-        }
-        row.len()
-    };
-    text(lua, c"registry_navigation", &out, n);
 }
 
 /// The 12 views as digits (C's join_views_text), or "-" when every view is 0.
@@ -455,20 +344,8 @@ pub fn poll(lua: &mut Lua) -> i32 {
         return 1;
     }
     lua.new_table(0, 12);
-    for (key, value) in SCHEMAS {
-        number(lua, key, value);
-    }
-    let origin = c_api::registry_lock.with_shared(|| ORIGIN.map(|(_, value)| value()));
-    for ((key, _), value) in ORIGIN.into_iter().zip(origin) {
-        number(lua, key, value);
-    }
-    number(lua, c"registry_md_schema", MD_SCHEMA);
-    numbers(lua, &MD);
     c_api::push_inputs_c(lua.state());
     stats_first(lua, &s);
-    numbers(lua, &REGISTRY);
-    registry_texts(lua);
-    registry_navigation(lua);
     numbers(lua, &SNAPSHOTS);
     snapshot_boundary(lua);
     stats_last(lua, &s);

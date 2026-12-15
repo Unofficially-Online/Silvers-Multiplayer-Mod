@@ -18,10 +18,8 @@ static int rdisp_follow_enter(int displayed);
 static void rdisp_follow_leave(int entered);
 /* The other cameras (a cutscene's, the comm monitor's) follow a displaced object they hang from. */
 static int rdisp_others_enter(void);
-static void fxc_render(void); /* diagnostics/watches/fx_clock.h */
 static void dclk_frame_enter(void);
 static void dclk_frame_leave(void); /* presentation/render/display_clock.h */
-static void mwatch_render(void); /* diagnostics/watches/map_watch.h */
 static void rdisp_others_leave(int entered);
 /* Bullets drawn moving between the steps (render_shots.h): the step's sample after rdisp_sample, the swaps
  * after the other cameras; the HUD radar's camera turned with the drawn own ship (render_radar.h). */

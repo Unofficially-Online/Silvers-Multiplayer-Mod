@@ -2,6 +2,9 @@
  * and no function. */
 
 /* ---- Constants ---- */
+#define RF_TLS_TIME X4_OFF_THREAD_STATE_GAME_TIME
+#define RF_TLS_PREVIOUS X4_OFF_THREAD_STATE_PREVIOUS_TIME
+#define RF_TLS_SPAN 1.0
 
 #define RF_STOP_REASON 182u
 #define RF_SLOTS 17u

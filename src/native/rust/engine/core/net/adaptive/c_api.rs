@@ -359,7 +359,7 @@ x4::c_api! {
         fn pilot_delay() -> c_uint = "pilot_delay";
         fn set_pilot_delay(delay: c_uint) = "(void)(pilot_delay = delay)";
         fn opred_delay_adopted() = "opred_delay_adopted()";
-        fn set_pilot_delay_follows_lag() = "(void)(pilot_delay_of = adapt_lag)";
+        fn set_pilot_delay_follows_lag() = "(void)(pilot_delay_of = adapt_lag, pilot_quiet_of = adapt_quiet)";
         fn pilot_drop_note(mask: u32, tick: u64) = "pilot_drop_note(mask, tick)";
     }
     constants {

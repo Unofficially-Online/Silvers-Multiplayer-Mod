@@ -32,6 +32,7 @@ static void uibuild_done(uint64_t tick, uibuild_rx *x) {
 /* The next record of slot `slot`'s ready batch. 1: a claimed call ran or was skipped (what). 2: a Lua record
  * for the Lua core (*lua, *payload, *length, *scope: run it in the slot's faction scope, then
  * uibuild_lua_done). 0: the batch is done. -1: stop (why). */
+static void mpp_cmd_note(unsigned slot, uint64_t runtime);
 static int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacity, unsigned *lua,
                         const unsigned char **payload, unsigned *length, const char **why, int *scope) {
     uibuild_rx *x = slot >= 1 && slot <= PILOT_SLOTS ? &uibuild_rx_slot[slot - 1] : NULL;
@@ -51,9 +52,13 @@ static int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacit
         return 0;
     }
     unsigned char *h = x->buf + x->at;
-    unsigned kind = h[0], id = h[1], flags = h[2], n = h[3] | h[4] << 8, record = x->record;
-    const unsigned char *data = h + UIBUILD_RECORD_HEAD;
-    x->at += UIBUILD_RECORD_HEAD + n;
+    const unsigned head = uibuild_record_head();
+    unsigned kind = h[0], id = h[1], flags = h[2], n = 0, record = x->record;
+    for (unsigned i = 0; i + 3 < head; i++) {
+        n |= (unsigned)h[3 + i] << (8 * i);
+    }
+    const unsigned char *data = h + head;
+    x->at += head + n;
     if (kind == 'L') {
         *lua = id;
         *payload = data;
@@ -161,6 +166,7 @@ static int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacit
         }
         InterlockedIncrement64(&uibuild_own_scopes);
     }
+    const uint64_t expected = plan ? 0 : mpp_expect_push(slot, c->name);
     __try {
         if (plan) {
             result = uicons_apply(slot, a[0], &plan_skip,
@@ -176,6 +182,9 @@ static int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacit
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         fault = 1;
+    }
+    if (expected && (fault || !(result & UINT8_MAX))) {
+        mpp_expect_cancel(expected);
     }
     if (own && !(uibuild_own_leave ? uibuild_own_leave : mpp_call_leave)(slot) && !fault) {
         *why = "ui_build_inventory_scope";
@@ -243,6 +252,11 @@ static int uibuild_step(unsigned slot, uint64_t tick, char *what, size_t capacit
     /* The money call needs this client's task ID. The receipt records only whether it was created. */
     uibuild_fold(x, c->pred == UIBUILD_PRED_TOKEN ? (uint64_t)(value != 0) : value, 1);
     InterlockedIncrement64(&uibuild_records_ran);
+    for (unsigned i = 0; i < UIBUILD_ARGS && c->spec[i]; i++) {
+        if (c->spec[i] == 'I' || c->spec[i] == 'i') {
+            mpp_cmd_note(slot, a[i]);
+        }
+    }
     char text[48] = "";
     if (reason) {
         size_t k = 0;

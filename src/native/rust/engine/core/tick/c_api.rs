@@ -8,8 +8,8 @@ use x4::c::*;
 use x4::thread::Handle;
 
 use super::state::{
-    PACE, PACE_INPUTS_AT, PACE_SUM_US, PACE_US, SIM_STARTED, SIM_US, STEP_SPEED, TICK_BASE, TICK_HZ,
-    TICK_PACE,
+    DEBT_FROM, DEBT_TO, PACE, PACE_INPUTS_AT, PACE_SUM_US, PACE_US, SIM_STARTED, SIM_US, STEP_SPEED,
+    TICK_BASE, TICK_HZ, TICK_PACE,
 };
 use super::types::{
     PACE_CATCHUP_MS, PACE_SLIP_CUSHION_US, PACE_SPIN_US, PaceState, TICK_HZ_DEFAULT, TICK_HZ_MAX,
@@ -42,6 +42,8 @@ x4::c_api! {
         gate_sim_started: LargeInteger = SIM_STARTED;
         gate_sim_us: u64 = SIM_US;
         gate_pace: PaceState = PACE;
+        gate_pace_debt_from: u64 = DEBT_FROM;
+        gate_pace_debt_to: u64 = DEBT_TO;
         gate_pace_us: u64 = PACE_US;
         gate_pace_sum_us: u64 = PACE_SUM_US;
         gate_pace_inputs_at: i64 = PACE_INPUTS_AT;
@@ -54,6 +56,7 @@ x4::c_api! {
             flag(rate_set::configure(hz, pace, started != 0));
         fn gate_sim_begin() = frames_count::begin();
         fn gate_sim_end() = frames_count::end();
+        fn gate_pace_debt_note(tick: u64) = pace_apply::note(tick);
         fn gate_pace_slip(p: *mut PaceState, inputs_at: i64, freq: i64, hz: c_uint) -> c_int =
             flag(deadlines_compute::slip(pace_of(p), inputs_at, freq, hz));
         fn gate_pace_deadline(p: *mut PaceState, now: i64, freq: i64, hz: c_uint) -> i64 =
@@ -78,7 +81,9 @@ x4::c_api! {
     }
     layouts {
         type gate_pace_state = PaceState {
-            origin: origin, count: count, rebases: rebases, slips: slips, slipped: slipped
+            origin: origin, count: count, rebases: rebases, slips: slips, slipped: slipped,
+            debt_on: debt_on, debt: debt, debt_paid: debt_paid, holds: holds, debt_made: debt_made,
+            debt_steps: debt_steps, debt_dropped: debt_dropped
         };
     }
 }

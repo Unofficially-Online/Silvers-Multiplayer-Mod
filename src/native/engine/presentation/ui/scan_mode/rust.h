@@ -53,6 +53,14 @@ int x4scm_scm_scan_step(unsigned char *player, double now);
 static inline int scm_scan_step(unsigned char *player, double now) {
     return x4scm_scm_scan_step(player, now);
 }
+int x4scm_scm_level_result(int prior, int own);
+static inline int scm_level_result(int prior, int own) {
+    return x4scm_scm_level_result(prior, own);
+}
+void x4scm_scm_hud_edges(unsigned k, unsigned char *player, unsigned char *ship, double now);
+static inline void scm_hud_edges(unsigned k, unsigned char *player, unsigned char *ship, double now) {
+    x4scm_scm_hud_edges(k, player, ship, now);
+}
 int x4scm_scm_frame_slot(unsigned k, double now);
 static inline int scm_frame_slot(unsigned k, double now) {
     return x4scm_scm_frame_slot(k, now);

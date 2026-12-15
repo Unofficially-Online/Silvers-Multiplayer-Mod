@@ -12,6 +12,7 @@ use x4::{Address, CText, Cell, Row};
 
 use super::state::STATE;
 use super::types::*;
+use super::x4_needs;
 use super::{
     arguments_encode, batch_check, batch_flush, calls_capture, claims_arm, claims_refuse, loadout_read,
     loadout_write, lua_export, parts_join, record_apply, record_read, record_write, refusal_note, rows_write,
@@ -344,11 +345,11 @@ const PILOT_SLOTS: usize = SLOTS;
 /// The refusals' ring.
 const UIBUILD_RING: usize = RING;
 /// The largest batch.
-const UIBUILD_BATCH_MAX: usize = BATCH_MAX;
+const UIBUILD_BATCH_CAP: usize = BATCH_CAP;
 /// The most records of one batch.
-const UIBUILD_RECORDS_MAX: usize = RECORDS_MAX;
+const UIBUILD_RECORDS_CAP: usize = RECORDS_CAP;
 /// The most string literals of one batch.
-const UIBUILD_STRINGS_MAX: usize = STRINGS_MAX;
+const UIBUILD_STRINGS_CAP: usize = STRINGS_CAP;
 /// The reader's arena.
 const UIBUILD_ARENA_BYTES: usize = ARENA_BYTES;
 /// UIBUILD_PLOT_SIZE as the facts have it.
@@ -463,19 +464,19 @@ x4::c_api! {
         uicons_cid_rewinds: Volatile<i64> = STATE.plan_ids_rewinds;
         uicons_last_why: CText = STATE.plan_last_why;
         uibuild_own_scopes: Volatile<i64> = STATE.own_scopes;
-        uibuild_open: [u8; UIBUILD_BATCH_MAX] = STATE.open;
+        uibuild_open: [u8; UIBUILD_BATCH_CAP] = STATE.open;
         uibuild_open_length: c_uint = STATE.open_length;
         uibuild_open_records: c_uint = STATE.open_records;
         uibuild_open_strings: c_uint = STATE.open_strings;
-        uibuild_open_claim: [u8; UIBUILD_RECORDS_MAX] = STATE.open_claim;
-        uibuild_open_string_at: [c_uint; UIBUILD_STRINGS_MAX] = STATE.open_string_at;
-        uibuild_open_pool: [c_char; UIBUILD_BATCH_MAX] = STATE.open_pool;
+        uibuild_open_claim: [u8; UIBUILD_RECORDS_CAP] = STATE.open_claim;
+        uibuild_open_string_at: [c_uint; UIBUILD_STRINGS_CAP] = STATE.open_string_at;
+        uibuild_open_pool: [c_char; UIBUILD_BATCH_CAP] = STATE.open_pool;
         uibuild_open_pool_length: c_uint = STATE.open_pool_length;
         uibuild_seq: u8 = STATE.seq;
         uibuild_flushing: c_int = STATE.flushing;
-        uibuild_record_buffer: [u8; UIBUILD_BATCH_MAX] = STATE.record_buffer;
-        uibuild_record_pool: [c_char; UIBUILD_BATCH_MAX] = STATE.record_pool;
-        uibuild_tokens: [u64; UIBUILD_RECORDS_MAX] = STATE.tokens;
+        uibuild_record_buffer: [u8; UIBUILD_BATCH_CAP] = STATE.record_buffer;
+        uibuild_record_pool: [c_char; UIBUILD_BATCH_CAP] = STATE.record_pool;
+        uibuild_tokens: [u64; UIBUILD_RECORDS_CAP] = STATE.tokens;
         uibuild_own_enter: Option<extern "C" fn(c_uint) -> c_int> = STATE.own_enter;
         uibuild_own_leave: Option<extern "C" fn(c_uint) -> c_int> = STATE.own_leave;
         uibuild_rx_slot: [Rx; PILOT_SLOTS] = STATE.rx;
@@ -636,6 +637,7 @@ x4::c_api! {
         lua_ui_build_refusals = lua_export::ui_build_refusals;
     }
     imports {
+        fn command_note(slot: u32, id: u64) = "mpp_cmd_note(slot, id)";
         fn accept_ui() -> c_int = "accept_ui()";
         fn ui_thread() -> u32 = "(uint32_t)ui_thread";
         fn tick() -> u64 = "(uint64_t)stats.issued";
@@ -685,6 +687,8 @@ x4::c_api! {
         fn scope_enter(slot: u32) -> c_int = "uitrade_scope_enter(slot)";
         fn scope_leave() -> c_int = "uitrade_scope_leave()";
         fn call_enter(slot: u32) -> c_int = "mpp_call_enter(slot)";
+        fn expect_push(slot: u32, name: CText) -> u64 = "mpp_expect_push(slot, name)";
+        fn expect_cancel(token: u64) = "mpp_expect_cancel(token)";
         fn call_leave(slot: u32) -> c_int = "mpp_call_leave(slot)";
         fn plan_apply_c(slot: u32, station: u64, skip: *mut *const c_char, ran: *mut c_int) -> u64 = "uicons_apply(slot, station, skip, ran)";
         fn plan_base() -> u64 = "uicons_rx_base()";
@@ -703,16 +707,23 @@ x4::c_api! {
         fn plan_out_c(w: *mut Writer, container: u64, holomap: u64) = "uicons_plan_out(w, container, holomap)";
     }
     constants {
+        UIBUILD_TASKS = x4_needs::TASKS;
+        UIBUILD_TASK_STRIDE = x4_needs::TASK_STRIDE;
+        UIBUILD_TASK_LISTS = x4_needs::TASK_LISTS;
+        UIBUILD_TASK_MAX = x4_needs::TASK_MAX;
         UIBUILD_PART_HEAD = PART_HEAD;
         UIREP_EVENT_FIT = EVENT_FIT;
         UIREP_EVENT_MAX = EVENT_MAX;
         UIBUILD_PART_DATA = PART_DATA;
         UIBUILD_PARTS_MAX = PARTS_MAX;
         UIBUILD_BATCH_MAX = BATCH_MAX;
+        UIBUILD_BATCH_CAP = BATCH_CAP;
         UIBUILD_VERSION = VERSION;
         UIBUILD_HEAD = HEAD;
         UIBUILD_RECORDS_MAX = RECORDS_MAX;
+        UIBUILD_RECORDS_CAP = RECORDS_CAP;
         UIBUILD_STRINGS_MAX = STRINGS_MAX;
+        UIBUILD_STRINGS_CAP = STRINGS_CAP;
         UIBUILD_RING = RING;
         UIBUILD_LUA_MAX = LUA_MAX;
         UIBUILD_FACTION_ID = FACTION_ID;

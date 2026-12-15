@@ -71,6 +71,9 @@ pub fn arm() -> i32 {
     clear(&STATE.counts.menus);
     clear(&STATE.counts.transports);
     clear(&STATE.counts.scans);
+    clear(&STATE.counts.crate_stale);
+    clear(&STATE.counts.crate_applied);
+    clear(&STATE.counts.consoles);
     // "Go to Ship".
     let teleport_index = guard_entry(true, CText::of(c"TeleportPlayerTo"));
     STATE.arming.teleport_index.set(teleport_index);
@@ -82,6 +85,7 @@ pub fn arm() -> i32 {
         &STATE.counts.goto_refused,
         &STATE.counts.goto_applied,
         &STATE.counts.goto_stale,
+        &STATE.counts.goto_suits,
     ] {
         clear(counter);
     }
@@ -128,6 +132,7 @@ pub fn arm() -> i32 {
     clear(&STATE.counts.seat_forced);
     clear(&STATE.counts.seat_plain);
     STATE.shadow.action.set(Address::NULL);
+    c_api::parts_arm();
     for counter in [
         &STATE.counts.captured,
         &STATE.counts.refused,

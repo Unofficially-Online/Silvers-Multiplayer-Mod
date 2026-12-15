@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import hoststarts, loadview, lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
+from . import hoststarts, loadview, lobby, mods, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 MAPPING_LEASE_S = 3600
 START_ANSWER_WAIT_S = 60       # after START, the master's start reaches the lobby answer within this
@@ -52,6 +52,10 @@ class HostJob(netplay.Job):
         files = netkit.session_unlimited(self.config.kit, self.prepare(legacy), self.flow.log)
         if getattr(self.request, 'seta', '') and self.request.kind == 'HOST':   # the host's SETA rule: the overlay's config
             files = netkit.session_with_seta(self.config.kit, files, self.request.seta, self.flow.log)
+        if self.request.kind == 'HOST' and not legacy:   # own companies: their relations, the host's choice (friendly by
+            # default, split companies D1); a continued game keeps its own; coop sessions are left as they are
+            files = netkit.session_with_relations(self.config.kit, files, getattr(self.request, 'relations', '') or 'friendly',
+                                                  self.flow.log)
         files = self.join_game_session(files, legacy)
         self.prepared = self.fingerprint(files)   # what every joiner compares its prepared game with (prepfinger)
         self.pack_job = self.early_pack(files)   # the save packed for the master while X4 starts and the game registers
@@ -221,6 +225,10 @@ class HostJob(netplay.Job):
         if self.request.kind == 'CONTINUE':
             return self.prepare_continue()
         own = self.flow.backend.kit_session()
+        if legacy or own is not None:   # the kit's own session: made without mods
+            mods.activate([])
+        elif callable(getattr(self.flow, 'activate_host_mods', None)):   # the mods the host chose (mods.py): every view
+            self.flow.activate_host_mods()                               # and the session tools run them
         if legacy:
             if own is None:
                 start, story = self.flow.host_start()
@@ -240,7 +248,7 @@ class HostJob(netplay.Job):
             raise netplay.JobFailed(f'This kit\'s session is made for {what}, not {counts_text(total, opened)}'
                                     + (f' at the start {self.request.start}' if self.request.start else '') + '.',
                                     f'Host a game for {what}.')
-        start, story = self.flow.host_start(self.request.start)
+        start, story = self.flow.host_start(self.request.start, getattr(self.request, 'others', ''))
         self.flow.log(f'netplay: HOST: the start {start}' + {True: ' (every player has its own story)', False: '',
                                                                None: ' (no table of starts on this PC)'}[story])
         # the first game being prepared in the background (netprep): this game is waited for, another one stopped
@@ -267,6 +275,9 @@ class HostJob(netplay.Job):
         if saved is None:
             raise netplay.JobFailed('This saved game is not on this PC any more.', 'Look at the list of saved games again.')
         self.saved = with_older_names(saved, self.flow.saved_games_folder())
+        activate = getattr(self.flow, 'activate_saved_mods', None)
+        if callable(activate):
+            activate(saved)   # the mods the saved game was made with (mods.py)
         what = getattr(self.flow.backend, 'continue_session', None)
         if not callable(what):
             raise netplay.JobFailed('This launcher cannot continue a saved game.')

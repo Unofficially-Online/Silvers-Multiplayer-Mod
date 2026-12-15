@@ -32,6 +32,9 @@ fn pinned(head: &[u8; HEAD_BYTES]) -> bool {
 
 /// on: the wrapper installed (needs the transporter part); off: X4's entry back (pfdoor_install).
 pub fn install(on: bool) {
+    if !on {
+        c_api::install_locks(0);
+    }
     let head = c_api::entry_head();
     if on && c_api::installed() == 0 {
         let base = c_api::pnat_base();
@@ -53,6 +56,8 @@ pub fn install(on: bool) {
         STATE.walker_of.set(Some(walker));
         STATE.last.clear();
         c_api::counters_clear();
+        c_api::why_reset();
+        c_api::entry_arm();
         let stub = page.address_at(STUB).expect("pslot_page stub");
         let patched = patch::jump_bytes(patch::rel32(image::address_in(base, ENTRY), stub));
         STATE.patched.set(patched);
@@ -60,6 +65,7 @@ pub fn install(on: bool) {
             return;
         }
         c_api::set_installed(1);
+        c_api::install_locks(1);
     } else if !on
         && c_api::installed() != 0
         && patch::swap_block(c_api::pnat_base(), ENTRY, &STATE.patched.get(), &head)

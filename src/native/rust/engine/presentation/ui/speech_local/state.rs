@@ -103,6 +103,14 @@ pub struct Lines {
     pub cues_cleared: AtomicI64,
     /// Conversation partners noted.
     pub convs_noted: AtomicI64,
+    /// The session forces the target name option off by default.
+    pub readout_off: Cell<c_int>,
+    /// Target name checks during suppression, including those already off.
+    pub readout_asked: AtomicI64,
+    /// Checks for which the original answer was on.
+    pub readout_off_count: AtomicI64,
+    /// Requests routed to a single player without changing the owner.
+    pub voices_noted: AtomicI64,
     /// The player whose input X4's input feedback answers now (input_feedback writes it around its worker).
     pub input_owner: Cell<u32>,
 }
@@ -236,6 +244,10 @@ pub static STATE: State = State {
         cues_noted: AtomicI64::new(0),
         cues_cleared: AtomicI64::new(0),
         convs_noted: AtomicI64::new(0),
+        readout_off: Cell::new(1),
+        readout_asked: AtomicI64::new(0),
+        readout_off_count: AtomicI64::new(0),
+        voices_noted: AtomicI64::new(0),
         input_owner: Cell::new(0),
     },
     subtitles: Subtitles {

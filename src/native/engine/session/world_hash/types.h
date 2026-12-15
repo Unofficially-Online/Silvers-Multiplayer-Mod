@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* World census part: the types and constants tests and neighbours use. Included first by session/world_hash.h
  * and by the generated rust.h. */
 
@@ -14,6 +15,9 @@ typedef struct {
     unsigned char hash[WORLD_HASH_DOMAINS][32];
     unsigned char timing[WORLD_TIMING_BYTES], timing_length;
     unsigned char nav_raw[WORLD_NAV_RAW_BYTES], nav_raw_length;
+    /* The census record reuses these bytes from the health hash input. */
+    uint64_t raw_hull, raw_shield, raw_shield_changed;
+    unsigned char raw; /* bit 0 hull, bit 1 shield and changed time */
 } world_hash_item;
 typedef struct {
     unsigned char data[1024];
@@ -56,6 +60,6 @@ typedef struct {
 #define WORLD_CAMERA_ANCHOR 0x428u /* Universe: the camera anchor scene */
 #define WORLD_VIEW_DEPTH 3u /* the anchor, its children and theirs */
 #define WORLD_RECORD_KEEP_MAX 16u
-#define WORLD_RECORD_ROW 120u /* 16+1+8+1+8+1+16+4*(1+16)+1 */
+#define WORLD_RECORD_ROW 171u /* 120 bytes plus three 16-digit fields with separators */
 /* a capture with more changed objects (tick 1: all of them) keeps the first rows */
 #define WORLD_RECORD_ROWS_MAX 131072u

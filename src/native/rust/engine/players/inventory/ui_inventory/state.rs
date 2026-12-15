@@ -14,6 +14,8 @@ pub struct Counts {
     pub drops_captured: AtomicI64,
     /// Drops refused here (uiinv_drops_refused).
     pub drops_refused: AtomicI64,
+    /// Leading parts sent before a completed drop.
+    pub drop_parts: AtomicI64,
     /// Click scopes opened (uiinv_scopes).
     pub scopes: AtomicI64,
     /// Calls recorded as rows (uiinv_recorded).
@@ -62,7 +64,14 @@ pub static STATE: State = State {
     record_length: Cell::new(0),
     why: Cell::new(CText::of(c"-")),
     arm_why_text: Cell::new([0; ARM_WHY_BYTES]),
-    counts: Counts { drops_captured: ZERO, drops_refused: ZERO, scopes: ZERO, recorded: ZERO, lost: ZERO },
+    counts: Counts {
+        drops_captured: ZERO,
+        drops_refused: ZERO,
+        drop_parts: ZERO,
+        scopes: ZERO,
+        recorded: ZERO,
+        lost: ZERO,
+    },
 };
 
 /// InterlockedIncrement64 of a counter.

@@ -10,6 +10,7 @@ use x4::{Address, Row, data};
 
 use super::references_resolve::Resolved;
 use super::state::STATE;
+use super::types;
 use super::types::{
     ABORT, ACTIVE, BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_BACK, C_CANCEL, C_HIRE_MONEY, C_PROCEED,
     C_RETURN, C_SELECT, C_START, C_SUB, C_UNSUSPEND, CLAIM_WHY_BYTES, CONV_GLOBALS, CONV_KINDS, INTERACT,
@@ -206,6 +207,7 @@ x4::c_api! {
         uimis_rows_lost: Volatile<i64> = STATE.counts.rows_lost;
     }
     functions {
+        fn uimis_send_dialog(kind: c_uint) -> c_int = flag(calls_encode::send_dialog(kind));
         fn uimis_read(from: *const c_void, to: *mut c_void, n: usize) -> c_int =
             (Reader::GATE.0.expect("read_local"))(from, to, n);
         fn uimis_cue(id: u64) -> Address = cues_find::cue(id);
@@ -304,6 +306,7 @@ x4::c_api! {
         UIMIS_CONV_KINDS = CONV_KINDS;
         UIMIS_CONV_GLOBALS = CONV_GLOBALS;
         UIMIS_C_ANSWER = C_ANSWER;
+        UIMIS_C_SKIPLINE = types::C_SKIPLINE;
         UIMIS_C_HIRE_MONEY = C_HIRE_MONEY;
         UIMIS_REF = REF;
         UIMIS_TEXTURE_MAX = TEXTURE_MAX;

@@ -64,7 +64,10 @@ class FormTests(unittest.TestCase):
         self.assertIn('$X4LAN_E != @global.$X4LAN_ServerPlayer', text)
         self.assertIn('not $X4LAN_S.indexof.{$X4LAN_P}', text)   # each space once
         named = self.diff[0].find("cue[@name='X4LAN_NPCNamed']")
-        self.assertEqual(named.find('conditions/event_ui_triggered').get('control'), "'Players'")
+        events = named.findall('conditions/check_any/event_ui_triggered')
+        self.assertEqual([(e.get('screen'), e.get('control')) for e in events],
+                         [("'X4LAN_PlayerGroups'", "'Players'"), ("'X4LAN_PlayerGroups'", "'Arrival'")])
+        self.assertEqual(named.find('actions/do_if[@value="not $X4LAN_Same"]/include_actions').get('ref'), 'FindObjects')
         self.assertEqual(self.diff[0].find("cue[@name='X4LAN_NPCServer']/conditions/event_ui_triggered").get('control'), "'Server'")
 
     def test_the_probe_names_a_servers_player_before_the_list(self):

@@ -6,6 +6,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_mode_name), const c
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_mode_now), int (void)), "c_api.rs function rfoot_mode_now: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_claims), int (uint64_t id)), "c_api.rs function rfoot_claims: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_arm), int (int mode, int started)), "c_api.rs function rfoot_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_pivot_arm), int (int on, int started)), "c_api.rs function rfoot_pivot_arm: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_pivot_time), double (double scene, double shift, int *held)), "c_api.rs function rfoot_pivot_time: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_face), double (rdisp_xf *pose, double heading)), "c_api.rs function rfoot_face: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_follow_place), double (const rfoot_item *item, double at, int on, rdisp_xf *pose, double *turn)), "c_api.rs function rfoot_follow_place: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_rows_arm), int (int started)), "c_api.rs function rfoot_rows_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_figure), int (unsigned slot, uint64_t id)), "c_api.rs function rfoot_figure: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rfoot_check), int (void)), "c_api.rs function rfoot_check: not the C prototype");

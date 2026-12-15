@@ -38,12 +38,16 @@ pub fn arm() -> bool {
     STATE.a1_left.set(0);
     STATE.a1_put.set(0);
     zero(&[&c.a1_moved, &c.a1_outside, &c.a1_swaps, &c.a1_frames]);
-    zero(&[&c.active_repaired, &c.active_refused]);
+    zero(&[&c.active_repaired, &c.active_refused, &c.active_courses]);
+    STATE.changes.reset();
     STATE.depth.set(0);
     STATE.depth1.set(0);
     STATE.generating.set(0);
     STATE.gen1_depth.set(0);
     zero(&[&c.gen1_claims, &c.gen1_frames]);
+    STATE.expect_count.set(0);
+    STATE.expect_seq.set(0);
+    zero(&[&c.expect_pushed, &c.expect_claimed, &c.expect_dropped]);
     STATE.story_slot.set(0);
     STATE.story_key.set(0);
     STATE.story_missed.set(0);
@@ -68,6 +72,8 @@ pub fn arm() -> bool {
     zero(&[&c.ai_aboard, &c.ai_refused, &c.ai_conflicts, &c.ai_inside, &c.ai_entered, &c.ai_frames]);
     zero(&[&c.ai_show1_frames, &c.ai_show_frames]);
     STATE.ai_show_depth.fill(0);
+    super::commands::reset();
+    STATE.cmd_show_depth.fill(0);
     STATE.once_count.set(0);
     STATE.place_slot.set(0);
     STATE.place_cue.set(Address::NULL);
@@ -76,7 +82,7 @@ pub fn arm() -> bool {
     STATE.tree_roots.set(0);
     STATE.tree_slot.set(0);
     zero(&[&c.tree_full, &c.tree_claims, &c.tree_watched, &c.place1_frames]);
-    zero(&[&c.notice_param, &c.notice_scoped]);
+    zero(&[&c.notice_param, &c.notice_scoped, &c.notice_deeds1]);
     STATE.place_scripts_denied.fill(0);
     STATE.place_scripts_allowed.fill(0);
     c_api::set_armed(1);

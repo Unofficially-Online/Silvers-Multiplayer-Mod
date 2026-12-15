@@ -8,23 +8,40 @@
  * (pilot_teleport.h) X4's entry runs in slot k's scope; else the call is noted and the pass seats the slot.
  * Another slot's ship is no way in.
  * Status: enter=installed/noted/elsewhere/aboard/x4/no_home/unscoped/others. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_ENTER 0x710390u
 #define PVEHK_ENTER_SIZE 0xf7u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_ENTER_SHA "09b162991c875b59a604b1f4265d485a37d4eb8783ee1caf469cab801b731843"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_ENTER_SITE_KEY 0x7313e6u
 #define PVEHK_ENTER_SITE_FRAME 0x7315d5u
 #define PVEHK_ENTER_STUB 0x100u /* on the slots' near page, after the lookup's (0xe0) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 typedef void (*pvehk_enter_fn)(void *player, void *suit, void *room, void *fourth, unsigned char fifth);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_enter_installed;
 static unsigned char pvehk_enter_patched[2][5];
+#endif
 /* The board's way: players/slots/pilot_teleport.h. */
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls them before their owner */
 static int ptele_board_on(void);
 static int ptele_board(unsigned k); /* players/slots/pilot_teleport.h */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static unsigned char *pveh_ship_from(unsigned char *c); /* vehicle1.h */
 static int pvehk_others_ship(unsigned k, unsigned char *ship); /* airlock.h */
 static volatile LONG64 pvehk_enters, pvehk_enters_else, pvehk_enters_x4, pvehk_board_no_home,
         pvehk_enters_unscoped, pvehk_aboards, pvehk_board_others;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static pvehk_enter_fn pvehk_enter_original; /* tests: in place of 0x710390 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_entry.rs) */
 /* The ship slot k left through its airlock, alive (players/slots/pilot_teleport.h, the board: its seat). */
 static unsigned char *pvehk_home_ship(unsigned k) {
     const pdeath_slot *d = k >= 2 && k <= PILOT_SLOTS ? &pdeath_slots[k - 1] : NULL;
@@ -35,20 +52,30 @@ static unsigned char *pvehk_home_ship(unsigned k) {
     }
     return home;
 }
+#endif
 /* Where X4's entry puts the player when it names no room: from the component on the suit's connection 14
  * (X4's own lookup 0x4a76a0, pinned at the install), its first ancestor of class 0x6f; NULL when
  * unreadable. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_CONNECTIONS 0xc0u
 #define PVEHK_CONNECTION_SLOT 0xeu
 #define PVEHK_CONNECTION_FIND 0x4a76a0u
 #define PVEHK_CONNECTION_FIND_SIZE 295u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_CONNECTION_FIND_SHA "4d01bfc7c99eaaccf9be672ddaad51a275a940258a37c6cb20033d98910357fa"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_CONNECTION_FLAGS 0x391be0eu /* the byte X4 passes */
 #define PVEHK_CONNECTION_FILTER 0x31bc518u /* the filter object X4 passes */
 #define PVEHK_ENTRY_CLASS 0x6f
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 typedef void *(*pvehk_find_fn)(uint64_t *out, void *connections, unsigned slot, unsigned char flags,
                                void *filter);
 static pvehk_find_fn pvehk_find; /* 0x4a76a0 once pinned; tests set their own */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_entry.rs) */
 static unsigned char *pvehk_entry_target(unsigned char *suit) {
     uint64_t out[8] = {0};
     unsigned char *connections = NULL, *holder = NULL, *c = NULL, flags = 0;
@@ -137,27 +164,49 @@ static void pvehk_enter(void *player, void *suit, void *room, void *fourth, unsi
     }
     original(player, suit, room, fourth, fifth);
 }
+#endif
 
 /* ---- X4's entry check while its own player has no flight control ---- */
 
 /* U::Player's update asks whether a docked suit has arrived only behind X4's own player's flight byte. While
  * that byte is off, the pass asks X4's same three routines for every slot in its suit. Pinned; else nothing.
  * Status: poll=on/asked/entered. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DOCKED 0x7ced40u /* (ship, &dock) */
 #define PVEHK_DOCKED_SIZE 0x6du
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_DOCKED_SHA "0122c090f3b4047b9ade0772cf0e131d122b02794d89aef09c6d7e4ca5649fa2"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_ARRIVED 0x7d1c70u /* (ship) */
 #define PVEHK_ARRIVED_SIZE 0x84u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_ARRIVED_SHA "af84c27d9efd9e487504a551eea3e57a3afb102e4c1b431c0f135133472efad5"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DOCK_STEP 0x731560u /* (player) */
 #define PVEHK_DOCK_STEP_HEAD 0x75u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_DOCK_STEP_SHA "33fcd7d1956a1bc1e9f66c6fc0c0f768a0cbcf4a44c52b28be018a97e3409477"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DOCK_GATE 0x712160u /* 0x7113e0: the flight control byte, then the three */
 #define PVEHK_DOCK_GATE_SIZE 0x86u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_DOCK_GATE_SHA "b7872ef6dff4fd3fecfe8e0a3e5bc9e0223ad031daa3bef72e7e5f66ccb96641"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DOCK_STATE 0x368u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_poll_on;
 static volatile LONG64 pvehk_polls, pvehk_poll_entered;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_entry.rs) */
 static void pvehk_poll_pins(void) {
     pvehk_poll_on = pnat_base && hash_ok(X4B(pnat_base, PVEHK_DOCKED), PVEHK_DOCKED_SIZE, PVEHK_DOCKED_SHA) &&
                     hash_ok(X4B(pnat_base, PVEHK_ARRIVED), PVEHK_ARRIVED_SIZE, PVEHK_ARRIVED_SHA) &&
@@ -221,3 +270,4 @@ static void pvehk_enter_restore(void) {
         pvehk_enter_installed = 0;
     }
 }
+#endif

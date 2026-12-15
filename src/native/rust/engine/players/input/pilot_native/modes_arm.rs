@@ -15,12 +15,7 @@ pub fn arm_using(requests: i32) -> bool {
         // identical rerun after a loading-UI reload
         return mode() == MODE_NATIVE && requests == capture_requests();
     }
-    if pilot_armed() == 0
-        || pilot_suppress() == 0
-        || device_armed() != 0
-        || base().is_null()
-        || !has_refresh()
-    {
+    if pilot_armed() == 0 || pilot_suppress() == 0 || base().is_null() || !has_refresh() {
         return false;
     }
     write_bits();
@@ -99,9 +94,6 @@ pub fn arm_stock_using(capture: i32, slots: u32) -> bool {
         } else {
             c"stock_slot_not_capturing"
         }));
-    }
-    if capture != 0 && device_armed() != 0 {
-        return refuse(CText::of(c"capture_with_device"));
     }
     if slots & !1 != 0 && slots_arm_using(slots) == 0 {
         return false;

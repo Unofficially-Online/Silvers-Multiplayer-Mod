@@ -10,7 +10,10 @@ static int prat_restore(void);
 static int prat_intact(void);
 static void prat_reset(void);
 static void prat_pass(void);
+static void ppat_pass(void);
+static void ppat_reset(void);
 static void amw_pass(uint64_t tick); /* players/missions/mission_waypoint.h */
 static void ofd_pass(uint64_t tick); /* players/missions/offer_discovery.h */
 static void eev_pass(uint64_t tick, uint64_t take); /* determinism/scripts/engine_event.h */
 static int prat_status(char *out, size_t capacity, int n);
+static int ppat_status(char *out, size_t capacity, int n);

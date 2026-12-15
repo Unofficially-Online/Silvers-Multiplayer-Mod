@@ -48,7 +48,7 @@ fn reachable(page: *mut u8) -> bool {
 
 /// A fresh read-write page every site reaches, searched outward from the first site in 64 KiB steps; null when
 /// none.
-fn alloc_page() -> *mut u8 {
+pub(super) fn alloc_page() -> *mut u8 {
     CodePage::<PAGE>::near_in(c_api::base(), ANCHOR_RVA, SEARCH_SPAN, |page| reachable(page.as_c()))
         .map_or(core::ptr::null_mut(), CodePage::as_c)
 }

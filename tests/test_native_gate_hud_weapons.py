@@ -62,7 +62,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn(code('if(hudw_installed && !hudw_check()) {finish(HUDW_STOP_REASON);'), code(gate))
         self.assertIn('    hudw_uninstall();\n', gate)
         self.assertIn(code('if(hudw_installed) stats.restored=0;'), code(gate))
-        module = (ENGINE / 'presentation/ui/hud_weapons.h').read_text(encoding='utf-8')
+        module = native_text.module(ENGINE / 'presentation/ui/hud_weapons.h')   # with its parts (types.h: the defines)
         self.assertIn('#define HUDW_STOP_REASON 248u', module)
         self.assertIn('#define HUDW_PRIMARY 0x81d530u', module)
         self.assertIn('#define HUDW_SECONDARY 0x81d590u', module)

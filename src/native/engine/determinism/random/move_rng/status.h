@@ -50,6 +50,21 @@ static void mrng_restore(void) {
     mrng_restored = 1;
 }
 
+static void bclk_load_status(status_row *row) {
+    status_key(row, "load");
+    status_append_int(row, bclk_load_mode);
+    status_append_text(row, "/");
+    status_append_i64(row, bclk_load_notes);
+    status_append_text(row, "/");
+    status_append_i64(row, bclk_load_applied);
+    status_append_text(row, "/");
+    status_append_i64(row, bclk_load_boot);
+    status_append_text(row, "/");
+    status_append_hex64(row, bclk_load_digest);
+    status_append_text(row, "/");
+    status_append_hex64(row, bclk_load_x4_digest);
+}
+
 static int mrng_status(char *out, size_t capacity) {
     status_row row = status_begin(out, capacity);
     status_int(&row, "installed", mrng_installed);
@@ -103,5 +118,6 @@ static int mrng_status(char *out, size_t capacity) {
     status_append_i64(&row, bclk_pending_taken);
     status_append_text(&row, "/");
     status_append_i64(&row, bclk_pending_expired);
+    bclk_load_status(&row);
     return status_end(&row);
 }

@@ -33,7 +33,9 @@ static void ppar_run_group(const ppar_group *G, unsigned char *tls) {
                 actor_all_hint_klass = ppar_klass[i];
                 ++hinted;
             }
+            pdock_enter(i, k->agent);
             update(k->agent, &k->list, ppar_dt, ppar_time, k->cheap);
+            pdock_leave(i, k->agent);
             actor_all_hint_agent = NULL;
             if (carries) {
                 memcpy(&j->chain, tls + X4_OFF_THREAD_STATE_RNG_STATE, 8);

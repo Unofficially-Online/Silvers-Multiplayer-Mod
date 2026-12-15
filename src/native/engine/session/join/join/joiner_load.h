@@ -109,6 +109,24 @@ static int join_load(const char *path, const char *sha_hex, int mode) {
         }
         InterlockedExchange(&join_parse_on, 1);
     }
+    /* Recycling: a package with RRCS needs this client's recycling armed and the saved objects at the
+     * session's IDs; recycling armed needs RRCS. Its blocks are appended before the load
+     * (join_ids_arm). */
+    join_ids_recycle_blocks = 0;
+    if (join_rx.t.nrrcs || rrc->on) {
+        size_t n = 0;
+        uint32_t blocks = 0, high = 0;
+        const unsigned char *bytes = join_rx.t.nrrcs ? join_rrcs_bytes(&join_rx.t, &n) : NULL;
+        if (!bytes || !rrc->on || !join_ids_on || !rrc_join_peek(bytes, n, &blocks, &high)) {
+            InterlockedExchange(&join_parse_on, 0);
+            join_parse_restore();
+            join_bootev_restore();
+            join_jobinit_restore();
+            join_tables_free(&join_rx.t);
+            return join_fail_rx(JOIN_WHY_MISMATCH, "ids:recycle");
+        }
+        join_ids_recycle_blocks = blocks;
+    }
     if (join_ids_on && (join_rx.t.version < 13 || !join_rx.t.gate.rid_next ||
                         !join_ids_arm(join_rx.t.gate.rid_next))) { /* the session's IDs */
         char why[40];

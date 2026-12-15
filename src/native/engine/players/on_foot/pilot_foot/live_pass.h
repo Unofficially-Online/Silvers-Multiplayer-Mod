@@ -2,13 +2,77 @@
 
 /* ---- K1: every live pass ---- */
 
+/* Only a recent local UI report may clear the menu guard. */
+static int pfoot_menus_clear(void) {
+    return pfoot_lua_menus == 0 && stats.issued >= pfoot_lua_menus_tick &&
+           stats.issued - pfoot_lua_menus_tick <= PFOOT_MENUS_FRESH;
+}
+
+/* Detect a stale hold only while walking without a local choice. Slot one is diagnostic only. */
+static int pfoot_stale_check(int first, int walks, uint32_t was, uint32_t left, int seat, int talk) {
+    const unsigned requested = pfoot_request_byte();
+    const int due = !first && pfoot_unstuck_due && walks;
+    int stale = 0;
+    if (walks && left && (due || pfoot_menus_clear()) && (!first || !requested)) {
+        if (due || ++pfoot_stale_run >= PFOOT_STALE_PASSES) {
+            stale = 1;
+        }
+    } else {
+        pfoot_stale_run = 0;
+    }
+    if (!first) {
+        pfoot_unstuck_due = 0;
+    }
+    if (stale && !pfoot_stale_on) {
+        pfoot_stale_note(1, was, left, seat, talk, requested, due);
+        pfoot_stale_on = 1;
+        InterlockedIncrement64(&pfoot_stale_episodes);
+    } else if (!stale && pfoot_stale_on && !pfoot_stale_run) {
+        pfoot_stale_note(0, was, left, seat, talk, requested, due);
+        pfoot_stale_on = 0;
+    }
+    if (stale) {
+        InterlockedIncrement64(&pfoot_stale_passes);
+    }
+    return stale && !first;
+}
+
+/* Lend the local count to the refresh only, then restore all holds. */
+static void pfoot_k1_walk(void) {
+    if (!pfoot_fp_refresh) {
+        return;
+    }
+    const int first = pstk_capture_slot < 2;
+    const char walks = (char)(first ? pfoot_armed && pfoot_state == PFOOT_WALKING : pfoot_walk_controls());
+    volatile uint32_t *count = (volatile uint32_t *)X4B(pnat_base, PFOOT_COUNTER);
+    const uint32_t was = *count;
+    const int seat = !first && walks && was && pfslot_canon_seated();
+    const int talk = walks && was > (unsigned)seat && cvo_other_speaking(pstk_capture_slot);
+    const uint32_t left = was - (unsigned)seat - (unsigned)talk;
+    const int recover = pfoot_stale_check(first, walks, was, left, seat, talk);
+    if (first && !talk) {
+        return;
+    }
+    if (seat) {
+        InterlockedIncrement64(&pfoot_k1_unseated);
+    }
+    if (seat || talk || recover) {
+        *count = recover ? 0u : left;
+    }
+    pfoot_fp_refresh(walks);
+    if (seat || talk || recover) {
+        *count = was;
+    }
+}
+
 /* This client's contexts, keys and UI as its own slot wants them. */
 static void pfoot_k1_reconcile(void) {
     if (!pfoot_k1() || !pnat_base) {
         return;
     }
-    unsigned char flight = *(volatile unsigned char *)(X4B(pnat_base, 0x2f4b829u)),
-                  walking = *(volatile unsigned char *)(X4B(pnat_base, PFOOT_FP_REQUESTED));
+    unsigned char flight = *(volatile unsigned char *)(X4B(
+                          pnat_base, X4_RVA_PLAYER_CONTROLLER_INPUT_CONTEXTS_REQUESTED)),
+                  walking = pfoot_request_byte();
     const int own = pfoot_own_seated();
     volatile unsigned char *enabled = (volatile unsigned char *)(X4B(pnat_base, PFOOT_CONTROLS_ENABLED));
     /* An open edge this client's own slot made true meanwhile: its own now, recorded. */
@@ -34,7 +98,8 @@ static void pfoot_k1_reconcile(void) {
     }
     /* X4's "contexts requested" byte turned against an open edge, so that X4's refresh acts. */
     {
-        volatile unsigned char *requested = (volatile unsigned char *)(X4B(pnat_base, 0x2f4b829u));
+        volatile unsigned char *requested =
+                (volatile unsigned char *)(X4B(pnat_base, X4_RVA_PLAYER_CONTROLLER_INPUT_CONTEXTS_REQUESTED));
         if (pfoot_k1_held > 0 && own && *requested) {
             *requested = 0;
             InterlockedIncrement64(&pfoot_k1_turned);
@@ -58,30 +123,19 @@ static void pfoot_k1_reconcile(void) {
     }
     pfoot_k1_manager(); /* every client: the UI's manager follows this process's own player */
     pfoot_k1_undock(); /* every client: the UNDOCK key's context by this client's own player */
-    if (pstk_capture_slot < 2) { /* client 1: the walking contexts are X4's own player's, X4's business */
-        if (*(volatile unsigned char *)(X4B(pnat_base, 0x2f4b829u)) != flight) {
+    pfoot_k1_walk();
+    if (pstk_capture_slot < 2) {
+        if (*(volatile unsigned char *)(X4B(pnat_base, X4_RVA_PLAYER_CONTROLLER_INPUT_CONTEXTS_REQUESTED)) !=
+            flight) {
             InterlockedIncrement64(&pfoot_k1_fixed);
         }
         pfoot_k1_ui(); /* ...the UI's half is put right after another slot's edge (pfoot_k1_ui) */
         pres_plan_canon(); /* ...and its game plan (players/slots/pilot_present.h) */
         return;
     }
-    if (pfoot_fp_refresh) {
-        const char walks = (char)pfoot_own_walking();
-        volatile uint32_t *count = (volatile uint32_t *)(X4B(pnat_base, PFOOT_COUNTER));
-        const uint32_t was = *count;
-        const int seat = walks && was && pfslot_canon_seated();
-        if (seat) {
-            *count = was - 1u;
-            InterlockedIncrement64(&pfoot_k1_unseated);
-        }
-        pfoot_fp_refresh(walks);
-        if (seat) {
-            *count = was;
-        }
-    }
-    if (*(volatile unsigned char *)(X4B(pnat_base, 0x2f4b829u)) != flight ||
-        *(volatile unsigned char *)(X4B(pnat_base, PFOOT_FP_REQUESTED)) != walking) {
+    if (*(volatile unsigned char *)(X4B(pnat_base, X4_RVA_PLAYER_CONTROLLER_INPUT_CONTEXTS_REQUESTED)) !=
+                flight ||
+        pfoot_request_byte() != walking) {
         InterlockedIncrement64(&pfoot_k1_fixed);
     }
     pfoot_k1_getup();

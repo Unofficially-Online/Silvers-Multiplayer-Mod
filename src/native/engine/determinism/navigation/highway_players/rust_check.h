@@ -23,6 +23,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(hwp_full), volatile int64
 _Static_assert(_Generic(&(hwp_full), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hwp_full: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hwp_no_highway), volatile int64_t), "c_api.rs state hwp_no_highway: not the C type");
 _Static_assert(_Generic(&(hwp_no_highway), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hwp_no_highway: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hwp_camera_local), volatile int64_t), "c_api.rs state hwp_camera_local: not the C type");
+_Static_assert(_Generic(&(hwp_camera_local), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hwp_camera_local: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hwp_local_mask), volatile long), "c_api.rs state hwp_local_mask: not the C type");
+_Static_assert(_Generic(&(hwp_local_mask), volatile long *: 1, default: 0) == 1, "c_api.rs state hwp_local_mask: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(hwp_last_local_tick), volatile int64_t), "c_api.rs state hwp_last_local_tick: not the C type");
+_Static_assert(_Generic(&(hwp_last_local_tick), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hwp_last_local_tick: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hwp_stale), volatile int64_t), "c_api.rs state hwp_stale: not the C type");
 _Static_assert(_Generic(&(hwp_stale), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state hwp_stale: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(hwp_shared), volatile int64_t), "c_api.rs state hwp_shared: not the C type");

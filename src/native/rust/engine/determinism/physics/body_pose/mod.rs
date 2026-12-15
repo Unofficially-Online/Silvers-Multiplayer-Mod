@@ -6,6 +6,7 @@
 //! History: docs/native/history/body_pose.md
 mod c_api;
 mod calls_resolve;
+mod departures;
 mod lua_export;
 mod original_view_write;
 mod rows_write;

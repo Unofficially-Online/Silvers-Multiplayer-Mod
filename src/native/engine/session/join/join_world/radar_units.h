@@ -1,9 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the radar units (GRAV), GRAVN and GRAVQ (version 12). Included by
  * session/join/join_world.h only. */
 
 /* ---- The radar units (GRAV) ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_units.rs */
+/* in Rust: session/join/join_world/radar_units.rs */
 static int join_grav_unit(join_tables *t, unsigned char *unit) {
     uintptr_t vtable = 0;
     uint64_t runtime = 0;
@@ -127,13 +128,13 @@ static int join_gdl_seen(uint64_t runtime) {
     }
     return 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVN: the zone groups' neighbour lists (version 12) ---- */
 
 /* The worker's sector entries and their zone groups' neighbour indices, read under the list lock. Zones and
  * neighbours without a portable key are counted (grav_cap's first field) and left out. */
 #define JOIN_GRAVN_GROUP 0x58u
+/* in Rust: session/join/join_world/state.rs */
 static uint32_t join_gravn_cap;
 /* GRAVN extra (native_gate_join_gravn_extra): a group the joiner's load made and the session lacks keeps its
  * place in the lists GRAVN writes. Every group in the extra group's own neighbour list (built from the zone's
@@ -142,7 +143,7 @@ static uint32_t join_gravn_cap;
 static int join_gravn_extra_on;
 static uint64_t join_gravn_kept;
 #define JOIN_GRAVN_EXTRA_MAX 16u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravn_cmp(const void *a, const void *b) {
     const join_gravn_rec *x = a, *y = b;
     if (x->sector != y->sector) {
@@ -153,8 +154,7 @@ static int join_gravn_cmp(const void *a, const void *b) {
     }
     return x->neighbour < y->neighbour ? -1 : x->neighbour > y->neighbour;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_units.rs */
+/* in Rust: session/join/join_world/radar_units.rs */
 /* A sector entry's group vector: begin and count. 0: implausible. */
 static int join_gravn_groups(uintptr_t entry, unsigned char **sector, uintptr_t *begin, uint64_t *n) {
     uintptr_t g[2];
@@ -250,10 +250,9 @@ static void join_capture_gravn(join_tables *t, unsigned char *w) {
         t->ngravn = k;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* Sorted strictly by (sector, zone, neighbour), a sector and a zone, NONE alone for its zone with neighbour
  * 0, else a neighbour. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravn_shape(const join_gravn_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravn_rec *r = &g[i];
@@ -272,7 +271,6 @@ static int join_gravn_shape(const join_gravn_rec *g, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVQ: the worker's private command list at T (version 12) ---- */
 
@@ -284,7 +282,7 @@ static int join_gravn_shape(const join_gravn_rec *g, uint32_t n) {
 #define JOIN_GRAVQ_EVENT_VT 0x2baf7d8u /* U::GravidarHasScannedEvent::vftable */
 #define JOIN_GRAVQ_QUEUE 0x39943a8u /* U::g_EventCommandQueue (the sentinel pointer, the size +8) */
 #define JOIN_GRAVQ_MAX 65536u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_gravq_cs_native(void *cs, int enter) {
     if (enter) {
         EnterCriticalSection((CRITICAL_SECTION *)cs);
@@ -292,10 +290,12 @@ static void join_gravq_cs_native(void *cs, int enter) {
         LeaveCriticalSection((CRITICAL_SECTION *)cs);
     }
 }
-#endif
 typedef void (*join_gravq_cs_fn)(void *, int);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_gravq_cs_fn join_gravq_cs = join_gravq_cs_native; /* tests replace it */
 static uint32_t join_gravq_cap;
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_units.rs */
 static void join_capture_gravq(join_tables *t, unsigned char *w) {
     uint64_t global = 0;
@@ -351,8 +351,8 @@ static void join_capture_gravq(join_tables *t, unsigned char *w) {
     join_gravq_cs(w + AI_SCHED_W_READY_LOCK, 0);
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
-/* By index from 0, known flags, a source without a portable ID only with UNMAPPED. */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* By index from 0, known flags, a source without a portable ID only with UNMAPPED. */
 static int join_gravq_shape(const join_gravq_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravq_rec *r = &g[i];

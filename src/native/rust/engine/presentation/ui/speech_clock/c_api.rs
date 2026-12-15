@@ -26,6 +26,8 @@ x4::c_api! {
     }
     functions {
         fn sclock_pins() -> c_int = flag(pins_verify::pins());
+        fn sclock_again_reset(used: c_int) -> f64 = clock_set::reset(used != 0);
+        fn sclock_below(value: f64) -> c_int = flag(clock_verify::below(value));
         fn sclock_read() -> f64 = clock_read::read();
         fn sclock_arm() -> c_int = flag(clock_arm::arm());
         fn sclock_tick() -> c_int = flag(clock_verify::tick());

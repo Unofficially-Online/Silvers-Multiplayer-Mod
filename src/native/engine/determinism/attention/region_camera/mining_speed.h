@@ -14,14 +14,10 @@ static int rc_mining_near(void *cluster, const float *pos, void *frame) {
             const double now = rc_thread_time();
             __declspec(align(16)) float f[16];
             int have_frame = 0;
-            const LONG own = InterlockedCompareExchange(&rc_shape_own, 0, 0);
             for (LONG i = 0; i < count && i < (LONG)VIEW_MAX; i++) {
                 void *point = rc_shape_points[i];
                 if (!point || rc_shape_clusters[i] != cluster) {
                     continue;
-                }
-                if (i == own && !hyb_inside(frame)) {
-                    continue; /* hybrid: the owner's ship counts inside its sector only */
                 }
                 if (!have_frame) {
                     rc_gtr(frame, f, now, cluster);

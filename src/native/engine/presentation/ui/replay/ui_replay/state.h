@@ -14,6 +14,9 @@ static void mpp_restore_hook(void);
 static int uics_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n, const char **why);
 static int uics_run(unsigned slot, const unsigned char *data, const char **why);
 static int uics_status(char *out, size_t capacity);
+static int uipev_event_ok(unsigned slot, const unsigned char *data, unsigned n, const char **why);
+static int uipev_run(unsigned slot, const unsigned char *data, const char **why);
+static int uipev_status(char *out, size_t capacity);
 static unsigned char uics_perform_single(void *container, unsigned index);
 static unsigned char uics_perform_multi(void *container, unsigned index);
 /* The trade family (presentation/ui/menus/ui_trade.h, included at the end): its two Lua-run ops, its section

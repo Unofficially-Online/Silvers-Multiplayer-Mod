@@ -14,7 +14,7 @@ use super::types::{
 };
 use super::{
     contacts_read, lua_export, passes_apply, rows_write, sites_install, sites_restore, switches_arm,
-    unit_times_set, units_apply, watch_log,
+    thread_set, unit_times_set, units_apply, watch_log,
 };
 
 /// The kept C wait: the worker still Gravidar's, running and enabled, until it reports ready, at most
@@ -72,16 +72,6 @@ pub fn actor_seed(domain: u64, tick: u64, actor: u32, stream: u64, ordinal: u64,
 /// The portable key of runtime ID `runtime` and its kind (world_identity).
 pub fn world_identity_key(runtime: u64, klass: &mut u32) -> u64 {
     world_identity_key_c(runtime, klass)
-}
-
-/// The registry is watching runtime IDs.
-pub fn registry_is_observing() -> bool {
-    registry_is_observing_c() != 0
-}
-
-/// The registry sees runtime ID `runtime` (the GRAVIDAR kind).
-pub fn registry_observe_runtime(runtime: u64) {
-    registry_observe_runtime_c(runtime);
 }
 
 /// The gate's path options (bit 0: the serial radar path).
@@ -208,6 +198,10 @@ x4::c_api! {
         gravidar_pending: c_int = STATE.overlap.pending;
         gravidar_restored: c_int = STATE.restored;
         gravidar_seeded: c_int = STATE.seeded;
+        gravidar_again_reused: c_int = STATE.thread.again_reused;
+        gravidar_time_again: u64 = STATE.thread.time_again;
+        gravidar_time_syncs: u64 = STATE.thread.time_syncs;
+        gravidar_time_stale: u64 = STATE.thread.time_stale;
         gravidar_thread_slot: Address = STATE.thread.slot;
         gravidar_time_failures: Volatile<i64> = STATE.thread.time_failures;
         gravidar_time_sync: Volatile<c_long> = STATE.thread.time_sync;
@@ -236,6 +230,7 @@ x4::c_api! {
         fn gravidar_install(seed: c_int, initial: c_int) -> c_int = flag(sites_install::install(seed, initial));
         fn gravidar_join(worker: Opaque, timeout: c_uint) -> c_int =
             flag(passes_apply::join(address(worker), timeout));
+        fn gravidar_thread_prepare() -> c_int = flag(thread_set::thread_prepare());
         fn gravidar_key_status(out: *mut c_char, capacity: usize) -> c_int =
             rows_write::key_status(&mut Row::begin_c(out, capacity));
         fn gravidar_key_unit(original: Option<extern "C" fn(Opaque, Opaque, Opaque)>, unit: Opaque, queue: Opaque,
@@ -301,8 +296,6 @@ x4::c_api! {
         fn actor_seed_c(domain: u64, tick: u64, actor: c_uint, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "actor_seed(domain, tick, actor, stream, ordinal, detail)";
         fn world_identity_key_c(runtime: u64, klass: &mut u32) -> u64 = "world_identity_key(runtime, klass)";
-        fn registry_is_observing_c() -> c_int = "registry_is_observing()";
-        fn registry_observe_runtime_c(runtime: u64) = "registry_observe_runtime(runtime, REGISTRY_GRAVIDAR)";
         fn path_options_c() -> c_uint = "path_options";
         fn radar_installed_c() -> c_int = "radar_installed";
         fn accept_ui_c() -> c_int = "accept_ui()";

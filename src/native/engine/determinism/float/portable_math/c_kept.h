@@ -110,4 +110,43 @@ static const pmath_site pmath_sites[] = {
 _Static_assert(sizeof(pmath_sites) / sizeof(*pmath_sites) == PMATH_COUNT, "PMATH_COUNT");
 #ifdef X4MP_RUST_PORTABLE_MATH
 #include "determinism/float/portable_math/c_freezer.h"
+
+/* Rust returns the two binary32 words in a register. Keep the original SSE return ABI at both sites. */
+float x4pmath_cached_sin(float x);
+float x4pmath_cached_cos(float x);
+uint64_t x4pmath_cached_pair(float x);
+static __m128 pmath_cached_one(float x) {
+    return _mm_castsi128_ps(_mm_cvtsi64_si128((long long)x4pmath_cached_pair(x)));
+}
+static __m128 pmath_cached_two(float a, float b) {
+    const uint64_t first = x4pmath_cached_pair(a);
+    const uint64_t second = x4pmath_cached_pair(b);
+    return _mm_castsi128_ps(_mm_set_epi64x((long long)second, (long long)first));
+}
+#endif
+
+/* Resolve by the original function, independent of table order. The checker uses this same selection. */
+#if defined(X4MP_RUST_PORTABLE_MATH) || defined(X4_GATE_UNIT)
+static inline uintptr_t pmath_trig_target(unsigned i, int cached) {
+    uintptr_t target = (uintptr_t)pmath_sites[i].target;
+#ifdef X4MP_RUST_PORTABLE_MATH
+    if (cached) {
+        if (target == (uintptr_t)x4pm_sinf) {
+            return (uintptr_t)x4pmath_cached_sin;
+        }
+        if (target == (uintptr_t)x4pm_cosf) {
+            return (uintptr_t)x4pmath_cached_cos;
+        }
+        if (target == (uintptr_t)pmath_sincosf_one) {
+            return (uintptr_t)pmath_cached_one;
+        }
+        if (target == (uintptr_t)pmath_sincosf_two) {
+            return (uintptr_t)pmath_cached_two;
+        }
+    }
+#else
+    (void)cached;
+#endif
+    return target;
+}
 #endif

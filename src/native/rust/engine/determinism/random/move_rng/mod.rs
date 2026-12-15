@@ -11,6 +11,7 @@ mod characters_get;
 mod characters_set;
 mod clock_compute;
 mod entries_restore;
+mod load_clock;
 mod lua_export;
 mod notes_find;
 mod observations_set;

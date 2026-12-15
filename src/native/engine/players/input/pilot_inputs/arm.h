@@ -61,12 +61,23 @@ static int pilot_config_valid(unsigned count, unsigned source, unsigned delay, u
 
 /* A wire record must be staged before its apply tick; with native_gate_pilot_early
  * (players/input/pilot_early.h) before that tick's replay, so the delay may be one less. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static int pilot_early;
+#endif
+/* C users: this module and players/input/pilot_native/pass.h */
+#if !defined(X4MP_RUST_PILOT_INPUTS) || !defined(X4MP_RUST_PILOT_NATIVE)
 static int pearly_stage(uint64_t tick, const char **why);
 static void pearly_note(uint64_t tick);
 static void pearly_delay(uint64_t tick);
+#endif
+#ifndef X4MP_RUST_PILOT_EARLY /* C users before players/input/pilot_early.h: pilot_stock's capture */
 static int pearly_ledger_at(uint64_t tick, uint32_t *out);
+#else
+#include "players/input/pilot_early/rust_early.h"
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* only this module's C calls it before players/input/pilot_early.h */
 static int pearly_ready(void);
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: window_arm.rs */
 static int pilot_delay_covers(unsigned source, unsigned delay, unsigned lookahead) {
     return source != PILOT_SOURCE_WIRE || delay >= PILOT_DELAY_MIN - (pilot_early ? 1u : 0u) + lookahead;
@@ -76,9 +87,11 @@ static int pilot_delay_covers(unsigned source, unsigned delay, unsigned lookahea
 /* ---- Arming ---- */
 
 /* Slot ships resolved as highway traffic: resolves, the first tick and its slot, for the stop row. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static volatile LONG64 pilot_highway_ticks;
 static uint64_t pilot_highway_first;
 static unsigned pilot_highway_slot; /* resolves as highway traffic */
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: window_arm.rs */
 static int pilot_arm(const char *manifest, unsigned source, unsigned delay, uint64_t start, uint64_t stop,
                      unsigned suppress) {
@@ -121,6 +134,7 @@ static int pilot_arm(const char *manifest, unsigned source, unsigned delay, uint
     pilot_stop = stop;
     pilot_suppress = suppress;
     pilot_delay_of = NULL;
+    pilot_quiet_of = NULL;
     pilot_held = 0;
     pilot_armed = 1;
     pilot_stage = "armed";

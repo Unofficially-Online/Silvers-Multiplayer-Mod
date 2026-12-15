@@ -69,7 +69,10 @@ static int pjoin_state(char *out, size_t capacity) {
 static unsigned pjoin_ships_adopted;
 static int pjoin_status_text(char *out, size_t capacity) {
     return snprintf(out, capacity,
-                    " join_park=%llu/%llu parks=%lld bodies=%x parked=%d adopted=%x adopted_ships=%u",
+                    " join_park=%llu/%llu parks=%lld bodies=%x parked=%d adopted=%x adopted_ships=%u"
+                    " pkat=%d:%llu:%llu:%llu",
                     (unsigned long long)pjoin_park_tick, (unsigned long long)pjoin_last_park,
-                    (long long)pjoin_parks, pfbody_mask, pfbody_parked, pjoin_adopted, pjoin_ships_adopted);
+                    (long long)pjoin_parks, pfbody_mask, pfbody_parked, pjoin_adopted, pjoin_ships_adopted,
+                    pjoin_pk_attn_on, (unsigned long long)pjoin_pk_attn_count[0],
+                    (unsigned long long)pjoin_pk_attn_count[1], (unsigned long long)pjoin_pk_attn_count[2]);
 }

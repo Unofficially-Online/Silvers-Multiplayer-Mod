@@ -68,7 +68,6 @@ static void nav_execute(nav_fn original, nav_sample *s, unsigned actor, uint64_t
 /* ---- The wrapper ---- */
 
 static void nav_move(void *self, double time) {
-    registry_observe_owner(self, X4_OFF_NAVIGATION_CONTROLLER_OWNER, REGISTRY_NAV);
     nav_fn original = (nav_fn)(X4P(NAV_MOVE));
     nav_sample *s = NULL;
     unsigned actor = 0;
@@ -121,7 +120,6 @@ static void nav_move(void *self, double time) {
     nav_execute(original, s, actor, rng, self, time);
     nav_cadence_leave(self, &cadence, 0, actor);
     snapshot_nav_observe(actor, s);
-    registry_nav_observe(actor, s);
 }
 
 /* ---- Install and restore ---- */

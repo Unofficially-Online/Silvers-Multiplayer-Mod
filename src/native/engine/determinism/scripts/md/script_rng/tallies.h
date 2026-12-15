@@ -21,11 +21,31 @@ static uint64_t script_rng_ordinal(uint64_t owner, uint64_t stream, uint64_t det
     }
     return 0;
 }
+/* Closing a step records which sources ran, even if those scopes made no random draws. */
+static void script_rng_wake_fold(const script_rng_tally *t) {
+    if (!t->entries) {
+        return;
+    }
+    uint64_t h = lockstep_mix(t->tick ^ ((uint64_t)t->phase << 56));
+    for (unsigned i = SR_EXEC; i < SR_SOURCES; i++) {
+        h = lockstep_mix(h ^ (((uint64_t)t->src[i] << 8) | i));
+    }
+    script_rng_wake_digest = lockstep_mix(script_rng_wake_digest ^ lockstep_mix(h ^ t->keyset));
+    ++script_rng_wake_steps;
+    script_rng_wake_last = *t;
+    if (t->exec_outer) {
+        script_rng_ai_digest =
+                lockstep_mix(script_rng_ai_digest ^ lockstep_mix(t->tick ^ t->exec_keyset) ^ t->exec_outer);
+        ++script_rng_ai_steps;
+        script_rng_ai_last = *t;
+    }
+}
 static void script_rng_roll(uint64_t tick) {
     if (script_rng_now.open && script_rng_now.tick == tick && script_rng_now.phase == (unsigned)boot_phase) {
         return;
     }
     if (script_rng_now.open) {
+        script_rng_wake_fold(&script_rng_now);
         script_rng_last = script_rng_now;
     }
     memset(&script_rng_now, 0, sizeof(script_rng_now));
@@ -79,8 +99,13 @@ static void script_rng_record(const script_rng_frame *f, uint64_t exit) {
         script_rng_draws += draws;
     }
     script_rng_now.keyset += lockstep_mix(f->key);
+    if (f->source == SR_EXEC && f->state == SR_OUTER) {
+        ++script_rng_now.exec_outer;
+        script_rng_now.exec_keyset += lockstep_mix(f->key);
+    }
     script_rng_now.drawset += lockstep_mix(f->key ^ ((uint64_t)draws * 0x9e3779b97f4a7c15ULL));
-    if (script_rng_rows) {
+    if (script_rng_rows || (script_rng_draw_ring && draws && f->source == SR_EXEC && f->state == SR_OUTER &&
+                            f->id.kind == SCRIPT_RNG_AI)) {
         script_rng_push(f, exit, draws);
     }
 }

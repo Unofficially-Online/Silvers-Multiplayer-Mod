@@ -77,7 +77,7 @@ const char **x4ubld_state_uicons_last_why(void);
 #define uicons_last_why (*x4ubld_state_uicons_last_why())
 volatile int64_t *x4ubld_state_uibuild_own_scopes(void);
 #define uibuild_own_scopes (*x4ubld_state_uibuild_own_scopes())
-uint8_t (*x4ubld_state_uibuild_open(void))[UIBUILD_BATCH_MAX];
+uint8_t (*x4ubld_state_uibuild_open(void))[UIBUILD_BATCH_CAP];
 #define uibuild_open (*x4ubld_state_uibuild_open())
 unsigned *x4ubld_state_uibuild_open_length(void);
 #define uibuild_open_length (*x4ubld_state_uibuild_open_length())
@@ -85,11 +85,11 @@ unsigned *x4ubld_state_uibuild_open_records(void);
 #define uibuild_open_records (*x4ubld_state_uibuild_open_records())
 unsigned *x4ubld_state_uibuild_open_strings(void);
 #define uibuild_open_strings (*x4ubld_state_uibuild_open_strings())
-uint8_t (*x4ubld_state_uibuild_open_claim(void))[UIBUILD_RECORDS_MAX];
+uint8_t (*x4ubld_state_uibuild_open_claim(void))[UIBUILD_RECORDS_CAP];
 #define uibuild_open_claim (*x4ubld_state_uibuild_open_claim())
-unsigned (*x4ubld_state_uibuild_open_string_at(void))[UIBUILD_STRINGS_MAX];
+unsigned (*x4ubld_state_uibuild_open_string_at(void))[UIBUILD_STRINGS_CAP];
 #define uibuild_open_string_at (*x4ubld_state_uibuild_open_string_at())
-char (*x4ubld_state_uibuild_open_pool(void))[UIBUILD_BATCH_MAX];
+char (*x4ubld_state_uibuild_open_pool(void))[UIBUILD_BATCH_CAP];
 #define uibuild_open_pool (*x4ubld_state_uibuild_open_pool())
 unsigned *x4ubld_state_uibuild_open_pool_length(void);
 #define uibuild_open_pool_length (*x4ubld_state_uibuild_open_pool_length())
@@ -97,11 +97,11 @@ uint8_t *x4ubld_state_uibuild_seq(void);
 #define uibuild_seq (*x4ubld_state_uibuild_seq())
 int *x4ubld_state_uibuild_flushing(void);
 #define uibuild_flushing (*x4ubld_state_uibuild_flushing())
-uint8_t (*x4ubld_state_uibuild_record_buffer(void))[UIBUILD_BATCH_MAX];
+uint8_t (*x4ubld_state_uibuild_record_buffer(void))[UIBUILD_BATCH_CAP];
 #define uibuild_record_buffer (*x4ubld_state_uibuild_record_buffer())
-char (*x4ubld_state_uibuild_record_pool(void))[UIBUILD_BATCH_MAX];
+char (*x4ubld_state_uibuild_record_pool(void))[UIBUILD_BATCH_CAP];
 #define uibuild_record_pool (*x4ubld_state_uibuild_record_pool())
-uint64_t (*x4ubld_state_uibuild_tokens(void))[UIBUILD_RECORDS_MAX];
+uint64_t (*x4ubld_state_uibuild_tokens(void))[UIBUILD_RECORDS_CAP];
 #define uibuild_tokens (*x4ubld_state_uibuild_tokens())
 int (*(*x4ubld_state_uibuild_own_enter(void)))(unsigned);
 #define uibuild_own_enter (*x4ubld_state_uibuild_own_enter())

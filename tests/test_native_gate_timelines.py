@@ -335,7 +335,7 @@ class Wiring(unittest.TestCase):
         self.assertEqual(on['native_gate_userdata_view'], 'true')
         registry = (ROOT / 'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
         self.assertIn('  147 UDV_STOP_REASON           session/userdata.h', registry)
-        self.assertIn('#define UDV_STOP_REASON 147u', (ENGINE / 'session/userdata.h').read_text(encoding='utf-8'))
+        self.assertIn('#define UDV_STOP_REASON 147u', (ENGINE / 'session/userdata/types.h').read_text(encoding='utf-8'))
 
     def test_the_gate_holds_every_name(self):
         text = module(ENGINE / 'players/missions/mission_owners.h')

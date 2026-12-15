@@ -146,7 +146,7 @@ typedef struct {
 
 /* the held control settings (settings.h): options, input fields, configuration fields; asserted there */
 enum {
-    PSTK_HELD = 28
+    PSTK_HELD = 27
 };
 
 #define PSTK_LOCAL_KEYS 8u

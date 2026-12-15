@@ -44,6 +44,18 @@ static int pfslot_check(unsigned k) {
     }
     return 1;
 }
+static int pfslot_prepare_hook(uint64_t tick, uint64_t take) {
+    if (!pfslot_hook_installed) {
+        if (!pfslot_hook_install()) {
+            return pfslot_fail("slot_hook_install");
+        }
+        pfslot_update_tick = tick ? tick - 1 : 0;
+        pfslot_stage = tick < take ? "early" : "live";
+    } else if (memcmp(X4B(pnat_base, PFSLOT_CALL_SITE), pfslot_site_patched, 5)) {
+        return pfslot_fail("slot_hook_lost");
+    }
+    return 1;
+}
 static int pfslot_pass(uint64_t tick) {
     uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
     if (!pfslot_armed) {
@@ -62,17 +74,17 @@ static int pfslot_pass(uint64_t tick) {
         pfslot_stage = "released";
         return 1;
     }
-    if (tick < take || tick > pilot_stop) {
+    if (tick > pilot_stop) {
         return 1;
     }
-    if (!pfslot_hook_installed) {
-        if (!pfslot_hook_install()) {
-            return pfslot_fail("slot_hook_install");
-        }
-        pfslot_update_tick = tick ? tick - 1 : 0;
+    if (!pfslot_prepare_hook(tick, take)) {
+        return 0;
+    }
+    if (tick < take) {
+        return 1;
+    }
+    if (!strcmp(pfslot_stage, "early")) {
         pfslot_stage = "live";
-    } else if (memcmp(X4B(pnat_base, PFSLOT_CALL_SITE), pfslot_site_patched, 5)) {
-        return pfslot_fail("slot_hook_lost");
     }
     for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
         if (pfslots[k].reseat && !pfslot_reseat(k)) {

@@ -25,6 +25,10 @@ int x4mrng_lua_body_clock_observe(lua_State *L);
 static int lua_body_clock_observe(lua_State *L) {
     return x4mrng_lua_body_clock_observe(L);
 }
+int x4mrng_lua_body_clock_load(lua_State *L);
+static int lua_body_clock_load(lua_State *L) {
+    return x4mrng_lua_body_clock_load(L);
+}
 int x4mrng_lua_body_clock_row(lua_State *L);
 static int lua_body_clock_row(lua_State *L) {
     return x4mrng_lua_body_clock_row(L);

@@ -5,6 +5,7 @@ use x4::data::{navigation_controller, pathing_manager, thread_state, timer};
 use x4::guard::finally;
 use x4::{Address, Ordering};
 
+use super::super::path_determinism as walk;
 use super::c_api;
 use super::kind_resolve::{bank_entry, bank_state, kind_of};
 use super::list_compute::{drop_list, identities_same, make_list, us_since};
@@ -44,15 +45,74 @@ pub fn read_bank_word() -> Address {
     x4::image::address(pathing_manager::global::STATE_BUFFER_INDEX_READ.rva)
 }
 
+/// Plain pass over a list frozen until handover. Only read it directly if C names this very Rust table.
+struct Access {
+    /// 1 direct, 2 shadow.
+    mode: u32,
+    /// The two modules share the Rust list.
+    shared: bool,
+    /// Candidate boundary calls in this pass.
+    calls: u64,
+}
+
+impl Access {
+    /// An original answer in verify mode, a direct answer in fast mode.
+    #[inline]
+    fn choose<T: Eq>(&mut self, fast: T, original: impl FnOnce() -> T) -> T {
+        self.calls += 1;
+        if self.mode == 1 {
+            return fast;
+        }
+        let old = crate::determinism::cut_rows::OWN6.reference(self.calls & 255 == 1, original);
+        if fast != old {
+            STATE.mismatches.bump();
+        }
+        old
+    }
+
+    /// The controller for this stamp or prefetch.
+    #[inline]
+    fn controller(&mut self, i: u32) -> Address {
+        let original = || c_api::path_det_item_controller(i);
+        if self.shared {
+            self.choose(walk::TABLES.items.at(i as usize).controller, original)
+        } else {
+            original()
+        }
+    }
+
+    /// Only portable keys contribute to the two hashes.
+    #[inline]
+    fn key(&mut self, i: u32) -> Option<u64> {
+        let original = || {
+            (c_api::path_det_item_klass(i) != c_api::PATH_DET_LOCAL_CLASS).then(|| c_api::path_det_item_id(i))
+        };
+        if !self.shared {
+            return original();
+        }
+        let item = walk::TABLES.items.at(i as usize);
+        let key = (item.klass.value() != c_api::PATH_DET_LOCAL_CLASS).then_some(item.id);
+        self.calls += u64::from(key.is_some());
+        self.choose(key, original)
+    }
+
+    /// One unchanged word of the walk's hash, without a round trip through the C unit.
+    #[inline]
+    fn mix(&mut self, hash: u64, word: u64) -> u64 {
+        let original = || c_api::path_det_mix(hash, word);
+        if self.mode != 0 { self.choose(walk::mix(hash, word), original) } else { original() }
+    }
+}
+
 /// Prefetch the controller 16 ahead, and the bank state and transition entry of the one 8 ahead.
-fn prefetch_ahead(i: u32, count: u32, bank: u32) {
+fn prefetch_ahead(i: u32, count: u32, bank: u32, access: &mut Access) {
     if i + (PREFETCH_CONTROLLER as u32) < count {
-        let ahead = c_api::path_det_item_controller(i + PREFETCH_CONTROLLER as u32);
+        let ahead = access.controller(i + PREFETCH_CONTROLLER as u32);
         x4::mem::prefetch(ahead);
         x4::mem::prefetch(ahead.offset(navigation_controller::proposed::REFRESH_TIME));
     }
     if i + (PREFETCH_BANK as u32) < count {
-        let ahead = c_api::path_det_item_controller(i + PREFETCH_BANK as u32);
+        let ahead = access.controller(i + PREFETCH_BANK as u32);
         let state = bank_state(ahead, bank);
         let entry = bank_entry(ahead, bank);
         if !state.is_null() {
@@ -110,9 +170,12 @@ fn controllers_stamp(now: f64, bank: u32, check: bool) -> Pass {
     let mut pass =
         Pass { order: FNV_BASIS, stamp: FNV_BASIS, stamped: 0, current: 0, stale: 0, restamped: 0, plain: 0 };
     let count = STATE.step.count.get();
+    let mode = STATE.direct.get();
+    let _timer = (mode != 0).then(|| crate::determinism::cut_rows::OWN6.time());
+    let mut access = Access { mode, shared: mode != 0 && c_api::shared_table(), calls: 0 };
     for i in 0..count {
-        prefetch_ahead(i, count, bank);
-        let c = c_api::path_det_item_controller(i);
+        prefetch_ahead(i, count, bank, &mut access);
+        let c = access.controller(i);
         let kind = kind_of(c, now, bank);
         if check {
             TABLES.kinds.set_at(i as usize, kind.byte());
@@ -120,15 +183,15 @@ fn controllers_stamp(now: f64, bank: u32, check: bool) -> Pass {
             continue;
         }
         let (when, relation) = controller_stamp(c, kind, now_word, bank, &mut pass);
-        if c_api::path_det_item_klass(i) != c_api::PATH_DET_LOCAL_CLASS {
-            // Only portable keys are comparable across clients.
-            let id = c_api::path_det_item_id(i);
-            pass.order = c_api::path_det_mix(pass.order, id);
-            pass.stamp = c_api::path_det_mix(
-                c_api::path_det_mix(c_api::path_det_mix(pass.stamp, id), when),
-                u64::from(relation),
-            );
+        if let Some(id) = access.key(i) {
+            pass.order = access.mix(pass.order, id);
+            let stamp = access.mix(pass.stamp, id);
+            let stamp = access.mix(stamp, when);
+            pass.stamp = access.mix(stamp, u64::from(relation));
         }
+    }
+    if mode != 0 {
+        STATE.candidates.set(STATE.candidates.get().wrapping_add(access.calls));
     }
     pass
 }
@@ -156,6 +219,9 @@ fn pass_publish(pass: &Pass, now: f64, bank: u32) {
 /// The plain stamps under the step's time; true: made (the rest is owed; 'check': recorded), false: the whole walk
 /// runs where it was. The thread's game time words are restored whatever happens inside (C's __finally).
 pub fn plain(sync: Sync, tls: Address, read_bank: Address, check: bool) -> bool {
+    if STATE.counts.steps.get() == 0 {
+        super::phase(crate::determinism::step_checks::mode(c"X4MP_PLAIN_STAMPS"));
+    }
     let time_word = tls.offset(thread_state::GAME_TIME);
     let previous_word = tls.offset(thread_state::PREVIOUS_TIME);
     let saved_time = time_word.load_plain::<u64>();

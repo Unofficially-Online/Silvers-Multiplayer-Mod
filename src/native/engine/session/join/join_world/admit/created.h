@@ -1,9 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: KEYS, SHIELD and the joiner's created identities. Included by session/join/join_world.h
  * only. */
 
 /* ---- KEYS and SHIELD ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/created_paths.rs */
+/* in Rust: session/join/join_world/admit/created_paths.rs */
 /* KEYS into the joiner's own tables (armed before its load, empty until its first admitted frame). */
 static int join_admit_keys(const join_tables *s) {
     unsigned rows = 0, actor_rows = 0;
@@ -139,31 +140,6 @@ static int join_admit_shield(const join_tables *s, const join_tables *mine) {
     free(placed);
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifdef X4_RUST_BRIDGE
-/* Keep the shape diagnostic in C. Before join_shield_params, its local flags are indeterminate. */
-static int join_shield_match(unsigned char *object, const join_shield_rec *r, unsigned *rows,
-                             unsigned char **matched, join_shield_rec *out) {
-    unsigned char *group = NULL;
-    uint64_t value, changed, maximum;
-    uint32_t count;
-    int full;
-    join_shield_rec now;
-    if (!join_shield_read(object, &group, &value, &changed, &maximum, &count, NULL, &full) || !group ||
-        !join_shield_params(group, &now) ||
-        (now.flags & JOIN_SHIELD_MODS_PRESENT) != (r->flags & JOIN_SHIELD_MODS_PRESENT)) {
-        ++join_rx.shield_shape;
-        join_world_row(rows, "shield side=joiner id=%016llx why=shape group=%d mods=%u/%u",
-                       (unsigned long long)r->portable, group != NULL, now.flags & JOIN_SHIELD_MODS_PRESENT,
-                       r->flags & JOIN_SHIELD_MODS_PRESENT);
-        return 0;
-    }
-    now.portable = r->portable;
-    *out = now;
-    *matched = group;
-    return 1;
-}
-#endif /* X4_RUST_BRIDGE */
 
 /* ---- The joiner's extra created identities (diagnostic rows) ---- */
 
@@ -178,7 +154,7 @@ typedef struct {
     uint64_t root;
     uint32_t n, at;
 } join_extra_group;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/created_paths.rs */
+/* in Rust: session/join/join_world/admit/created_paths.rs */
 static int join_extra_root_cmp(const void *a, const void *b) {
     const join_extra_rec *x = a, *y = b;
     return x->root < y->root         ? -1

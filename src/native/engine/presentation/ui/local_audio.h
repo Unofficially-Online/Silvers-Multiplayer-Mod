@@ -35,7 +35,12 @@ static int laud_walk_off; /* a fault in the walk: no more walks on this client *
 /* Counters: music calls on any thread, the walk on the frame thread, the collect calls on the simulation
  * thread. */
 static volatile LONG64 laud_calls, laud_own, laud_dropped, laud_other, laud_spaces, laud_walk_faults;
-static volatile LONG64 laud_collect_p1, laud_collect_dropped, laud_collect_own;
+static struct {
+    volatile LONG64 p1, dropped, own;
+} laud_collect_counts;
+#define laud_collect_p1 laud_collect_counts.p1
+#define laud_collect_dropped laud_collect_counts.dropped
+#define laud_collect_own laud_collect_counts.own
 static laud_fns laud_fn; /* X4's functions (laud_pins), or a test's */
 static unsigned (*laud_thread_test)(void); /* tests: 1 on the frame thread */
 static int laud_frame_thread(void) {
@@ -55,6 +60,8 @@ static uint64_t laud_collect_id(void) {
     return h;
 }
 #include "presentation/ui/local_audio/c_kept_pin.h" /* the call pin: reads X4's code */
+#include "presentation/ui/local_audio/alert_state.h"
+
 static int laud_pins(void) {
     if (!hash_ok(X4P(LAUD_MUSIC), LAUD_MUSIC_SIZE, LAUD_MUSIC_SHA) ||
         memcmp(X4P(LAUD_MUSIC), laud_music_head, 5) || (LAUD_MUSIC & 15u)) {
@@ -89,6 +96,9 @@ static int laud_pins(void) {
     /* every site inside one 16-byte block (one compare-and-swap each) */
     if (((LAUD_COLLECT_SOUND + 4u) & ~15u) != (LAUD_COLLECT_SOUND & ~15u) ||
         ((LAUD_COLLECT_TAKE + 5u) & ~15u) != (LAUD_COLLECT_TAKE & ~15u)) {
+        return 0;
+    }
+    if (!laud_alert_pins()) {
         return 0;
     }
     laud_fn.music = (laud_music_fn)(void *)(X4P(LAUD_MUSIC)); /* replaced by the trampoline at install */
@@ -269,6 +279,7 @@ static __attribute__((noinline)) void *laud_collect_take(void *drop, void *colle
 
 /* ---- Arming, check, restore ---- */
 
+#include "presentation/ui/local_audio/alerts.h"
 static void laud_restore(void);
 static void laud_reset(void);
 #include "presentation/ui/local_audio/c_kept.h" /* the arm: the near page and the three sites */
@@ -279,11 +290,11 @@ static int laud_check(void) {
     }
     return !memcmp(X4B(pnat_base, LAUD_MUSIC), laud_music_patched, 5) &&
            !memcmp(X4B(pnat_base, LAUD_COLLECT_SOUND), laud_sound_patched, 5) &&
-           !memcmp(X4B(pnat_base, LAUD_COLLECT_TAKE), laud_take_patched, 6);
+           !memcmp(X4B(pnat_base, LAUD_COLLECT_TAKE), laud_take_patched, 6) && laud_alert_sites_hold();
 }
 static void laud_restore(void) {
     if (laud_installed) {
-        int clean = 1;
+        int clean = laud_alert_restore();
         if (!memcmp(X4B(pnat_base, LAUD_COLLECT_TAKE), laud_take_patched, 6)) {
             clean &= pview_cas(LAUD_COLLECT_TAKE, laud_take_patched, laud_take_call, 6);
         }
@@ -304,6 +315,8 @@ static void laud_restore(void) {
 static void laud_reset(void) {
     laud_calls = laud_own = laud_dropped = laud_other = laud_spaces = laud_walk_faults = 0;
     laud_collect_p1 = laud_collect_dropped = laud_collect_own = 0;
+    laud_alert_own = laud_alert_dropped = laud_alert_other = laud_alert_runs = laud_alert_x4 = 0;
+    laud_alert_reset();
     laud_last = 0;
     laud_walk_off = 0;
 }
@@ -333,6 +346,18 @@ static int laud_status(char *out, size_t capacity) {
     status_append_i64(&row, laud_collect_dropped);
     status_append_text(&row, "/");
     status_append_i64(&row, laud_collect_own);
+    status_key(&row, "alert");
+    status_append_int(&row, laud_alert_on);
+    status_append_text(&row, "/");
+    status_append_i64(&row, laud_alert_own);
+    status_append_text(&row, "/");
+    status_append_i64(&row, laud_alert_dropped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, laud_alert_other);
+    status_append_text(&row, "/");
+    status_append_i64(&row, laud_alert_runs);
+    status_append_text(&row, "/");
+    status_append_i64(&row, laud_alert_x4);
     status_text(&row, "why", laud_why);
     return status_end(&row);
 }

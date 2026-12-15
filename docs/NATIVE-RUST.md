@@ -136,6 +136,39 @@ More sections and spellings `c_api!` has:
   a C name that is a Rust keyword is written `r#type`.
 - `--check` refuses a `State` without `#[repr(C, align(16))]` and a state record missing from `layouts`.
 
+### Generating a C view for shared names
+
+C neighbours and tests can use a Rust module's constants, callback slots and records by name.
+Keep the old declarations in the C twin only. Run `python tools/dev/rust_shell.py --write` and
+then `--check`. The following entries belong in the existing `x4::c_api!` block, in section order.
+
+```rust
+state {
+    #[c_typedef = "visit_fn"] visitor: Option<Visit> = STATE.visit;
+}
+strings {
+    #[c_define] LABEL = c"example";
+    #[c_define = "\"abc123\""] CHECKSUM = facts::PIN;
+}
+layouts {
+    #[c_typedef] type result_row = ResultRow { id: id, tag: label, visit: visit };
+}
+```
+
+- `strings` follows `constants`. Each expression must yield a `&'static CStr`. The generator accepts
+  a plain ASCII C string literal or a local CStr constant. For a computed value, supply a quoted C
+  literal as above. Without the marker, C supplies the name. Tests compare the bytes in both cases.
+- `Visit` can be a local alias such as `type Visit = extern "C" fn(u32) -> u32;`. An inline signature
+  also works. Slots can reuse the same typedef with the same signature. Assignments and calls in C
+  access the Rust field through its address getter.
+- For a record, use a local `#[repr(C)]` struct. List every field in declaration order, with the C
+  name on the left. The generator forward declares the types for pointer references. Put records
+  used by value before their users. Conditional fields, packing and custom alignment are unsupported.
+  Type checks against the C twin and the size and offset comparisons still apply.
+
+The complete example lives in `src/native/rust/x4/src/selftest/views/mod.rs`. The native test
+`test_x4_rust.c` installs a C visitor, calls it through Rust and clears the same slot through C.
+
 **The proof** of a port: its C tests in release AND debug; gate `--test` on both X4 images with the C build's PASS
 lines (plus the Rust core's); the module's status text byte-identical between C and Rust (the status dump of
 `tools/dev/native_status_convert.py`); a live game with one C client and one Rust client in sync (one per batch of

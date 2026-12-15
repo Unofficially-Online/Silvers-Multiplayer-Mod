@@ -141,7 +141,7 @@ static void uicons_plan_out(uibuild_writer *w, uint64_t container, uint64_t holo
         w->why = "sequence";
         return;
     }
-    if (count > UICONS_ENTRIES_MAX) {
+    if (count > uicons_entries_limit()) {
         w->why = "entries";
         return;
     }
@@ -169,9 +169,10 @@ static void uicons_plan_out(uibuild_writer *w, uint64_t container, uint64_t holo
         }
         void *macro = uicons_ptr(e + UICONS_E_MACRO), *conn = uicons_ptr(e + UICONS_E_CONNECTION),
              *pred = uicons_ptr(e + UICONS_E_PRED), *pred_conn = uicons_ptr(e + UICONS_E_PRED_CONNECTION);
-        /* An entry new to the station: every client draws its ID. */
-        uibuild_u64(w, uicons_known_id(planned, id) ? id : 0);
-        /* Each name must find the same object again, by the lookup the apply makes. */
+        uibuild_u64(w, uicons_known_id(planned, id)
+                               ? id
+                               : 0);   /* an entry new to the station: every client draws its ID */
+        /* each name must find the same object again (the lookup the apply makes) */
         if (!uicons_macro_name(macro, name, &n) || uicons_macro(name, n) != macro) {
             w->why = "macro";
             return;
@@ -190,7 +191,7 @@ static void uicons_plan_out(uibuild_writer *w, uint64_t container, uint64_t holo
         if (pred && (p == UICONS_NONE || p >= i)) {
             w->why = "order";
             return;
-        } /* a predecessor is built earlier */
+        }   /* a predecessor is built earlier */
         uibuild_u16(w, p);
         if (pred_conn) {
             void *pmacro = pred ? uicons_ptr((unsigned char *)pred + UICONS_E_MACRO) : NULL;
@@ -226,16 +227,21 @@ static void uicons_spec_out(uibuild_writer *w, uint64_t container, const char *s
     if (!uicons_head_out(w, container)) {
         return;
     }
-    static char text[2048];
+    static char text[UICONS_SPEC_MAX];
     size_t length = strlen(spec);
     if (length >= sizeof(text)) {
         w->why = "spec";
         return;
     }
     memcpy(text, spec, length + 1);
-    char *rows[UICONS_ENTRIES_MAX];
+    static char *rows[UICONS_ENTRIES_CAP];
     unsigned count = 0;
-    for (char *s = text; s && *s && count < UICONS_ENTRIES_MAX;) {
+    const unsigned limit = uicons_entries_limit();
+    for (char *s = text; s && *s;) {
+        if (count >= limit) {
+            w->why = "entries";
+            return;
+        }
         rows[count++] = s;
         char *semi = strchr(s, ';');
         if (semi) {
@@ -248,7 +254,7 @@ static void uicons_spec_out(uibuild_writer *w, uint64_t container, const char *s
     uibuild_u32(w, 0);
     uibuild_u8(w, 0);
     uibuild_u16(w, count);
-    void *macros[UICONS_ENTRIES_MAX];
+    static void *macros[UICONS_ENTRIES_CAP];
     for (unsigned i = 0; i < count && !w->why; i++) {
         char *f[7];
         unsigned nf = 0;
@@ -297,7 +303,7 @@ static void uicons_spec_out(uibuild_writer *w, uint64_t container, const char *s
         v[0] = strtof(f[4], NULL);
         v[1] = strtof(f[5], NULL);
         v[2] = strtof(f[6], NULL);
-        v[4] = v[9] = v[14] = 1.0f; /* position, w 0, identity rows */
+        v[4] = v[9] = v[14] = 1.0f;   /* position, w 0, identity rows */
         uint32_t t[16];
         memcpy(t, v, 64);
         uicons_transform_out(w, t);

@@ -1,8 +1,8 @@
 /* Island order: the contacts of a physics island are solved in an order every client computes alike.
  * Jolt sorts each island's contact constraints by a key built from BodyIDs, which a hot joiner or another
  * process hands out differently. Before the sort, a stub gives every constraint a key of what every client
- * holds alike: the bodies' owners by portable ID, the normal, the points. It also carries the CONSTRAINT
- * trace. On in every session: native_gate_island_order = true (needs native_gate_world_identities).
+ * holds alike: the bodies' owners by portable ID, the normal, the points.
+ * On in every session: native_gate_island_order = true (needs native_gate_world_identities).
  * Limits: a body without a keyed owner adds its BodyID (counted unkeyed).
  * History: docs/native/history/island_order.md */
 
@@ -10,7 +10,6 @@
 /* Entry points.
  *   iorder_arm()                    Lua gate.island_order, UI thread, before the first frame (a joiner
  *                                   alike); an identical rerun after a loading-UI reload is accepted
- *   iorder_trace_arm()              Lua gate.constraint_diag: the CONSTRAINT trace on the same stub
  *   iorder_sort(begin, end, mgr)    called by X4 through the stub, on the thread that solves the island
  *   iorder_owned(), iorder_check()  core/gate.c: the code check; every gate tick (stop 215)
  *   iorder_restore()                at the stop
@@ -20,8 +19,7 @@
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_island_order      default on: the rekey
- *   native_gate_constraint_diag   diagnostic, off by default: the CONSTRAINT trace (installs the stub alone)
- * Stop: IORDER_STOP_REASON (215), an unreadable constraint, a changed site or pin, or a trace failure.
+ * Stop: IORDER_STOP_REASON (215), an unreadable constraint, or a changed site or pin.
  * Counted: sorts, constraints, unkeyed bodies, ties left after the sort, pointer-like words among the
  * hashed bytes (a layout check, 0 expected) and out-of-range point counts. */
 
@@ -54,11 +52,6 @@ static uint64_t iorder_owner_key_native(uint64_t runtime) {
 }
 static uint64_t (*iorder_owner_key)(uint64_t) = iorder_owner_key_native; /* tests replace it */
 static void (*iorder_original)(uint32_t *, uint32_t *, void *); /* tests replace it (0: the image's sort) */
-#else
-#include "determinism/physics/island_order/rust.h"
-#endif
-#include "determinism/physics/constraint_trace.h"
-#ifndef X4MP_RUST_ISLAND_ORDER
 
 /* ---- The key ---- */
 
@@ -191,42 +184,7 @@ static void iorder_sort(uint32_t *begin, uint32_t *end, void *manager) {
     if (rekey) {
         iorder_ties += iorder_ties_in(begin, end, manager);
     }
-    if (ctrace_on && end > begin) {
-        unsigned char *array = NULL;
-        if (manager && read_local((unsigned char *)manager + IORDER_ARRAY, &array, 8) && array) {
-            ctrace_capture(begin, end, array, stats.issued);
-        } else {
-            InterlockedIncrement64(&ctrace_failures);
-        }
-    }
 }
-/* The CONSTRAINT trace's fixture actor (1..12) for a body, as contact.h's contact_actor without the
- * registry. */
-static unsigned iorder_trace_actor(const unsigned char *body) {
-    void *record = NULL, *component = NULL;
-    uint64_t id = 0;
-    if (!body || !read_local(body + 0x50, &record, 8) || !record || !read_local(record, &component, 8) ||
-        !component || !read_local((unsigned char *)component + 8, &id, 8)) {
-        return 0;
-    }
-    for (unsigned i = 0; i < ACTOR_CAPACITY; i++) {
-        if (component == actor_components[i] && id == actor_ids[i]) {
-            return i + 1;
-        }
-    }
-    /* A ship of the motion watch: actor 100 + its index, so a world ship's contacts are traced too. */
-    if (motion_watch_count) {
-        unsigned klass;
-        const uint64_t key = world_identity_key(id, &klass);
-        for (unsigned k = 0; key && k < motion_watch_count && k < MOTION_WATCH_MAX; k++) {
-            if (motion_watch_saved[k] == key) {
-                return 100u + k;
-            }
-        }
-    }
-    return 0;
-}
-
 /* ---- Install, check, restore ---- */
 
 static int32_t iorder_rel_to(const void *target) {
@@ -364,16 +322,6 @@ static int iorder_arm(void) {
     } /* the trace's stub, now rekeying */
     return iorder_install(1);
 }
-/* gate.constraint_diag(): the CONSTRAINT trace through the island order's stub (installed here when it is
- * off). */
-static int iorder_trace_arm(void) {
-    if (!iorder_installed && !iorder_install(0)) {
-        return 0;
-    }
-    ctrace_actor = iorder_trace_actor;
-    ctrace_on = 1;
-    return 1;
-}
 static int iorder_owned(void) {
     return !iorder_installed || (iorder_call_state() == 1 && iorder_stub_owned());
 }
@@ -381,10 +329,6 @@ static int iorder_owned(void) {
 static int iorder_check(void) {
     if (InterlockedCompareExchange64(&iorder_failures, 0, 0)) {
         iorder_stage = "unreadable";
-        return 0;
-    }
-    if (InterlockedCompareExchange64(&ctrace_failures, 0, 0)) {
-        iorder_stage = "trace";
         return 0;
     }
     const char *why = !iorder_owned() ? "site_changed" : !iorder_pins_ok() ? "block_changed" : NULL;
@@ -399,7 +343,6 @@ static void iorder_restore(void) {
     if (!iorder_installed) {
         return;
     }
-    ctrace_on = 0;
     if (iorder_call_state() == 1 && iorder_cas(iorder_rel_to(iorder_stub), iorder_rel_to(X4P(IORDER_SORT)))) {
         iorder_installed = 0;
         iorder_restored = 1;
@@ -422,4 +365,6 @@ static int iorder_status(char *out, size_t cap) {
     status_i64(&row, "failures", iorder_failures);
     return status_end(&row);
 }
+#else
+#include "determinism/physics/island_order/rust.h"
 #endif

@@ -124,8 +124,13 @@ pub fn present(row: &mut Row) -> c_int {
     if !row.fits() {
         return 0;
     }
-    let parts: [fn(&mut [u8]) -> c_int; 4] =
-        [c_api::hud_zone_status, c_api::transit_status, c_api::eye_status, c_api::walk_camera_status];
+    let parts: [fn(&mut [u8]) -> c_int; 5] = [
+        c_api::hud_zone_status,
+        c_api::hud_rooms_status,
+        c_api::transit_status,
+        c_api::eye_status,
+        c_api::walk_camera_status,
+    ];
     for write in parts {
         if !part(row, write) {
             return 0;

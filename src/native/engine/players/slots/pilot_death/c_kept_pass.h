@@ -1,5 +1,6 @@
 /* Pilot death, part: the pass of every admitted step, the arming, and the probe's calls. */
 
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (pass.rs, arm.rs) */
 /* ---- The pass ---- */
 
 static int pstart_pass(unsigned k, uint64_t tick); /* players/slots/pilot_start.h */
@@ -180,3 +181,4 @@ static int pdeath_ship(unsigned k, uint64_t runtime) {
     pdeath_slots[k - 1].ship = runtime;
     return 1;
 }
+#endif

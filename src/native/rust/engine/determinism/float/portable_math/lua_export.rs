@@ -6,8 +6,8 @@ use super::c_api;
 use super::entries_arm::arm;
 use super::status_write::write_status;
 
-/// The status method's buffer (C's `char out[320]`).
-const OUT: usize = 320;
+/// Room for the original status and optional cache counters.
+const OUT: usize = 512;
 
 /// gate.portable_math(): 1 armed, 0 refused.
 pub fn portable_math(lua: &mut Lua) -> i32 {

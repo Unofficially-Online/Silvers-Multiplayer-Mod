@@ -74,6 +74,7 @@ pub fn arm(mode: Mode, order_installed: bool) -> bool {
     }
     if STATE.ring.get().is_none() {
         STATE.ring.set(OwnCells::allocate());
+        crate::diagnostics::mem_count::buffer(&STATE.ring);
     }
     if STATE.ring.get().is_none() {
         STATE.stage.set(CText::of(c"ring"));

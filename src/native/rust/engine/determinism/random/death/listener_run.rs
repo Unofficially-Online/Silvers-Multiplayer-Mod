@@ -41,7 +41,6 @@ fn failure_count() {
 
 /// Slot 8 of every ship class's vtable: X4's kill listener of ship `this`, keyed where it can be.
 pub fn listener(this: Opaque, source: Opaque, time: f64, reason: u32, killer: Opaque) {
-    c_api::registry_observe_death(this);
     c_api::cause_note(this, source, reason, killer);
     let original = x4_listener();
     let object = Address::new(this.value());

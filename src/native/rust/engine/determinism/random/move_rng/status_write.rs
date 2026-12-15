@@ -119,4 +119,16 @@ pub fn status_write(row: &mut Row<'_>) {
     row.append_i64(load(&clock.pending_taken));
     row.append_text("/");
     row.append_i64(load(&clock.pending_expired));
+    row.key("load");
+    row.append_int(clock.load_mode.load(Ordering::SeqCst));
+    row.append_text("/");
+    row.append_i64(load(&clock.load_notes));
+    row.append_text("/");
+    row.append_i64(load(&clock.load_applied));
+    row.append_text("/");
+    row.append_i64(load(&clock.load_boot));
+    row.append_text("/");
+    row.append_hex64(clock.load_digest.get());
+    row.append_text("/");
+    row.append_hex64(clock.load_x4_digest.get());
 }

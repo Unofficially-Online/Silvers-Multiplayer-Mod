@@ -26,11 +26,6 @@ pub fn actor_id(slot: u32) -> u64 {
     actor_id_c(slot)
 }
 
-/// The registry sees the owner of `controller` at field `offset` (the NAV kind).
-pub fn registry_observe_owner(controller: Address, offset: usize) {
-    registry_observe_owner_c(controller, offset as c_uint);
-}
-
 /// nav_cadence's counters before the call (inert unless armed).
 pub fn cadence_enter(controller: Address, time: f64, cadence: &mut CadenceSample) {
     cadence_enter_c(controller, time, cadence);
@@ -64,11 +59,6 @@ pub fn step_dt() -> f64 {
 /// The snapshot sees fixture ship `actor`'s sample.
 pub fn snapshot_nav_observe(actor: u32) {
     snapshot_nav_observe_c(actor);
-}
-
-/// The registry sees fixture ship `actor`'s sample.
-pub fn registry_nav_observe(actor: u32) {
-    registry_nav_observe_c(actor);
 }
 
 /// A Lua number names a ship's actor slot (registry).
@@ -125,8 +115,6 @@ x4::c_api! {
         fn hook_code_c() -> Address = "(void *)nav_move";
         fn actor_component_c(slot: c_uint) -> Address = "actor_components[slot]";
         fn actor_id_c(slot: c_uint) -> u64 = "actor_ids[slot]";
-        fn registry_observe_owner_c(controller: Address, offset: c_uint) =
-            "registry_observe_owner(controller, offset, REGISTRY_NAV)";
         fn cadence_enter_c(controller: Address, time: f64, cadence: &mut CadenceSample) =
             "nav_cadence_enter(controller, time, cadence)";
         fn cadence_leave_c(controller: Address, cadence: &CadenceSample, other: c_uint, actor: c_uint) =
@@ -138,7 +126,6 @@ x4::c_api! {
             "actor_seed(domain, tick, actor, 0, calls, 0)";
         fn step_dt_c() -> f64 = "gate_step_dt()";
         fn snapshot_nav_observe_c(actor: c_uint) = "snapshot_nav_observe(actor, &nav_samples[actor - 1u])";
-        fn registry_nav_observe_c(actor: c_uint) = "registry_nav_observe(actor, &nav_samples[actor - 1u])";
         fn actor_number_is_ship_c(actor: f64) -> c_int = "actor_number_is_ship(actor)";
     }
     constants {

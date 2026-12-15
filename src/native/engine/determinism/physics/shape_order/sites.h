@@ -216,6 +216,7 @@ static int sorder_arm(int mode) {
     sorder_waits = sorder_wait_passes = sorder_wait_us = sorder_wait_max_us = sorder_last_pending = 0;
     sorder_requests = sorder_cached_hits = sorder_loads = sorder_load_us = sorder_load_max_us =
             sorder_passed = sorder_alt_keys = sorder_mass_forced = 0;
+    sorder_direct = 0;
     sorder_resident = sorder_invalid = sorder_unloaded = sorder_boot_moves = sorder_boot_forced =
             sorder_boot_loads = sorder_boot_native = 0;
     memset(sorder_scenes_seen, 0, sizeof(sorder_scenes_seen));

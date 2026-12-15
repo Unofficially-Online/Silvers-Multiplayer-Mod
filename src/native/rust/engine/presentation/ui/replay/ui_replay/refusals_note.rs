@@ -55,11 +55,13 @@ pub fn op_name(code: u32) -> CText {
         op::LUA_GLOBAL => c"lua_global",
         op::MISSION => c"mission",
         op::CONVERSATION => c"conversation",
+        op::PLAN_EVENT => c"plan_event",
         op::COMPSLOT => c"compslot",
         op::TRADE_LUA => c"trade_lua",
         op::TRADE_FFI => c"trade_ffi",
         op::INVENTORY_CLICK => c"inventory_click",
         op::FACTION_PART => c"faction_part",
+        op::BULK_PART => c"bulk_part",
         _ => c"?",
     })
 }

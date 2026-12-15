@@ -499,14 +499,28 @@ def explicit_net_delay_ms():
 
 
 def replay_absent(relay_args):
-    """Journal replay (test only, docs/LAUNCHER.md): the slots of `--replay-absent K[,K]` among the relay arguments after `--`;
-    the relay serves them from the journal, so no client starts for them."""
+    """Journal replay (test only, docs/LAUNCHER.md): the slots of `--replay-absent K[,K]` among the relay arguments after `--`
+    (the relay serves them from the journal) and of `--stand-in K[,K]` there (the recorded game's stand-ins: the relay stands
+    in for them again, their ships stay parked); no client starts for either."""
     args = list(relay_args)
-    for i, a in enumerate(args):
-        value = args[i + 1] if a == '--replay-absent' and i + 1 < len(args) else a.partition('=')[2] if a.startswith('--replay-absent=') else None
-        if value is not None:
-            return {int(v) for v in value.split(',') if v.strip()}
-    return set()
+    out = set()
+    for flag in ('--replay-absent', '--stand-in'):
+        for i, a in enumerate(args):
+            value = args[i + 1] if a == flag and i + 1 < len(args) else a.partition('=')[2] if a.startswith(flag + '=') else None
+            if value is not None:
+                out |= {int(v) for v in value.split(',') if v.strip()}
+                break
+    return out
+
+
+def replay_inputs_env(relay_args):
+    """A journal replay's X4 takes its own slot's proposal from the permit (lockstep_adaptive.h adapt_replay): with
+    `--replay-journal` among the relay arguments X4LAN_REPLAY_INPUTS=1 goes into this launcher's environment, which every
+    client inherits (steam.client_environment), so an empty or missing setting no longer stops the replay at 56."""
+    if any(str(a) == '--replay-journal' or str(a).startswith('--replay-journal=') for a in relay_args):
+        os.environ['X4LAN_REPLAY_INPUTS'] = '1'
+        return True
+    return False
 
 
 def relay_command(o, port, token, run):
@@ -675,7 +689,7 @@ def log_rows_line(overlay):
     return '' if own else "X4LAN_CONFIG.native_gate_log_rows = 'hosted'\n"
 
 
-TEST_DESYNC = re.compile(r'([1-8]):(\d{1,7})(:world)?')
+TEST_DESYNC = re.compile(r'([1-8]):(\d{1,7})(:world|:once)?')
 PARKED = re.compile(r'([1-8])(?::(\d{1,4}))?')
 
 
@@ -695,7 +709,7 @@ def parked_tail(text=None):
 
 
 def test_desync_tail(text=None):
-    """Test only: X4LS_TEST_DESYNC='K:T' (or 'K:T:world') forces a desync on client K from step T
+    """Test only. X4LS_TEST_DESYNC='K:T' or 'K:T:world' splits client K from step T onward. 'K:T:once' differs only at T
     (native_gate_test_desync, docs/NETPLAY.md "The desync report"); every client of the session gets the same line and
     only client K acts on it. '' without it."""
     text = (os.environ.get('X4LS_TEST_DESYNC', '') if text is None else text).strip()
@@ -703,9 +717,9 @@ def test_desync_tail(text=None):
         return ''
     found = TEST_DESYNC.fullmatch(text)
     if not found:
-        raise SystemExit(f"X4LS_TEST_DESYNC must be 'slot:step' or 'slot:step:world', not {text!r}")
-    world = ', world = true' if found.group(3) else ''
-    return f'X4LAN_CONFIG.native_gate_test_desync = {{slot = {found.group(1)}, tick = {found.group(2)}{world}}}\n'
+        raise SystemExit(f"X4LS_TEST_DESYNC must be 'slot:step', 'slot:step:once' or 'slot:step:world', got {text!r}")
+    mode = {None: '', ':world': ', world = true', ':once': ', once = true'}[found.group(3)]
+    return f'X4LAN_CONFIG.native_gate_test_desync = {{slot = {found.group(1)}, tick = {found.group(2)}{mode}}}\n'
 
 
 def test_script_tail(text=None):
@@ -774,7 +788,24 @@ def client_command(view, profile_id, k, seed=SESSION_SEED):
     budget = gpu_memory_mb(os.environ.get('X4LS_GPU_MEMORY_MB'), k)
     return [str(view / 'X4.exe'), '-personalfolderid', str(profile_id), '-skipintro', '-noworkshopsync',
             '-nocputhrottle', f'-seed:{seed}', '-debug', 'scripts',
-            *(['-gpumemorybudget', str(budget)] if budget else []), '-logfile', f'x4ls-c{k}.log']
+            *(['-gpumemorybudget', str(budget)] if budget else []),
+            *(['-language', str(language)] if (language := client_language(os.environ.get('X4LS_CLIENT_LANGUAGE'), k)) else []),
+            '-logfile', f'x4ls-c{k}.log']
+
+
+def client_language(spec, k):
+    """X4LS_CLIENT_LANGUAGE (test only): X4's -language for client k from 'K:ID,K2:ID' (44 English, 49 German, 33 French,
+    ...), as a player whose Steam runs another language (the speech lengths of native_gate_speech_language). None when
+    unset or not named for k."""
+    for part in (spec or '').split(','):
+        head, _, value = part.partition(':')
+        if not part.strip():
+            continue
+        if not (head.strip().isdigit() and value.strip().isdigit()):
+            raise SystemExit(f'X4LS_CLIENT_LANGUAGE: bad value {spec!r} (K:ID,K2:ID)')
+        if int(head) == k:
+            return int(value)
+    return None
 
 
 def gpu_memory_mb(spec, k):
@@ -796,6 +827,37 @@ def gpu_memory_mb(spec, k):
         if int(head) == k:
             return int(value) or None
     return None
+
+
+def head_shake_cfg(spec, k):
+    """X4LS_HEAD_SHAKE (test only): the shake.cfg text for client k, from 'K[:AMPLITUDE[:RATE[:ALTERNATE_MM]]],...'
+    (seed = K, so every client shakes differently), or None when k is not named. The head-shake test DLL
+    (tools/dev/headshake, loaded by X4 itself through HKCU\\Software\\FreeTrack\\FreeTrackClient\\Path) is inert in
+    every X4 whose own folder holds no shake.cfg; the registry key is set and removed by tools/dev/laptop_run.py
+    --head-shake on the second PC only."""
+    for part in (spec or '').split(','):
+        if not part.strip():
+            continue
+        fields = [f.strip() for f in part.split(':')]
+        if not fields[0].isdigit() or len(fields) > 4 or not all(re.fullmatch(r'\d+(\.\d+)?', f) for f in fields[1:]):
+            raise SystemExit(f'X4LS_HEAD_SHAKE: bad value {spec!r} (K[:AMPLITUDE[:RATE[:ALTERNATE_MM]]],...)')
+        if int(fields[0]) == k:
+            names = ('amplitude', 'rate', 'alternate_mm')
+            return f'seed={k}\n' + ''.join(f'{n}={v}\n' for n, v in zip(names, fields[1:]))
+    return None
+
+
+def head_shake_view(view, k, log=None):
+    """shake.cfg in client k's view folder (beside its X4.exe) exactly when X4LS_HEAD_SHAKE names k; removed otherwise,
+    so a reused view never shakes by accident."""
+    text = head_shake_cfg(os.environ.get('X4LS_HEAD_SHAKE'), k)
+    target = Path(view) / 'shake.cfg'
+    if text is None:
+        target.unlink(missing_ok=True)
+        return
+    target.write_text(text, encoding='ascii')
+    if log:
+        log(f'client {k}: head shake on ({" ".join(text.split())}; X4LS_HEAD_SHAKE, test)')
 
 
 def kill(pid, recorded_at=None, log=None):
@@ -1190,10 +1252,13 @@ def run(o: Options, log=print):
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
     leave = game.leave_out_for(o.snapshot, install, log)   # every client runs the DLCs the session's save was made with
-    lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    lanes = Path(o.lanes) if o.lanes else game.lanes_root(install)
     run_dir = o.runs / time.strftime('%Y%m%d-%H%M%S')
     run_dir.mkdir(parents=True)
     absent = replay_absent(o.relay_args) | set(o.gone_at_start)   # (a join game's slots nobody plays at the start)
+    if replay_inputs_env(o.relay_args):
+        log('journal replay: X4LAN_REPLAY_INPUTS=1 for every client'
+            + (f'; no client for slot(s) {",".join(map(str, sorted(absent)))}' if absent else ''))
     local = [o.solo] if o.solo is not None else [k for k in range(1, o.clients + 1)
                                                 if k not in remote and k not in opened and k not in absent]
     if not local:
@@ -1304,13 +1369,14 @@ def run(o: Options, log=print):
                 log(f'client {k}: own X4 settings (X4LS_CLIENT_CONFIG, test) ' + ' '.join(f'{a}={b}' for a, b in settings))
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), k)
             profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, fast=o.fast,
-                            borderless=o.borderless, settings=settings, own=own)
+                            borderless=o.borderless, settings=settings, own=own, game=view)
             if own:
                 log(f'client {k}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
             if o.steam_fix:
                 steam.fix(o.state / 'steam-fix.json')  # Steam can reset it once a client connects
             release_beside(set(state['pids']), log)
             launch_memory_floor(k, log)
+            head_shake_view(view, k, log)
             proc = subprocess.Popen(client_command(view, profile_id, k, seed), cwd=view, env=steam.client_environment(),
                                     startupinfo=None if o.focus else no_activate_startup())
             full_speed(proc)
@@ -1449,7 +1515,7 @@ def join(o: JoinOptions, log=print):
     if o.arm_at is not None and time.time() > o.arm_at - o.startup:
         raise SystemExit(f'the arm time is {round(o.arm_at - time.time())} s away, less than --startup {o.startup} s: '
                          'the host has to start again')
-    lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    lanes = Path(o.lanes) if o.lanes else game.lanes_root(install)
     run_dir = o.run_dir or o.runs / (time.strftime('%Y%m%d-%H%M%S') + f'-join{o.slot}')
     run_dir.mkdir(parents=True, exist_ok=bool(o.run_dir))
     state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
@@ -1486,7 +1552,7 @@ def join(o: JoinOptions, log=print):
         own = o.own_settings
         if own is None:
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), o.slot)
-        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own)
+        profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, own=own, game=view)
         if own:
             log(f'client {o.slot}: {profile.last_note}' + ('' if o.own_settings is not None else ' (X4LS_TEST_OWN_PROFILE, test)'))
         if o.steam_fix:
@@ -1498,6 +1564,7 @@ def join(o: JoinOptions, log=print):
             # the likely cause, not a proven one.
             release_beside(set(), log)
         seed = o.seed if o.seed is not None else snapshot_seed(o.snapshot)
+        head_shake_view(view, o.slot, log)
         proc = subprocess.Popen(client_command(view, profile_id, o.slot, seed), cwd=view, env=steam.client_environment())
         full_speed(proc)
         state['pids'].append(proc.pid)
@@ -1662,7 +1729,7 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
         raise SystemExit(message)
     install = Path(game_dir) if game_dir else game.find_install()
     game.verify_exe(install)
-    lanes = Path(lanes) if lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    lanes = Path(lanes) if lanes else game.lanes_root(install)
     run_dir = Path(runs) / time.strftime('snapshot-%Y%m%d-%H%M%S')
     overlay = Path(overlay) if overlay else build_capture_overlay(gamestart, None, run_dir / 'overlay')
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -1684,11 +1751,12 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
                               extra={'ui/x4ls_autostart.lua': Path(__file__).with_name('autostart.lua')},
                               config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait)
         profile.prepare(profile.CAPTURE_PROFILE, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height,
-                        snapshot=from_save)
+                        snapshot=from_save, game=view)
         if steam_fix:
             steam.fix(Path(state_dir) / 'steam-fix.json')
         args = client_command(view, profile.CAPTURE_PROFILE, 1, seed)[:-1] + [log_name]
         release_beside(set(), log)   # beside other sessions' clients: one of them may hold X4's instance mutex right now
+        head_shake_view(view, 1, log)
         proc = subprocess.Popen(args, cwd=view, env=steam.client_environment(), startupinfo=None if focus else no_activate_startup())
         state['pids'].append(proc.pid)
         save_state(o, state)

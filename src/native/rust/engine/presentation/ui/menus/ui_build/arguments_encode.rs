@@ -108,6 +108,15 @@ pub fn encode(claim: &Claim, frame: Address, w: &mut Writer) -> bool {
                 }
                 None => w.why = CText::of(c"token"),
             },
+            b'K' => {
+                let container = c_api::component_of(c_api::arg(frame, 0));
+                if let Some((list, index)) = super::tasks_find::find(container, a) {
+                    u8(w, list);
+                    u32(w, index);
+                } else {
+                    w.why = CText::of(c"task");
+                }
+            }
             b'u' => u64(w, a),
             b'b' => u8(w, (a & 0xff) as u32),
             b's' => string(w, at, false),

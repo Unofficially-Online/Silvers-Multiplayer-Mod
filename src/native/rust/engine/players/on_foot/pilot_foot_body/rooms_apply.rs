@@ -72,7 +72,7 @@ fn room_open(room: Address) -> bool {
 
 /// A walking, parked slot's player into another room: true moved (or there already), false held
 /// (pfbody_walk_to).
-fn walk_to(k: u32, room: Address) -> bool {
+pub fn walk_to(k: u32, room: Address) -> bool {
     let controller = c_api::walking_controller(k);
     if c_api::rebase_entry().is_none()
         || controller.is_null()
@@ -142,8 +142,14 @@ pub fn room(object: Address, target: Address, time: f64, room: Address, extra: A
             {
                 STATE.room_asked.set(id);
             }
-            if target == object && !room.is_null() && extra.is_null() && walk_to(k, room) {
-                return;
+            if target == object && !room.is_null() && extra.is_null() {
+                let held = object
+                    .offset(component::PARENT.offset)
+                    .read::<Address>()
+                    .is_some_and(|old| c_api::lift_hold(k, old, room) != 0);
+                if !held && walk_to(k, room) {
+                    return;
+                }
             }
             STATE.rooms_held.fetch_add(1, Ordering::SeqCst);
             return;
@@ -176,6 +182,7 @@ fn drive_slot(k: u32, object: Address, now: f64) {
     if c_api::slot_seated(k) == 0 || controller.is_null() {
         return;
     }
+    c_api::lift_before(k);
     let step = x4::image::address(first_person_controller::proposed::function::STEP.rva);
     let entry = vtable_entry(controller, first_person_controller::slot::STEP.offset());
     if entry != Some(step) || c_api::slot_enter(k) == 0 {
@@ -191,6 +198,57 @@ fn drive_slot(k: u32, object: Address, now: f64) {
     }
     if fault {
         c_api::slot_async(CText::of(c"drive_fault"));
+    } else {
+        ground_note(k, controller);
     }
+    c_api::lift_after(k, controller);
     STATE.drives.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Missing rooms are mismatches, including a missing room on both sides.
+fn same_room(room: u64, held: u64) -> bool {
+    room != 0 && room == held
+}
+
+/// Inspect the floor after a successful controller step without moving the player.
+pub fn ground_note(k: u32, fpc: Address) {
+    if !(2..=LAST_SLOT).contains(&k) || fpc.is_null() {
+        return;
+    }
+    let Some(floor) = fpc.offset(first_person_controller::FLOOR).read::<usize>().map(Address::new) else {
+        return;
+    };
+    let player = c_api::slot_player(k);
+    if player.is_null() {
+        return;
+    }
+    let Some(held) = player.offset(component::PARENT.offset).read::<usize>().map(Address::new) else {
+        return;
+    };
+    if floor.is_null() {
+        c_api::ground_none(k);
+        return;
+    }
+    if floor != c_api::ground_floor(k) || held != c_api::ground_held(k) {
+        let room = up_id(floor, class_id::proposed::ROOM as i32);
+        let mine = up_id(held, class_id::proposed::ROOM as i32);
+        c_api::ground_change(k, floor, held, room, mine);
+        if !same_room(room, mine) {
+            c_api::ground_ship(k, up_id(floor, class_id::proposed::SHIP as i32));
+        }
+    }
+    c_api::ground_step(k);
+}
+
+#[cfg(test)]
+mod ground_tests {
+    use super::same_room;
+
+    /// The floor can belong to the carrier while its rider still holds the docked ship's room.
+    #[test]
+    fn compare_room_ancestors() {
+        assert!(!same_room(0, 0));
+        assert!(!same_room(12, 13));
+        assert!(same_room(12, 12));
+    }
 }

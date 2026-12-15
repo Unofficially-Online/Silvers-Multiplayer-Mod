@@ -152,6 +152,38 @@ pub fn status_write(row: &mut Row<'_>) {
     row.uint("suits", STATE.before.suits.get());
     row.int("present", c_api::view_present());
     row.hex("nobody", STATE.source.nobody_mask.get()).append_text("/").append_u64(STATE.source.nobody.get());
+    if row.end() > 0 {
+        location_write(row);
+    }
+}
+
+/// Append the teleport diagnostics as a unit, preserving the base row on short buffers.
+fn location_write(row: &mut Row<'_>) {
+    let slot = c_api::local_slot();
+    let mut zone_id = 0;
+    let mut level = -1;
+    let mut inside = 0;
+    if slot != 0
+        && let Some(zone) = super::chains_refresh::zone_find(c_api::slot_parent(slot))
+    {
+        zone_id = zone.runtime_id().unwrap_or(0);
+        level = zone.attention().unwrap_or(-1);
+        for index in 0..(STATE.count.get() as usize).min(POINTS_MAX) {
+            let point = STATE.points.at(index);
+            if point.and_then(x4::Component::runtime_id) == Some(STATE.ids.at(index))
+                && super::chains_refresh::zone_find(point) == Some(zone)
+            {
+                inside += 1;
+            }
+        }
+    }
+    let mark = row.mark();
+    row.uint("follow", STATE.before.followed.get())
+        .append_text("/")
+        .append_u64(STATE.before.follow_latches.get());
+    row.uint("here", slot).append_text(":").append_hex_u64(zone_id);
+    row.append_text(":").append_int(level).append_text(":").append_uint(inside);
+    row.keep_whole_or_clear(mark, 0);
 }
 
 /// The trigger table's camera handlers come first; the rest are cutscene shots.

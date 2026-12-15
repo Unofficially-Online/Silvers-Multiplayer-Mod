@@ -29,6 +29,9 @@ static int lua_conversation_ends(lua_State *L) {
 }
 static int lua_conversation_owner_frame(lua_State *L) {
     const int ok = accept_ui() && cvo_check();
+    if (ok) {
+        cvo_look_guard();
+    }
     p_lua_pushnumber(L, ok ? (double)cvo_frame(stats.issued) : -1.0);
     return 1;
 }
@@ -47,8 +50,12 @@ static int lua_conversation_owner_may(lua_State *L) {
                                 floor(slot) == slot && cvo_may((unsigned)slot));
     return 1;
 }
+static int lua_conversation_skipline(lua_State *L) {
+    p_lua_pushnumber(L, accept_ui() && cvo_armed && cvc_skipline_apply());
+    return 1;
+}
 static int lua_conversation_owner_status(lua_State *L) {
-    char out[768];
+    char out[1024];
     int n = cvo_status(out, sizeof(out));
     p_lua_pushlstring(L, out, (size_t)(n > 0 ? n : 0));
     return 1;

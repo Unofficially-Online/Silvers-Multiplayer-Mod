@@ -34,7 +34,6 @@ static params_trace params_traces[ACTOR_CAPACITY];
 
 /* A fixture ship's call is recorded around X4's original: the slot it fills, the RNG, and the values. */
 static void params_observe(void *controller, void *destination, unsigned char base) {
-    registry_observe_owner(controller, 0x28, REGISTRY_PARAMS);
     params_fn original = (params_fn)(thunk + 320);
     unsigned actor = 0;
     if (stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread) {

@@ -67,6 +67,8 @@ static int uirep_event_ok(unsigned slot, unsigned op, const unsigned char *data,
                 return 0;
             }
             return 1;
+        case UIPEV_OP:
+            return uipev_event_ok(slot, data, n, why);
         case UICS_OP:
             return uics_event_ok(slot, op, data, n, why); /* presentation/ui/menus/ui_compslot.h */
         case UITRADE_OP_LUA:
@@ -89,6 +91,8 @@ static int uirep_event_ok(unsigned slot, unsigned op, const unsigned char *data,
         }
         case UIBUILD_OP_PART:
             return uibuild_event_ok(slot, op, data, n, why);
+        case UIBULK_OP_PART:
+            return uibulk_event_ok(slot, data, n, why); /* presentation/ui/menus/ui_bulk.h */
         case UIFAC_OP_PART:
             return uifac_event_ok(slot, op, data, n, why); /* players/factions/ui_faction.h */
         case UIREP_OP_MISSION:
@@ -139,6 +143,7 @@ static unsigned uirep_take(uint64_t tick, unsigned budget, unsigned char *out) {
     if (budget > UIREP_SECTION_MAX) {
         budget = UIREP_SECTION_MAX;
     }
+    uibulk_take_check(tick); /* a hold nobody closed goes out as it is */
     if (!uirep_queue_count) {
         return 0;
     }

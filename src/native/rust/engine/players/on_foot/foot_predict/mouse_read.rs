@@ -3,9 +3,10 @@ use x4::data::input::proposed::{RANGE_MOUSELOOK_PITCH, RANGE_MOUSELOOK_YAW};
 use x4::math::fabs;
 
 use super::c_api;
+use super::model_compute::{fit_add, fit_gain, fit_unexplained};
 use super::records_decode::fold;
 use super::state::STATE;
-use super::types::{Bank, Input, RAW_MIN, Record};
+use super::types::{Bank, Fit, Input, RAW_MIN, Record};
 use x4::data::input_object::proposed::{RAW_MOUSE_COUNTS, RAW_MOUSE_SEEN};
 use x4::data::xin_base::proposed::MOUSE_INPUT_SWITCH;
 
@@ -66,6 +67,9 @@ pub fn raw_judge(slot: u32, n: u64) {
         }
         let want = raw as f64 * STATE.sens.at(axis) as f64;
         let got = input.mouse[axis];
+        let mut fit = STATE.raw_fit.at(axis);
+        fit_add(&mut fit, want, got);
+        STATE.raw_fit.set_at(axis, fit);
         STATE.raw_yes.set_at(axis, STATE.raw_yes.at(axis) * 0.97);
         STATE.raw_against.set_at(axis, STATE.raw_against.at(axis) * 0.97);
         STATE.raw_none.set_at(axis, STATE.raw_none.at(axis) * 0.97);
@@ -77,5 +81,47 @@ pub fn raw_judge(slot: u32, n: u64) {
             &STATE.raw_against
         };
         counter.set_at(axis, counter.at(axis) + 1.0);
+    }
+}
+
+/// Reject inconsistent counters and short or implausible fits before using the measured gain.
+fn fitted(fit: &Fit, enabled: bool) -> f64 {
+    let k = fit_gain(fit);
+    if enabled && fit.n >= 8.0 && fit_unexplained(fit) <= 0.2 && (0.2..=1.0).contains(&fabs(k)) {
+        k
+    } else {
+        0.0
+    }
+}
+
+/// Measured counter scale while the walking clock draws the eye.
+pub fn raw_scale(axis: usize) -> f64 {
+    fitted(&STATE.raw_fit.at(axis), STATE.scale_on.is_set())
+}
+
+/// Use an established sign before falling back to a measured scale.
+pub fn raw_k(axis: usize) -> f64 {
+    let sign = raw_sign(axis);
+    if sign != 0 { sign as f64 } else { raw_scale(axis) }
+}
+
+#[cfg(test)]
+/// The record can carry less than one unit per count.
+mod tests {
+    use super::{Fit, fit_add, fitted};
+
+    /// A steady signed fraction is useful only with enough samples and the feature armed.
+    #[test]
+    fn fitted_scale_needs_a_stable_history() {
+        let mut fit = Fit::ZERO;
+        for _ in 0..5 {
+            fit_add(&mut fit, 10.0, -6.0);
+        }
+        assert_eq!(fitted(&fit, true), 0.0);
+        for _ in 0..7 {
+            fit_add(&mut fit, 10.0, -6.0);
+        }
+        assert!((fitted(&fit, true) + 0.6).abs() < 1e-9);
+        assert_eq!(fitted(&fit, false), 0.0);
     }
 }

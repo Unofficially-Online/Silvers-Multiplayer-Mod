@@ -26,6 +26,8 @@ static int join_status(char *out, size_t cap) {
     char fixture[13], rx_fixture[13], nav_fields[256], agent_fields[512];
     join_nav_fields_text(nav_fields, sizeof(nav_fields));
     join_agent_fields_text(agent_fields, sizeof(agent_fields));
+    char steer_classes[200];
+    join_steer_other_text(steer_classes, sizeof(steer_classes));
     char ids[160];
     if (!join_ids_status(ids, sizeof(ids))) {
         snprintf(ids, sizeof(ids), "?");
@@ -62,7 +64,7 @@ static int join_status(char *out, size_t cap) {
             " route=%llu:%llu:%llu:%llu:%llu:%llu:%llu param=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu dock=%llu:%llu:%llu:%llu:%llu"
             " steer=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu t1=%u:%llu:%llu:%llu:%llu:%llu:%llu"
             " solver=%llu:%llu:%llu:%llu:%llu:%llu bullet_walk=%u:%llu:%llu grav=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu gravs=%llu:%llu:%llu:%llu md_dropped=%llu"
-            " grav_cap=%u:%u:%u splm=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu gravn=%llu:%llu:%llu:%llu solver_heap=%llu gravp=%llu:%llu:%llu:%llu:%llu solver_mapped=%u gravq=%llu:%llu:%llu:%llu:%llu:%llu gravq_cap=%u:%u:%u jobe=%llu:%llu:%016llx:%llu:%llu jobinit=%lld:%lld:%d:%u:%u bootev=%lld:%lld:%d:%d:%u:%u:%u jobe_cap=%u evq=%u:%u:%u:%u:%s evq_rx=%u:%u:%u:%u:%s evqt=%llu:%llu:%llu:%llu:%llu evqt_cap=%u gravd=%llu:%llu:%llu:%llu gravd_cap=%u gravp_restore=%llu:%llu:%llu:%u gravp_moved=%llu gravp_moved_pose=%llu gravp_first=%llu:%llu:%llu:%llu:%llu gravp_settled=%d:%llu:%llu:%llu gravd_keep=%u:%llu:%llu:%llu viewp=%llu:%llu:%llu viewp_cap=%u shoot=%llu:%llu:%llu:%llu shoot_cap=%u shoot_time=%llu:%llu shoot_late=%llu:%llu attk=%llu:%llu:%llu:%llu:%llu attk_cap=%u livef=%llu:%llu:%llu livef_cap=%u spec=%llu:%llu:%llu:%llu:%llu spec_added=%llu spec_cap=%u navc=%llu:%llu:%llu navc_cap=%u jobs=%llu:%llu:%llu:%llu:%llu jobs_cap=%u precise=%lld:%lld:%lld:%lld:%lld:%lld ids=%s gone=%u:%u:%u:%u left_out=%u body=%llu:%llu:%llu:%llu:%llu:%llu:%llu body_cap=%u bupd=%llu:%llu:%llu:%llu bupd_cap=%u ldc=%llu:%llu:%llu:%llu ldc_cap=%u navt=%llu:%llu:%llu navt_cap=%u cid=%llx:%llx unpaused=%llx:%llx nmesh=%d:%llu nmesh_cap=%u noct=%d:%llu:%llu:%llu:%llu:%llu noct_cap=%u agtt=%llu:%llu:%llu agtt_cap=%u agcb=%llu:%llu:%llu agcb_cap=%u pbnk=%llu:%llu:%llu:%llu pbnk_cap=%u pend=%d:%llu:%llu:%llu:%llu pend_cap=%u gravb=%llu:%llu:%llu:%llu gravb_cap=%u viewl=%d:%llu:%llu:%llu:%llu:%llu viewl_cap=%u ikv=%llu:%llu:%llu:%llu ikv_cap=%u ikv_refused=%s rcnt=%d:%llu:%llu:%llu:%llu rcnt_cap=%u ecos=%d:%llu:%llu:%llu ecos_cap=%u shpw=%d:%llu:%llu:%llu shpw_cap=%u trdn=%d:%llu:%llu:%llu trdn_cap=%u npca=%d:%llu:%llu:%llu:%llu:%llu:%llu npca_cap=%u jobg=%d:%llu:%llu:%llu jobg_cap=%u code=%d:%u:%x:%x:%x:%x code_cap=%u code_resume=%u engr=%d:%llu:%llu:%llu engr_cap=%u shgr=%d:%llu:%llu:%llu:%u:%llu:%llu:%llu shgr_cap=%u bnds=%d:%llu:%llu:%llu bnds_cap=%u omgs=%d:%llu:%llu:%llu omgs_cap=%u omgs_vec=%llu:%llu:%llu:%llu resv=%d:%llu:%llu:%llu:%llu resv_cap=%u pcsv=%d:%llu:%llu:%llu:%llu pcsv_cap=%u conn=%d:%llu:%llu:%llu:%llu:%llu conn_cap=%u warp=%d:%llu:%llu:%llu:%llu warp_cap=%u ares=%d:%llu:%llu:%llu:%llu ares_cap=%u lstn=%d:%llu:%llu:%llu:%llu:%llu:%llu lstn_cap=%u undk=%d:%llu:%llu:%llu:%llu undk_cap=%u srcs=%d:%llu:%llu:%llu:%llu:%llu:%llu:%llu srcs_cap=%u fobj=%d:%llu:%llu:%llu:%llu:%llu:%llu fobj_cap=%u pord=%d:%lld:%llu:%s pord_s=%lld:%s gravn_kept=%d:%llu jobw=%d:%llu viewk=%llu:%llu:%llu:%llu:%llu:%llu viewk_cap=%u:%u viewf=%llu:%llu:%llu:%llu:%llu viewf_cap=%u",
+            " grav_cap=%u:%u:%u splm=%llu:%llu:%llu:%llu:%llu:%llu:%llu:%llu gravn=%llu:%llu:%llu:%llu solver_heap=%llu gravp=%llu:%llu:%llu:%llu:%llu solver_mapped=%u gravq=%llu:%llu:%llu:%llu:%llu:%llu gravq_cap=%u:%u:%u jobe=%llu:%llu:%016llx:%llu:%llu jobinit=%lld:%lld:%d:%u:%u bootev=%lld:%lld:%d:%d:%u:%u:%u jobe_cap=%u evq=%u:%u:%u:%u:%s evq_rx=%u:%u:%u:%u:%s evqt=%llu:%llu:%llu:%llu:%llu evqt_cap=%u gravd=%llu:%llu:%llu:%llu gravd_cap=%u gravp_restore=%llu:%llu:%llu:%u gravp_moved=%llu gravp_moved_pose=%llu gravp_first=%llu:%llu:%llu:%llu:%llu gravp_settled=%d:%llu:%llu:%llu gravd_keep=%u:%llu:%llu:%llu viewp=%llu:%llu:%llu viewp_cap=%u shoot=%llu:%llu:%llu:%llu shoot_cap=%u shoot_time=%llu:%llu shoot_late=%llu:%llu attk=%llu:%llu:%llu:%llu:%llu attk_cap=%u livef=%llu:%llu:%llu livef_cap=%u spec=%llu:%llu:%llu:%llu:%llu spec_added=%llu spec_cap=%u navc=%llu:%llu:%llu navc_cap=%u jobs=%llu:%llu:%llu:%llu:%llu jobs_cap=%u precise=%lld:%lld:%lld:%lld:%lld:%lld ids=%s gone=%u:%u:%u:%u left_out=%u body=%llu:%llu:%llu:%llu:%llu:%llu:%llu body_cap=%u bupd=%llu:%llu:%llu:%llu bupd_cap=%u ldc=%llu:%llu:%llu:%llu ldc_cap=%u navt=%llu:%llu:%llu navt_cap=%u cid=%llx:%llx unpaused=%llx:%llx nmesh=%d:%llu nmesh_cap=%u noct=%d:%llu:%llu:%llu:%llu:%llu noct_cap=%u agtt=%llu:%llu:%llu agtt_cap=%u agcb=%llu:%llu:%llu agcb_cap=%u pbnk=%llu:%llu:%llu:%llu pbnk_cap=%u pend=%d:%llu:%llu:%llu:%llu pend_cap=%u gravb=%llu:%llu:%llu:%llu gravb_cap=%u viewl=%d:%llu:%llu:%llu:%llu:%llu viewl_cap=%u ikv=%llu:%llu:%llu:%llu ikv_cap=%u ikv_refused=%s rcnt=%d:%llu:%llu:%llu:%llu rcnt_cap=%u ecos=%d:%llu:%llu:%llu ecos_cap=%u shpw=%d:%llu:%llu:%llu shpw_cap=%u stnw=%u:%llu:%llu:%llu trdn=%d:%llu:%llu:%llu trdn_cap=%u npca=%d:%llu:%llu:%llu:%llu:%llu:%llu npca_cap=%u jobg=%d:%llu:%llu:%llu jobg_cap=%u code=%d:%u:%x:%x:%x:%x code_cap=%u code_resume=%u engr=%d:%llu:%llu:%llu engr_cap=%u shgr=%d:%llu:%llu:%llu:%u:%llu:%llu:%llu shgr_cap=%u bnds=%d:%llu:%llu:%llu bnds_cap=%u omgs=%d:%llu:%llu:%llu omgs_cap=%u omgs_vec=%llu:%llu:%llu:%llu resv=%d:%llu:%llu:%llu:%llu resv_cap=%u pcsv=%d:%llu:%llu:%llu:%llu pcsv_cap=%u conn=%d:%llu:%llu:%llu:%llu:%llu conn_cap=%u warp=%d:%llu:%llu:%llu:%llu warp_cap=%u ares=%d:%llu:%llu:%llu:%llu ares_cap=%u lstn=%d:%llu:%llu:%llu:%llu:%llu:%llu lstn_cap=%u undk=%d:%llu:%llu:%llu:%llu undk_cap=%u dockp=%d:%llu:%llu:%llu:%llu steer_classes=%s avdc=%d:%llu:%llu:%llu sjob=%d:%llu:%llu:%llu:%llu srcs=%d:%llu:%llu:%llu:%llu:%llu:%llu:%llu srcs_cap=%u fobj=%d:%llu:%llu:%llu:%llu:%llu:%llu fobj_cap=%u pord=%d:%lld:%llu:%s pord_s=%lld:%s gravn_kept=%d:%llu jobw=%d:%llu viewk=%llu:%llu:%llu:%llu:%llu:%llu viewk_cap=%u:%u viewf=%llu:%llu:%llu:%llu:%llu viewf_cap=%u",
             states[join_cap.state], (unsigned long long)join_cap.tick, join_cap.slot_k, join_cap.mask,
             join_cap.why, join_cap.detail[0] ? join_cap.detail : "-", (unsigned long long)join_cap.save_bytes,
             (unsigned long long)join_cap.package_bytes, (unsigned long long)join_cap.save_us, join_save_level,
@@ -346,10 +348,11 @@ static int join_status(char *out, size_t cap) {
             join_ecos_on, (unsigned long long)join_ecos_written, (unsigned long long)join_ecos_equal,
             (unsigned long long)join_ecos_missing, join_cap.ecos, join_shpw_on,
             (unsigned long long)join_shpw_written, (unsigned long long)join_shpw_equal,
-            (unsigned long long)join_shpw_missing, join_cap.shpw, join_trdn_on,
-            (unsigned long long)join_trdn_written, (unsigned long long)join_trdn_equal,
-            (unsigned long long)join_trdn_missing, join_cap.trdn, join_npca_on,
-            (unsigned long long)join_npca_started, (unsigned long long)join_npca_written,
+            (unsigned long long)join_shpw_missing, join_cap.shpw, join_stnw_mask,
+            (unsigned long long)join_stnw_written, (unsigned long long)join_stnw_equal,
+            (unsigned long long)join_stnw_missing, join_trdn_on, (unsigned long long)join_trdn_written,
+            (unsigned long long)join_trdn_equal, (unsigned long long)join_trdn_missing, join_cap.trdn,
+            join_npca_on, (unsigned long long)join_npca_started, (unsigned long long)join_npca_written,
             (unsigned long long)join_npca_equal, (unsigned long long)join_npca_missing,
             (unsigned long long)join_npca_failed, (unsigned long long)join_npca_index_differs, join_cap.npca,
             join_jobg_on, (unsigned long long)join_jobg_written, (unsigned long long)join_jobg_equal,
@@ -383,11 +386,16 @@ static int join_status(char *out, size_t cap) {
             (unsigned long long)join_lstn_partial, (unsigned long long)join_lstn_dup, join_cap.lstn,
             join_undk_on, (unsigned long long)join_undk_written, (unsigned long long)join_undk_equal,
             (unsigned long long)join_undk_missing, (unsigned long long)join_undk_unmapped, join_cap.undk,
-            join_srcs_on, (unsigned long long)join_srcs_contexts, (unsigned long long)join_srcs_added,
-            (unsigned long long)join_srcs_removed, (unsigned long long)join_srcs_equal,
-            (unsigned long long)join_srcs_missing, (unsigned long long)join_srcs_dup,
-            (unsigned long long)join_srcs_unmapped, join_cap.srcs, join_fobj_on,
-            (unsigned long long)join_fobj_groups, (unsigned long long)join_fobj_written,
+            join_dockp_on, (unsigned long long)join_dockp_written, (unsigned long long)join_dockp_equal,
+            (unsigned long long)join_dockp_missing, (unsigned long long)join_dockp_unmapped, steer_classes,
+            join_avdc_on, (unsigned long long)join_avdc_forgot, (unsigned long long)join_avdc_models_seen,
+            (unsigned long long)join_avdc_rows, join_sjob_on, (unsigned long long)join_sjob_dropped,
+            (unsigned long long)join_sjob_running, (unsigned long long)join_sjob_refused,
+            (unsigned long long)join_sjob_busy, join_srcs_on, (unsigned long long)join_srcs_contexts,
+            (unsigned long long)join_srcs_added, (unsigned long long)join_srcs_removed,
+            (unsigned long long)join_srcs_equal, (unsigned long long)join_srcs_missing,
+            (unsigned long long)join_srcs_dup, (unsigned long long)join_srcs_unmapped, join_cap.srcs,
+            join_fobj_on, (unsigned long long)join_fobj_groups, (unsigned long long)join_fobj_written,
             (unsigned long long)join_fobj_equal, (unsigned long long)join_fobj_missing,
             (unsigned long long)join_fobj_conflict, (unsigned long long)join_fobj_inserted, join_cap.fobj,
             join_pord_on, (long long)join_pord_count, (unsigned long long)join_pord_dropped, pord_text,

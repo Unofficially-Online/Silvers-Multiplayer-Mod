@@ -23,8 +23,40 @@ volatile int64_t *x4prat_state_prat_asked(void);
 #define prat_asked (*x4prat_state_prat_asked())
 volatile int64_t *x4prat_state_prat_raised(void);
 #define prat_raised (*x4prat_state_prat_raised())
+volatile int64_t *x4prat_state_prat_raised_first(void);
+#define prat_raised_first (*x4prat_state_prat_raised_first())
 volatile int64_t *x4prat_state_prat_recomputed(void);
 #define prat_recomputed (*x4prat_state_prat_recomputed())
+int *x4prat_state_ppat_on(void);
+#define ppat_on (*x4prat_state_ppat_on())
+volatile int64_t *x4prat_state_ppat_checks(void);
+#define ppat_checks (*x4prat_state_ppat_checks())
+volatile int64_t *x4prat_state_ppat_runs(void);
+#define ppat_runs (*x4prat_state_ppat_runs())
+volatile int64_t *x4prat_state_ppat_children(void);
+#define ppat_children (*x4prat_state_ppat_children())
+volatile int64_t *x4prat_state_ppat_still(void);
+#define ppat_still (*x4prat_state_ppat_still())
+volatile int64_t *x4prat_state_ppat_refused(void);
+#define ppat_refused (*x4prat_state_ppat_refused())
+volatile int64_t *x4prat_state_ppat_notlive(void);
+#define ppat_notlive (*x4prat_state_ppat_notlive())
+volatile int64_t *x4prat_state_ppat_faults(void);
+#define ppat_faults (*x4prat_state_ppat_faults())
+int (*x4prat_state_ppat_got(void))[9];
+#define ppat_got (*x4prat_state_ppat_got())
+int (*x4prat_state_ppat_cgot(void))[9];
+#define ppat_cgot (*x4prat_state_ppat_cgot())
+unsigned *x4prat_state_ppat_seen_mask(void);
+#define ppat_seen_mask (*x4prat_state_ppat_seen_mask())
+int (*x4prat_state_ppat_seen(void))[9][5];
+#define ppat_seen (*x4prat_state_ppat_seen())
+int (*(*x4prat_state_ppat_enter_override(void)))(unsigned);
+#define ppat_enter_override (*x4prat_state_ppat_enter_override())
+int (*(*x4prat_state_ppat_leave_override(void)))(unsigned);
+#define ppat_leave_override (*x4prat_state_ppat_leave_override())
+uint8_t (*(*x4prat_state_ppat_own_override(void)))(void *);
+#define ppat_own_override (*x4prat_state_ppat_own_override())
 
 /* ---- Functions ---- */
 
@@ -43,6 +75,22 @@ static inline void prat_pass(void) {
 void x4prat_prat_reset(void);
 static inline void prat_reset(void) {
     x4prat_prat_reset();
+}
+void x4prat_ppat_reset(void);
+static inline void ppat_reset(void) {
+    x4prat_ppat_reset();
+}
+void x4prat_ppat_pass(void);
+static inline void ppat_pass(void) {
+    x4prat_ppat_pass();
+}
+int x4prat_ppat_level(const uint8_t *component);
+static inline int ppat_level(const uint8_t *component) {
+    return x4prat_ppat_level(component);
+}
+int x4prat_ppat_status(char *out, size_t capacity, int n);
+static inline int ppat_status(char *out, size_t capacity, int n) {
+    return x4prat_ppat_status(out, capacity, n);
 }
 int x4prat_prat_status(char *out, size_t capacity, int n);
 static inline int prat_status(char *out, size_t capacity, int n) {

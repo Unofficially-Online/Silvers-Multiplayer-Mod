@@ -1,6 +1,7 @@
 //! The per-tick checks: the sites still ours and the pinned code unchanged; a failure stays.
 use x4::{CText, Ordering};
 
+use super::duration;
 use super::pins_verify::pins_verify;
 use super::sites_read::{lipsync_read, timer_read};
 use super::state::STATE;
@@ -16,6 +17,8 @@ pub fn check() -> bool {
         Some(c"site_changed")
     } else if STATE.lipsync_patched.get() != 0 && lipsync_read() != LIPSYNC_PATCHED {
         Some(c"lipsync_changed")
+    } else if !duration::held() {
+        Some(c"duration_site")
     } else if !pins_verify() {
         Some(c"block_changed")
     } else {

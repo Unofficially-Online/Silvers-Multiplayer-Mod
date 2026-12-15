@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Order canon, part: the limits, modes, pick sites and the comparator's original bytes, the function and
  * row types of both halves (included first by order_canon.h, and by rust.h when the module is Rust). */
 

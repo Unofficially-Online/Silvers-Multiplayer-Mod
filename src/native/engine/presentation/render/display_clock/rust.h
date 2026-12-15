@@ -63,8 +63,6 @@ uint64_t (*x4dclk_state_dclk_given(void))[DCLK_SITES];
 #define dclk_given (*x4dclk_state_dclk_given())
 double (*(*x4dclk_state_dclk_offset_test(void)))(void);
 #define dclk_offset_test (*x4dclk_state_dclk_offset_test())
-int *x4dclk_state_fxc_armed(void);
-#define fxc_armed (*x4dclk_state_fxc_armed())
 
 /* ---- Functions ---- */
 

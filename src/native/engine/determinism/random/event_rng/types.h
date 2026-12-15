@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Event RNG, part: the module's types and constants; it defines no variable and no function.
  * Included first by event_rng.h. */
 

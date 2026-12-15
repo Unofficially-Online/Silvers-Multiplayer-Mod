@@ -34,8 +34,12 @@ volatile int64_t *x4mdp_state_mdp_menu_kept(void);
 #define mdp_menu_kept (*x4mdp_state_mdp_menu_kept())
 volatile int64_t *x4mdp_state_mdp_menu_cancelled(void);
 #define mdp_menu_cancelled (*x4mdp_state_mdp_menu_cancelled())
+volatile int64_t *x4mdp_state_mdp_menu_talk_held(void);
+#define mdp_menu_talk_held (*x4mdp_state_mdp_menu_talk_held())
 volatile int64_t *x4mdp_state_mdp_help_held(void);
 #define mdp_help_held (*x4mdp_state_mdp_help_held())
+unsigned *x4mdp_state_mdp_signal_count(void);
+#define mdp_signal_count (*x4mdp_state_mdp_signal_count())
 int *x4mdp_state_mdm_armed(void);
 #define mdm_armed (*x4mdp_state_mdm_armed())
 const char **x4mdp_state_mdm_why(void);
@@ -43,6 +47,18 @@ const char **x4mdp_state_mdm_why(void);
 
 /* ---- Functions ---- */
 
+int x4mdp_mdp_foreign(void);
+static inline int mdp_foreign(void) {
+    return x4mdp_mdp_foreign();
+}
+void x4mdp_mdp_signal_note(uint64_t id, unsigned slot, uint64_t tick);
+static inline void mdp_signal_note(uint64_t id, unsigned slot, uint64_t tick) {
+    x4mdp_mdp_signal_note(id, slot, tick);
+}
+unsigned x4mdp_mdp_signal_shift(uint64_t id, uint64_t tick);
+static inline unsigned mdp_signal_shift(uint64_t id, uint64_t tick) {
+    return x4mdp_mdp_signal_shift(id, tick);
+}
 int x4mdp_mdp_arm(void);
 static inline int mdp_arm(void) {
     return x4mdp_mdp_arm();
@@ -100,6 +116,7 @@ void x4mdp_mdp_wrap_12(void *node, void *execution, void *frame);
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
+#include "x4/md_presentation/signal.h"
 #include "presentation/ui/menus/md_presentation/c_kept_slot.h"
 #include "presentation/ui/menus/md_presentation/c_kept_menu.h"
 #endif /* X4_RUST_SHELL_MD_PRESENTATION_H */

@@ -14,6 +14,22 @@
 #define UIBUILD_VERSION 1u
 #define UIBUILD_HEAD 2u
 #define UIBUILD_RECORD_HEAD 5u
+/* Long transfers use a checked stream with a 16-bit index and part count. The short format keeps
+ * its original record, string and byte limits. Both formats share the storage below. */
+#define UIBUILD_LONG_HEAD 5u
+#define UIBUILD_LONG_DATA (UIREP_EVENT_FIT - UIBUILD_LONG_HEAD)
+#define UIBUILD_LONG_CHECK 12u
+#define UIBUILD_LONG_RECORD_HEAD 7u                        /* kind, id, flags, length u32 */
+#define UIBUILD_BATCH_CAP (512u * 1024u)
+#define UIBUILD_LONG_PARTS_MAX \
+    ((UIBUILD_BATCH_CAP + UIBUILD_LONG_CHECK + UIBUILD_LONG_DATA - 1u) / UIBUILD_LONG_DATA)
+#define UIBUILD_RECORDS_CAP 255u                           /* the batch's record count is a byte */
+#define UIBUILD_STRINGS_CAP 16384u
+#define UIBUILD_STR_WIDE 253u                             /* long: a u16 index follows */
+#define UIBUILD_RX_STALL 900u
+_Static_assert(UIBUILD_LONG_PARTS_MAX <= UINT16_MAX && UIBUILD_LONG_PARTS_MAX <= UIREP_QUEUE / 2u,
+               "a long batch's parts fit their head and half the queue");
+_Static_assert(UIBUILD_BATCH_MAX <= UIBUILD_BATCH_CAP, "the short batch fits the buffers");
 #define UIBUILD_RECORDS_MAX 32u
 #define UIBUILD_STRINGS_MAX 250u
 #define UIBUILD_STRING_MAX 255u
@@ -189,7 +205,7 @@ typedef void *(*uibuild_coord_fn)(void *, uint64_t);
 #define UIBUILD_FACTION_ID 48u
 #define UIBUILD_FACTION_ID_BYTES (UIBUILD_FACTION_ID + 1u)
 /* The record reader's arena: four batches. */
-#define UIBUILD_ARENA_BYTES (UIBUILD_BATCH_MAX * 4u)
+#define UIBUILD_ARENA_BYTES (UIBUILD_BATCH_CAP * 4u)
 /* X4's functions: where a claimed function is (tests: stand-ins), and the plot's size and centre. */
 typedef struct {
     void *(*entry)(unsigned claim); /* where a claimed function is (tests: stand-ins) */
@@ -208,6 +224,7 @@ enum {
     UIBUILD_RX_LUA
 };
 typedef struct {
+#ifdef X4MP_RUST_UI_BUILD
     unsigned char state, seq, count, next;
     unsigned length;
     unsigned char buf[UIBUILD_BATCH_MAX];
@@ -219,6 +236,20 @@ typedef struct {
     char pool[UIBUILD_BATCH_MAX];
     unsigned pool_length;
     uint64_t hash;
+#else
+    unsigned char state, seq;
+    unsigned count, next, length, want_length;
+    uint64_t want_hash, last_tick;
+    unsigned char buf[UIBUILD_BATCH_CAP];
+    unsigned at, record, records;
+    uint64_t results[UIBUILD_RECORDS_CAP];
+    unsigned char ran[UIBUILD_RECORDS_CAP];
+    unsigned strings;
+    unsigned string_at[UIBUILD_STRINGS_CAP];
+    char pool[UIBUILD_BATCH_CAP];
+    unsigned pool_length;
+    uint64_t hash;
+#endif
 } uibuild_rx;
 
 /* ---- The record writer, the capture, the record reader ---- */
@@ -229,7 +260,11 @@ typedef struct {
     unsigned n, capacity;
     const char *why;
     unsigned strings;
+#ifdef X4MP_RUST_UI_BUILD
     unsigned string_at[UIBUILD_STRINGS_MAX];
+#else
+    unsigned *string_at;
+#endif
     char *pool;
     unsigned pool_length;
 } uibuild_writer;
@@ -244,3 +279,5 @@ typedef struct {
     uibuild_rx *rx;
     int run;
 } uibuild_reader;
+
+#include "x4/ui_build/tasks.h"

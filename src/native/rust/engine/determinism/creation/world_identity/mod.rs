@@ -15,6 +15,15 @@ mod keys_compute;
 mod lua_export;
 mod reverse_find;
 mod state;
+mod steps_find;
 mod table_seal;
 mod text_parse;
 mod types;
+
+pub(crate) use steps_find::{proof, report};
+
+/// Apply this client's new setting at a completed step.
+pub(crate) fn phase(mode: u32) {
+    proof();
+    state::STATE.memo_mode.store(mode, x4::Ordering::Relaxed);
+}

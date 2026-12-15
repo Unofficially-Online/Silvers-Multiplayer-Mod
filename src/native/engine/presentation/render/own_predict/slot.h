@@ -6,6 +6,7 @@
 static void opred_reset(opred_slot *p, unsigned cause) {
     memset(p->ring, 0, sizeof(p->ring));
     memset(&p->correction, 0, sizeof(p->correction));
+    memset(&p->band, 0, sizeof(p->band));
     p->have_end = 0;
     p->h_eff = 0;
     p->ready = 0;

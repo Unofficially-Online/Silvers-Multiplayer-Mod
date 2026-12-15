@@ -10,6 +10,7 @@ use super::types::{FIELD_CAP, FIELD_MAX, Field, MEMO, MEMO_SEED, Memo};
 /// Forget every region's walk (C's region_rng_memo_flush).
 pub fn memo_flush() {
     STATE.memo.fill(Memo::ZERO);
+    super::changed_fields::arm();
 }
 
 /// The address a DamageField's first word holds (U::Regions::DamageField's vtable).
@@ -20,6 +21,12 @@ fn field_vtable() -> u64 {
 /// The DamageFields of `object`'s field vector into `out`, `count` of them; false when the vector or a field
 /// is unreadable (C's region_rng_fields). `counted`: fields past the cap count into the status.
 pub fn fields(object: Address, out: &mut [Field; FIELD_CAP], count: &mut u32, counted: bool) -> bool {
+    walk(object, count, counted, |i, field| out[i] = field)
+}
+
+/// One guarded snapshot, either materialized in full or filtered as times arrive. A vtable mismatch
+/// invalidates the memo prefix: a subsequent call with ordinal zero replaces it, or count ends at zero.
+pub fn walk(object: Address, count: &mut u32, counted: bool, mut take: impl FnMut(usize, Field)) -> bool {
     *count = 0;
     let Some(bounds) = c_api::read_pair(object.offset(region::FIELDS)) else {
         return false;
@@ -48,7 +55,7 @@ pub fn fields(object: Address, out: &mut [Field; FIELD_CAP], count: &mut u32, co
         && memo.n as usize == n
         && memo.hash == hash
     {
-        match memo_fields(&memo, &pointers, out) {
+        match memo_fields(&memo, &pointers, &mut take) {
             None => return false,
             Some(true) => {
                 *count = memo.found;
@@ -63,6 +70,7 @@ pub fn fields(object: Address, out: &mut [Field; FIELD_CAP], count: &mut u32, co
     }
     STATE.counts.walks.fetch_add(1, Ordering::SeqCst);
     let mut overflow = 0u32;
+    let mut indices = [0u16; FIELD_CAP];
     for (i, &field) in pointers[..n].iter().enumerate() {
         let vtable = if field == 0 { None } else { c_api::read_word(Address::new(field as usize)) };
         let Some(vtable) = vtable else {
@@ -79,16 +87,17 @@ pub fn fields(object: Address, out: &mut [Field; FIELD_CAP], count: &mut u32, co
             }
             continue;
         }
-        let slot = &mut out[*count as usize];
-        slot.field = field as usize;
-        slot.index = i as u32;
         let Some(times) = c_api::read_pair(Address::new(field as usize).offset(damage_field::LAST_PASS_TIME))
         else {
             *count = 0;
             return false;
         };
-        slot.last = times[0];
-        slot.due = times[1];
+        let slot = *count as usize;
+        indices[slot] = i as u16;
+        take(
+            slot,
+            Field { field: field as usize, last: times[0], due: times[1], index: i as u32, pad: [0; 4] },
+        );
         *count += 1;
     }
     if STATE.memo.at(way).region != object.value() {
@@ -107,17 +116,20 @@ pub fn fields(object: Address, out: &mut [Field; FIELD_CAP], count: &mut u32, co
     kept.hash = hash;
     kept.found = *count;
     kept.overflow = overflow;
-    for (j, found) in out[..*count as usize].iter().enumerate() {
-        kept.index[j] = found.index as u16;
-    }
+    let found = *count as usize;
+    kept.index[..found].copy_from_slice(&indices[..found]);
     STATE.memo.set_at(way, kept);
     true
 }
 
 /// The remembered fields again from `pointers`, each still a DamageField: Some(true) all were, Some(false) one
 /// is another object now (walk again), None a field is unreadable.
-fn memo_fields(memo: &Memo, pointers: &[u64; FIELD_MAX], out: &mut [Field; FIELD_CAP]) -> Option<bool> {
-    for (slot, &index) in out.iter_mut().zip(&memo.index).take(memo.found as usize) {
+fn memo_fields(
+    memo: &Memo,
+    pointers: &[u64; FIELD_MAX],
+    take: &mut impl FnMut(usize, Field),
+) -> Option<bool> {
+    for (slot, &index) in memo.index.iter().take(memo.found as usize).enumerate() {
         let i = usize::from(index);
         if pointers[i] == 0 {
             return None;
@@ -128,13 +140,16 @@ fn memo_fields(memo: &Memo, pointers: &[u64; FIELD_MAX], out: &mut [Field; FIELD
         }
         let times =
             c_api::read_pair(Address::new(pointers[i] as usize).offset(damage_field::LAST_PASS_TIME))?;
-        *slot = Field {
-            field: pointers[i] as usize,
-            last: times[0],
-            due: times[1],
-            index: i as u32,
-            pad: [0; 4],
-        };
+        take(
+            slot,
+            Field {
+                field: pointers[i] as usize,
+                last: times[0],
+                due: times[1],
+                index: i as u32,
+                pad: [0; 4],
+            },
+        );
     }
     Some(true)
 }

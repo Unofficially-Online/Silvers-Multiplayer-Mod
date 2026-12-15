@@ -3,7 +3,7 @@ use x4::CText;
 
 use super::c_api;
 use super::state::{ARMED, STATE};
-use super::types::{FEATURES, MOUSE, Mode, PILOT_SLOTS, Slot};
+use super::types::{FEATURES, Fit, MOUSE, Mode, PILOT_SLOTS, Slot};
 
 /// The speed model's priors: ln of X4's own walk speeds 4, 4, 2 m/s, run x 2, slow x 0.5, crouch x 0.5, both x 1.
 const PRIOR: [f64; FEATURES] =
@@ -96,6 +96,12 @@ pub fn arm(mode: Mode, started: bool) -> bool {
     STATE.lat_timeouts.set(0);
     STATE.raw_ok.set(false);
     STATE.raw_tick.set(0);
+    STATE.raw_fit.fill(Fit::ZERO);
+    c_api::walk_unshift();
+    STATE.live_now.set(false);
+    STATE.step_cp_m.set(0.0);
+    STATE.step_cr_rad.set(0.0);
+    STATE.step_n.set(0);
     STATE.live_frames.set(0);
     STATE.raw.fill(0);
     STATE.sens.fill(0.0);
@@ -122,6 +128,7 @@ pub fn rows_arm(started: bool) -> i32 {
 
 /// The session's stop: nothing is drawn any more (stage 2 puts its bank back).
 pub fn restore() {
+    c_api::walk_restore();
     STATE.frame_valid.set(false);
     if ARMED.is_set() && STATE.stage.get().bytes().expect("fpred_stage") != b"failed" {
         STATE.stage.set(CText::of(c"stopped"));

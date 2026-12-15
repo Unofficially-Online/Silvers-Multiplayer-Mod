@@ -146,6 +146,7 @@ static void test_pilot_place(void) {
     void *slot_was = NULL;
     memcpy(&slot_was, X4P(SCRIPT_RNG_CUE_VT) + 0x20, 8);
     pnat_base = image;
+    unsigned char *const sector_table = X4P(PVEHK_EVENT_SECTOR);
     ui_thread = GetCurrentThreadId();
     pvehk_forward_on = 1;
     pvehk_place_installed = 1;
@@ -201,7 +202,7 @@ static void test_pilot_place(void) {
     pvehk_forward_owner_test = NULL;
     pvehk_place_post_test = tpp_post;
     {
-        void *vt = X4P(PVEHK_EVENT_SECTOR);
+        void *vt = sector_table;
         const uint64_t was = 0x6001, is = 0x6002;
         memset(event, 0, sizeof(event));
         memcpy(event, &vt, 8);
@@ -209,18 +210,29 @@ static void test_pilot_place(void) {
         memcpy(event + 0x20, &is, 8);
     }
     {
-        void *vt = X4P(PVEHK_EVENT_SECTOR) + 0x40;
+        void *vt = sector_table + 0x40;
         memset(other_event, 0, sizeof(other_event));
         memcpy(other_event, &vt, 8);
     }
     /* The forward's event type comes from the event's vtable slot 1 (X4's); a planted one answers 0x55. */
     void *type_was = NULL;
-    memcpy(&type_was, X4P(PVEHK_EVENT_SECTOR) + 8, 8);
+    memcpy(&type_was, sector_table + 8, 8);
     {
         void *fn = (void *)tpp_type;
-        memcpy(X4P(PVEHK_EVENT_SECTOR) + 8, &fn, 8);
+        memcpy(sector_table + 8, &fn, 8);
     }
     assert(pvehk_place_kind(event) == 1 && !pvehk_place_kind(other_event) && !pvehk_place_kind(NULL));
+    {
+        unsigned char sample[8], *table = X4P(PVEHK_EVENT_ZONE);
+        memcpy(sample, &table, 8);
+        assert(pvehk_place_kind(sample) == 2);
+        table = X4P(PVEHK_EVENT_CLUSTER);
+        memcpy(sample, &table, 8);
+        assert(pvehk_place_kind(sample) == 3);
+        pnat_base = NULL;
+        assert(!pvehk_place_kind(sample));
+        pnat_base = image;
+    }
     pvehk_place_seen = pvehk_place_own = pvehk_place_body = pvehk_place_forwarded = pvehk_place_unscoped =
             pvehk_place_denied = 0;
     mpp_place_frames = mpp_place_claims = mpp_place_released = mpp_place_denials = 0;
@@ -316,6 +328,16 @@ static void test_pilot_place(void) {
     tpp_listed_answer = 0;
     assert(pvehk_place_carrier(players[3]) == ships[1] && !pvehk_place_carrier(players[2]) &&
            !pvehk_place_carrier(NULL));
+    {
+        unsigned char chain[PVEHK_PLACE_UP + 1][PRES_PARENT + 8];
+        unsigned char *next = ships[1];
+        for (unsigned i = 0; i <= PVEHK_PLACE_UP; i++) {
+            memcpy(chain[i] + PRES_PARENT, &next, 8);
+            next = chain[i];
+        }
+        assert(pvehk_place_carrier(chain[PVEHK_PLACE_UP - 1]) == ships[1]);
+        assert(!pvehk_place_carrier(chain[PVEHK_PLACE_UP]));
+    }
     tpp_calls = 0;
     tpp_tells = 0;
     tpp_posts = 0;
@@ -374,7 +396,9 @@ static void test_pilot_place(void) {
     } /* not a first player's: stays */
     {
         char text[2048];
-        assert(pvehk_place_status(text, sizeof(text)) > 0 && !strcmp(text, " place=1/8/4/2/4/2/4 place1=0"));
+        const char want[] = " place=1/8/4/2/4/2/4 place1=0";
+        assert(pvehk_place_status(text, sizeof(want)) == (int)sizeof(want) - 1 && !strcmp(text, want));
+        assert(!pvehk_place_status(text, sizeof(want) - 1) && !text[sizeof(want) - 2]);
         assert(mpp_status(text, sizeof(text)) > 0 && strstr(text, " place=5/1/1/4"));
     }
     /* Player 1's own place post (X4's, on player 1's object, outside every scope; 3 Dec, the Hyperion sighting): the frames
@@ -498,7 +522,7 @@ static void test_pilot_place(void) {
         pvehk_place1_posts = 0;
         mpp_place1_frames = mpp_tree_watched = mpp_tree_claims = mpp_tree_full = 0;
     }
-    memcpy(X4P(PVEHK_EVENT_SECTOR) + 8, &type_was, 8);
+    memcpy(sector_table + 8, &type_was, 8);
     memcpy(X4P(SCRIPT_RNG_CUE_VT) + 0x20, &slot_was, 8);
     pvehk_forward_lookup_test = NULL;
     pvehk_place_post_test = NULL;
@@ -959,6 +983,24 @@ static void test_shared_kinds(void) {
     printf("shared kinds: a signal of slot 3's and slot 8's player reaches the plot nobody owns in their scopes before X4's "
            "call, event.object theirs in both forms; player 1's, another kind, another scope, another thread: not; tests PASS\n");
 }
+/* Validate the scan entry and the ordered post calls against the untouched image. */
+static void test_pilot_scan_tables(void) {
+    assert(!memcmp(X4P(PVEHK_SCAN), pvehk_scan_head, sizeof(pvehk_scan_head)));
+    for (unsigned i = 0; i < PVEHK_SCAN_POSTS; ++i) {
+        const unsigned site = pvehk_scan_post_sites[i];
+        assert(site >= PVEHK_SCAN_BODY && site <= PVEHK_SCAN_BODY + PVEHK_SCAN_BODY_SIZE - 5u);
+        assert(!i || pvehk_scan_post_sites[i - 1] + 5u <= site);
+        const unsigned char *call = X4P(site);
+        int32_t rel;
+        memcpy(&rel, call + 1, sizeof(rel));
+        assert(*call == 0xe8 && X4REL(site + 5u, rel) == PVEHK_EVENT_POST_NOW);
+    }
+    /* Each notice owns one aligned cell on the slots' page. */
+    for (unsigned i = 0; i < PVEHK_DID_SITES; ++i) {
+        assert((pvehk_did_sites[i].stub & 31u) == 0);
+    }
+}
+
 /* The pinned image: PostEvent's immediate path ends in the call that is answered (one block, the immediate flag just
  * before it), the four kinds' and the condition's vtables are theirs, the condition's slot 3 is its check, and a cue's
  * signal handler stores event.object as the check reads it; installed and taken back on a copy of the image. */
@@ -967,12 +1009,29 @@ static void test_shared_kinds_native_image(const char *path) {
     const int on = pvehk_forward_on;
     image = test_pmath_map(path);
     pnat_base = image;
+    test_pilot_scan_tables();
+    unsigned char *const post_now = X4P(PVEHK_EVENT_POST_NOW);
+    const unsigned char *const now_site = X4P(PVEHK_NOW_SITE);
+    /* Each immediate event builder must pass its pin on a clean image. A failed immediate pin still
+     * permits deferred posts. Change only this test's mapped copy. */
+    {
+        const int deferred = pvehk_events_on, immediate = pvehk_events_more;
+        pvehk_events_on = pvehk_events_more = 0;
+        pvehk_events_pins();
+        assert(pvehk_events_on && pvehk_events_more);
+        post_now[0] ^= 1;
+        pvehk_events_pins();
+        post_now[0] ^= 1;
+        assert(pvehk_events_on && !pvehk_events_more);
+        pvehk_events_on = deferred;
+        pvehk_events_more = immediate;
+    }
     assert(hash_ok(X4P(PVEHK_NOW_PIN), PVEHK_NOW_PIN_SIZE, PVEHK_NOW_PIN_SHA) &&
            hash_ok(X4P(PVEHK_OBJCOND_CHECK), PVEHK_OBJCOND_CHECK_SIZE, PVEHK_OBJCOND_CHECK_SHA));
     {
         int32_t rel;
-        memcpy(&rel, X4P(PVEHK_NOW_SITE) + 1, 4);
-        assert(X4P(PVEHK_NOW_SITE)[0] == 0xe8 && X4REL(PVEHK_NOW_SITE + 5u, rel) == PVEHK_NOW_QUEUE &&
+        memcpy(&rel, now_site + 1, 4);
+        assert(now_site[0] == 0xe8 && X4REL(PVEHK_NOW_SITE + 5u, rel) == PVEHK_NOW_QUEUE &&
                ((PVEHK_NOW_SITE + 4u) & ~15u) == (PVEHK_NOW_SITE & ~15u) && PVEHK_NOW_SITE >= PVEHK_NOW_PIN &&
                PVEHK_NOW_SITE + 5u <= PVEHK_NOW_PIN + PVEHK_NOW_PIN_SIZE);
     }
@@ -980,9 +1039,9 @@ static void test_shared_kinds_native_image(const char *path) {
                    5)); /* mov byte [rsp+0x20],1: the immediate flag of that call */
     {
         static const char *const names[PVEHK_NOW_KINDS + 1] = {
-                ".?AVObjectSignalledEvent@U@@", ".?AVInventoryWaresAddedEvent@U@@",
+                ".?AVObjectSignalledEvent@U@@",       ".?AVInventoryWaresAddedEvent@U@@",
                 ".?AVInventoryWaresRemovedEvent@U@@", ".?AVRelationChangedEvent@U@@",
-                ".?AVObjectEventCondition@Scripts@@"};
+                ".?AVPlayerInteractionEvent@U@@",     ".?AVObjectEventCondition@Scripts@@"};
         for (unsigned i = 0; i <= PVEHK_NOW_KINDS; i++) {
             const unsigned vt = i < PVEHK_NOW_KINDS ? pvehk_now_kinds[i] : PVEHK_OBJCOND_VT;
             unsigned char *col = NULL;
@@ -1017,10 +1076,10 @@ static void test_shared_kinds_native_image(const char *path) {
     pvehk_now_install();
     assert(pvehk_now_installed);
     /* another module's pin over PostEvent (the view events', the events') reads X4's bytes while the call is ours */
-    assert(X4P(PVEHK_NOW_SITE)[0] == 0xe8 && pvehk_now_overlaps(X4P(PVEHK_NOW_SITE), 1) &&
+    assert(now_site[0] == 0xe8 && pvehk_now_overlaps(now_site, 1) &&
            !pvehk_now_overlaps(X4P(PVEHK_NOW_SITE + 5u), 8));
     assert(hash_ok(X4P(VEV_POST), VEV_POST_SIZE, VEV_POST_SHA) &&
-           hash_ok(X4P(PVEHK_EVENT_POST_NOW), PVEHK_EVENT_POST_NOW_SIZE, PVEHK_EVENT_POST_NOW_SHA));
+           hash_ok(post_now, PVEHK_EVENT_POST_NOW_SIZE, PVEHK_EVENT_POST_NOW_SHA));
     {
         unsigned char copy[16];
         memcpy(copy, X4P(PVEHK_NOW_SITE - 4u), 16);
@@ -1031,8 +1090,8 @@ static void test_shared_kinds_native_image(const char *path) {
     }
     {
         int32_t rel;
-        memcpy(&rel, X4P(PVEHK_NOW_SITE) + 1, 4);
-        assert(X4P(PVEHK_NOW_SITE) + 5 + rel == pslot_page + PVEHK_NOW_STUB);
+        memcpy(&rel, now_site + 1, 4);
+        assert(now_site + 5 + rel == pslot_page + PVEHK_NOW_STUB);
     }
     {
         void *to = NULL;
@@ -1110,7 +1169,7 @@ static void test_pilot_place_native_image(const char *path) {
             assert(!strcmp((const char *)X4P(td) + 16, names[i]));
         }
     }
-    pvehk_place_installed = 0;
+    assert(!pvehk_place_installed);
     pvehk_forward_on = 1;
     pslot_page = pslot_alloc_page();
     assert(pslot_page);

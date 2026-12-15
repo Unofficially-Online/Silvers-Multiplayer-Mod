@@ -44,6 +44,9 @@ static int pstk_inject(unsigned kind, unsigned id, uint32_t value) {
             return 0;
         }
     }
+    if (kind == PSTK_RANGE && id == PSTK_THROTTLE_AXIS) {
+        value = pstk_throttle_record(value);
+    }
     if (!pstk_record_event(kind, id, value)) {
         return 0;
     }

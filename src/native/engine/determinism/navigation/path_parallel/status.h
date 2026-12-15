@@ -47,6 +47,10 @@ static size_t ppar_keyed_status(char *out, size_t capacity) {
 static int ppar_status(char *out, size_t capacity) {
     char keyed[512];
     ppar_keyed_status(keyed, sizeof(keyed));
+    char dock[256];
+    if (pdock_status(dock, sizeof(dock)) <= 0) {
+        dock[0] = 0;
+    }
     status_row row = status_begin(out, capacity);
     status_int(&row, "armed", ppar_active);
     status_int(&row, "installed", ppar_installed);
@@ -95,6 +99,7 @@ static int ppar_status(char *out, size_t capacity) {
     status_key(&row, "hint_bad");
     status_append_i64(&row, lean_hint_bad);
     status_append_text(&row, keyed);
+    status_append_text(&row, dock);
     status_i64(&row, "failures", ppar_failures + lean_hint_bad);
     return status_end(&row);
 }

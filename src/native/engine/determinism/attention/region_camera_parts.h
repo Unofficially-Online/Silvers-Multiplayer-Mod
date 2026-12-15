@@ -29,24 +29,18 @@ static const unsigned rc_k_manager[VIEW_MAX] = {RC_MANAGER,    RC_MANAGER2,   0x
 #include "determinism/attention/field_scan.h"
 #include "determinism/attention/region_camera/sites.h"
 /* Region camera, here: the state every part shares (the page, the patch states, the view points' sectors,
- * the pick rows, the counters). */
-
+ * the pick rows, the counters); while the region camera is Rust: its state.rs PARTS and PICK_RING. */
+#ifndef X4MP_RUST_REGION_CAMERA
 static int rc_mode, rc_installed, rc_restored, rc_patched;
 static unsigned rc_armed_groups, rc_installed_groups;
 static unsigned char *rc_page, *rc_stubs;
 static unsigned char rc_site_done[RC_SITES], rc_call_done[RC_CALLS], rc_jump_done[RC_JUMPS];
 static unsigned rc_stop = RC_STOP_REASON; /* the stop reason of the last failure: 165, or a group's own */
 static unsigned rc_next; /* the stand-in camera written by the next update */
-#ifndef X4MP_RUST_REGION_CAMERA
 static unsigned rc_next2; /* the same for viewpoint 2 */
-#endif
 static void *volatile rc_vp2_zone,
         *volatile rc_vp2_sector; /* viewpoint 2's class-0x6d and class-0x58 ancestors */
-static uint64_t rc_vp2_id,
-#ifndef X4MP_RUST_REGION_CAMERA
-        rc_vp2_key,
-#endif
-        rc_vp2_updates, rc_uncovered_ticks;
+static uint64_t rc_vp2_id, rc_vp2_key, rc_vp2_updates, rc_uncovered_ticks;
 static unsigned rc_uncovered_now; /* latched view points in neither stand-in's sector */
 static void *volatile rc_view_zone,
         *volatile rc_view_sector; /* the viewpoint's class-0x6d and class-0xf ancestors (itself included) */
@@ -67,6 +61,7 @@ static volatile LONG64 rc_context_skipped; /* SetParent's context call with a st
 static rc_context_fn rc_context_native; /* tests only: replaces image+0x97dff0 */
 static volatile LONG64 rc_failures;
 static const char *rc_stage = "idle";
+#endif
 #include "determinism/attention/region_camera/site_states.h"
 #include "determinism/attention/region_camera/world.h"
 #include "determinism/attention/region_camera/answers.h"
@@ -79,6 +74,7 @@ static const char *rc_stage = "idle";
 #include "determinism/attention/mining_near.h"
 #include "determinism/attention/region_camera/mining_speed.h"
 #include "determinism/attention/traffic_rows.h"
+#include "determinism/attention/traffic_keep.h"
 #include "determinism/attention/region_camera/near.h"
 #include "determinism/attention/region_camera/highway.h"
 #include "determinism/attention/region_camera/thunks.h"

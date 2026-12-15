@@ -117,21 +117,23 @@ def _lua_file(included):
     return '/lua/' in '/' + included or included.endswith('_lua.h')
 
 
-def module(path, lua=False):
+def module(path, lua=False, _parts=None):
     """The text of a module with its own parts in place: each #include of a file in its parts folder is replaced
     by that file's text, read the same way. The parts folder is the one named after the module (<dir>/<stem>/
-    beside <dir>/<stem>.h), or the module's own folder when the umbrella is <dir>/<stem>/<stem>.h. With lua, an
-    #include of a Lua file (in a lua/ folder, or named *_lua.h) is replaced too. A module without parts reads
-    as its file."""
+    beside <dir>/<stem>.h), or the module's own folder when the umbrella is <dir>/<stem>/<stem>.h. The module's
+    second umbrellas (<dir>/<stem>_parts.h: its C parts in order; <dir>/<stem>_kept.h: the parts that stay C beside
+    a Rust twin) are read in place the same way, their parts folder being the module's. With lua, an #include of a Lua file (in a lua/ folder, or
+    named *_lua.h) is replaced too. A module without parts reads as its file."""
     path = Path(path)
     relative = path.relative_to(ENGINE)
     folder = relative.parent if relative.parent.name == relative.stem else relative.with_suffix('')
-    parts = folder.as_posix() + '/'
+    parts = _parts or folder.as_posix() + '/'
+    umbrellas = (parts[:-1] + '_parts.h', parts[:-1] + '_kept.h')
     lines = []
     for line in path.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True):
         m = re.match(r'\s*#\s*include\s+"([^"]+)"', line)
-        if m and (m.group(1).startswith(parts) or (lua and _lua_file(m.group(1)))):
-            text = module(ENGINE / m.group(1), lua)
+        if m and (m.group(1).startswith(parts) or m.group(1) in umbrellas or (lua and _lua_file(m.group(1)))):
+            text = module(ENGINE / m.group(1), lua, parts if m.group(1) in umbrellas else None)
             lines.append(text if text.endswith('\n') else text + '\n')
         else:
             lines.append(line)

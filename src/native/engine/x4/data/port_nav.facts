@@ -28,3 +28,7 @@ pin route_find_or_create_call_window  0x1149597  len=0x2d  status=proposed  -- t
 
 class navigation_controller
 field refreshed_time  0xc0  status=proposed  -- the game time of the controller's last refresh (8-byte double): RefreshFromPathingState 0xea2a20 refreshes only when the thread's game time is past it, then stores that time (nav_local_hold reads it before the call)
+
+area nav_view
+site view_ask_call  0x5797ab  bytes=41b001488d9560030000488bcbff90d81b0000  -- a display path's octree lookup (the processing module's route to a docked player's station): mov r8b,1 (ask); lea rdx,[rbp+0x360]; mov rcx,rbx; call [rax+0x1bd8]
+const view_ask_flag_at  2  -- the ask flag's byte in view_ask_call (the mov r8b immediate): 1 asks for a missing octree, 0 only reads one

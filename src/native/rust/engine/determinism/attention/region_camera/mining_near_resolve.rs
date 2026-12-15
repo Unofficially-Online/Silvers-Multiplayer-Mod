@@ -1,12 +1,8 @@
-//! Mining near the view points (C's rc_mining_near, entered by the mining group's jump thunk in X4's region object
-//! search): is `pos` in `frame` near a latched view point of `cluster`? The distances come from the simulation's
-//! transforms at the thread's game time (determinism/attention/mining_near's dist2 and verdict); the hybrid owner's
-//! own ship counts only inside its sector. And highway_speed's seed (C's rc_hw_speed_seed, entered by three jump
-//! thunks): an AI ship's tube speed jitter from its world identity key. Simulation floats (the mining verdict) in
-//! C's order. Region pass thread.
+//! Test distance to every latched point in this cluster using the simulation transforms at game time.
+//! Derive highway speed jitter from the ship identity. Keep the floating-point operations in C order.
 use x4::{Address, Ordering};
 
-use super::c_api::{WORLD_KEY_NONE, hybrid_inside, mining_dist2, mining_is_near, pick_rows_ticks, world_key};
+use super::c_api::{WORLD_KEY_NONE, mining_dist2, mining_is_near, pick_rows_ticks, world_key};
 use super::pick_rows_log::{Extra, note};
 use super::shape::thread_class_get::is_below;
 use super::state::STATE;
@@ -28,16 +24,12 @@ pub fn mining_near(cluster: Address, pos: Address, frame: Address) -> bool {
         } else {
             let now = thread_time();
             let mut frame_pose = None;
-            let own = STATE.shape_own.load(Ordering::SeqCst);
             let mut i = 0;
             while i < count && i < STANDINS as i32 {
                 let point = Address::new(STATE.shape_points.at(i as usize).value());
-                if point.is_null()
-                    || STATE.shape_clusters.at(i as usize).value() != cluster.value()
-                    || (i == own && hybrid_inside(frame) == 0)
-                {
+                if point.is_null() || STATE.shape_clusters.at(i as usize).value() != cluster.value() {
                     i += 1;
-                    continue; // hybrid: the owner's ship counts inside its sector only
+                    continue;
                 }
                 let f = *frame_pose.get_or_insert_with(|| transform_in(frame, now, cluster));
                 let v = transform_in(point, now, cluster);

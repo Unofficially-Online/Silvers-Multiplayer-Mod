@@ -1,9 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the joiner's ID lookup, HWCF (highway junctions) and the sampled admission rows.
  * Included by session/join/join_world.h only. */
 
 /* ---- The joiner's ID lookup ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 static int join_id_portable_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_id_rec *)a)->portable, y = ((const join_id_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -28,7 +29,6 @@ static uint64_t join_runtime_of(const join_tables *mine, uint64_t portable) {
     }
     return 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- HWCF: highway access points (version 13) ---- */
 
@@ -48,9 +48,7 @@ static uint64_t join_runtime_of(const join_tables *mine, uint64_t portable) {
 /* vector<Junction>::emplace(vector, at, const float *, Highway *const *) */
 #define JOIN_HWCF_INSERT 0x678360u
 #define JOIN_HWCF_DTOR 0x5c0060u /* Junction slot 0 (this, flags) */
-typedef void *(*join_hwcf_ctor_fn)(void *self, float fraction, void *highway);
-typedef void *(*join_hwcf_insert_fn)(void *vector, void *at, const float *fraction, void *const *highway);
-typedef void *(*join_hwcf_dtor_fn)(void *self, unsigned flags);
+/* in Rust: session/join/join_world/state.rs */
 static int join_hwcf_on; /* the switch: Lua setter at arming */
 /* The admission's counters and its why text (main thread). */
 static uint64_t join_hwcf_highways, join_hwcf_equal, join_hwcf_rewritten, join_hwcf_built,
@@ -58,23 +56,17 @@ static uint64_t join_hwcf_highways, join_hwcf_equal, join_hwcf_rewritten, join_h
 static uint32_t join_hwcf_unread; /* the saver's capture: highways whose list is not carried */
 static const char *join_hwcf_why = "-";
 /* X4's Junction functions, set by the pins at the first admission or by a test (pinned = 1). */
-static struct {
-    join_hwcf_ctor_fn ctor;
-    join_hwcf_insert_fn insert;
-    join_hwcf_dtor_fn dtor;
-    int pinned;
-} join_hwcf_fn; /* tests */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+static join_hwcf_calls join_hwcf_fn; /* tests */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 static int join_hwcf_cmp(const void *a, const void *b) {
     const join_hwcf_rec *x = a, *y = b;
     return x->portable != y->portable ? (x->portable < y->portable ? -1 : 1)
            : x->index != y->index     ? (x->index < y->index ? -1 : 1)
                                       : 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* The package's shape: by highway, each once, count records (at most JOIN_HWCF_MAX) indexed from 0 with the
  * same count; a highway with none is one record. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_hwcf_shape(const join_hwcf_rec *r, uint32_t n) {
     for (uint32_t i = 0; i < n;) {
         const uint32_t span = r[i].count ? r[i].count : 1u;
@@ -92,8 +84,7 @@ static int join_hwcf_shape(const join_hwcf_rec *r, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 /* A highway's list: its points' fractions in order, each a Junction of the image's vtable that names this
  * highway. 0: not so. */
 static int join_hwcf_read(const unsigned char *highway, uint32_t frac[JOIN_HWCF_MAX], unsigned *n) {
@@ -152,12 +143,15 @@ static void join_capture_hwcf(join_tables *t) {
         qsort(t->hwcf, t->nhwcf, sizeof(*t->hwcf), join_hwcf_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* X4's Junction functions, checked once against their pins; a test's own functions count as pinned. */
 static int join_hwcf_pins(void) {
     static int done, ok;
     if (join_hwcf_fn.pinned) {
+#ifdef JW_PLANT_R7HWCF
+        return 0;
+#else
         return 1; /* a test's own functions */
+#endif
     }
     if (!done) {
         done = 1;
@@ -181,7 +175,7 @@ static int join_hwcf_pins(void) {
     }
     return ok;
 }
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 /* One highway's list to the session's fractions in want; n is the joiner's own count. */
 static void join_hwcf_apply(unsigned char *highway, const join_hwcf_rec *want, unsigned count, unsigned n) {
     /* {begin, end, cap}: read and shaped by join_hwcf_read */
@@ -269,16 +263,27 @@ static void join_admit_hwcf(const join_tables *s) {
     }
     join_tables_free(&mine);
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The admission's sampled rows ---- */
 
-/* One sampled row of the admission: at most JOIN_WORLD_ROWS per kind (counted in *rows), JOIN_ROWS in all. */
-static void join_world_row(unsigned *rows, const char *format, ...) {
+/* Reserve a sample only while both this kind and the whole admission have space. */
+static inline int join_world_begin_row(unsigned *rows) {
     if (*rows >= JOIN_WORLD_ROWS || join_rx.nrows >= JOIN_ROWS) {
-        return;
+        return 0;
     }
     ++*rows;
+#ifdef JW_PLANT_R7ROW
+    ++*rows;
+#endif
+    return 1;
+}
+#endif
+
+/* C callers pass variadic arguments. Publish the formatted row after the last argument is consumed. */
+static void join_world_row(unsigned *rows, const char *format, ...) {
+    if (!join_world_begin_row(rows)) {
+        return;
+    }
     va_list list;
     va_start(list, format);
     vsnprintf(join_rx.rows[join_rx.nrows], sizeof(join_rx.rows[0]), format, list);

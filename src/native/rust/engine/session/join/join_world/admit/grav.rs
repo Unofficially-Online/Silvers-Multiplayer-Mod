@@ -1,9 +1,11 @@
 //! Restore the radar while the worker is idle. Unit lookup, contact writes, neighbour repair and posting
 //! have separate locks. The later package versions also carry the views and state used by the next scan.
 use x4::data::{active_gravidar_unit as active, component, gravidar, gravidar_unit as unit, sector};
+use x4::global::Global;
 use x4::{Address, image};
 
 use super::super::c_api::{self as api, Tables};
+use super::super::capture::views_grav;
 use super::super::flight_read::flight_vector;
 use super::super::health_read::read_in_place;
 use super::super::poses_restore::{SPEC_ONE_SHOT, settled_build};
@@ -26,6 +28,12 @@ use super::{add, runtime_of, world_row};
 pub const EXTRA_MAX: usize = 16;
 /// Maximum list length for saving extra groups and comparing unordered neighbours.
 const NEIGHBOURS: usize = 64;
+/// The joiner-only groups' saved neighbour lists (the admission's scratch, main thread).
+static EXTRA_NEIGHBOURS: Global<[[u64; NEIGHBOURS]; EXTRA_MAX]> = Global::new([[0; NEIGHBOURS]; EXTRA_MAX]);
+/// The length of each saved neighbour list.
+static EXTRA_COUNTS: Global<[u32; EXTRA_MAX]> = Global::new([0; EXTRA_MAX]);
+/// The group index of each saved list.
+static EXTRA_INDICES: Global<[u64; EXTRA_MAX]> = Global::new([0; EXTRA_MAX]);
 
 /// A vector write can fail at the header or allocation, before making any stores.
 enum VectorError {
@@ -358,11 +366,12 @@ fn save_extras(begin: Address, count: usize, sector: &[GravnRecord]) -> usize {
         if end < start || span % size_of::<u64>() != 0 || n > NEIGHBOURS {
             continue;
         }
-        api::extra_count_set_c(saved, n as u32);
-        if !api::read_radar_ids(Address::new(start), api::extra_neighbours(saved, n)) {
+        EXTRA_COUNTS.set_at(saved, n as u32);
+        let at = Address::new(start);
+        if !EXTRA_NEIGHBOURS.with_mut(|lists| api::read_radar_ids(at, &mut lists[saved][..n])) {
             continue;
         }
-        api::extra_index_set_c(saved, i as u64);
+        EXTRA_INDICES.set_at(saved, i as u64);
         saved += 1;
     }
     saved
@@ -386,9 +395,10 @@ fn translate_neighbours(begin: Address, count: usize, zone: &[GravnRecord]) -> u
 /// Keep the reverse edge for each extra group that lists this one, once and only while there is room.
 fn keep_extras(index: usize, saved: usize, mut n: usize) -> usize {
     for i in 0..saved {
-        let count = api::extra_count_c(i) as usize;
-        let extra = api::extra_index_c(i);
-        for &other in api::extra_neighbours(i, count).iter() {
+        let count = EXTRA_COUNTS.at(i) as usize;
+        let extra = EXTRA_INDICES.at(i);
+        let list = EXTRA_NEIGHBOURS.at(i);
+        for &other in list[..count].iter() {
             if other == index as u64 && !api::radar_output(n).contains(&extra) && n < NEIGHBOURS {
                 n += 1;
                 api::radar_output(n)[n - 1] = extra;
@@ -836,6 +846,7 @@ pub fn admit(s: Tables, mine: Tables) -> i32 {
     if s.version() >= 13 {
         settled_build(s, mine);
         settled_views(s, mine);
+        views_grav::admit_viewm(s, mine); // VIEWM: the published motion beside those poses
     }
     api::shoot_far_written.set(0);
     if s.version() >= 13 {

@@ -72,7 +72,29 @@ pub fn present_mark(kind: i32) {
         }
         STATE.last_present.set(now);
     });
+    if c_api::walking() != 0 {
+        let hz = c_api::tick_hz();
+        let step = if hz != 0 { c_api::rf_freq() / i64::from(hz) } else { 0 };
+        let is_step = i32::from(kind == Present::STEP.value());
+        let from = if is_step != 0 {
+            STATE.step_start.get()
+        } else if kind == Present::MID.value() {
+            c_api::present_due()
+        } else {
+            0
+        };
+        let delta = now.wrapping_sub(from);
+        if step > 0 && from > 0 && now >= from && delta < step {
+            let was = c_api::walk_lag(is_step);
+            let lag = if was != 0 { was.wrapping_add(delta.wrapping_sub(was) / 8) } else { delta };
+            c_api::walk_lag_set(is_step, lag);
+        }
+        if is_step != 0 {
+            c_api::walk_mark(now);
+        }
+    }
     c_api::rpace_present(i32::from(kind == Present::MID.value()), now);
+    crate::perf::picture::presented();
 }
 
 /// C's rmid_busy_note: one step's own busy time (its period without the idle holds) and its moving mean (1/4).

@@ -48,7 +48,8 @@ pub fn original(rva: u32, copy: &mut [u8]) -> bool {
             copy[start..start + 7].copy_from_slice(&forms_read::jump_original(i));
         }
     }
-    true
+    // X4MP_LOAD_TRAFFIC_ONCE's word.
+    super::super::load_traffic::original(rva, copy)
 }
 
 /// Read, restore both the camera and highway player instructions, then check the exact digest.

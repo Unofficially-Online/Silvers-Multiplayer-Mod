@@ -21,6 +21,10 @@ int x4cvo_lua_conversation_owner_may(lua_State *L);
 static int lua_conversation_owner_may(lua_State *L) {
     return x4cvo_lua_conversation_owner_may(L);
 }
+int x4cvo_lua_conversation_skipline(lua_State *L);
+static int lua_conversation_skipline(lua_State *L) {
+    return x4cvo_lua_conversation_skipline(L);
+}
 int x4cvo_lua_conversation_owner_status(lua_State *L);
 static int lua_conversation_owner_status(lua_State *L) {
     return x4cvo_lua_conversation_owner_status(L);

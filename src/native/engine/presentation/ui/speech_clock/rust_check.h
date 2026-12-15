@@ -14,6 +14,8 @@ _Static_assert(_Generic(&(sclock_failures), volatile int64_t *: 1, default: 0) =
 _Static_assert(__builtin_types_compatible_p(__typeof__(sclock_stage), const char *), "c_api.rs state sclock_stage: not the C type");
 _Static_assert(_Generic(&(sclock_stage), volatile const char **: 1, default: 0) == 0, "c_api.rs state sclock_stage: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sclock_pins), int (void)), "c_api.rs function sclock_pins: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(sclock_again_reset), double (int used)), "c_api.rs function sclock_again_reset: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(sclock_below), int (double value)), "c_api.rs function sclock_below: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sclock_read), double (void)), "c_api.rs function sclock_read: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sclock_arm), int (void)), "c_api.rs function sclock_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(sclock_tick), int (void)), "c_api.rs function sclock_tick: not the C prototype");

@@ -12,6 +12,626 @@
 #endif
 #include "determinism/attention/region_camera/types.h"
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef RC_LT_SITE
+#define RC_LT_SITE (X4_RVA_MASS_TRAFFIC_SWITCH_ON_PASS + 0x31au)
+#endif
+#ifndef RCF_MANAGER
+#define RCF_MANAGER X4_RVA_REGION_MANAGER_INSTANCE
+#endif
+#ifndef RCF_RADII
+#define RCF_RADII X4_RVA_REGION_RADIUS_ROWS
+#endif
+#ifndef RCF_VIEW_INDEX
+#define RCF_VIEW_INDEX X4_RVA_COMPONENT_VIEW_CACHE_INDEX
+#endif
+#ifndef RCF_VIEW_INDEX_ALT
+#define RCF_VIEW_INDEX_ALT X4_RVA_COMPONENT_VIEW_CACHE_LATEST_INDEX
+#endif
+#ifndef RCF_RSIM_SECTOR_SITE
+#define RCF_RSIM_SECTOR_SITE X4_RVA_REGION_MANAGER_RUN_PASS_CACHED_SECTOR_SITE
+#endif
+#ifndef RCF_RSIM_CLUSTER_SITE
+#define RCF_RSIM_CLUSTER_SITE X4_RVA_REGION_MANAGER_RUN_PASS_CACHED_CLUSTER_SITE
+#endif
+#ifndef RCF_CACHED_CLUSTER
+#define RCF_CACHED_CLUSTER X4_RVA_COMPONENT_GET_CACHED_CLUSTER
+#endif
+#ifndef RCF_RSIM_POSITION_SITE
+#define RCF_RSIM_POSITION_SITE X4_RVA_REGION_MANAGER_RUN_PASS_CACHED_POSITION_SITE
+#endif
+#ifndef RCF_EFFECT_DISTANCE_SITE
+#define RCF_EFFECT_DISTANCE_SITE X4_RVA_EFFECT_FIELD_MOVE_DISTANCE_SITE
+#endif
+#ifndef RCF_QUIET_BOUNDS
+#define RCF_QUIET_BOUNDS X4_RVA_REGION_GET_BOUNDS
+#endif
+#ifndef RCF_QUIET_TRANSFORM
+#define RCF_QUIET_TRANSFORM X4_RVA_COMPONENT_GET_WORLD_TRANSFORM
+#endif
+#ifndef RCF_QUIET_LIST_LOCK
+#define RCF_QUIET_LIST_LOCK X4_RVA_REGION_FIELD_LISTS_LOCK
+#endif
+#ifndef RCF_ZONE_SECTOR_SITE
+#define RCF_ZONE_SECTOR_SITE X4_RVA_REGION_GENERATE_ENTRY_ZONE_SECTOR_SITE
+#endif
+#ifndef RCF_ZONE_SECTOR_WALK
+#define RCF_ZONE_SECTOR_WALK X4_REGION_GENERATE_ENTRY_ZONE_SECTOR_WALK
+#endif
+#ifndef RCF_ZONE_SECTOR_FOUND
+#define RCF_ZONE_SECTOR_FOUND X4_REGION_GENERATE_ENTRY_ZONE_SECTOR_FOUND
+#endif
+#ifndef RCF_ZONE_SECTOR_NONE
+#define RCF_ZONE_SECTOR_NONE X4_REGION_GENERATE_ENTRY_ZONE_SECTOR_NONE
+#endif
+#ifndef RCF_ZONE_SECTOR_UNTESTED
+#define RCF_ZONE_SECTOR_UNTESTED X4_REGION_GENERATE_ENTRY_ZONE_SECTOR_UNTESTED
+#endif
+#ifndef RCF_ZONE_REMOVED_SITE
+#define RCF_ZONE_REMOVED_SITE X4_RVA_REGION_GENERATE_ENTRY_ZONE_REMOVED_SITE
+#endif
+#ifndef RCF_ZONE_REMOVED_KEEP
+#define RCF_ZONE_REMOVED_KEEP X4_REGION_GENERATE_ENTRY_ZONE_REMOVED_KEEP
+#endif
+#ifndef RCF_ZONE_REMOVED_SKIP
+#define RCF_ZONE_REMOVED_SKIP X4_RVA_REGION_GENERATE_ENTRY_ZONE_REMOVED_SKIP
+#endif
+#ifndef RCF_VECTOR_INSERT
+#define RCF_VECTOR_INSERT X4_RVA_STD_VECTOR_INSERT
+#endif
+#ifndef RCF_FV_OFFSET_SITE
+#define RCF_FV_OFFSET_SITE X4_RVA_FIELD_MOVE_CAMERA_OFFSET_SITE
+#endif
+#ifndef RCF_CAMERA_OFFSET
+#define RCF_CAMERA_OFFSET X4_RVA_CAMERA_GET_OFFSET_97A300
+#endif
+#ifndef RCF_FV_GTR_SITE
+#define RCF_FV_GTR_SITE X4_RVA_FIELD_MOVE_TRANSFORM_SITE
+#endif
+#ifndef RCF_FV_FACTOR
+#define RCF_FV_FACTOR X4_RVA_FIELD_KEEP_RADIUS_FACTOR
+#endif
+#ifndef RCF_FS_RUN_BLOCK
+#define RCF_FS_RUN_BLOCK X4_REGION_MANAGER_RUN_PASS_BLOCK
+#endif
+#ifndef RCF_FS_RUN_SITE
+#define RCF_FS_RUN_SITE X4_RVA_REGION_MANAGER_RUN_PASS_CALL_SITE
+#endif
+#ifndef RCF_FS_REMOVED_SITE
+#define RCF_FS_REMOVED_SITE X4_RVA_REGION_MANAGER_RUN_REMOVED_FIELDS_SITE
+#endif
+#ifndef RCF_FS_GENERATE_SITE
+#define RCF_FS_GENERATE_SITE X4_RVA_REGION_MANAGER_RUN_PASS_GENERATE_SITE
+#endif
+#ifndef RCF_FS_EXCLUDE_SITE
+#define RCF_FS_EXCLUDE_SITE X4_RVA_REGION_GENERATE_ENTRY_EXCLUDE_SITE
+#endif
+#ifndef RCF_FS_RETURN_SITE
+#define RCF_FS_RETURN_SITE X4_RVA_FIELD_REMOVE_OBJECT_RETURN_RECORD_SITE
+#endif
+#ifndef RCF_FIELD_REMOVE_OBJECT
+#define RCF_FIELD_REMOVE_OBJECT X4_RVA_FIELD_REMOVE_OBJECT_EDC9A0
+#endif
+#ifndef RCF_SCAN_LOOP
+#define RCF_SCAN_LOOP X4_RVA_REGION_GENERATE_ENTRY_SCAN_LOOP_BLOCK
+#endif
+#ifndef RCF_SCAN_SITE
+#define RCF_SCAN_SITE X4_RVA_REGION_GENERATE_ENTRY_DENSITY_SITE
+#endif
+#ifndef RCF_SCAN_TAIL
+#define RCF_SCAN_TAIL X4_RVA_REGION_GENERATE_ENTRY_SCAN_TAIL_BLOCK
+#endif
+#ifndef RCF_SCAN_FIELD_LOAD
+#define RCF_SCAN_FIELD_LOAD X4_RVA_REGION_GENERATE_ENTRY_SCAN_FIELD_LOAD_BLOCK
+#endif
+#ifndef RCF_REGION_DENSITY
+#define RCF_REGION_DENSITY X4_RVA_REGION_GET_DENSITY
+#endif
+#ifndef RCF_FALLOFF_CONTAINS
+#define RCF_FALLOFF_CONTAINS X4_RVA_BOUNDARY_FALLOFF_CONTAINS_96E910
+#endif
+#ifndef RCF_TUBE_CONTAINS
+#define RCF_TUBE_CONTAINS X4_RVA_SPLINE_TUBE_BOUNDARY_CONTAINS
+#endif
+#ifndef RCF_GROUP_TEST
+#define RCF_GROUP_TEST X4_RVA_BOUNDARY_LIST_POINT_INCLUDED_NOT_EXCLUDED_96E800
+#endif
+#ifndef RCF_SHAPE_CONTAINS
+#define RCF_SHAPE_CONTAINS X4_RVA_BOUNDARY_CONTAINS
+#endif
+#ifndef RCF_CAPSULE_TEST
+#define RCF_CAPSULE_TEST X4_RVA_CYLINDER_BOUNDARY_CAPSULE_SHAPE_TEST
+#endif
+#ifndef RCF_SPHERE_TEST
+#define RCF_SPHERE_TEST X4_RVA_SPHERE_BOUNDARY_SHAPE_TEST
+#endif
+#ifndef RCF_BOX_TEST
+#define RCF_BOX_TEST X4_RVA_BOX_BOUNDARY_SHAPE_TEST
+#endif
+#ifndef RCF_FIELD_OFFSET_OWN
+#define RCF_FIELD_OFFSET_OWN X4_RVA_FIELD_RESOURCE_OBJECT_FIELD_GET_OFFSET
+#endif
+#ifndef RCF_FIELD_OFFSET_NONE
+#define RCF_FIELD_OFFSET_NONE X4_RVA_FIELD_GET_OFFSET
+#endif
+#ifndef RCF_FIELD_OFFSET_FOG
+#define RCF_FIELD_OFFSET_FOG X4_RVA_FIELD_VOLUMETRIC_FOG_FIELD_GET_OFFSET
+#endif
+#ifndef RCF_FIELD_OFFSET_CLOUD
+#define RCF_FIELD_OFFSET_CLOUD X4_RVA_FIELD_VOLUMETRIC_CLOUD_FIELD_GET_OFFSET
+#endif
+#ifndef RCF_FIELD_TRUE
+#define RCF_FIELD_TRUE X4_RVA_STUB_RETURN_TRUE
+#endif
+#ifndef RCF_FIELD_FALSE
+#define RCF_FIELD_FALSE X4_RVA_LIB_RETURN_FALSE
+#endif
+#ifndef RC_OFF
+#define RC_OFF 0
+#endif
+#ifndef RC_EFFECT_TIME
+#define RC_EFFECT_TIME X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME
+#endif
+#ifndef RC_VIEW_INDEX
+#define RC_VIEW_INDEX RCF_VIEW_INDEX
+#endif
+#ifndef RC_VIEW_INDEX_ALT
+#define RC_VIEW_INDEX_ALT RCF_VIEW_INDEX_ALT
+#endif
+#ifndef RC_FILL_MANAGER
+#define RC_FILL_MANAGER X4_RVA_REGION_MANAGER_INSTANCE
+#endif
+#ifndef RC_FILL_RADII
+#define RC_FILL_RADII X4_RVA_REGION_RADIUS_ROWS
+#endif
+#ifndef RC_FV_FACTOR
+#define RC_FV_FACTOR X4_RVA_FIELD_KEEP_RADIUS_FACTOR
+#endif
+#ifndef RC_THUNK_SITES
+#define RC_THUNK_SITES 10u
+#endif
+#ifndef RC_SCAN_CALL
+#define RC_SCAN_CALL 68u
+#endif
+#ifndef RC_VIEW_STEP_CALL
+#define RC_VIEW_STEP_CALL 41u
+#endif
+#ifndef RC_VIEW_ANCHOR_CALL
+#define RC_VIEW_ANCHOR_CALL 54u
+#endif
+#ifndef RC_PICK_ROWS
+#define RC_PICK_ROWS 65536ull
+#endif
+#ifndef RC_GET_OFFSET
+#define RC_GET_OFFSET X4_RVA_CAMERA_GET_OFFSET_97A300
+#endif
+#ifndef RC_EFFECT_POSROT
+#define RC_EFFECT_POSROT X4_RVA_POS_ROT_IDENTITY_POSROT_ROWS
+#endif
+#ifndef RC_FS_ENTRY
+#define RC_FS_ENTRY X4_REGION_ENTRY_SIZE
+#endif
+#ifndef RC_PAGE_SIZE
+#define RC_PAGE_SIZE 0x16000ull
+#endif
+#ifndef RC_STUB_SIZE
+#define RC_STUB_SIZE 0x2000ull
+#endif
+#ifndef RC_CUTSCENE
+#define RC_CUTSCENE X4_RVA_CUTSCENE_MANAGER_INSTANCE
+#endif
+#ifndef RC_SETTINGS
+#define RC_SETTINGS X4_RVA_SETTINGS_INSTANCE
+#endif
+#ifndef RC_UNIVERSE
+#define RC_UNIVERSE X4_RVA_UNIVERSE_INSTANCE
+#endif
+#ifndef RC_SETTINGS_SHADOW
+#define RC_SETTINGS_SHADOW 0x40ull
+#endif
+#ifndef RC_THUNKS
+#define RC_THUNKS 0x900ull
+#endif
+#ifndef RC_JUMP_STUBS
+#define RC_JUMP_STUBS 0x1000ull
+#endif
+#ifndef RC_PINS
+#define RC_PINS 163ull
+#endif
+#ifndef RC_MANAGER
+#define RC_MANAGER 0x100ull
+#endif
+#ifndef RC_MANAGER2
+#define RC_MANAGER2 0x200ull
+#endif
+#ifndef RC_SHADOW
+#define RC_SHADOW 0x400ull
+#endif
+#ifndef RC_SHADOW2
+#define RC_SHADOW2 2048ull
+#endif
+#ifndef RC_CAMERAS2
+#define RC_CAMERAS2 12288ull
+#endif
+#ifndef RC_CALLS
+#define RC_CALLS 71u
+#endif
+#ifndef RC_JUMPS
+#define RC_JUMPS 10u
+#endif
+#ifndef RC_PROBE
+#define RC_PROBE 12u
+#endif
+#ifndef RC_STOP_REASON
+#define RC_STOP_REASON 165u
+#endif
+#ifndef RC_MINING_STOP
+#define RC_MINING_STOP 166u
+#endif
+#ifndef RC_XS_STOP
+#define RC_XS_STOP 167u
+#endif
+#ifndef RC_PROBE_STOP
+#define RC_PROBE_STOP 168u
+#endif
+#ifndef RC_HIGHWAY_ROWS_STOP
+#define RC_HIGHWAY_ROWS_STOP 169u
+#endif
+#ifndef RC_FIELDS
+#define RC_FIELDS 1u
+#endif
+#ifndef RC_HIGHWAY
+#define RC_HIGHWAY 5u
+#endif
+#ifndef RC_SCENES
+#define RC_SCENES 6u
+#endif
+#ifndef RC_POLICY
+#define RC_POLICY 8u
+#endif
+#ifndef RC_SHAPE_REFRESH
+#define RC_SHAPE_REFRESH 9u
+#endif
+#ifndef RC_SOUND
+#define RC_SOUND 15u
+#endif
+#ifndef RC_VIEW_SCENES
+#define RC_VIEW_SCENES 16u
+#endif
+#ifndef RC_TRAFFIC_PASS
+#define RC_TRAFFIC_PASS 20u
+#endif
+#ifndef RC_FIELD_STORES
+#define RC_FIELD_STORES 21u
+#endif
+#ifndef RC_REGION_SIM
+#define RC_REGION_SIM 22u
+#endif
+#ifndef RC_EFFECT_VIEWS
+#define RC_EFFECT_VIEWS 23u
+#endif
+#ifndef RC_INSTALL_WAITS
+#define RC_INSTALL_WAITS 600ull
+#endif
+#ifndef RC_REGION
+#define RC_REGION 0u
+#endif
+#ifndef RC_TRAFFIC
+#define RC_TRAFFIC 2u
+#endif
+#ifndef RC_CONTEXT
+#define RC_CONTEXT 7u
+#endif
+#ifndef RC_VIEW
+#define RC_VIEW 1
+#endif
+#ifndef RC_EFFECT_DISTANCE
+#define RC_EFFECT_DISTANCE 0.5f
+#endif
+#ifndef RC_EFFECT_ATTEMPTS
+#define RC_EFFECT_ATTEMPTS X4_RVA_EFFECT_OBJECT_CREATE_ATTEMPTS
+#endif
+#ifndef RC_EFFECT_CULLS
+#define RC_EFFECT_CULLS X4_RVA_EFFECT_OBJECT_CREATE_CULLS
+#endif
+#ifndef RC_EFFECTS
+#define RC_EFFECTS 3u
+#endif
+#ifndef RC_FIELD_FILL
+#define RC_FIELD_FILL 17u
+#endif
+#ifndef RC_TRAFFIC_ROWS
+#define RC_TRAFFIC_ROWS 19u
+#endif
+#ifndef RC_GROUPS
+#define RC_GROUPS 26u
+#endif
+#ifndef RC_BANK
+#define RC_BANK 0x2b0ull
+#endif
+#ifndef RC_CAMERA_SIZE
+#define RC_CAMERA_SIZE 0x1000ull
+#endif
+#ifndef RC_OBJ_R12
+#define RC_OBJ_R12 1u
+#endif
+#ifndef RC_OBJ_R12_TRAFFIC
+#define RC_OBJ_R12_TRAFFIC 2u
+#endif
+#ifndef RC_OBJ_NONE
+#define RC_OBJ_NONE 0u
+#endif
+#ifndef RC_OBJ_RDI
+#define RC_OBJ_RDI 3u
+#endif
+#ifndef RC_EFFECT_ROWS
+#define RC_EFFECT_ROWS 4
+#endif
+#ifndef RC_HIGHWAY_SPEED
+#define RC_HIGHWAY_SPEED 14u
+#endif
+#ifndef RC_TRAFFIC_VIEWS
+#define RC_TRAFFIC_VIEWS 18u
+#endif
+#ifndef RC_FIELD_SCAN
+#define RC_FIELD_SCAN 24u
+#endif
+#ifndef RC_QUIET_CELLS
+#define RC_QUIET_CELLS 25u
+#endif
+#ifndef RC_SLOT_MANAGER
+#define RC_SLOT_MANAGER 0
+#endif
+#ifndef RC_SLOT_MANAGER2
+#define RC_SLOT_MANAGER2 2
+#endif
+#ifndef RC_SLOT_SETTINGS
+#define RC_SLOT_SETTINGS 3u
+#endif
+#ifndef RC_SLOT_UNIVERSE
+#define RC_SLOT_UNIVERSE 1u
+#endif
+#ifndef RC_SITES
+#define RC_SITES 26ull
+#endif
+#ifndef RC_THUNK_SIZE
+#define RC_THUNK_SIZE 0xa0ull
+#endif
+#ifndef RC_ZONE_TEST_CALL
+#define RC_ZONE_TEST_CALL 12u
+#endif
+#ifndef RC_LANE_CAMERA_CALL
+#define RC_LANE_CAMERA_CALL 13u
+#endif
+#ifndef RC_ACTIVATE_CALL
+#define RC_ACTIVATE_CALL 14u
+#endif
+#ifndef RC_COLLECT_CALL
+#define RC_COLLECT_CALL 17u
+#endif
+#ifndef RC_CAMERAS
+#define RC_CAMERAS 0x1000ull
+#endif
+#ifndef RC_EFFECT_ROW_RING
+#define RC_EFFECT_ROW_RING 65536ull
+#endif
+#ifndef RC_EFFECT_CAMERA_CALL
+#define RC_EFFECT_CAMERA_CALL 56u
+#endif
+#ifndef RC_CONTEXT_CALL
+#define RC_CONTEXT_CALL 11u
+#endif
+#ifndef RC_POSE_DEPTH
+#define RC_POSE_DEPTH 17ull
+#endif
+#ifndef RC_RSIM_SECTOR_CALL
+#define RC_RSIM_SECTOR_CALL 57u
+#endif
+#ifndef RC_RSIM_CLUSTER_CALL
+#define RC_RSIM_CLUSTER_CALL 58u
+#endif
+#ifndef RC_RSIM_POSITION_CALL
+#define RC_RSIM_POSITION_CALL 59u
+#endif
+#ifndef RC_RSIM_EFFECT_CALL
+#define RC_RSIM_EFFECT_CALL 67u
+#endif
+#ifndef RC_SHAPE_UPDATE_CALL
+#define RC_SHAPE_UPDATE_CALL 18u
+#endif
+#ifndef RC_SHAPE_INTERVAL_CALL
+#define RC_SHAPE_INTERVAL_CALL 19u
+#endif
+#ifndef RC_SOUND_CALL
+#define RC_SOUND_CALL 39u
+#endif
+#ifndef RC_SHAPE_KEYS
+#define RC_SHAPE_KEYS 262144ull
+#endif
+#ifndef RC_SHAPE_RNG_DOMAIN
+#define RC_SHAPE_RNG_DOMAIN 0x5348415045445545ull
+#endif
+#ifndef RC_XS_TARGET_CALL
+#define RC_XS_TARGET_CALL 35u
+#endif
+#ifndef RC_XS_EXTERNAL_CALL
+#define RC_XS_EXTERNAL_CALL 20u
+#endif
+#ifndef RC_XS_DISTANCE_CALL
+#define RC_XS_DISTANCE_CALL 21u
+#endif
+#ifndef RC_PROBE_CALL
+#define RC_PROBE_CALL 22u
+#endif
+#ifndef RC_PROBE_SITES
+#define RC_PROBE_SITES 13ull
+#endif
+#ifndef RC_HWROW_CALL
+#define RC_HWROW_CALL 36u
+#endif
+#ifndef RC_HWROW_RING
+#define RC_HWROW_RING 65536ull
+#endif
+#ifndef RC_HIGHWAY_ROWS
+#define RC_HIGHWAY_ROWS 13u
+#endif
+#ifndef RC_MINING
+#define RC_MINING 10u
+#endif
+#ifndef RC_XS
+#define RC_XS 11u
+#endif
+#ifndef RC_FILL_AREA_CALL
+#define RC_FILL_AREA_CALL 42u
+#endif
+#ifndef RC_FILL_REFRESH_CALL
+#define RC_FILL_REFRESH_CALL 43u
+#endif
+#ifndef RC_FILL_AREA_DOMAIN
+#define RC_FILL_AREA_DOMAIN 0x58344c4641524541ull
+#endif
+#ifndef RC_FILL_DOMAIN
+#define RC_FILL_DOMAIN 0x58344c4649454c44ull
+#endif
+#ifndef RC_FILL_ENTRIES
+#define RC_FILL_ENTRIES 8192ull
+#endif
+#ifndef RC_FV_OFFSET_CALL
+#define RC_FV_OFFSET_CALL 60u
+#endif
+#ifndef RC_FV_GTR_CALL
+#define RC_FV_GTR_CALL 61u
+#endif
+#ifndef RC_FV_FAR
+#define RC_FV_FAR 1.0e18f
+#endif
+#ifndef RC_FS_CELLS
+#define RC_FS_CELLS 65536ull
+#endif
+#ifndef RC_FS_RUN_CALL
+#define RC_FS_RUN_CALL 62u
+#endif
+#ifndef RC_FS_REMOVED_CALL
+#define RC_FS_REMOVED_CALL 63u
+#endif
+#ifndef RC_FS_GENERATE_CALL
+#define RC_FS_GENERATE_CALL 64u
+#endif
+#ifndef RC_FS_EXCLUDE_CALL
+#define RC_FS_EXCLUDE_CALL 65u
+#endif
+#ifndef RC_FS_RETURN_CALL
+#define RC_FS_RETURN_CALL 66u
+#endif
+#ifndef RC_FS_STORE_BYTES
+#define RC_FS_STORE_BYTES 0x1000ull
+#endif
+
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct rc_field_address_t rc_field_address_t;
+typedef struct rc_site_t rc_site_t;
+typedef struct rc_call_t rc_call_t;
+typedef struct rc_jump_t rc_jump_t;
+typedef struct rc_pin_t rc_pin_t;
+typedef struct rc_effect_row_t rc_effect_row_t;
+typedef struct rc_pose_entry rc_pose_entry;
+typedef struct rc_pose_copy rc_pose_copy;
+typedef struct rc_fill_calls_t rc_fill_calls_t;
+typedef struct rc_pick_row_t rc_pick_row_t;
+typedef struct rc_fs_cell_t rc_fs_cell_t;
+typedef void (*rc_context_fn)(void *, void *, void *);
+typedef void (*rc_gtr_fn)(void *, float *, double, void *, uint8_t);
+struct rc_field_address_t {
+    const char *name;
+    uint32_t rva;
+    const char *what;
+};
+struct rc_site_t {
+    uint32_t rva;
+    uint8_t prefix[3];
+    uint8_t slot;
+    uint8_t group;
+    uint8_t object;
+    uint8_t pad[2];
+};
+struct rc_call_t {
+    uint32_t rva;
+    uint32_t target;
+    uint8_t group;
+    uint8_t move[6];
+    uint8_t pad;
+};
+struct rc_jump_t {
+    uint32_t rva;
+    uint32_t resume;
+    uint8_t original[7];
+    uint8_t group;
+};
+struct rc_pin_t {
+    uint32_t rva;
+    uint32_t size;
+    uint8_t group;
+    uint8_t pad[7];
+    const char *sha;
+};
+struct rc_effect_row_t {
+    uint64_t tick;
+    uint64_t key;
+    uint64_t time;
+    uint64_t now;
+    uint64_t word;
+    uint32_t delay;
+    uint8_t deferred;
+    uint8_t klass;
+    uint8_t unreadable;
+};
+struct rc_pose_entry {
+    unsigned char *object;
+    uint64_t id;
+    uint32_t n;
+    unsigned char *chain[17ull];
+    float m[17ull][16];
+};
+struct rc_pose_copy {
+    double time;
+    uint64_t tick;
+    uint32_t count;
+    rc_pose_entry e[8ull];
+};
+struct rc_fill_calls_t {
+    void (*position)(void *, float *, void *, void *, uint8_t);
+    void *(*emplace)(void *, void *, void *, void **, void *);
+    void *(*node)(void *);
+    void (*construct)(void *, void **, void *);
+    void (*release)(void *, size_t);
+    void (*refresh)(void *);
+    void *(*area)(void *, float *, void *, char, char, char, char, unsigned, float *);
+};
+struct rc_pick_row_t {
+    uint64_t tick;
+    uint64_t key;
+    uint64_t runtime;
+    uint32_t site;
+    uint32_t a;
+    uint32_t b;
+    uint32_t pend;
+    uint8_t two;
+    uint8_t mover;
+    uint8_t has_pos;
+    uint8_t has_ab;
+    float pos[3];
+};
+struct rc_fs_cell_t {
+    uint64_t holder;
+    uint32_t level;
+    uint32_t x;
+    uint32_t y;
+    uint32_t z;
+    int32_t owner;
+};
+
 /* ---- State: the Rust fields under the C names ---- */
 
 rc_field_address_t (*x4rc_state_rc_field_addresses(void))[74];
@@ -24,11 +644,11 @@ unsigned (*x4rc_state_rc_k_cameras(void))[VIEW_MAX];
 #define rc_k_cameras (*x4rc_state_rc_k_cameras())
 rc_site_t (*x4rc_state_rc_sites(void))[26];
 #define rc_sites (*x4rc_state_rc_sites())
-rc_call_t (*x4rc_state_rc_calls(void))[69];
+rc_call_t (*x4rc_state_rc_calls(void))[71];
 #define rc_calls (*x4rc_state_rc_calls())
 rc_jump_t (*x4rc_state_rc_jumps(void))[10];
 #define rc_jumps (*x4rc_state_rc_jumps())
-rc_pin_t (*x4rc_state_rc_pins(void))[161];
+rc_pin_t (*x4rc_state_rc_pins(void))[163];
 #define rc_pins (*x4rc_state_rc_pins())
 const char *(*x4rc_state_rc_group_names(void))[26];
 #define rc_group_names (*x4rc_state_rc_group_names())
@@ -36,6 +656,124 @@ volatile long *x4rc_state_rc_gone(void);
 #define rc_gone (*x4rc_state_rc_gone())
 void *volatile *x4rc_state_rc_universe(void);
 #define rc_universe (*x4rc_state_rc_universe())
+int *x4rc_state_rc_mode(void);
+#define rc_mode (*x4rc_state_rc_mode())
+int *x4rc_state_rc_installed(void);
+#define rc_installed (*x4rc_state_rc_installed())
+int *x4rc_state_rc_lt_prepared(void);
+#define rc_lt_prepared (*x4rc_state_rc_lt_prepared())
+int *x4rc_state_rc_lt_patched(void);
+#define rc_lt_patched (*x4rc_state_rc_lt_patched())
+uint64_t *x4rc_state_rc_lt_patches(void);
+#define rc_lt_patches (*x4rc_state_rc_lt_patches())
+uint64_t *x4rc_state_rc_lt_restores(void);
+#define rc_lt_restores (*x4rc_state_rc_lt_restores())
+uint64_t *x4rc_state_rc_lt_failures(void);
+#define rc_lt_failures (*x4rc_state_rc_lt_failures())
+uint64_t *x4rc_state_rc_lt_calls(void);
+#define rc_lt_calls (*x4rc_state_rc_lt_calls())
+int *x4rc_state_rc_lt_why(void);
+#define rc_lt_why (*x4rc_state_rc_lt_why())
+int *x4rc_state_rc_restored(void);
+#define rc_restored (*x4rc_state_rc_restored())
+int *x4rc_state_rc_patched(void);
+#define rc_patched (*x4rc_state_rc_patched())
+unsigned *x4rc_state_rc_armed_groups(void);
+#define rc_armed_groups (*x4rc_state_rc_armed_groups())
+unsigned *x4rc_state_rc_installed_groups(void);
+#define rc_installed_groups (*x4rc_state_rc_installed_groups())
+unsigned char **x4rc_state_rc_page(void);
+#define rc_page (*x4rc_state_rc_page())
+unsigned char **x4rc_state_rc_stubs(void);
+#define rc_stubs (*x4rc_state_rc_stubs())
+uint8_t (*x4rc_state_rc_site_done(void))[RC_SITES];
+#define rc_site_done (*x4rc_state_rc_site_done())
+uint8_t (*x4rc_state_rc_call_done(void))[RC_CALLS];
+#define rc_call_done (*x4rc_state_rc_call_done())
+uint8_t (*x4rc_state_rc_jump_done(void))[RC_JUMPS];
+#define rc_jump_done (*x4rc_state_rc_jump_done())
+unsigned *x4rc_state_rc_stop(void);
+#define rc_stop (*x4rc_state_rc_stop())
+unsigned *x4rc_state_rc_next(void);
+#define rc_next (*x4rc_state_rc_next())
+void *volatile *x4rc_state_rc_vp2_zone(void);
+#define rc_vp2_zone (*x4rc_state_rc_vp2_zone())
+void *volatile *x4rc_state_rc_vp2_sector(void);
+#define rc_vp2_sector (*x4rc_state_rc_vp2_sector())
+uint64_t *x4rc_state_rc_vp2_id(void);
+#define rc_vp2_id (*x4rc_state_rc_vp2_id())
+uint64_t *x4rc_state_rc_vp2_updates(void);
+#define rc_vp2_updates (*x4rc_state_rc_vp2_updates())
+uint64_t *x4rc_state_rc_uncovered_ticks(void);
+#define rc_uncovered_ticks (*x4rc_state_rc_uncovered_ticks())
+unsigned *x4rc_state_rc_uncovered_now(void);
+#define rc_uncovered_now (*x4rc_state_rc_uncovered_now())
+void *volatile *x4rc_state_rc_view_zone(void);
+#define rc_view_zone (*x4rc_state_rc_view_zone())
+void *volatile *x4rc_state_rc_view_sector(void);
+#define rc_view_sector (*x4rc_state_rc_view_sector())
+void *volatile *x4rc_state_rc_view_sector58(void);
+#define rc_view_sector58 (*x4rc_state_rc_view_sector58())
+void *volatile *x4rc_state_rc_vp2_cluster(void);
+#define rc_vp2_cluster (*x4rc_state_rc_vp2_cluster())
+int *x4rc_state_rc_policy(void);
+#define rc_policy (*x4rc_state_rc_policy())
+volatile int64_t *x4rc_state_rc_picks(void);
+#define rc_picks (*x4rc_state_rc_picks())
+volatile int64_t *x4rc_state_rc_picks_two(void);
+#define rc_picks_two (*x4rc_state_rc_picks_two())
+volatile int64_t *x4rc_state_rc_hw_others_set(void);
+#define rc_hw_others_set (*x4rc_state_rc_hw_others_set())
+volatile int64_t *x4rc_state_rc_hw_others_asked(void);
+#define rc_hw_others_asked (*x4rc_state_rc_hw_others_asked())
+volatile int64_t (*x4rc_state_rc_site_picks(void))[RC_SITES];
+#define rc_site_picks (*x4rc_state_rc_site_picks())
+rc_pick_row_t (*x4rc_state_rc_pick_ring(void))[RC_PICK_ROWS];
+#define rc_pick_ring (*x4rc_state_rc_pick_ring())
+volatile int64_t *x4rc_state_rc_pick_rows(void);
+#define rc_pick_rows (*x4rc_state_rc_pick_rows())
+unsigned *x4rc_state_rc_pick_rows_ticks(void);
+#define rc_pick_rows_ticks (*x4rc_state_rc_pick_rows_ticks())
+uint64_t *x4rc_state_rc_pick_rows_from(void);
+#define rc_pick_rows_from (*x4rc_state_rc_pick_rows_from())
+uint64_t *x4rc_state_rc_updates(void);
+#define rc_updates (*x4rc_state_rc_updates())
+uint64_t *x4rc_state_rc_native_frames(void);
+#define rc_native_frames (*x4rc_state_rc_native_frames())
+uint64_t *x4rc_state_rc_viewpoint_id(void);
+#define rc_viewpoint_id (*x4rc_state_rc_viewpoint_id())
+uint64_t *x4rc_state_rc_viewpoint_key(void);
+#define rc_viewpoint_key (*x4rc_state_rc_viewpoint_key())
+uint64_t *x4rc_state_rc_tick(void);
+#define rc_tick (*x4rc_state_rc_tick())
+float *x4rc_state_rc_effect_own(void);
+#define rc_effect_own (*x4rc_state_rc_effect_own())
+int *x4rc_state_rc_effect_held(void);
+#define rc_effect_held (*x4rc_state_rc_effect_held())
+uint64_t *x4rc_state_rc_early_tick(void);
+#define rc_early_tick (*x4rc_state_rc_early_tick())
+uint64_t *x4rc_state_rc_early_waits(void);
+#define rc_early_waits (*x4rc_state_rc_early_waits())
+uint64_t *x4rc_state_rc_join_installs(void);
+#define rc_join_installs (*x4rc_state_rc_join_installs())
+uint64_t *x4rc_state_rc_join_not_parked(void);
+#define rc_join_not_parked (*x4rc_state_rc_join_not_parked())
+uint64_t *x4rc_state_rc_join_busy(void);
+#define rc_join_busy (*x4rc_state_rc_join_busy())
+uint64_t *x4rc_state_rc_install_tick(void);
+#define rc_install_tick (*x4rc_state_rc_install_tick())
+uint64_t *x4rc_state_rc_install_waits(void);
+#define rc_install_waits (*x4rc_state_rc_install_waits())
+volatile int64_t (*x4rc_state_rc_stub_calls(void))[RC_CALLS];
+#define rc_stub_calls (*x4rc_state_rc_stub_calls())
+volatile int64_t *x4rc_state_rc_context_skipped(void);
+#define rc_context_skipped (*x4rc_state_rc_context_skipped())
+rc_context_fn *x4rc_state_rc_context_native(void);
+#define rc_context_native (*x4rc_state_rc_context_native())
+volatile int64_t *x4rc_state_rc_failures(void);
+#define rc_failures (*x4rc_state_rc_failures())
+const char **x4rc_state_rc_stage(void);
+#define rc_stage (*x4rc_state_rc_stage())
 volatile int64_t *x4rc_state_rc_gone_asks(void);
 #define rc_gone_asks (*x4rc_state_rc_gone_asks())
 volatile int64_t *x4rc_state_rc_gone_offs(void);
@@ -88,7 +826,7 @@ rc_effect_row_t (*x4rc_state_rc_effect_ring(void))[RC_EFFECT_ROW_RING];
 #define rc_effect_ring (*x4rc_state_rc_effect_ring())
 volatile int64_t *x4rc_state_rc_effect_rows(void);
 #define rc_effect_rows (*x4rc_state_rc_effect_rows())
-void (*(*x4rc_state_rc_gtr_native(void)))(void *, float *, double, void *, uint8_t);
+rc_gtr_fn *x4rc_state_rc_gtr_native(void);
 #define rc_gtr_native (*x4rc_state_rc_gtr_native())
 float (*x4rc_state_rc_identity(void))[16];
 #define rc_identity (*x4rc_state_rc_identity())
@@ -140,8 +878,6 @@ void *volatile (*x4rc_state_rc_shape_sectors(void))[VIEW_MAX];
 #define rc_shape_sectors (*x4rc_state_rc_shape_sectors())
 void *volatile (*x4rc_state_rc_shape_clusters(void))[VIEW_MAX];
 #define rc_shape_clusters (*x4rc_state_rc_shape_clusters())
-volatile long *x4rc_state_rc_shape_own(void);
-#define rc_shape_own (*x4rc_state_rc_shape_own())
 volatile long *x4rc_state_rc_shape_count(void);
 #define rc_shape_count (*x4rc_state_rc_shape_count())
 volatile int64_t (*x4rc_state_rc_shape_keys(void))[RC_SHAPE_KEYS];
@@ -192,6 +928,8 @@ int (*(*x4rc_state_rc_vpl_external(void)))(unsigned);
 #define rc_vpl_external (*x4rc_state_rc_vpl_external())
 void *(*(*x4rc_state_rc_vpl_ship(void)))(unsigned);
 #define rc_vpl_ship (*x4rc_state_rc_vpl_ship())
+volatile int64_t (*x4rc_state_rc_probe_counts(void))[RC_PROBE_SITES][3];
+#define rc_probe_counts (*x4rc_state_rc_probe_counts())
 volatile int64_t *x4rc_state_rc_probe_crystal_far(void);
 #define rc_probe_crystal_far (*x4rc_state_rc_probe_crystal_far())
 float (*(*x4rc_state_rc_probe_distance_native(void)))(void *, void *);
@@ -214,6 +952,8 @@ void (*(*x4rc_state_rc_hw_set_native(void)))(void *, float);
 #define rc_hw_set_native (*x4rc_state_rc_hw_set_native())
 const double **x4rc_state_rc_hw_now_test(void);
 #define rc_hw_now_test (*x4rc_state_rc_hw_now_test())
+const rc_fill_calls_t **x4rc_state_rc_fill_test(void);
+#define rc_fill_test (*x4rc_state_rc_fill_test())
 int *x4rc_state_rc_fill_view(void);
 #define rc_fill_view (*x4rc_state_rc_fill_view())
 volatile int64_t *x4rc_state_rc_fill_frames(void);
@@ -311,9 +1051,33 @@ void (*(*x4rc_state_rc_fs_insert_test(void)))(void *, void *, void *);
 
 /* ---- Functions ---- */
 
+float x4rc_tk_squared(float x, float y, float z);
+static inline float tk_squared(float x, float y, float z) {
+    return x4rc_tk_squared(x, y, z);
+}
+int x4rc_tk_near(float best, float near2);
+static inline int tk_near(float best, float near2) {
+    return x4rc_tk_near(best, near2);
+}
+float x4rc_tk_answer(float native, float best, int enabled);
+static inline float tk_answer(float native, float best, int enabled) {
+    return x4rc_tk_answer(native, best, enabled);
+}
 int x4rc_rc_passes_idle(void);
 static inline int rc_passes_idle(void) {
     return x4rc_rc_passes_idle();
+}
+void x4rc_rc_lt_prepare(void);
+static inline void rc_lt_prepare(void) {
+    x4rc_rc_lt_prepare();
+}
+void x4rc_rc_lt_begin(void);
+static inline void rc_lt_begin(void) {
+    x4rc_rc_lt_begin();
+}
+int x4rc_rc_lt_finish(void);
+static inline int rc_lt_finish(void) {
+    return x4rc_rc_lt_finish();
 }
 void *volatile *x4rc_rc_manager_camera(void);
 static inline void *volatile *rc_manager_camera(void) {

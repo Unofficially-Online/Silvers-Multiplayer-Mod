@@ -1,19 +1,23 @@
-//! Rust camera state. C-owned variables used by tests and neighbouring modules remain in their original
-//! storage and are reached through the imports in c_api.rs.
+//! Rust camera state: `STATE`, the fields every part shares (`PARTS`) and the pick rows' ring (`PICK_RING`).
+//! C reads and writes them under their C names through the generated shell (c_api.rs `state`).
 //! Owners: the frame thread writes the stand-ins 2..7 (rc_frame_body) and the arming; the first thread that sees the
 //! world go sets `gone` (Interlocked; any thread, a stub's too); the stubs count `gone_asks` on X4's threads.
 use core::ffi::{c_char, c_int, c_uint, c_void};
 
 use x4::c::Opaque;
 
-use super::c_api::EffectRow;
+use super::c_api::{EffectRow, PickRow};
+use super::fill::field_fill_calls::FillCalls;
 use super::poses_latch::PoseCopy;
 use super::transform_get::IDENTITY;
-use x4::{Address, AtomicI32, AtomicI64, AtomicU32, Cell};
+use x4::{Address, AtomicI32, AtomicI64, AtomicU32, CText, Cell};
 
 use super::highway::highway_rows_log::HwRow;
 use super::stores::store_cells_count::FsCell;
-use super::types::{EFFECT_ROWS, FILL_ENTRIES, FS_LISTED, HWROW_RING, SHAPE_KEYS, STANDINS};
+use super::types::{
+    CALLS, EFFECT_ROWS, FILL_ENTRIES, FS_LISTED, HWROW_RING, JUMPS, PICK_ROWS, PROBE_SITES, SHAPE_KEYS,
+    SITES, STANDINS, stop,
+};
 
 /// X4's camera offset of an effect (C's rc_effect_native's type: 0x9fcb90).
 pub type EffectFn = extern "C" fn(Opaque, Opaque, Opaque, Opaque) -> Opaque;
@@ -214,8 +218,6 @@ pub struct State {
     pub shape_sectors: Cell<[Opaque; STANDINS]>,
     /// Their Clusters (class 0xf; C's rc_shape_clusters).
     pub shape_clusters: Cell<[Opaque; STANDINS]>,
-    /// The hybrid owner's own point among them, -1 none (Interlocked; C's rc_shape_own).
-    pub shape_own: AtomicI32,
     /// Points latched, -1 none yet: the native interval (Interlocked; C's rc_shape_count).
     pub shape_count: AtomicI32,
     /// Due times aligned at a key's first sight (Interlocked; C's rc_shape_aligned).
@@ -264,6 +266,8 @@ pub struct State {
     pub vpl_external: Cell<Option<VplExternalFn>>,
     /// The same, slot ships (C's rc_vpl_ship).
     pub vpl_ship: Cell<Option<VplShipFn>>,
+    /// Per-site and thread-class counters. C imports provide interlocked increments and volatile reads.
+    pub probe_counts: Cell<[[i64; 3]; PROBE_SITES]>,
     /// Crystal pass distances answered beyond 9.0e6 (Interlocked; C's rc_probe_crystal_far).
     pub probe_crystal_far: AtomicI64,
     /// Tests only: the Crystal pass's distance in place of X4's (C's rc_probe_distance_native).
@@ -288,6 +292,8 @@ pub struct State {
     pub hw_set_native: Cell<Option<HwSetFn>>,
     /// Tests only: the game time in place of the thread's (C's rc_hw_now_test).
     pub hw_now_test: Cell<*const f64>,
+    /// Optional test functions copied before filling the field.
+    pub fill_test: Cell<*const FillCalls>,
     /// field_fill 'view' (the fill runs) or 'block' (only the render pass's insert closed) (C's rc_fill_view).
     pub fill_view: Cell<i32>,
     /// Fill frames run (Interlocked; C's rc_fill_frames).
@@ -446,7 +452,6 @@ pub static STATE: State = State {
     shape_points: Cell::new([Opaque::NULL; STANDINS]),
     shape_sectors: Cell::new([Opaque::NULL; STANDINS]),
     shape_clusters: Cell::new([Opaque::NULL; STANDINS]),
-    shape_own: AtomicI32::new(-1),
     shape_count: AtomicI32::new(-1),
     shape_aligned: AtomicI64::new(0),
     shape_unmapped: AtomicI64::new(0),
@@ -471,6 +476,7 @@ pub static STATE: State = State {
     vpl_target: Cell::new(None),
     vpl_external: Cell::new(None),
     vpl_ship: Cell::new(None),
+    probe_counts: Cell::new([[0; 3]; PROBE_SITES]),
     probe_crystal_far: AtomicI64::new(0),
     probe_distance_native: Cell::new(None),
     probe_walk_native: Cell::new(None),
@@ -483,6 +489,7 @@ pub static STATE: State = State {
     hw_offset_native: Cell::new(None),
     hw_set_native: Cell::new(None),
     hw_now_test: Cell::new(core::ptr::null()),
+    fill_test: Cell::new(core::ptr::null()),
     fill_view: Cell::new(0),
     fill_frames: AtomicI64::new(0),
     fill_cells: AtomicI64::new(0),
@@ -533,3 +540,220 @@ pub static STATE: State = State {
     fs_insert_test: Cell::new(None),
     fs_listed: Cell::new([0; FS_LISTED]),
 };
+
+/// C's array length for camera probe counts.
+pub const RC_PROBE_SITES: usize = PROBE_SITES;
+/// C's RC_SITES by its C name (an array length).
+pub const RC_SITES: usize = SITES;
+/// C's RC_CALLS by its C name (an array length).
+pub const RC_CALLS: usize = CALLS as usize;
+/// C's RC_JUMPS by its C name (an array length).
+pub const RC_JUMPS: usize = JUMPS as usize;
+/// C's RC_PICK_ROWS by its C name (an array length).
+pub const RC_PICK_ROWS: usize = PICK_ROWS as usize;
+
+/// The tests' stand-in for X4's SetParent context call (C's rc_context_fn).
+pub type ContextFn = extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
+
+/// What every part shares: the page, the patch states, the view points' sectors, the pick counters, the
+/// counters of the status row. The frame thread writes the view points' fields; the stubs count interlocked on
+/// X4's threads; the install fields are the UI thread's.
+pub struct Parts {
+    /// Seen by C as `rc_mode`.
+    pub mode: Cell<c_int>,
+    /// Seen by C as `rc_installed`.
+    pub installed: Cell<c_int>,
+    /// Seen by C as `rc_restored`.
+    pub restored: Cell<c_int>,
+    /// Seen by C as `rc_patched`.
+    pub patched: Cell<c_int>,
+    /// Seen by C as `rc_armed_groups`.
+    pub armed_groups: Cell<c_uint>,
+    /// Seen by C as `rc_installed_groups`.
+    pub installed_groups: Cell<c_uint>,
+    /// Seen by C as `rc_page`.
+    pub page: Cell<Address>,
+    /// Seen by C as `rc_stubs`.
+    pub stubs: Cell<Address>,
+    /// Seen by C as `rc_site_done`.
+    pub site_done: Cell<[u8; RC_SITES]>,
+    /// Seen by C as `rc_call_done`.
+    pub call_done: Cell<[u8; RC_CALLS]>,
+    /// Seen by C as `rc_jump_done`.
+    pub jump_done: Cell<[u8; RC_JUMPS]>,
+    /// Seen by C as `rc_stop`: the stop reason of the last failure (165, or a group's own).
+    pub stop: Cell<c_uint>,
+    /// Seen by C as `rc_next`: the stand-in camera written by the next update.
+    pub next: Cell<c_uint>,
+    /// Seen by C as `rc_vp2_zone`: viewpoint 2's class-0x6d ancestor.
+    pub vp2_zone: Cell<*mut c_void>,
+    /// Seen by C as `rc_vp2_sector`: viewpoint 2's class-0x58 ancestor.
+    pub vp2_sector: Cell<*mut c_void>,
+    /// Seen by C as `rc_vp2_id`.
+    pub vp2_id: Cell<u64>,
+    /// Seen by C as `rc_vp2_updates`.
+    pub vp2_updates: Cell<u64>,
+    /// Seen by C as `rc_uncovered_ticks`.
+    pub uncovered_ticks: Cell<u64>,
+    /// Seen by C as `rc_uncovered_now`: latched view points in neither stand-in's sector.
+    pub uncovered_now: Cell<c_uint>,
+    /// Seen by C as `rc_view_zone`: the viewpoint's class-0x6d ancestor (itself included).
+    pub view_zone: Cell<*mut c_void>,
+    /// Seen by C as `rc_view_sector`: the viewpoint's class-0xf ancestor (itself included).
+    pub view_sector: Cell<*mut c_void>,
+    /// Seen by C as `rc_view_sector58`: viewpoint 1's class-0x58 (Sector) ancestor.
+    pub view_sector58: Cell<*mut c_void>,
+    /// Seen by C as `rc_vp2_cluster`: viewpoint 2's class-0xf (Cluster) ancestor.
+    pub vp2_cluster: Cell<*mut c_void>,
+    /// Seen by C as `rc_policy`: the viewpoint policy is armed (the traffic/highway sites take the thunk form).
+    pub policy: Cell<c_int>,
+    /// Seen by C as `rc_picks`.
+    pub picks: AtomicI64,
+    /// Seen by C as `rc_picks_two`.
+    pub picks_two: AtomicI64,
+    /// Seen by C as `rc_hw_others_set`.
+    pub hw_others_set: AtomicI64,
+    /// Seen by C as `rc_hw_others_asked`.
+    pub hw_others_asked: AtomicI64,
+    /// Seen by C as `rc_site_picks`.
+    pub site_picks: [AtomicI64; RC_SITES],
+    /// Seen by C as `rc_pick_rows`: the pick rows written (the ring's interlocked index).
+    pub pick_rows: AtomicI64,
+    /// Seen by C as `rc_pick_rows_ticks`.
+    pub pick_rows_ticks: Cell<c_uint>,
+    /// Seen by C as `rc_pick_rows_from`: 0: rows for ticks 1..ticks; else for from..from+ticks.
+    pub pick_rows_from: Cell<u64>,
+    /// Seen by C as `rc_updates`.
+    pub updates: Cell<u64>,
+    /// Seen by C as `rc_native_frames`.
+    pub native_frames: Cell<u64>,
+    /// Seen by C as `rc_viewpoint_id`.
+    pub viewpoint_id: Cell<u64>,
+    /// Seen by C as `rc_viewpoint_key`.
+    pub viewpoint_key: Cell<u64>,
+    /// Seen by C as `rc_tick`.
+    pub tick: Cell<u64>,
+    /// Original effect distance saved while loading.
+    pub effect_own: Cell<f32>,
+    /// Nonzero while the gate holds the effect distance.
+    pub effect_held: Cell<c_int>,
+    /// First early install, or the sentinel before it runs.
+    pub early_tick: Cell<u64>,
+    /// Early installs deferred until the worker parks.
+    pub early_waits: Cell<u64>,
+    /// Successful installs at admission.
+    pub join_installs: Cell<u64>,
+    /// Admissions with the worker running.
+    pub join_not_parked: Cell<u64>,
+    /// Admissions with a camera pass still active.
+    pub join_busy: Cell<u64>,
+    /// Seen by C as `rc_install_tick`.
+    pub install_tick: Cell<u64>,
+    /// Seen by C as `rc_install_waits`.
+    pub install_waits: Cell<u64>,
+    /// Seen by C as `rc_stub_calls`.
+    pub stub_calls: [AtomicI64; RC_CALLS],
+    /// Seen by C as `rc_context_skipped`: SetParent's context call with a stand-in and no live camera.
+    pub context_skipped: AtomicI64,
+    /// Seen by C as `rc_context_native`: tests only, in place of X4's context call.
+    pub context_native: Cell<Option<ContextFn>>,
+    /// Seen by C as `rc_failures`.
+    pub failures: AtomicI64,
+    /// Seen by C as `rc_stage`.
+    pub stage: Cell<CText>,
+    /// Seen by C as `rc_lt_prepared`: X4MP_LOAD_TRAFFIC_ONCE latched by the policy arm, taken by the load request.
+    pub lt_prepared: Cell<c_int>,
+    /// Seen by C as `rc_lt_patched`: the switch-on pass's exit word is ours (UI thread).
+    pub lt_patched: Cell<c_int>,
+    /// Seen by C as `rc_lt_patches`.
+    pub lt_patches: Cell<u64>,
+    /// Seen by C as `rc_lt_restores`.
+    pub lt_restores: Cell<u64>,
+    /// Seen by C as `rc_lt_failures`.
+    pub lt_failures: Cell<u64>,
+    /// Seen by C as `rc_lt_calls`: load requests seen.
+    pub lt_calls: Cell<u64>,
+    /// Seen by C as `rc_lt_why`: the last load request's outcome (load_traffic.rs).
+    pub lt_why: Cell<c_int>,
+}
+
+/// The shared part state, C's initial values.
+pub static PARTS: Parts = Parts {
+    mode: Cell::new(0),
+    installed: Cell::new(0),
+    restored: Cell::new(0),
+    patched: Cell::new(0),
+    armed_groups: Cell::new(0),
+    installed_groups: Cell::new(0),
+    page: Cell::new(Address::NULL),
+    stubs: Cell::new(Address::NULL),
+    site_done: Cell::new([0; RC_SITES]),
+    call_done: Cell::new([0; RC_CALLS]),
+    jump_done: Cell::new([0; RC_JUMPS]),
+    stop: Cell::new(stop::GENERAL),
+    next: Cell::new(0),
+    vp2_zone: Cell::new(core::ptr::null_mut()),
+    vp2_sector: Cell::new(core::ptr::null_mut()),
+    vp2_id: Cell::new(0),
+    vp2_updates: Cell::new(0),
+    uncovered_ticks: Cell::new(0),
+    uncovered_now: Cell::new(0),
+    view_zone: Cell::new(core::ptr::null_mut()),
+    view_sector: Cell::new(core::ptr::null_mut()),
+    view_sector58: Cell::new(core::ptr::null_mut()),
+    vp2_cluster: Cell::new(core::ptr::null_mut()),
+    policy: Cell::new(0),
+    picks: AtomicI64::new(0),
+    picks_two: AtomicI64::new(0),
+    hw_others_set: AtomicI64::new(0),
+    hw_others_asked: AtomicI64::new(0),
+    site_picks: [const { AtomicI64::new(0) }; RC_SITES],
+    pick_rows: AtomicI64::new(0),
+    pick_rows_ticks: Cell::new(0),
+    pick_rows_from: Cell::new(0),
+    updates: Cell::new(0),
+    native_frames: Cell::new(0),
+    viewpoint_id: Cell::new(0),
+    viewpoint_key: Cell::new(0),
+    tick: Cell::new(u64::MAX),
+    effect_own: Cell::new(-1.0),
+    effect_held: Cell::new(0),
+    early_tick: Cell::new(u64::MAX),
+    early_waits: Cell::new(0),
+    join_installs: Cell::new(0),
+    join_not_parked: Cell::new(0),
+    join_busy: Cell::new(0),
+    install_tick: Cell::new(0),
+    install_waits: Cell::new(0),
+    stub_calls: [const { AtomicI64::new(0) }; RC_CALLS],
+    context_skipped: AtomicI64::new(0),
+    context_native: Cell::new(None),
+    failures: AtomicI64::new(0),
+    stage: Cell::new(CText::of(c"idle")),
+    lt_prepared: Cell::new(0),
+    lt_patched: Cell::new(0),
+    lt_patches: Cell::new(0),
+    lt_restores: Cell::new(0),
+    lt_failures: Cell::new(0),
+    lt_calls: Cell::new(0),
+    lt_why: Cell::new(0),
+};
+
+/// The empty pick row.
+const NO_PICK: PickRow = PickRow {
+    tick: 0,
+    key: 0,
+    runtime: 0,
+    site: 0,
+    a: 0,
+    b: 0,
+    pend: 0,
+    two: 0,
+    mover: 0,
+    has_pos: 0,
+    has_ab: 0,
+    pos: [0.0; 3],
+};
+
+/// Seen by C as `rc_pick_ring`: the pick rows' ring (zero at start, kept apart so it takes no room in the image).
+pub static PICK_RING: Cell<[PickRow; RC_PICK_ROWS]> = Cell::new([NO_PICK; RC_PICK_ROWS]);

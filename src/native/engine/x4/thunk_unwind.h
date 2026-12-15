@@ -1,6 +1,6 @@
 /* Thunk unwind: Windows unwind entries for the stubs whose copied X4 prologue moves the stack.
  * Without them an exception or a stack walk inside such a stub cannot find its caller.
- * Hooks call thunk_unwind_prepare(slot) before they install; five slots have a recipe.
+ * Hooks call thunk_unwind_prepare(slot) before they install.
  * Limits: the entries describe the copied bytes only, have no handlers, and are never revoked.
  * History: docs/native/history/thunk_unwind.md */
 
@@ -9,9 +9,6 @@
  *   thunk_unwind_prepare(offset)        at install, UI thread, before the entry's compare-and-swap. Slots:
  *                                         320 diagnostics/traces/params_trace.h
  *                                         576 determinism/attention/attention.h
- *                                         736 determinism/physics/damage.h
- *                                        2304 (the removed solver observer's; never prepared now)
- *                                        3456 diagnostics/traces/creation_trace.h
  *   thunk_unwind_prepare_using(o, add)  tests, with a fake RtlAddFunctionTable
  *   thunk_unwind_at(offset)             x4/thunk_emit.h: a slot's recipe, to check and emit the slot
  * No switches. State: thunk_unwind_bases, the page each entry was registered for, under thunk_unwind_lock. */

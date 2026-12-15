@@ -19,8 +19,6 @@ pub const READY: u32 = 6;
 pub const UNWIND_TRAMPOLINE: u32 = 7;
 /// An original function and dispatch entry with an unwind record.
 pub const UNWIND_PAIR: u32 = 8;
-/// The rotation callback that forwards two arguments.
-pub const ROTATION_FORWARD: u32 = 9;
 
 /// Layout of a C-owned recipe. The C unit binds all targets and prologues.
 #[repr(C)]

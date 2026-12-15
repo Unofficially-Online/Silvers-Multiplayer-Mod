@@ -13,12 +13,17 @@ SOURCES = [p for p in sorted(ROOT.rglob('*')) if p.suffix in ('.h', '.c')
 PARTS = {p for p in SOURCES if any(a.with_suffix('.h').exists() for a in p.parents if ROOT in a.parents)}
 MODULES = {p.stem: p for p in SOURCES if p not in PARTS}
 MODULES['params'] = MODULES['params_trace']   # the PARAMS diagnostic, diagnostics/traces/params_trace.h
+# npc_deadline and npc_ready install from the kept parts they include from the npc speech family's folder (both builds)
+KEPT = {'npc_deadline': 'determinism/scripts/npc/npc_speak/c_kept_deadline.h',
+        'npc_ready': 'determinism/scripts/npc/npc_speak/c_kept_ready.h'}
+# Retired with their modules by 0e8f33083 (the Windows diagnostic hooks): contact 848, contact_properties 2048, damage
+# 736, mass 512, registry_md 2432. Their thunk slots have no writer left.
 INSTALLERS = {
-    'agent':256, 'ai':128, 'attention':576, 'contact':848, 'contact_properties':2048,
-    'damage':736, 'flight':640, 'gravidar':704, 'interrupt':800, 'interrupt_step':896,
-    'mass':512, 'nested_action':1024, 'npc_deadline':1344, 'npc_enqueue':1216,
+    'agent':256, 'ai':128, 'attention':576,
+    'flight':640, 'gravidar':704, 'interrupt':800, 'interrupt_step':896,
+    'nested_action':1024, 'npc_deadline':1344, 'npc_enqueue':1216,
     'npc_finish':1280, 'npc_ready':1664, 'npc_rng':1088, 'npc_speak':1152,
-    'params':320, 'registry_md':2432, 'shape':384,
+    'params':320, 'shape':384,
     'world_identity':944, 'world_created':448,
 }
 
@@ -26,7 +31,7 @@ INSTALLERS = {
 class ThunkPageSourceTests(unittest.TestCase):
     def test_all_preexisting_live_writers_are_checks(self):
         for stem, offset in INSTALLERS.items():
-            text = code(module(MODULES[stem]))
+            text = code(module(MODULES[stem]) + ((ROOT/KEPT[stem]).read_text() if stem in KEPT else ''))
             with self.subTest(stem=stem):
                 self.assertIn(code(f'if(!thunk_slot_ready({offset})) return 0;'), text)
         self.assertIn(code('if(!thunk_slot_ready(32)) return 0;'), code(module(ROOT/'core/gate.c')))
@@ -59,7 +64,7 @@ class ThunkPageSourceTests(unittest.TestCase):
         self.assertEqual(emit.count('world_wait_prepare_thunk(page)'), 1)
 
     def test_prefix_unwind_registration_precedes_only_its_feature_publication(self):
-        for stem, offset in (('params', 320), ('attention', 576), ('damage', 736)):
+        for stem, offset in (('params', 320), ('attention', 576)):   # damage (736): retired by 0e8f33083
             text = code(module(MODULES[stem]))
             body = text[text.index(code(f'static int {stem}_install(')):]
             with self.subTest(stem=stem):

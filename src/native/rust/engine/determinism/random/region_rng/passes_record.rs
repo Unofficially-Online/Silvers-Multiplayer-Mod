@@ -2,9 +2,9 @@
 use x4::{Address, Ordering};
 
 use super::c_api;
-use super::fields_walk::fields;
+use super::changed_fields;
 use super::state::STATE;
-use super::types::{FIELD_CAP, Field, PassRow, RING, Tally, UNKNOWN_DRAWS};
+use super::types::{Field, PassRow, RING, Tally, UNKNOWN_DRAWS};
 
 /// Change this tick's tally in place (UI thread only).
 pub fn now_update(update: impl FnOnce(&mut Tally)) {
@@ -59,48 +59,39 @@ pub fn record(scope: &Move<'_>) {
     if scope.before.is_empty() {
         return;
     }
-    let mut after = [Field::ZERO; FIELD_CAP];
-    let mut now_count = 0u32;
-    if !fields(scope.object, &mut after, &mut now_count, false) {
+    if !changed_fields::passes(scope.object, scope.before, |before, after| pass(scope, before, after, draws))
+    {
         STATE.counts.failures.fetch_add(1, Ordering::SeqCst);
-        return;
     }
-    for before in scope.before {
-        let found =
-            after[..now_count as usize].iter().find(|a| a.field == before.field && a.index == before.index);
-        let Some(after) = found else {
-            continue;
-        };
-        if after.due == before.due {
-            continue;
-        }
-        STATE.counts.passes.fetch_add(1, Ordering::SeqCst);
-        let mix = c_api::lockstep_mix;
-        let pass_mix =
-            mix(scope.saved ^ mix((u64::from(after.index) << 32) ^ mix(after.due ^ mix(after.last))));
-        now_update(|now| {
-            now.passes += 1;
-            now.dueset = now.dueset.wrapping_add(pass_mix);
-        });
-        let index = STATE.counts.cursor.fetch_add(1, Ordering::SeqCst);
-        STATE.ring.set_at(
-            (index as u64 % RING as u64) as usize,
-            PassRow {
-                tick: scope.tick,
-                region: scope.saved,
-                ordinal: scope.ordinal,
-                key: scope.key,
-                word: scope.word,
-                exit: scope.exit,
-                last: after.last,
-                due: after.due,
-                prior: before.due,
-                draws,
-                field: after.index,
-                seeded: u8::from(scope.seeded),
-                mapped: u8::from(scope.saved != 0),
-                pad: [0; 6],
-            },
-        );
-    }
+}
+
+/// A changed due time, in the original field order. Both paths publish only after a successful walk.
+fn pass(scope: &Move<'_>, before: &Field, after: &Field, draws: u32) {
+    STATE.counts.passes.fetch_add(1, Ordering::SeqCst);
+    let mix = c_api::lockstep_mix;
+    let pass_mix = mix(scope.saved ^ mix((u64::from(after.index) << 32) ^ mix(after.due ^ mix(after.last))));
+    now_update(|now| {
+        now.passes += 1;
+        now.dueset = now.dueset.wrapping_add(pass_mix);
+    });
+    let index = STATE.counts.cursor.fetch_add(1, Ordering::SeqCst);
+    STATE.ring.set_at(
+        (index as u64 % RING as u64) as usize,
+        PassRow {
+            tick: scope.tick,
+            region: scope.saved,
+            ordinal: scope.ordinal,
+            key: scope.key,
+            word: scope.word,
+            exit: scope.exit,
+            last: after.last,
+            due: after.due,
+            prior: before.due,
+            draws,
+            field: after.index,
+            seeded: u8::from(scope.seeded),
+            mapped: u8::from(scope.saved != 0),
+            pad: [0; 6],
+        },
+    );
 }

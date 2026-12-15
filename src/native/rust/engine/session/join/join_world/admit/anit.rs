@@ -6,9 +6,16 @@ use x4::{Address, Cell, Row, crt, image};
 use super::super::animation_capture::{anis_read_unit, anis_state_of, anis_walk};
 use super::super::c_api::{self as c, LocalEvents, Tables};
 use super::super::events_capture::{
-    ANIT_EVENT, ANIT_SIZE, ANIT_TYPE, EVQ_COUNT, EVQ_LEFT, anit_class, anit_listeners, class_of, evq_next,
+    ANIT_EVENT, ANIT_FENCE_VT, ANIT_MATCHED_FENCE, ANIT_RETRIEVE_VT, ANIT_SIZE, ANIT_STORE_VT, ANIT_TYPE,
+    EVQ_COUNT, EVQ_LEFT, anit_bay_state, anit_class, anit_inspect, anit_listeners, anit_storage_class,
+    anit_storage_layout, class_of, evq_next,
 };
-use super::super::records::{AnisRecord, EVQT_PAYLOAD, EVQT_RUNTIME, EVQT_UNMAPPED, EvqtRecord};
+use super::super::objects_reset::BAYS_VT;
+use super::super::radar_views::is_ship_vtable;
+use super::super::records::{
+    AnisRecord, AnitList, AnitRefs, EVQT_PAYLOAD, EVQT_RUNTIME, EVQT_UNMAPPED, EvqtRecord, FLAG_FENCE_TICKS,
+    FLAG_STORAGE_TICKS,
+};
 use super::super::shapes_census::evqt_order;
 use super::super::x4_needs::*;
 
@@ -262,25 +269,215 @@ impl Tick {
     }
 }
 
-/// Stage every tick for the source. Count a constructed listener even if its key or sequence is missing.
+// A later tick with no listener used to cancel an earlier fence tick on the same bay. Restore the first alone,
+// only on an empty destination (no own ticks, no listeners) and only a marked one of a package that marks them;
+// a duplicate time or a second payload keeps the whole-source plan. The caller checks the restored unit's state.
+/// native_gate_join_fence_ticks: whether only the source's first tick is restored (C's join_anit_fence_prefix).
+pub fn fence_prefix(s: Tables, ticks: &[EvqtRecord], own: usize, listeners: u32) -> bool {
+    if c::fence_ticks_on.get() == 0
+        || s.flags() & FLAG_FENCE_TICKS == 0
+        || own != 0
+        || listeners != 0
+        || !(2..=8).contains(&ticks.len())
+    {
+        return false;
+    }
+    let (id, time) = (ticks[0].portable, ticks[0].time);
+    let Some(first) = partner(s.evqt(), id, time) else { return false };
+    if first.cls != ANIT_FENCE_VT || first.index & !255 != ANIT_MATCHED_FENCE {
+        return false;
+    }
+    let mut prior = f64::from_bits(time);
+    if !prior.is_finite() {
+        return false;
+    }
+    for tick in &ticks[1..] {
+        let due = f64::from_bits(tick.time);
+        if tick.portable != id
+            || !due.is_finite()
+            || due <= prior
+            || partner(s.evqt(), id, tick.time).is_some()
+        {
+            return false;
+        }
+        prior = due;
+    }
+    true
+}
+
+// The joiner may fill an empty bay's missing storage tick, alone or after the verified fence. Never replace a tick
+// or listener it already has, or guess between two consumers of one event.
+/// native_gate_join_storage_ticks: the session's storage PAYLOAD for the source's last tick (C's
+/// join_anit_storage_plan).
+pub fn storage_plan(
+    s: Tables,
+    ticks: &[EvqtRecord],
+    own: usize,
+    prefix: bool,
+    ls: &AnitList,
+) -> Option<&'static EvqtRecord> {
+    let n = ticks.len();
+    if c::storage_ticks_on.get() == 0
+        || s.flags() & FLAG_STORAGE_TICKS == 0
+        || own != 0
+        || ls.partial != 0
+        || ls.count != 0
+        || (n != 1 && !(n == 2 && prefix))
+    {
+        return None;
+    }
+    let tick = &ticks[n - 1];
+    let due = f64::from_bits(tick.time);
+    if tick.cls != ANIT_EVENT
+        || tick.portable == 0
+        || tick.flags != 0
+        || !due.is_finite()
+        || due < 0.0
+        || partner(s.evqt(), tick.portable, tick.time).is_some()
+    {
+        return None;
+    }
+    let rows = s.evqt();
+    let nids = s.id_count();
+    let first = rows.partition_point(|r| r.portable < tick.portable);
+    let mut found = None;
+    for r in rows[first..].iter().take_while(|r| r.portable == tick.portable) {
+        if !anit_storage_class(r.cls) {
+            continue;
+        }
+        if found.is_some()
+            || r.flags != EVQT_PAYLOAD
+            || r.time != tick.time
+            || !anit_bay_state(r.cls, ls.bay_state)
+        {
+            return None;
+        }
+        if r.cls == ANIT_STORE_VT {
+            if r.event_type == 0
+                || r.event_type > nids
+                || r.index == 0
+                || r.index > nids
+                || r.event_type == r.index
+            {
+                return None;
+            }
+        } else if r.event_type != 0 || r.index != 0 {
+            return None;
+        }
+        found = Some(r);
+    }
+    found
+}
+
+/// A storage payload's bay, ship and storage as the joiner's runtime IDs, a retrieval's bay alone (C's
+/// join_anit_resolve).
+pub fn resolve(s: Tables, mine: Tables, p: &EvqtRecord, ids: &mut AnitRefs) -> bool {
+    *ids = AnitRefs::default();
+    ids.bay = c::runtime_of(mine, p.portable);
+    if ids.bay == 0 {
+        return false;
+    }
+    if p.cls == ANIT_RETRIEVE_VT {
+        return p.event_type == 0 && p.index == 0;
+    }
+    let nids = s.id_count();
+    if p.cls != ANIT_STORE_VT || p.event_type == 0 || p.event_type > nids || p.index == 0 || p.index > nids {
+        return false;
+    }
+    let (ship, storage) = (s.id(p.event_type - 1).1, s.id(p.index - 1).1);
+    if ship == 0 || storage == 0 || ship == storage || ship == p.portable || storage == p.portable {
+        return false;
+    }
+    ids.ship = c::runtime_of(mine, ship);
+    ids.storage = c::runtime_of(mine, storage);
+    ids.ship != 0
+        && ids.storage != 0
+        && ids.ship != ids.bay
+        && ids.storage != ids.bay
+        && ids.ship != ids.storage
+}
+
+/// A new storage (0x30 bytes) or retrieval (0x20) listener: vtable, a zero ID base, its references (C's
+/// join_anit_storage_init).
+pub fn storage_init(l: Address, cls: u32, ids: &AnitRefs) {
+    l.store_plain([0u8; 0x18]);
+    l.store_plain(image::address(cls).value());
+    if cls == ANIT_STORE_VT {
+        l.offset(0x18).store_plain(ids.ship);
+        l.offset(0x20).store_plain(ids.storage);
+        l.offset(0x28).store_plain(ids.bay);
+    } else {
+        l.offset(0x18).store_plain(ids.bay);
+    }
+}
+
+// Only the joiner's private load list may give a new listener its ID. Unlike the fence and cockpit listeners these
+// two have no standalone constructor: their ID base and weak references are set before the registration, and the
+// normal event handler owns a registered one.
+/// native_gate_join_storage_ticks: the restored storage or retrieval listener on `source`, else null (C's
+/// join_anit_storage_make).
+fn storage_make(s: Tables, mine: Tables, p: &EvqtRecord, source: Address) -> Address {
+    let reader = c::reader();
+    let bays = image::address(BAYS_VT).value();
+    let mut ids = AnitRefs::default();
+    if !anit_storage_layout(p.cls, Address::new(image::base() as usize))
+        || !resolve(s, mine, p, &mut ids)
+        || c::object(ids.bay) != source
+        || reader.read::<usize>(source) != Some(bays)
+    {
+        return Address::NULL;
+    }
+    if p.cls == ANIT_STORE_VT {
+        let (ship, storage) = (c::object(ids.ship), c::object(ids.storage));
+        if ship.is_null()
+            || storage.is_null()
+            || !reader.read::<usize>(ship).is_some_and(is_ship_vtable)
+            || reader.read::<usize>(storage) != Some(bays)
+        {
+            return Address::NULL;
+        }
+    }
+    if c::anit_ids_ready_c() == 0 {
+        return Address::NULL;
+    }
+    let l = c::fobj_alloc(if p.cls == ANIT_STORE_VT { 0x30 } else { 0x20 });
+    if l.is_null() {
+        return Address::NULL;
+    }
+    storage_init(l, p.cls, &ids);
+    c::anit_ids_assign_c(l);
+    if l.offset(8).load_plain::<u64>() == 0 {
+        c::anit_delete_c(l);
+        return Address::NULL;
+    }
+    l
+}
+
+/// Stage the source's ticks `first..stop` of the session's, the last of `first..end` by `storage` when given.
+/// Count a constructed listener even if its key or sequence is missing.
+#[allow(clippy::too_many_arguments)] // C's locals of one admission, passed on as they are
 fn prepare(
     s: Tables,
+    mine: Tables,
     object: Address,
     id: u64,
-    ns: usize,
+    (first, stop, end): (usize, usize, usize),
+    storage: Option<&EvqtRecord>,
     ticks: &mut [Tick],
     made: &mut usize,
 ) -> Option<()> {
-    for i in 0..ns {
+    for i in first..stop {
         let r = STATE.session.at(i);
-        if r.portable != id {
-            continue;
-        }
-        let payload = partner(s.evqt(), id, r.time).copied()?;
-        if *made == ticks.len() {
-            return None;
-        }
-        let listener = c::anit_make_c(payload.cls, object, payload.index);
+        let listener = match storage {
+            Some(p) if i + 1 == end => storage_make(s, mine, p, object),
+            _ => {
+                let payload = partner(s.evqt(), id, r.time).copied()?;
+                if *made == ticks.len() {
+                    return None;
+                }
+                c::anit_make_c(payload.cls, object, payload.index & !ANIT_MATCHED_FENCE)
+            }
+        };
         if listener.is_null() {
             return None;
         }
@@ -303,21 +500,48 @@ fn replace(s: Tables, mine: Tables, id: u64, ns: usize, nj: usize) {
         add(&c::anit_other);
         return;
     }
+    let own = (0..nj).filter(|&i| STATE.local.at(i).portable == id).count();
+    let first = (0..ns).find(|&i| STATE.session.at(i).portable >= id).unwrap_or(ns);
+    let end = (first..ns).find(|&i| STATE.session.at(i).portable != id).unwrap_or(ns);
+    let mut listeners = [Address::NULL; LISTENERS];
+    let heard = if c::fence_ticks_on.get() != 0 && end - first > 1 {
+        anit_listeners(object, &mut listeners)
+    } else {
+        0
+    };
+    // native_gate_join_fence_ticks: the first tick alone (fence_prefix)
+    let prefix = STATE.session.with_mut(|session| fence_prefix(s, &session[first..end], own, heard));
+    // native_gate_join_storage_ticks: the last tick by a storage or retrieval listener on an empty bay
+    let mut local = AnitList::default();
+    let storage = if c::storage_ticks_on.get() != 0 && end > first {
+        anit_inspect(object, &mut local);
+        STATE.session.with_mut(|session| storage_plan(s, &session[first..end], own, prefix, &local))
+    } else {
+        None
+    };
+    let stop = if prefix && storage.is_none() { first + 1 } else { end };
     let mut ticks = [Tick::EMPTY; LISTENERS];
     let mut made = 0;
-    if prepare(s, object, id, ns, &mut ticks, &mut made).is_none() {
+    let mut ok = prepare(s, mine, object, id, (first, stop, end), storage, &mut ticks, &mut made).is_some();
+    // A missing storage target or state must not cost an already verified first fence: nothing is registered yet.
+    if !ok && prefix && storage.is_some() && made != 0 && !ticks[0].seq.is_null() {
+        if made == 2 {
+            c::anit_delete_c(ticks[1].listener);
+        }
+        made = 1;
+        ok = true;
+    }
+    if !ok {
         for tick in &ticks[..made] {
             c::anit_delete_c(tick.listener);
         }
         add(&c::anit_other);
         return;
     }
-    let own = (0..nj).filter(|&i| STATE.local.at(i).portable == id).count();
     if own != 0 {
         c::anit_remove_c(object, ANIT_TYPE as i32, -1.0);
         c::anit_removed.set(c::anit_removed.get().wrapping_add(own as u64));
     }
-    let mut listeners = [Address::NULL; LISTENERS];
     let count = anit_listeners(object, &mut listeners);
     for &listener in &listeners[..count as usize] {
         c::anit_drop_c(object, listener);

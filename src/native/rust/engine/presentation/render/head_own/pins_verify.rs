@@ -28,7 +28,9 @@ pub fn intact() -> bool {
     let base = c_api::image_base();
     !STATE.installed.is_set()
         || (image::bytes_are_in(base, MAKE_ENTRY, &STATE.make_patched.get())
-            && image::bytes_are_in(base, DROP_ENTRY, &STATE.drop_patched.get()))
+            && image::bytes_are_in(base, DROP_ENTRY, &STATE.drop_patched.get())
+            && super::camera_owner::intact(base)
+            && super::speed_blur::intact(base))
 }
 
 /// Another module's pin of `size` bytes at `rva` of the image at `base`, seen with X4's five bytes in place of our

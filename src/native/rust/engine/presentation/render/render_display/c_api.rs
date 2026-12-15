@@ -8,12 +8,12 @@ use x4::{Address, CText};
 use super::types::{self, BUCKETS, Mark, Matrix, Pose, RawPose, Stat, Vector};
 use super::types::{Camera, Children, Item, Pass};
 use super::types::{Frame, Movement, Override, Swap, Trace};
-use super::types::{Pace, Pending};
+use super::types::{Pace, Pending, WalkEye};
 use super::{attachments_follow, others_follow, ship_follow};
 use super::{banks_read, pins_verify, pose_compute as pose, x4_needs as x};
+use super::{best_clock, clock_compute as clock, pace_measure as pace, pace_write};
 use super::{blocks_apply, camera_apply, chain_compute, frame_draw, frame_sample, state};
 use super::{camera_sample, items_sample as items, wide_sample, wide_write};
-use super::{clock_compute as clock, pace_measure as pace, pace_write};
 use super::{control_arm, lua_export, status_write};
 
 /// Read one value through the gate's selected sample reader.
@@ -376,6 +376,14 @@ fn pace_status(out: *mut c_char, capacity: usize) -> c_int {
     clear_window();
     pace_unlock();
     written
+}
+
+/// Supply both clock samples to the caller while returning only the selected offset.
+fn draw_best(present: i64, n: u64, step: i64, gap: f64, alt: *mut f64) -> f64 {
+    let (s, times) = best_clock::draw(present, n, step, gap);
+    assert!(!alt.is_null(), "rdisp_best output");
+    put(alt.cast::<[f64; 2]>(), times);
+    s
 }
 
 /// Reject unknown lengths before asking the caller for any bytes.
@@ -896,7 +904,12 @@ x4::c_api! {
         fn rdisp_smooth_follow(present: i64, n: u64, s: f64) = clock::follow(present, n, s);
         fn rdisp_judder_note(present: i64, n: u64, s: f64, step: i64) = clock::judder(present, n, s, step);
         fn rpace_late_of(kind: c_int) -> i64 = pace::late(kind);
-        fn rpace_drawn(d: f64, kind: c_int, est: i64) = pace::drawn(d, kind, est);
+        fn rdisp_best(present: i64, n: u64, step: i64, gap: f64, alt: *mut f64) -> f64 =
+            draw_best(present, n, step, gap, alt);
+        fn rbest_reset() = best_clock::reset();
+        fn rpace_drawn_alt(d: f64, kind: c_int, est: i64, alt: *const f64) =
+            pace::drawn(d, kind, est, (!alt.is_null()).then(|| get(alt.cast::<[f64; 2]>())));
+        fn rpace_drawn(d: f64, kind: c_int, est: i64) = pace::drawn(d, kind, est, None);
         fn rpace_bin(x: f64) -> c_uint = pace::bin(x) as u32;
         fn rpace_add(stat: *mut Pace, a: f64, i: f64) = pace::add(refer(stat).expect("rpace_stat"), a, i);
         fn rpace_present(mid: c_int, now: i64) = pace::present(mid != 0, now);
@@ -1035,7 +1048,6 @@ x4::c_api! {
         fn mid_offset() -> f64 = "rmid_s";
         fn active() -> c_long = "InterlockedCompareExchange(&rdisp_active, 0, 0)";
         fn ready() -> c_long = "InterlockedCompareExchange(&rf_ready_flag, 0, 0)";
-        fn crowd_sample() = "cwatch_sample()";
         fn ahead_step() = "rahead_step()";
         fn ahead_count() -> c_uint = "rahead_count";
         fn shown_c(place: c_uint, s: f64, out: &mut Pose) -> c_int = "rahead_shown(place, s, out)";
@@ -1050,6 +1062,18 @@ x4::c_api! {
         fn claimed(id: u64) -> c_int = "rdisp_claimed && rdisp_claimed(id)";
         fn foot_c(out: &mut Pose) -> c_int = "fpred_pose(out)";
         fn foot_frame(camera: f64, time: f64) = "fpred_frame(camera, time)";
+        fn walk_armed() -> c_int = "wsm_armed";
+        fn walk_clock(n: u64, s: f64, at: i64, unit: i64) = "wsm_clock(n, s, at, unit)";
+        fn walk_shift() -> f64 = "wsm_shift()";
+        fn foot_shift() -> f64 = "fpred_shift";
+        fn set_foot_shift(shift: f64) = "(void)(fpred_shift = shift)";
+        fn record_yaw(value: f64) = "(void)(pflook.sim_yaw = value)";
+        fn record_pitch(value: f64) = "(void)(pflook.sim_pitch = value)";
+        fn record_view_tick(tick: u64) = "(void)(pflook.sim_tick = tick)";
+        fn walk_pose() = "wsm_item_pose()";
+        fn walk_open(index: c_uint, kind: c_int) = "wsm_item_open(&rpace_queue[index].eye, kind)";
+        fn walk_present(index: c_uint, d: f64, tick: u64, now: i64, step: i64) =
+            "wsm_present(&rpace_queue[index].eye, d, tick, now, step)";
         fn foot_leads() -> c_int = "fpred_leads()";
         fn saved_pose(i: c_uint) -> *mut u8 = "rdisp_cam_saved[i]";
         fn written_pose(i: c_uint) -> *mut u8 = "rdisp_cam_written[i]";
@@ -1073,6 +1097,10 @@ x4::c_api! {
         fn clock_name(mode: c_int) -> CText = "rdisp_clock_names[mode]";
         fn pace_lock() = "AcquireSRWLockExclusive(&rpace_lock)";
         fn pace_unlock() = "ReleaseSRWLockExclusive(&rpace_lock)";
+        fn best_pick() -> c_int = "(int)InterlockedCompareExchange(&rdisp_best_pick, 0, 0)";
+        fn best_exchange_rebase(value: c_int) -> c_int = "(int)InterlockedExchange(&rdisp_best_rebase, value)";
+        fn best_select(value: c_int) = "(void)InterlockedExchange(&rdisp_best_pick, value)";
+        fn count_best_frame(pick: c_uint) = "(void)++rdisp_best_frames[pick]";
         fn late_read(kind: c_int) -> i64 = "InterlockedCompareExchange64(&rpace_late[kind], 0, 0)";
         fn take_late_count(kind: c_int) -> u64 = "rpace_late_n[kind]++";
         fn late_exchange(kind: c_int, value: i64) = "(void)InterlockedExchange64(&rpace_late[kind], value)";
@@ -1205,6 +1233,14 @@ x4::c_api! {
         auto_switches: u64 = "rdisp_auto_switches";
         auto_smooth_frames: u64 = "rdisp_auto_smooth_frames";
         auto_frames: u64 = "rdisp_auto_frames";
+        best_frames: [u64; 2] = "rdisp_best_frames";
+        best_ms: [f64; 2] = "rbest_ms";
+        best_last_d: [f64; 2] = "rbest_last_d";
+        best_last_p: i64 = "rbest_last_p";
+        best_have: c_int = "rbest_have";
+        best_since: u64 = "rbest_since";
+        best_switches: u64 = "rbest_switches";
+        best_n: u64 = "rbest_n";
         judder_last_d: f64 = "rdisp_judder_last_d";
         judder_sum2: f64 = "rdisp_judder_sum2";
         judder_max: f64 = "rdisp_judder_max";
@@ -1289,6 +1325,10 @@ x4::c_api! {
         RDISP_CLOCK_STEADY = types::STEADY;
         RDISP_CLOCK_SMOOTH = types::SMOOTH;
         RDISP_CLOCK_AUTO = types::AUTO;
+        RDISP_CLOCK_BEST = types::BEST;
+        RBEST_WEIGHT = best_clock::WEIGHT;
+        RBEST_MARGIN = best_clock::MARGIN;
+        RBEST_DWELL = best_clock::DWELL;
         RDISP_CLOCK_TARGET = clock::TARGET;
         RDISP_CLOCK_GAIN = clock::GAIN;
         RDISP_SMOOTH_GAIN = clock::SMOOTH_GAIN;
@@ -1344,7 +1384,11 @@ x4::c_api! {
         type rdisp_row = Trace { seq: seq, tick: tick, wall_ms: wall_ms, s: s, cam_rad: cam_rad,
             cam_m: cam_m, disp_m: disp_m, kind: kind, moved: moved, swapped: swapped, stale: stale,
             table: table };
-        type rpace_item = Pending { d: d, est: est, kind: kind };
+        type wsm_item = WalkEye { has: has, pick: pick, pose: pose, live: live, raw: raw,
+            kind: kind, shift_us: shift_us, seq: seq, d: d, t: t, yaw: yaw, pitch: pitch,
+            sim_tick: sim_tick, look: look, sim_yaw: sim_yaw, sim_pitch: sim_pitch };
+        type rpace_item = Pending { d: d, est: est, kind: kind, has_alt: has_alt, alt: alt,
+            tick: tick, eye: eye };
         type rpace_stat = Pace { n: n, stalls: stalls, hist_a: hist_a, hist_r: hist_r, sum_a: sum_a,
             sum_a2: sum_a2, sum_i: sum_i, sum_j2: sum_j2 };
         type rdisp_item = Item { object: object, block: block, parent: parent, id: id, pose: pose,

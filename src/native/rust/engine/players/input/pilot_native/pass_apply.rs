@@ -4,7 +4,7 @@ use x4::c::is;
 use x4::{Address, CText};
 
 use super::c_api::{self, *};
-use super::pieces_install::{install_on, uninstall};
+use super::pieces_install::{install_on, install_shipless, uninstall};
 use super::pieces_verify::check;
 use super::types::SUPPRESS_LEAD_TICKS;
 use super::{fail, on, stock};
@@ -71,15 +71,35 @@ fn stock_aim_and_view() -> bool {
     true
 }
 
-/// The stock slot's ship when slot 1 sits at a secondary post of it (no PlayerController); None when the stock
-/// slot is the occupied ship. Err when it is neither (stock_slot_not_occupied).
-fn post_ship(tick: u64, controller: Address) -> Result<Option<Address>, ()> {
+/// Where slot 1 is at the take: in X4's PlayerController (the occupied ship), at a post / docked / walking off
+/// its ship, or walking with no ship yet (a shipless start).
+enum Post {
+    /// The stock slot is the occupied ship: the install takes X4's PlayerController.
+    Controller,
+    /// Slot 1 at a secondary post of, docked in or walking off the stock slot's ship (no PlayerController).
+    Ship(Address),
+    /// A shipless start: slot 1 walks with no ship until it sits down in one (the 'lost' state of a walking slot 1
+    /// whose ship died), then pilot_death's vehicle adoption makes that ship the slot's.
+    Shipless,
+}
+
+/// Slot 1's form at the take. Err when it is none of them (stock_slot_not_occupied).
+fn post_ship(tick: u64, controller: Address) -> Result<Post, ()> {
     let slot = stock_slot();
     if !stock() || !(slot == 0 || slot > pilot_slot_count() || slot_player(slot - 1) == 0) {
-        return Ok(None);
+        return Ok(Post::Controller);
     }
     let slot = stock_slot();
-    if slot == 0 || slot > pilot_slot_count() || slot_object(slot - 1).is_null() {
+    if slot == 0 || slot > pilot_slot_count() {
+        return Err(());
+    }
+    if slot_object(slot - 1).is_null() {
+        if controller.is_null()
+            && is(slot_shipless(slot - 1))
+            && on(foot_walking_start(tick, controller, Address::NULL))
+        {
+            return Ok(Post::Shipless);
+        }
         return Err(());
     }
     let object = slot_object(slot - 1);
@@ -89,7 +109,7 @@ fn post_ship(tick: u64, controller: Address) -> Result<Option<Address>, ()> {
     {
         return Err(());
     }
-    Ok(Some(slot_object(stock_slot() - 1)))
+    Ok(Post::Ship(slot_object(stock_slot() - 1)))
 }
 
 /// start-2: the controls still parked, the stock slot occupied, every piece installed, then live.
@@ -102,11 +122,15 @@ fn go_live(tick: u64, controller: Address, controls: &Controls, present: bool) -
         Err(()) => return fail(CText::of(c"stock_slot_not_occupied")),
     };
     let installed = match post {
-        Some(ship) => install_on(Address::NULL, ship),
-        None => install_on(controller, Address::NULL),
+        Post::Ship(ship) => install_on(Address::NULL, ship),
+        Post::Controller => install_on(controller, Address::NULL),
+        Post::Shipless => install_shipless(),
     };
     if !installed {
         return fail(CText::of(c"native_install"));
+    }
+    if let Post::Shipless = post {
+        first_lost(); // pilot_death: slot 1 walks without a ship (no death, no loss count); its first seat adopts
     }
     if stock() && on(foot_armed()) && !on(foot_pass()) {
         return fail(foot_why()); // the FIRST_PERSON swap
@@ -170,22 +194,52 @@ fn replays(tick: u64) -> bool {
     true
 }
 
+/// Only stock multiplayer has controllers to park before the normal take.
+fn early_stock(mode_stock: bool, slots: u32) -> bool {
+    mode_stock && slots & !1 != 0
+}
+
+/// Keep the canonical ship parked until the dispatcher takes over. A walking start can wait for take.
+pub fn start_controls(tick: u64, take: u64, present: bool, controls: Controls) -> bool {
+    if tick > take {
+        return true;
+    }
+    if tick < take && (!early_stock(stock(), stock_slot_mask()) || (!present && !on(controls_owned()))) {
+        return true;
+    }
+    if !on(controls_owned()) {
+        if !controls.take(present) {
+            return fail(CText::of(c"controls_take"));
+        }
+    } else {
+        // The seats at take-1 can request contexts in their own banks: withdraw them in that same pass
+        // too (X4 delivers SPACE on the next input update, before the authority check at take).
+        if (tick == take || tick.wrapping_add(1) == take) && !controls.withdraw_at_take(present) {
+            return fail(CText::of(c"controls_take"));
+        }
+        if !controls.check(Address::NULL, present) {
+            return fail(CText::of(c"authority_lost"));
+        }
+    }
+    set_stage(CText::of(if tick == take { c"parked" } else { c"startup_hold" }));
+    true
+}
+
 /// pnat_pass: one pass of the schedule; false stops the session (the stage names why).
 pub fn pass(tick: u64, controller: Address, controls: Controls) -> bool {
     let present = !controller.is_null();
     let take = c_api::pilot_start().wrapping_sub(u64::from(SUPPRESS_LEAD_TICKS));
+    if stock() {
+        c_api::head_frame();
+    }
     if !slot_modules(tick, controller) {
         return false;
     }
     if stock() && tick <= pilot_stop() && !stock_aim_and_view() {
         return false;
     }
-    if tick == take {
-        if !controls.take(present) {
-            return fail(CText::of(c"controls_take"));
-        }
-        set_stage(CText::of(c"parked"));
-        return true;
+    if tick <= take {
+        return start_controls(tick, take, present, controls);
     }
     if tick == take.wrapping_add(1) {
         return go_live(tick, controller, &controls, present);
@@ -216,4 +270,19 @@ pub fn pass(tick: u64, controller: Address, controls: Controls) -> bool {
         set_stage(CText::of(c"returned"));
     }
     true
+}
+
+#[cfg(test)]
+/// Startup input ownership.
+mod tests {
+    use super::early_stock;
+
+    /// The first stock player waits for the take, while other active slots keep moving.
+    #[test]
+    fn wait_for_take_unless_another_stock_slot_is_active() {
+        assert!(!early_stock(false, 7));
+        assert!(!early_stock(true, 1));
+        assert!(early_stock(true, 3));
+        assert!(early_stock(true, 128));
+    }
 }

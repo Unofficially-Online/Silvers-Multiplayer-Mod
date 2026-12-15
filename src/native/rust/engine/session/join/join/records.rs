@@ -306,6 +306,17 @@ pub struct ViewpRecord {
     pub pose: [u8; 0x40],
 }
 
+/// A VIEWM record (optional): a component's published motion (view block +0x50..+0x6f), the current view's and
+/// the other's.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ViewmRecord {
+    /// The component's portable key.
+    pub portable: u64,
+    /// The motion's bytes: [0] the current view's, [1] the other's.
+    pub motion: [[u8; 0x20]; 2],
+}
+
 /// A SHOOT record: a weapon's shoot controller and shot state.
 #[repr(C)]
 #[derive(Clone, Copy)]

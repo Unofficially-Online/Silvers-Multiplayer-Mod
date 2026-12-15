@@ -40,7 +40,10 @@ static void ptele_handler(void *self, void *target, double time, void *room, voi
     const char *held = suited ? ptele_board_note(k, room, place, control, posted, bare)
                               : ptele_apply(k, time, room, place, control, posted, bare);
     if (!held) {
-        ptele_row(k, room, old, place, control, posted, bare, suited ? "board" : "applied");
+        ptele_row(k, room, old, place, control, posted, bare,
+                  suited             ? "board"
+                  : ptele_room_entry ? "applied entry"
+                                     : "applied");
         return;
     }
     char what[40];

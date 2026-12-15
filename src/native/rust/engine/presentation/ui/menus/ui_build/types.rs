@@ -32,7 +32,13 @@ pub const FACTION_ID: usize = 48;
 /// A slot's faction ID with its terminating zero (UIBUILD_FACTION_ID_BYTES).
 pub const FACTION_ID_BYTES: usize = FACTION_ID + 1;
 /// The record reader's arena: four batches (UIBUILD_ARENA_BYTES).
-pub const ARENA_BYTES: usize = BATCH_MAX * 4;
+pub const ARENA_BYTES: usize = BATCH_CAP * 4;
+/// The storage shared with the C gate. The short protocol keeps its original limits.
+pub const BATCH_CAP: usize = 0x80000;
+/// Space for every possible record in a batch.
+pub const RECORDS_CAP: usize = 255;
+/// Space for literal string positions.
+pub const STRINGS_CAP: usize = 16384;
 /// The claims of ui_build/c_shared.h (UIBUILD_CLAIMS).
 pub const CLAIMS: usize = 38;
 /// The player slots (pilot_inputs' PILOT_SLOTS).
@@ -40,7 +46,7 @@ pub const SLOTS: usize = 8;
 /// The UI guard's table size (ui_guard's UIGUARD_MAX).
 pub const GUARD_MAX: usize = 320;
 /// The replay's queue size (ui_replay's UIREP_QUEUE).
-pub const QUEUE: u32 = 2048;
+pub const QUEUE: u32 = crate::presentation::ui::replay::ui_replay::QUEUE_CAPACITY;
 /// The replay op of a batch part (ui_replay's UIBUILD_OP_PART).
 pub const OP_PART: u32 = 0x50;
 /// The build family's bit (ui_replay's UIREP_FAMILY_BUILD).

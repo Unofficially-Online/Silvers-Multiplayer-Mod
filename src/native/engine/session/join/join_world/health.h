@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the object lookup, the offsets of versions 2 and 3, HEALTH, POSE and SHIELD. Included by
  * session/join/join_world.h only. */
 
@@ -36,6 +37,7 @@
 /* the level the renderer reads, in view cache 0; view 1 is one stride further */
 #define JOIN_ATTN_VIEW 0x118u
 #define JOIN_ATTN_VIEW_STRIDE 0x80u
+/* in Rust: session/join/join_world/state.rs */
 static int join_attn_states_on; /* native_gate_join_attn_states (ATTN set) */
 static int join_attn_settled(unsigned char *object, uint32_t level);
 #define JOIN_NAV_REFRESH 0xc0u /* the last refresh's game time */
@@ -50,14 +52,19 @@ static int join_attn_settled(unsigned char *object, uint32_t level);
 #define JOIN_SHIELD_MOD_FACTORS 0x18u
 
 /* ---- The object lookup ---- */
+#endif
 
+#ifndef X4MP_RUST_JOIN_WORLD
 /* X4's component lookup; tests replace it and its map. */
 typedef void *(*join_find_fn)(void *map, uint64_t runtime, unsigned mode);
+/* in Rust: session/join/join_world/state.rs */
 static join_find_fn join_world_find;
 static void *join_world_map;
+/* in Rust: a hub in session/join/join_world/state.rs (None: the neighbour's call) */
 /* The joiner's own (runtime, portable) pairs, built as the saver's IDS section; tests replace it. */
 static int join_capture_ids(join_tables *t);
 static int (*join_world_ids)(join_tables *) = join_capture_ids;
+/* in Rust: session/join/join_world/object_find.rs */
 /* An object by runtime ID through X4's registry; NULL when it is absent or holds another ID. */
 static unsigned char *join_object(uint64_t runtime) {
     void *map = join_world_map;
@@ -79,7 +86,7 @@ static unsigned char *join_object(uint64_t runtime) {
 
 /* ---- HEALTH, POSE, SHIELD ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/health_read.rs */
+/* in Rust: session/join/join_world/health_read.rs */
 /* The shield group an object reads, checked as shield_state checks it; *group is NULL when it has none.
  * With now: value and changed time in the census's canonical form (a complete recharge reads value = max,
  * changed = 0, and sets *full). 0: a group that is no ShieldRechargeSource's, or unreadable fields. */
@@ -212,4 +219,4 @@ static int join_shield_params(const unsigned char *group, join_shield_rec *r) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

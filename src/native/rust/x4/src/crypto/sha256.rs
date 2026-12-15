@@ -6,6 +6,7 @@ use core::ptr::NonNull;
 
 const BCRYPT_HASH_REUSABLE_FLAG: u32 = 0x20;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn BCryptOpenAlgorithmProvider(
         algorithm: *mut *mut c_void,
@@ -27,6 +28,8 @@ unsafe extern "system" {
     fn BCryptFinishHash(hash: *mut c_void, out: *mut u8, length: u32, flags: u32) -> i32;
     fn BCryptDestroyHash(hash: *mut c_void) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{BCryptOpenAlgorithmProvider, BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptHashData, BCryptFinishHash, BCryptDestroyHash};
 
 /// BCRYPT_SHA256_ALGORITHM, L"SHA256".
 const SHA256: [u16; 7] = [b'S' as u16, b'H' as u16, b'A' as u16, b'2' as u16, b'5' as u16, b'6' as u16, 0];

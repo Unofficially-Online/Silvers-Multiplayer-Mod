@@ -44,7 +44,7 @@ impl SiteState {
 
 /// The address of site `i`'s call instruction.
 fn site_at(i: usize) -> Address {
-    x4::image::address(SITE_CALLS[i].site.rva)
+    x4::image::address(SITE_CALLS[i].rva)
 }
 
 /// Stub `i`'s address on the page.
@@ -109,7 +109,7 @@ pub fn active_state() -> SiteState {
 /// return address stays the X4 site's).
 fn stubs_write(code: &mut CodeWriter<PAGE_BYTES>) -> bool {
     let mut ok = code.fill_int3(0, STUBS_BYTES);
-    for i in 0..SITES {
+    for i in 0..=SITES {
         ok &= code.jump(STUB_STRIDE * i as u32, c_api::hook_code(i));
     }
     ok
@@ -118,7 +118,7 @@ fn stubs_write(code: &mut CodeWriter<PAGE_BYTES>) -> bool {
 /// The stubs' bytes as `stubs_write` puts them on the page (C's bpose_write_code into a buffer).
 fn stubs_bytes() -> [u8; STUBS_BYTES as usize] {
     let mut want = [INT3; STUBS_BYTES as usize];
-    for i in 0..SITES {
+    for i in 0..=SITES {
         let at = STUB_STRIDE as usize * i;
         want[at..at + JUMP_HEAD.len()].copy_from_slice(&JUMP_HEAD);
         let target = c_api::hook_code(i).address().value() as u64;
@@ -143,7 +143,7 @@ fn page_find() -> Option<CodePage<PAGE_BYTES>> {
 fn site_swap(i: usize, expected: Address, value: Address) -> bool {
     let e = rel_to(i, expected).to_le_bytes();
     let v = rel_to(i, value).to_le_bytes();
-    c_api::view_cas_bytes(SITE_CALLS[i].site.rva + 1, &e, &v)
+    c_api::view_cas_bytes(SITE_CALLS[i].rva + 1, &e, &v)
 }
 
 /// The view word test's 10 bytes from `expected` to `value` by one compare-and-swap.
@@ -157,7 +157,8 @@ pub fn pinned() -> bool {
     if !SITE_CALLS.iter().all(|call| call.pins.iter().copied().all(x4::pin_ok)) {
         return false;
     }
-    x4::pin_ok(&component::proposed::function::GET_WORLD_TRANSFORM)
+    c_api::extra_pins()
+        && x4::pin_ok(&component::proposed::function::GET_WORLD_TRANSFORM)
         && x4::pin_ok(&component::proposed::pin::TRANSFORM_RELATIVE_TO_WHOLE)
 }
 
@@ -191,6 +192,7 @@ pub fn restore() {
             all = false;
         }
     }
+    all &= c_api::dock_restore();
     if all {
         STATE.done.set(false);
         STATE.installed.set(false);
@@ -231,7 +233,10 @@ pub fn arm(mode: Mode) -> bool {
         stage_set(c"state");
         return false;
     }
-    if site_state() != SiteState::Original || active_state() != SiteState::Original {
+    if site_state() != SiteState::Original
+        || active_state() != SiteState::Original
+        || c_api::dock_state() != 0
+    {
         stage_set(c"site");
         return false;
     }
@@ -250,6 +255,11 @@ pub fn arm(mode: Mode) -> bool {
         stage_set(c"page");
         return false;
     };
+    if !c_api::dock_code() {
+        stage_set(c"page");
+        return false;
+    }
+    c_api::dock_reset();
     STATE.mode.set(mode);
     STATE.installed.set(true);
     STATE.restored.set(false);
@@ -273,6 +283,11 @@ pub fn arm(mode: Mode) -> bool {
             stage_set(c"cas");
             return false;
         }
+        if !c_api::dock_install() {
+            restore();
+            stage_set(c"dock_cas");
+            return false;
+        }
     }
     stage_set(c"armed");
     true
@@ -284,7 +299,8 @@ pub fn owned() -> bool {
     if !STATE.installed.is_set() {
         return true;
     }
-    if site_state() != SiteState::Ours || (STATE.mode.get() == Mode::SIM && active_state() != SiteState::Ours)
+    if site_state() != SiteState::Ours
+        || (STATE.mode.get() == Mode::SIM && (active_state() != SiteState::Ours || c_api::dock_state() != 1))
     {
         return false;
     }

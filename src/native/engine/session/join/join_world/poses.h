@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the settled pose restore and the cached parent keep after T+1 and T+2; GRAVP's shape
  * check. Included by session/join/join_world.h only. */
 
@@ -6,7 +7,9 @@
 /* The session keeps a low-attention object's published pose stale in both views, and the joiner's load
  * publishes the live one during its first frames. After the boundaries of T+1 and T+2 the joiner puts the
  * session's pose back into each view of such an object, by runtime ID resolved at each boundary. */
+/* the C twin's only */
 static uint64_t join_runtime_of(const join_tables *mine, uint64_t portable); /* the second half */
+/* in Rust: session/join/join_world/state.rs */
 /* The rules, each learned from a split (see the history note). Every view of a GRAVP or VIEWP object whose
  * published attention is below JOIN_VIEWF_KEEP gets the session's pose back, by the view's slot. An entry
  * keeps its view's cached parent and drops for good once the view names another one (gravp_moved). The first
@@ -16,22 +19,13 @@ static uint64_t join_runtime_of(const join_tables *mine, uint64_t portable); /* 
  * shared by its entries (head). A publication seen at a later boundary is the engine's own, left and counted
  * (gravp_late). gravp_first= counts the first publications by distance from the session's pose:
  * < 1 m, < 100 m, < 1 km, < 10 km, more. */
-typedef struct {
-    uint64_t runtime;
-    uint32_t slot, dropped;
-    const unsigned char *pose;
-    unsigned char *parent;
-    unsigned char own0[0x40];
-    int seen, extra;
-    uint32_t head;
-} join_gravp_settled;
 /* The restore's set: built at the admission, applied on the main thread after the steps T+1 and T+2. */
 static join_gravp_settled *join_gravp_set;
 static uint32_t join_gravp_nset, join_gravp_setcap;
 static uint64_t join_gravp_restored, join_gravp_checked, join_gravp_gone, join_gravp_moved,
         join_gravp_moved_pose;
 static uint64_t join_gravp_first[5];
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static float join_gravp_dist(const unsigned char *own, const unsigned char *want) {
     float a[3], b[3];
     memcpy(a, own, 12);
@@ -39,7 +33,6 @@ static float join_gravp_dist(const unsigned char *own, const unsigned char *want
     const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2], d2 = dx * dx + dy * dy + dz * dz;
     return d2 == d2 ? sqrtf(d2) : INFINITY; /* NaN counts as far */
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* GRAVP settled (native_gate_join_gravp_settled): the session keeps some objects of attention 3..5 stale too.
  * With the switch, a GRAVP object whose two views the session had equal, and every VIEWP object, is restored
  * below attention JOIN_GRAVP_SETTLED_KEEP as well; an object in flight stays under JOIN_VIEWF_KEEP; attention
@@ -49,10 +42,11 @@ static float join_gravp_dist(const unsigned char *own, const unsigned char *want
 #define JOIN_GRAVP_SETTLED_STEPS 1u
 /* the load publishes at T+1 and T+2; later publications are the engine's own */
 #define JOIN_GRAVP_LOAD_STEPS 2u
+/* in Rust: session/join/join_world/state.rs */
 static uint32_t join_gravp_step; /* the restore's boundary: steps after T (0: tests, every entry) */
 static uint64_t join_gravp_late; /* status gravp_late=: views published anew at T+3 .. T+10, left */
 static int join_gravp_settled_on;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static int join_gravp_set_cmp(const void *a, const void *b) {
     const join_gravp_settled *x = a, *y = b;
     return x->runtime < y->runtime   ? -1
@@ -102,7 +96,6 @@ static int join_gravp_views_equal(const join_tables *s, uint32_t i) {
     return b && b->rel != a->rel && (a->flags & b->flags & JOIN_GRAVP_PRESENT) &&
            !memcmp(a->pose, b->pose, sizeof(a->pose));
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* status gravp_settled=on:entries beyond the low-attention ones:entries classed by the live attention */
 static uint64_t join_gravp_settled_extra;
 /* GRAVP stale: the published attention word is as stale as the pose. So an object whose two views the session
@@ -112,7 +105,7 @@ static uint64_t join_gravp_settled_extra;
 static uint64_t join_gravp_stale;
 /* views left to the engine: a publication in progress at T (status gravp_settled's last number) */
 static uint64_t join_gravp_progress;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static uint32_t join_gravp_live_attention(const join_tables *s, uint64_t portable) {
     uint32_t lo = 0, hi = s->nattn;
     while (lo < hi) {
@@ -125,13 +118,12 @@ static uint32_t join_gravp_live_attention(const join_tables *s, uint64_t portabl
     }
     return lo < s->nattn && s->attn[lo].portable == portable ? s->attn[lo].level : UINT32_MAX;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* Whether the session has a publication of the object in progress at T: a one-shot cache specification
  * started in the frame of T (SPEC, sorted by portable ID and kind). A ship that changes its zone gets one,
  * and the session itself completes its two views at T+1, so the joiner's publication of T+1 is the session's
  * and must stay. */
 #define JOIN_SPEC_ONE_SHOT 7u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static int join_spec_in_progress(const join_tables *s, uint64_t portable) {
     uint32_t lo = 0, hi = s->nspec;
     double now = 0, last = 0;
@@ -269,10 +261,10 @@ static void join_gravp_settled_build(const join_tables *s, const join_tables *mi
     }
     join_gravp_set_heads();
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The view switches (diagnostic) ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* native_gate_join_view_skip (diagnostic, a joiner): view-bank writes of the admission left out. 1 VIEWF
  * (written only with native_gate_join_viewf_write), 2 VIEWK, 4 the pose restores after T+1, 8 GRAVD. A bank
  * written settled that X4 does not republish would alternate once the gate stops. */
@@ -297,8 +289,9 @@ static uint32_t join_viewf_bits;
 #define JOIN_REF_STATE 0x44u
 #define JOIN_KEEP_LIVE_PARENT 0x70u /* a component's live parent */
 #define JOIN_KEEP_VIEW_WORD 0x3cu /* a view block's flags word */
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_parent_last;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static int join_view_parent_set(unsigned char *slot, unsigned char *want) {
     unsigned char *have = NULL;
     LONG seen = 0;
@@ -328,22 +321,17 @@ static int join_view_parent_set(unsigned char *slot, unsigned char *want) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/state.rs */
 /* GRAVD keep (rides on native_gate_join_gravp_settled): the joiner's first publication after its load writes
  * the live parent over the current view's, undoing the admission where the session's view was stale. So for
  * every ship at a low live attention (ATTN below JOIN_VIEWF_KEEP) the admission's cached parents go back
  * after the steps T+1 and T+2 where a publication changed them, with the view word of the session's
  * unpublished view (VIEWK), unless the ship's live parent changed in that step. Status gravd_keep=entries:put
  * back:dropped:last references kept. */
-typedef struct {
-    uint64_t runtime, want;
-    unsigned char *live;
-    uint32_t slot, word, has_word, dropped;
-} join_gravd_keep_rec;
 static join_gravd_keep_rec *join_gravd_keep;
 static uint32_t join_gravd_nkeep, join_gravd_keepcap;
 static uint64_t join_gravd_kept, join_gravd_keep_dropped;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/poses_restore.rs */
+/* in Rust: session/join/join_world/poses_restore.rs */
 static int join_viewk_word(const join_tables *s, uint64_t portable, uint32_t rel, uint32_t *word) {
     uint32_t lo = 0, hi = s->nviewk;
     while (lo < hi) {
@@ -497,12 +485,11 @@ static void join_gravp_restore(void) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVP's shape check ---- */
 
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* GRAVP by (portable, rel), each once; rel 0 or 1, known flags, no bytes without a pose. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravp_shape(const join_gravp_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravp_rec *r = &g[i];
@@ -520,4 +507,4 @@ static int join_gravp_shape(const join_gravp_rec *g, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

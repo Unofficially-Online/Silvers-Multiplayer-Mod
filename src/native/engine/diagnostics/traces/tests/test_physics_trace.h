@@ -298,6 +298,9 @@ static void test_physics_trace(void) {
         assert(strstr(
                 crow,
                 " class=02a2ad00 type=00/10 readable=1 part=0:0000000000000031 part_runtime=101 pose=3f800000"));
+        /* The trace's fixed hex buffers leave out the last word. */
+        char *pose = strstr(crow, " pose="), *user = strstr(crow, " user=");
+        assert(pose && user && user - (pose + 6) == 5 * 8);
         assert(ptrace_row(PTRACE_ROW_CHILD, 1, 1, crow, sizeof(crow)) > 0 &&
                strstr(crow, " child=1/3 class=02a2ad10 ") && strstr(crow, " part_runtime=0 pose=40000000"));
         assert(!ptrace_row(PTRACE_ROW_CHILD, 3, 1, crow, sizeof(crow)));
@@ -416,10 +419,21 @@ static void test_physics_trace(void) {
         assert(strstr(text, key));
     }
     assert(strstr(text, " layer=0001 children=0 shape=0000000000000000 mass="));
+    {
+        char *pre = strstr(text, " pre="), *post = strstr(text, " post=");
+        assert(pre && post && post - (pre + 5) == 12 * 8 && strlen(post + 6) == 12 * 8);
+        int n = (int)strlen(text);
+        assert(!ptrace_row(PTRACE_ROW_BODY, 0, 0, text, (size_t)n));
+        assert(ptrace_row(PTRACE_ROW_BODY, 0, 0, text, (size_t)n + 1) == n);
+    }
     assert(ptrace_row(PTRACE_ROW_CONTACT, 0, 0, text, sizeof(text)) &&
            strstr(text, " ord=1 added=1 a=0:0000000000000030/0/01000001/2 b=1:") &&
            strstr(text, " sub=00000011/00000022 flip=0 ") && strstr(text, " count=2 ") &&
            strstr(text, " sensor=0"));
+    {
+        char *settings = strstr(text, " settings="), *sensor = strstr(text, " sensor=");
+        assert(settings && sensor && sensor - (settings + 10) == 6 * 8);
+    }
     /* A body created in its own tick (no key yet) is local in the digests; a
      * contact row with it gets its created ID once the boundary assigned it. */
     test_pt_client_init(&b, runtimes_b, ids_a, order_b);
@@ -513,6 +527,11 @@ static void test_physics_trace(void) {
     assert(ptrace_owned());
     *(void **)(X4P(ptrace_slots[1])) = (void *)0x1234;
     assert(!ptrace_owned());
+    /* A foreign listener keeps its slot on restore. Retry only the remaining owned bit. */
+    ptrace_restore();
+    assert(ptrace_installed && !ptrace_restored && ptrace_swapped == 2 && !ptrace_call_done);
+    assert(ptrace_call_state() == 0 && *(void **)(X4P(ptrace_slots[0])) == X4P(ptrace_targets[0]));
+    assert(*(void **)(X4P(ptrace_slots[1])) == (void *)0x1234);
     *(void **)(X4P(ptrace_slots[1])) = ptrace_hook(1);
     assert(ptrace_owned());
     ptrace_restore();

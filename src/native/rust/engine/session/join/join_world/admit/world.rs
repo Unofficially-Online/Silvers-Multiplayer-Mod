@@ -285,6 +285,7 @@ fn schedules(s: Tables, mine: Tables) {
     }
     s.admit_since(13, mine, f::join_admit_ecos);
     s.admit_since(13, mine, f::join_admit_shpw);
+    s.admit_since(13, mine, f::join_admit_stnw);
     s.admit_since(13, mine, f::join_admit_trdn);
     s.admit_since(13, mine, f::join_admit_npca);
     if s.version() >= 13 {
@@ -628,6 +629,12 @@ pub fn apply(s: Tables, mine: Tables, strict: bool) -> c_int {
         return 0;
     }
     after_creation(s, mine);
+    if s.version() >= 13 {
+        mine.dock_queues_start(s.stamp_tick());
+    }
+    if s.version() >= 9 {
+        super::super::avoidance_refresh::admit(s.stamp_tick());
+    }
     mine.free();
     if strict {
         for &(count, detail) in REFUSALS {

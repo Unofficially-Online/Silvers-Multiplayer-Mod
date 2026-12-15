@@ -23,6 +23,10 @@ pub struct State {
     pub zones_rule: Cell<i32>,
     /// native_gate_own_predict_smooth: 1 on.
     pub smooth_rule: Cell<i32>,
+    /// Ease small corrections across interpolated frames.
+    pub ramp_rule: Cell<i32>,
+    /// Lead, suppress, or fit a separate model while flying a spacesuit.
+    pub suit_mode: Cell<i32>,
     /// The arming and the frame (the frame thread; read everywhere).
     pub arming: Arming,
     /// The hooks render_frames, own_throttle and own_solver set, and the solver's counters.
@@ -174,6 +178,8 @@ pub static STATE: State = State {
     turns_rule: Cell::new(1),
     zones_rule: Cell::new(1),
     smooth_rule: Cell::new(1),
+    ramp_rule: Cell::new(1),
+    suit_mode: Cell::new(0),
     arming: Arming {
         mode: Cell::new(0),
         armed: Cell::new(0),

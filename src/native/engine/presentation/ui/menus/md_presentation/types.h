@@ -2,6 +2,8 @@
  * (the module, its kept C parts and its tests share them). */
 
 typedef void (*mdp_fn)(void *, void *, void *);
+#define MDP_SIGNALS 16u
+#define MDP_SIGNAL_TICKS 2u
 #define MDP_ACTIONS 13u
 #define MDP_SLOT 0x18u /* vtable slot 3: the action's execute */
 static const struct {
@@ -23,6 +25,7 @@ static const struct {
 /* Rows of the table the rules below name. */
 #define MDP_OPEN_MENU 6u
 #define MDP_HELP_LAST 4u
+#define MDP_FADE 9u
 /* The node type of the conversation's own menu. */
 #define MDP_CONV_MENU 0x7f0u
 /* open_menu's conversation branch (the menu-by-name test and the cancel call), pinned for its rule. */

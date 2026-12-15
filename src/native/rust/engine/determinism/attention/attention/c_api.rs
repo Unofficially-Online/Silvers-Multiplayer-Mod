@@ -98,7 +98,6 @@ x4::c_api! {
         lua_attention = lua_export::attention;
     }
     imports {
-        fn registry_observe(object: Address) = "registry_observe_object(object, REGISTRY_ATTENTION)";
         fn actor_seed(domain: u64, tick: u64, actor: c_uint, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "actor_seed(domain, tick, actor, stream, ordinal, detail)";
         fn lockstep_seed(domain: u64, tick: u64, actor: u64, stream: u64, ordinal: u64, detail: u64) -> u64 =

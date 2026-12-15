@@ -1,3 +1,13 @@
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/c_api.rs (constants) */
+#define JOIN_ROUTE_FORCE_AT 16u
+#endif
+/* A ROUTE head's forced reference (native_gate_join_forced_ref; 0 without one). Both builds: tests read it. */
+static inline uint64_t join_route_forced(const join_route_rec *h) {
+    uint64_t key;
+    memcpy(&key, h->data + JOIN_ROUTE_FORCE_AT, 8);
+    return key;
+}
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: ROUTE (version 7), PARAM and DOCK (version 8). Included by session/join/join_world.h only.
  */
 
@@ -10,13 +20,21 @@
 #define JOIN_ROUTE_NAV_VT 0x2ae9380u /* U::NavPoint, a FlightPoint's sub-point */
 #define JOIN_ROUTE_SUBPOINT 0x68u
 #define JOIN_ROUTE_SUBSIZE 0x60u
+/* the C twin's only */
 #define JOIN_ROUTE_CLEAR 0xf169e0u /* vector<FlightPoint>::clear */
 /* vector<FlightPoint>::push_back: it copy-constructs and grows */
 #define JOIN_ROUTE_PUSH 0xe89ed0u
 #define JOIN_ROUTE_F70 0xf70u
+/* The active reference (+0xf48) and the forced one are distinct: a step can choose a new reference with the
+ * override even with no new waypoint. native_gate_join_forced_ref carries it in the ROUTE head. */
+#define JOIN_AGENT_FORCED_REF 0xf50u
+/* in Rust: session/join/join_world/state.rs */
+static int join_forced_ref_on;
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs route_id_at */
 static const uint16_t join_route_ids_at[4] = {0xef8, 0xf08, 0xf48, 0xf60};
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs route_byte_at */
 static const uint16_t join_route_bytes_at[6] = {0xf5c, 0xf5d, 0xf74, 0xf75, 0xf76, 0xf7b};
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/route_capture.rs, shapes_flight.rs */
+/* in Rust: session/join/join_world/route_capture.rs, shapes_flight.rs */
 /* A point's carried bytes from an entry and its sub-point (NULL without one); +0x7f is carried as 0. */
 static void join_route_pack(const unsigned char *entry, const unsigned char *sub,
                             unsigned char data[JOIN_ROUTE_DATA]) {
@@ -33,10 +51,9 @@ static uint16_t join_route_count(const join_route_rec *h, unsigned list) {
     memcpy(&n, h->data + 2 * list, 2);
     return n;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_flight.rs */
 /* ROUTE: one head per AGENT record, in its order, each followed by exactly its points (none for a head
  * flagged other); unused fields 0, a reference without a portable ID 0. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_route_shape(const join_agent_rec *a, uint32_t na, const join_route_rec *r, uint32_t nr) {
     static const unsigned char zero[JOIN_ROUTE_DATA];
     uint32_t j = 0;
@@ -46,11 +63,16 @@ static int join_route_shape(const join_agent_rec *a, uint32_t na, const join_rou
         }
         const join_route_rec *h = &r[j++];
         const uint16_t n[2] = {join_route_count(h, 0), join_route_count(h, 1)};
+        /* every head carries the forced reference, or none (native_gate_join_forced_ref) */
+        const uint32_t forced = h->flags & JOIN_ROUTE_FORCED;
+        const uint32_t allowed = JOIN_ROUTE_UNMAPPED | JOIN_ROUTE_OTHER | JOIN_ROUTE_LINEAR |
+                                 (forced ? (JOIN_ROUTE_FORCED | JOIN_ROUTE_FORCE_UNMAPPED) : 0u);
         if (h->portable != a[i].portable || h->kind != JOIN_ROUTE_HEAD || h->list || h->index ||
-            h->reserved || (h->flags & ~(JOIN_ROUTE_UNMAPPED | JOIN_ROUTE_OTHER | JOIN_ROUTE_LINEAR)) ||
-            (!(h->flags & JOIN_ROUTE_LINEAR) && (h->ref[0] || (h->flags & 1u))) || n[0] != a[i].waypoints ||
-            n[1] != a[i].pending || h->data[10] || h->data[11] ||
-            memcmp(h->data + 16, zero, JOIN_ROUTE_DATA - 16)) {
+            h->reserved || forced != (r->flags & JOIN_ROUTE_FORCED) || (h->flags & ~allowed) ||
+            (!(h->flags & JOIN_ROUTE_LINEAR) && (h->ref[0] || (h->flags & 1u))) ||
+            ((!forced || (h->flags & JOIN_ROUTE_FORCE_UNMAPPED)) && join_route_forced(h)) ||
+            n[0] != a[i].waypoints || n[1] != a[i].pending || h->data[10] || h->data[11] ||
+            memcmp(h->data + JOIN_ROUTE_FORCE_AT + 8, zero, JOIN_ROUTE_DATA - JOIN_ROUTE_FORCE_AT - 8)) {
             return 0;
         }
         for (unsigned s = 0; s < JOIN_ROUTE_REFS; s++) {
@@ -86,8 +108,7 @@ static int join_route_shape(const join_agent_rec *a, uint32_t na, const join_rou
     }
     return j == nr;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/route_capture.rs */
+/* in Rust: session/join/join_world/route_capture.rs */
 static int join_route_cmp(const void *a, const void *b) {
     const join_route_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -135,11 +156,11 @@ static int join_route_entry(uintptr_t at, unsigned char entry[JOIN_AGENT_WAYPOIN
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/state.rs */
 /* The saver: an Agent's ROUTE head and points (linear: its model is linear; word: the model's SetState
  * word). 0 with join_fault. The points' scratch stays C (the Rust saver reaches it by import). */
 static join_route_rec join_route_points[2 * JOIN_ROUTE_POINTS];
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/route_capture.rs */
+/* in Rust: session/join/join_world/route_capture.rs */
 static int join_capture_route(join_tables *t, const unsigned char *agent, uint64_t portable, int linear,
                               uint64_t word, uint32_t *cap) {
     join_route_rec h;
@@ -157,6 +178,15 @@ static int join_capture_route(join_tables *t, const unsigned char *agent, uint64
     if (linear) {
         h.flags |= JOIN_ROUTE_LINEAR;
         h.ref[0] = join_route_portable(word, &h.flags, 0);
+    }
+    if (join_forced_ref_on) {
+        uint64_t id;
+        if (!join_read(agent + JOIN_AGENT_FORCED_REF, &id, 8)) {
+            return join_note("route,id=%llx,check=forced", (unsigned long long)portable);
+        }
+        h.flags |= JOIN_ROUTE_FORCED;
+        const uint64_t key = join_route_portable(id, &h.flags, JOIN_ROUTE_FORCE_BIT);
+        memcpy(h.data + JOIN_ROUTE_FORCE_AT, &key, 8);
     }
     for (unsigned i = 0; i < 4; i++) {
         uint64_t id = 0;
@@ -229,7 +259,6 @@ static int join_capture_route(join_tables *t, const unsigned char *agent, uint64
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- PARAM and DOCK (version 8) ---- */
 
@@ -253,10 +282,13 @@ static int join_capture_route(join_tables *t, const unsigned char *agent, uint64
 #define JOIN_PARAMB_TIME 0x158u
 #define JOIN_PARAMB_TAIL 0x160u
 #define JOIN_PARAMB_PAD 0x17cu
+#endif
 _Static_assert(JOIN_PARAMB_TAIL + JOIN_PARAM_TAIL_LEN == JOIN_PARAMB_PAD &&
                        JOIN_PARAMB_PAD + 4u == JOIN_PARAM_SLOT,
                "PARAM slot block");
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/c_api.rs (PARAM_ROLES) */
 static const char *const join_param_roles[JOIN_PARAM_ROLES] = {"read", "write", "own"};
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/route_capture.rs */
 /* The pathing selectors, which X4 flips each frame with a step: 0 unless one is 0 and the other 1. */
 static int join_param_selectors(unsigned *read, unsigned *write) {
@@ -297,9 +329,9 @@ static void join_param_pack(const unsigned char *slot, uint64_t id, unsigned cha
     memcpy(block + JOIN_PARAMB_TAIL, slot + JOIN_PARAM_TAIL, JOIN_PARAM_TAIL_LEN);
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 /* PARAM: exactly one record per AGENT record, in its order; reserved, unused flags and each block's pad 0, an
  * unmapped ID 0. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_param_shape(const join_agent_rec *a, uint32_t na, const join_param_rec *p, uint32_t np) {
     if (np != na) {
         return 0;
@@ -350,9 +382,9 @@ static int join_dock_kind(uint32_t kind) {
     return kind == DOCK_CONTROLLER_VTABLE || kind == UNDOCK_CONTROLLER_VTABLE;
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 /* DOCK records of a dock or undock controller; unused fields 0 (an undock controller's second option and
  * vectors 8..13). */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_dock_shape(const join_dock_rec *d, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         if (!d[i].portable || !join_dock_kind(d[i].kind) || d[i].flags || d[i].reserved ||

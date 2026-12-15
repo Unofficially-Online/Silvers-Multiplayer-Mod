@@ -9,6 +9,7 @@ use x4::data::{entity_speak_data as speak, options, player};
 use x4::{Address, CText, Component};
 
 use super::state::{CutFn, NextFn, QueueFn, STATE};
+use super::types::KIND_VOICE;
 use super::types::{
     CHAIN, DURS, Duration, FEEDBACK_ROWS, KIND_CONV, KIND_CUE, KIND_READOUT, ROWS, RowEntry, SPEAKERS,
     STARTED, Speaker, Started,
@@ -262,6 +263,10 @@ x4::c_api! {
         spl_cues_noted: Volatile<i64> = STATE.lines.cues_noted;
         spl_cues_cleared: Volatile<i64> = STATE.lines.cues_cleared;
         spl_convs_noted: Volatile<i64> = STATE.lines.convs_noted;
+        spl_readout_off: c_int = STATE.lines.readout_off;
+        spl_readout_asked: Volatile<i64> = STATE.lines.readout_asked;
+        spl_readout_off_count: Volatile<i64> = STATE.lines.readout_off_count;
+        spl_voices_noted: Volatile<i64> = STATE.lines.voices_noted;
         spl_input_owner: c_uint = STATE.lines.input_owner;
         spl_pick_patched: [u8; 5] = STATE.subtitles.pick_patched;
         spl_pick_installed: c_int = STATE.subtitles.pick_installed;
@@ -310,6 +315,7 @@ x4::c_api! {
         fn spl_conv_note(id: u64, slot: c_uint) = speakers_write::conv_note(id, slot);
         fn spl_queue_note(data: Opaque) = speakers_write::queue_note(Address::new(data.value()));
         fn spl_speaker_owner(data: Opaque) -> c_uint = speakers_find::speaker_owner(Address::new(data.value()));
+        fn spl_speaker_voice(data: Opaque) -> c_uint = speakers_find::speaker_voice(Address::new(data.value()));
         fn spl_request_slot() -> c_uint = speakers_find::request_slot();
         #[hook] fn spl_queue(data: Opaque, lines: Opaque, priority: c_int, interrupt: u8, recipient: Opaque, source: Opaque, flags: c_uint, text: Opaque) -> u8 =
             request_apply::queue(request(data, lines, priority, interrupt, recipient, source, flags, text));
@@ -342,7 +348,13 @@ x4::c_api! {
         fn slot_ship_c(slot: u32) -> Address = "(unsigned char *)pslots[slot].ship";
         fn player1_c() -> Address = "pslot_p1";
         fn scope_slot() -> u32 = "pstk_scope_slot";
+        fn line_enter(owner: u32, manager: *mut Address, was: *mut Address, set: *mut Address) -> c_int =
+            "mdv_line_enter(owner, manager, was, set)";
+        fn line_leave(manager: Address, was: Address, set: Address) = "mdv_line_leave(manager, was, set)";
         fn cue_slot() -> u32 = "mpp_show_slot()";
+        fn conversation_owner() -> u32 = "cvo_owner_now()";
+        fn present_slot() -> u32 = "mpp_present_slot()";
+        fn world_frame() -> c_int = "script_rng_current && script_rng_current->id.kind == SCRIPT_RNG_MD";
         fn mute_site_swap_c(mute: c_int) -> c_int = "speak_site_swap(SPEAK_MUTE_SITE, mute ? SPEAK_MUTE_ORIGINAL : SPEAK_MUTE_PATCHED, mute ? SPEAK_MUTE_PATCHED : SPEAK_MUTE_ORIGINAL)";
         fn mute_site_unmute_c() -> c_int = "speak_site_swap(SPEAK_MUTE_SITE, SPEAK_MUTE_PATCHED, SPEAK_MUTE_ORIGINAL)";
         fn mute_site_is_original_c() -> c_int = "speak_mute_site() == SPEAK_MUTE_ORIGINAL";
@@ -374,6 +386,7 @@ x4::c_api! {
         SPL_KIND_READOUT = KIND_READOUT;
         SPL_KIND_CUE = KIND_CUE;
         SPL_KIND_CONV = KIND_CONV;
+        SPL_KIND_VOICE = KIND_VOICE;
         SPL_STARTED = STARTED;
         SPL_ROWS = ROWS;
         SPL_CHAIN = CHAIN;
@@ -389,7 +402,7 @@ x4::c_api! {
         SPL_SPEAKER = player::proposed::function::FIND_SPEAKER.rva;
     }
     layouts {
-        type spl_speaker_entry = Speaker { id: id, owner: owner, kind: kind };
+        type spl_speaker_entry = Speaker { id: id, owner: owner, kind: kind, voice: voice };
         type spl_started_entry = Started { data: data, muted: muted };
         type spl_row_entry = RowEntry {
             tick: tick, speaker: speaker, first: first, chosen: chosen, start: start, duration: duration,

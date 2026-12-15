@@ -16,7 +16,7 @@
  * object the probe only asks for once its module is armed) is named and counted: test_srow_fault (none now).
  */
 #define SROW_METHODS(X)               \
-    X(hybrid_status)                  \
+    X(highway_players_status)         \
     X(pilot_death_status)             \
     X(hit_claims_status)              \
     X(pilot_predict_status)           \
@@ -33,13 +33,15 @@
     X(present_rng_status)             \
     X(sample_profile_status)          \
     X(nav_local_hold_status)          \
-    X(nav_stores_status)              \
     X(seta_status)                    \
     X(attention_all_status)           \
     X(view_points_status)             \
+    X(fpc_seat_status)                \
+    X(ui_codes_status)                \
+    X(render_radar_bars_status)       \
+    X(slot_walk_status)               \
     X(swarm_seed_status)              \
     X(zone_pending_status)            \
-    X(anark_watch_status)             \
     X(anim_listeners_status)          \
     X(undock_screen_status)           \
     X(faction_present_status)         \
@@ -70,9 +72,10 @@
     X(map_fresh_status)               \
     X(local_audio_status)             \
     X(fpc_base_status)                \
+    X(talk_look_status)               \
     X(head_own_status)                \
     X(timed_sweep_status)             \
-    X(fx_clock_status)                \
+    X(ctl_setpoint_status)            \
     X(display_clock_status)           \
     X(ui_holds_status)                \
     X(move_rng_status)                \
@@ -83,7 +86,6 @@
     X(unwind_status)                  \
     X(warp_rng_status)                \
     X(tempzone_order_status)          \
-    X(command_order_status)           \
     X(region_pass_status)             \
     X(gravidar_deadlines_status)      \
     X(gravidar_posts_status)          \
@@ -111,15 +113,18 @@
     X(render_midstep_status)          \
     X(render_smooth_status)           \
     X(render_wide_status)             \
-    X(crowd_watch_status)             \
     X(ui_frames_status)               \
+    X(ui_half_status)                 \
     X(render_display_status)          \
     X(render_radar_status)            \
     X(render_shots_status)            \
     X(render_foot_status)             \
     X(foot_predict_status)            \
+    X(walk_smooth_status)             \
+    X(foot_look_status)               \
     X(pilot_early_status)             \
     X(input_times_status)             \
+    X(id_maps_status)                 \
     X(bullet_cadence_status)          \
     X(cutscene_ready_status)          \
     X(speak_timer_status)             \
@@ -140,20 +145,28 @@
     X(script_rng_status)              \
     X(scope_flags_status)             \
     X(traffic_signal_status)          \
+    X(traffic_keep_status)            \
     X(radar_walk_status)              \
+    X(radar_warm_status)              \
     X(texture_find_status)            \
     X(md_timed_rng_status)            \
     X(boot_hold_status)               \
     X(md_resume_rng_status)           \
     X(ai_wait_rng_status)             \
     X(economy_load_rng_status)        \
+    X(load_steer_status)              \
+    X(load_keys_status)               \
     X(find_order_status)              \
     X(region_rng_status)              \
     X(spawn_rng_status)               \
     X(created_identities_status)      \
+    X(motion_digest_status)           \
     X(actor_rng_all_status)           \
     X(actor_rng_ml_status)            \
+    X(speech_language_status)         \
     X(cpu_home_status)                \
+    X(damage_ring_status)             \
+    X(engine_refresh_rng_status)      \
     X(physics_calls_status)
 
 #define TEST_SROW_FAULTS 0u /* methods known to fault while their module is not armed */

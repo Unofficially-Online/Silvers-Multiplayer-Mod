@@ -1,19 +1,20 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: NAV, NAVT and KEYS (version 3); PATH's and REGION's offsets and PATH's shape check
  * (version 4). Included by session/join/join_world.h only. */
 
 /* ---- NAV, NAVT, KEYS (version 3) ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/nav_capture.rs */
+/* in Rust: session/join/join_world/nav_capture.rs */
 static uint64_t join_nav_key(uint64_t runtime) {
     unsigned klass;
     return runtime ? join_key(runtime, &klass) : 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* NAVT: the banks' vectors NAV leaves out, x, y and z lanes by role (the w lanes are left out as in NAV).
  * A load leaves a default there where the session moves a value each step. */
 #define JOIN_NAVT_FROM 0x60u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_navt_written, join_navt_equal, join_navt_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/nav_capture.rs */
+/* in Rust: session/join/join_world/nav_capture.rs */
 static int join_navt_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_navt_rec *)a)->portable, y = ((const join_navt_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -166,7 +167,6 @@ static int join_attn_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_attn_rec *)a)->portable, y = ((const join_attn_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* ---- PATH and REGION: offsets and the shape check (version 4) ---- */
 
 /* PATH carries the pathing manager's batches and its new-agent list, members by their owner's portable ID.
@@ -190,7 +190,7 @@ static int join_attn_cmp(const void *a, const void *b) {
 /* The structure of a PATH section: the two vector records, each one's batches, each batch's members, the new
  * agents. Positions run on; a member has a portable ID exactly when its local flag is clear; a cursor lies
  * inside a non-empty batch, or on the sentinel (index 0) of an empty one. 0: not a PATH section. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
+/* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_path_shape(const join_path_rec *r, uint32_t n) {
     uint32_t i = 0, batches[2];
     for (unsigned v = 0; v < 2; v++, i++) {
@@ -232,4 +232,4 @@ static int join_path_shape(const join_path_rec *r, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

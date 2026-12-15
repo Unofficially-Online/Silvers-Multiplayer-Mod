@@ -105,7 +105,14 @@ static int noct_deadline_join(unsigned char *cache, noct_build_fn build, uint64_
             noct_record *r = noct_find(keys[k]);
             int due = r && r->gen == gens[k] && r->state == NOCT_R_REQUESTED;
             if (due) {
-                noct_ctx = (noct_context){keys[k], gens[k], noct_serial, noct_serial, 1, 1, 0, NULL};
+                noct_ctx = (noct_context){.key = keys[k],
+                                          .gen = gens[k],
+                                          .serial = noct_serial,
+                                          .pop_serial = noct_serial,
+                                          .has = 1,
+                                          .valid = 1,
+                                          .built = 0,
+                                          .existing = NULL};
             }
             LeaveCriticalSection(&noct_lock);
             if (due) {
@@ -171,9 +178,16 @@ static int noct_deadline_join(unsigned char *cache, noct_build_fn build, uint64_
             ++noct_published;
             --noct_live;
             LONG64 at = InterlockedIncrement64(&noct_rows) - 1;
-            noct_ring[(uint64_t)at % NOCT_RING] =
-                    (noct_row){tick,     r->key >> 1,           r->us,      r->due,     0, r->content,
-                               r->cells, (uint8_t)(r->key & 1), r->inlined, r->snapshot};
+            noct_ring[(uint64_t)at % NOCT_RING] = (noct_row){.tick = tick,
+                                                             .id = r->key >> 1,
+                                                             .us = r->us,
+                                                             .due = r->due,
+                                                             .index = 0,
+                                                             .content = r->content,
+                                                             .cells = r->cells,
+                                                             .flag = (uint8_t)(r->key & 1),
+                                                             .joined = r->inlined,
+                                                             .snapshot = r->snapshot};
         } else if (r->due < next) {
             next = r->due;
         }
@@ -210,7 +224,14 @@ static void noct_replay_build(unsigned char *cache, noct_build_fn build, uint64_
         noct_record *r = noct_find(keys[k]);
         const int due = r && r->gen == gens[k] && r->state == NOCT_R_REQUESTED;
         if (due) {
-            noct_ctx = (noct_context){keys[k], gens[k], noct_serial, noct_serial, 1, 1, 0, NULL};
+            noct_ctx = (noct_context){.key = keys[k],
+                                      .gen = gens[k],
+                                      .serial = noct_serial,
+                                      .pop_serial = noct_serial,
+                                      .has = 1,
+                                      .valid = 1,
+                                      .built = 0,
+                                      .existing = NULL};
         }
         LeaveCriticalSection(&noct_lock);
         if (due) {
@@ -275,9 +296,16 @@ static int noct_agreed_join(unsigned char *cache, uint64_t tick) {
                 noct_max_wait = wait;
             }
             LONG64 at = InterlockedIncrement64(&noct_rows) - 1;
-            noct_ring[(uint64_t)at % NOCT_RING] =
-                    (noct_row){tick,     r->key >> 1,           r->us, e->assigned, i, r->content,
-                               r->cells, (uint8_t)(r->key & 1), 0,     r->snapshot};
+            noct_ring[(uint64_t)at % NOCT_RING] = (noct_row){.tick = tick,
+                                                             .id = r->key >> 1,
+                                                             .us = r->us,
+                                                             .due = e->assigned,
+                                                             .index = i,
+                                                             .content = r->content,
+                                                             .cells = r->cells,
+                                                             .flag = (uint8_t)(r->key & 1),
+                                                             .joined = 0,
+                                                             .snapshot = r->snapshot};
         }
     }
     while (noct_shown_index < noct_next_index && noct_entry(noct_shown_index)->shown) {

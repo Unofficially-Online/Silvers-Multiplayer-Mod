@@ -8,9 +8,10 @@ static int uimis_rows_text(char *out, size_t capacity) {
     out[0] = 0;
     while (uimis_row_tail != uimis_row_head) {
         const uimis_row *r = &uimis_rows[uimis_row_tail % UIMIS_RING];
-        const char *name = r->op == UIMIS_OP_MISSION    ? uimis_exports[r->kind].name
-                           : r->kind < UIMIS_CONV_KINDS ? uimis_conv_names[r->kind]
-                                                        : "RaisePlayerInteractionEvent";
+        const char *name = r->op == UIMIS_OP_MISSION     ? uimis_exports[r->kind].name
+                           : r->kind < UIMIS_CONV_KINDS  ? uimis_conv_names[r->kind]
+                           : r->kind == UIMIS_C_SKIPLINE ? "DialogSkipLine"
+                                                         : "RaisePlayerInteractionEvent";
         int more = snprintf(out + n, capacity - (size_t)n, "%s%llu:%u:%s:%llu", n ? "," : "",
                             (unsigned long long)r->tick, r->op, name, (unsigned long long)r->id);
         if (more < 0 || (size_t)more >= capacity - (size_t)n) {

@@ -42,7 +42,6 @@ static uint64_t scl_starts, scl_sends, scl_lost, scl_cancelled, scl_refused, scl
 static float scl_last_power;
 static double
 rdisp_display_offset(void); /* presentation/render/render_display.h: the frame's display offset in steps */
-static void fxc_send_note(double t); /* diagnostics/watches/fx_clock.h (diagnostic): a send's game time */
 static double (*scl_offset_test)(void); /* tests */
 static volatile LONG64 scl_ring_frames, scl_ring_moved, scl_ring_still, scl_ring_back, scl_ring_step_moved,
         scl_ring_step_still, scl_ring_step_back;
@@ -220,7 +219,6 @@ static int scl_frame_slot(unsigned k, double now) {
         s->charging = 0;
         ++scl_sends;
         scl_last_tick = stats.issued;
-        fxc_send_note(now);
         scl_fn.send(player); /* clears +0x8a660 itself */
     }
     return 1;

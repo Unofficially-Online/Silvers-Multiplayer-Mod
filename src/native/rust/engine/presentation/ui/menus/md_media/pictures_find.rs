@@ -103,3 +103,57 @@ pub fn running(picture: &Picture) -> i32 {
         _ => 0,
     }
 }
+
+/// Set the speech picture switch and report its new value.
+pub fn line_set(on: i32) -> i32 {
+    let enabled = i32::from(on != 0);
+    STATE.line_on.set(enabled);
+    enabled
+}
+
+/// Only a newer live entry sharing this player's monitor can replace the candidate.
+fn candidate(owner: u32, other: u32, seq: u32, best: u32, id: i32) -> bool {
+    shares(owner, other) && seq > best && id != 0
+}
+
+/// Keep UI-owned cutscenes. Otherwise choose the requesting player's newest running call,
+/// including shared calls. A missing match leaves this line without a picture.
+pub fn line_picture(manager: Address, owner: u32, now: Address) -> Address {
+    if !now.is_null()
+        && listed(manager, now)
+        && let Some(id) = now.offset(cutscene::ID).read::<i32>()
+        && id != 0
+        && !STATE.pictures.iter().any(|p| p.used.get() != 0 && p.cutscene.get() == id)
+    {
+        return now;
+    }
+    let (mut best, mut seq) = (Address::NULL, 0);
+    for picture in &STATE.pictures {
+        if picture.used.get() == 0
+            || !candidate(owner, picture.owner.get(), picture.seq.get(), seq, picture.cutscene.get())
+        {
+            continue;
+        }
+        let at = find_listed(manager, Address::NULL, picture.cutscene.get());
+        if !at.is_null() {
+            best = at;
+            seq = picture.seq.get();
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::candidate;
+
+    /// Check that only newer pictures from this player or a shared call can replace the current one.
+    #[test]
+    fn overlapping_calls_respect_owner_and_sequence() {
+        assert!(candidate(3, 3, 2, 1, 7));
+        assert!(candidate(8, 0, 2, 1, 7));
+        assert!(!candidate(3, 1, 3, 2, 7));
+        assert!(!candidate(3, 3, 2, 2, 7));
+        assert!(!candidate(3, 3, 3, 2, 0));
+    }
+}

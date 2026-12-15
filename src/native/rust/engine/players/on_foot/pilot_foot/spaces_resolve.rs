@@ -97,5 +97,10 @@ pub fn space_foreign(active: bool) -> bool {
 
 /// The UI's first-person flag wants: this client's own slot walks (slot 1: X4's own walking state).
 pub fn own_or_slot_walking() -> bool {
-    if c_api::capture_slot() >= 2 { own_walking() != 0 } else { walking() }
+    if c_api::capture_slot() >= 2 { walk_controls() } else { walking() }
+}
+
+/// An active choice wheel consumes the walking player's pointer.
+pub fn walk_controls() -> bool {
+    own_walking() != 0 && c_api::own_choices(c_api::capture_slot()) == 0
 }

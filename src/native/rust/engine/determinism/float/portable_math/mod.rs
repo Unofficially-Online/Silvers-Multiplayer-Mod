@@ -18,5 +18,7 @@ mod shared;
 mod site_verify;
 mod state;
 mod status_write;
+mod trig_compute;
+mod trig_kernel;
 mod types;
 mod view_restore;

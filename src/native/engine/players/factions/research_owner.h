@@ -17,6 +17,7 @@
  *   rsch_arm()                        gate.research_per_faction(1): the probe, before the first tick, after
  *                                      the stock slots armed
  *   rsch_restore()                     presentation/ui/replay/ui_replay.h: the restore at the session's end
+ *   rsch_known_arm()                   gate.research_known(1): after rsch_arm, before the first tick
  *   rsch_status(out, capacity)         gate.research_status(): the status row
  *   rsch_receipt(out, capacity)        gate.research_receipt(): the receipt's part, probe's frame
  *   rsch_read(k, ...), rsch_read_blueprints(k, ...)
@@ -32,6 +33,7 @@
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_research_per_faction    on by default; needs native_gate_missions_per_player
+ *   native_gate_research_known          the researchables list goes with the library; needs the one above
  *   Stop reason: none of its own; the probe asserts on a refused arming, which stops the session.
  *   Status: rsch_status, one row; rsch_why says what refused arming. Receipt: rsch_receipt, "RSCH_2:...". */
 
@@ -60,6 +62,9 @@ static unsigned
         rsch_pending; /* between an owner question and the call after it: the slot whose module it is */
 static unsigned char
         rsch_kind[PILOT_SLOTS + 1]; /* the last known: a slot without a ship has no faction to ask */
+/* The researchables list is exchanged with the library (native_gate_research_known); why it is not. */
+static int rsch_known;
+static const char *rsch_known_why = "off";
 static volatile LONG64 rsch_exchanges, rsch_nested, rsch_finishes, rsch_credited, rsch_told, rsch_asked,
         rsch_unscoped, rsch_lost, rsch_offthread, rsch_private;
 
@@ -153,13 +158,56 @@ static int rsch_event_private(unsigned k, unsigned type) {
 
 /* ---- Exchanging libraries ---- */
 
-/* The two players' library vectors change places; nothing is copied. */
-static void rsch_exchange(unsigned char *a, unsigned char *b) {
+/* What makes a research show. The headquarters' research menu lists a research only when it is known as one of the
+ * 'researchables' (Lua IsKnownItem); MD's add_encyclopedia_entry type="researchables" puts it there; both use the
+ * universe's player. Inside slot k's own scope that is P_k, so a script run as slot k (a player's Timelines reward,
+ * X4LAN_TimelinesP<k>; a plot copy) unhid its research in P_k's list, which no menu reads (measured 15 Dec in a coop
+ * save: slot 2's Odachi research unhidden, absent from X4's player's list, never offered). With
+ * native_gate_research_known that one list is exchanged with the library in the same scopes: coop, slot k's scope
+ * shows the one shared list (X4's player's: saved, carried by a join); factions, client k's menus and replayed calls
+ * show slot k's own. */
+static void rsch_swap(unsigned char *a, unsigned char *b, unsigned at, unsigned size) {
     unsigned char held[RSCH_LIBRARY_SIZE];
-    memcpy(held, a + RSCH_LIBRARY, RSCH_LIBRARY_SIZE);
-    memcpy(a + RSCH_LIBRARY, b + RSCH_LIBRARY, RSCH_LIBRARY_SIZE);
-    memcpy(b + RSCH_LIBRARY, held, RSCH_LIBRARY_SIZE);
+    memcpy(held, a + at, size);
+    memcpy(a + at, b + at, size);
+    memcpy(b + at, held, size);
+}
+/* The two players' library vectors (with the switch, their researchables lists too) change places; nothing is
+ * copied. */
+static void rsch_exchange(unsigned char *a, unsigned char *b) {
+    rsch_swap(a, b, RSCH_LIBRARY, RSCH_LIBRARY_SIZE);
+    if (rsch_known) {
+        rsch_swap(a, b, RSCH_KNOWN_AT, RSCH_KNOWN_VECTOR);
+    }
     InterlockedIncrement64(&rsch_exchanges);
+}
+/* gate.research_known(1): after gate.research_per_faction(1), before the first tick (no scope open). 1 = armed. */
+static int rsch_known_arm(void) {
+    unsigned char tail[RSCH_KNOWN_READ_TAIL_SIZE];
+    if (rsch_known) {
+        return 1;
+    }
+    if (!rsch_armed) {
+        rsch_known_why = "library_off";
+        return 0;
+    }
+    if (rsch_open) {
+        rsch_known_why = "open";
+        return 0;
+    }
+    if (!read_local(X4P(RSCH_KNOWN_READ + RSCH_KNOWN_READ_TAIL), tail, sizeof(tail)) ||
+        memcmp(tail, rsch_known_read_tail, sizeof(tail))) {
+        rsch_known_why = "pins";
+        return 0;
+    }
+    const rsch_name name = {"researchables", 13};
+    if (((rsch_lookup_fn)(void *)X4P(RSCH_KNOWN_LOOKUP))(name.length, &name) != RSCH_KNOWN_TYPE) {
+        rsch_known_why = "type";
+        return 0;
+    }
+    rsch_known = 1;
+    rsch_known_why = "-";
+    return 1;
 }
 /* Player 1 and slot k's player exchange libraries until rsch_close(k). 1: this call did it. */
 static int rsch_open_for(unsigned k) {
@@ -292,7 +340,73 @@ static void rsch_finish_add(rsch_add_fn add, void *player, void *ware, double a,
     InterlockedIncrement64(&rsch_credited);
 }
 /* The use sites' calls: X4's function, through the rules above. */
+/* A cancellation can arrive before the slot's menu changes. Keep the scopes as they stood at PostEvent,
+ * before taking the pending owner. Raw return addresses relative to this build are only for diagnosis. */
+static struct {
+    volatile LONG64 seen;
+    rsch_cancel_rec kept[RSCH_CANCEL_KEEP];
+} rsch_cancel_history;
+#define rsch_cancels rsch_cancel_history.seen
+#define rsch_cancel_recs rsch_cancel_history.kept
+
+static int rsch_event_cancelled(const void *event) {
+    const uintptr_t vt = event ? x4_read_address((uintptr_t)event) : 0;
+    return vt && x4_read_address(vt + sizeof(uintptr_t)) == X4B((uintptr_t)image, RSCH_CANCEL_GETTER);
+}
+
+static __attribute__((noinline)) void rsch_cancel_note(void) {
+    rsch_cancel_rec *r = &rsch_cancel_recs[(uint64_t)rsch_cancels % RSCH_CANCEL_KEEP];
+    memset(r, 0, sizeof(*r));
+    r->tick = stats.issued;
+    r->scope = pstk_scope_slot;
+    r->open = rsch_open;
+    r->pending = rsch_pending;
+    r->thread = GetCurrentThreadId() == ui_thread ? 'u' : 'o';
+    void *frames[RSCH_CANCEL_FRAMES + 6];
+    const USHORT got = RtlCaptureStackBackTrace(0, RSCH_CANCEL_FRAMES + 6, frames, NULL);
+    unsigned kept = 0;
+    for (unsigned i = 0; i < got && kept < RSCH_CANCEL_FRAMES; i++) {
+        const uintptr_t offset = X4R(frames[i]); /* 9.00 RVAs; out-of-image frames stay large */
+        if (offset && offset < RSCH_IMAGE_LIMIT) {
+            r->frames[kept++] = (uint32_t)offset;
+        }
+    }
+    InterlockedIncrement64(&rsch_cancels);
+}
+
+static void rsch_cancel_status(status_row *row) {
+    const LONG64 n = rsch_cancels;
+    status_i64(row, "cancels", n);
+    const LONG64 start = n > RSCH_CANCEL_KEEP ? n - RSCH_CANCEL_KEEP : 0;
+    for (LONG64 i = start; i < n; i++) {
+        const rsch_cancel_rec *r = &rsch_cancel_recs[(uint64_t)i % RSCH_CANCEL_KEEP];
+        status_append_text(row, i == start ? " [" : ";");
+        status_append_u64(row, r->tick);
+        status_append_text(row, "/s");
+        status_append_uint(row, r->scope);
+        status_append_text(row, "/o");
+        status_append_uint(row, r->open);
+        status_append_text(row, "/p");
+        status_append_uint(row, r->pending);
+        status_append_char(row, '/');
+        status_append_char(row, (char)r->thread);
+        status_append_char(row, '/');
+        for (unsigned j = 0; j < RSCH_CANCEL_FRAMES && r->frames[j]; j++) {
+            if (j) {
+                status_append_char(row, ',');
+            }
+            status_append_hex(row, r->frames[j]);
+        }
+    }
+    if (n) {
+        status_append_char(row, ']');
+    }
+}
+
 static uint64_t rsch_post_hook(void *source, void *event, double time, unsigned char immediate) {
+    if (rsch_event_cancelled(event)) {
+        rsch_cancel_note();
+    }
     return rsch_use_post((rsch_post_fn)(void *)(X4P(RSCH_POST)), source, event, time, immediate);
 }
 static uint64_t rsch_knows_hook(void *player, void *key) {
@@ -423,11 +537,13 @@ static size_t rsch_status(char *out, size_t capacity) {
     status_key(&row, "private");
     status_append_text(&row, rsch_notices_ok ? "" : "off/");
     status_append_i64(&row, rsch_private);
+    status_text(&row, "known", rsch_known ? "on" : rsch_known_why);
     status_uint(&row, "open", rsch_open);
     status_key(&row, "last");
     status_append_uint(&row, rsch_last_slot);
     status_append_text(&row, ":");
     status_append_text(&row, rsch_last_ware);
+    rsch_cancel_status(&row);
     return (size_t)status_end(&row);
 }
 
@@ -614,6 +730,8 @@ static void rsch_restore(void) {
     if (rsch_open) {
         rsch_close(rsch_open);
     }
+    rsch_known = 0;
+    rsch_known_why = "off";
     rsch_pending = 0;
     if (rsch_armed && rsch_uninstall()) {
         rsch_armed = 0;

@@ -9,6 +9,7 @@ static CRITICAL_SECTION test_noct_queue_lock;
 static volatile LONG test_noct_invalid; /* this ID's build is deferred */
 static volatile LONG test_noct_slow;    /* a build that never ends while set */
 static HANDLE test_noct_wake;           /* the request semaphore */
+static volatile LONG test_noct_working; /* the builder is between a wake and its empty pop */
 static uint64_t test_noct_built[64];
 static volatile LONG test_noct_built_count;
 static void test_noct_counts(void) {
@@ -55,6 +56,7 @@ static DWORD WINAPI test_noct_builder(LPVOID unused) {
         if (WaitForSingleObject(test_noct_wake, 5) != WAIT_OBJECT_0) {
             continue;
         }
+        InterlockedExchange(&test_noct_working, 1);
         uint8_t flag = 0;
         uint64_t id = noct_pop_with(test_noct_fake_pop, test_noct_cache, &flag);
         while (id && !InterlockedCompareExchange(&test_noct_stop, 0, 0)) {
@@ -65,14 +67,28 @@ static DWORD WINAPI test_noct_builder(LPVOID unused) {
                 Sleep(1);
             }
         }
+        InterlockedExchange(&test_noct_working, 0);
     }
     return 0;
 }
+/* Idle = the queue is empty and the builder has made its empty pop after the
+ * last build: a request it has taken but not yet marked held still counts as work. */
+static int test_noct_idle(void) {
+    EnterCriticalSection(&test_noct_queue_lock);
+    int empty = test_noct_head == test_noct_tail;
+    LeaveCriticalSection(&test_noct_queue_lock);
+    return empty && !InterlockedCompareExchange(&test_noct_working, 0, 0) && !noct_busy && !noct_held;
+}
 static void test_noct_settle(void) {
-    for (int i = 0; i < 1000 && (test_noct_head != test_noct_tail || noct_busy || noct_held); i++) {
+    for (int i = 0; i < 5000 && !test_noct_idle(); i++) {
         Sleep(2);
     }
-    Sleep(10);
+}
+/* Waits (at most 10 s) until the builder has popped a request and waits in the closed build. */
+static void test_noct_wait_waited(uint64_t count) {
+    for (int i = 0; i < 5000 && !(noct_held && noct_waited >= count); i++) {
+        Sleep(2);
+    }
 }
 static void test_nav_octree(void) {
     uint64_t saved_issued = stats.issued;
@@ -124,6 +140,7 @@ static void test_nav_octree(void) {
     test_noct_request(0x202);
     test_noct_request(0x203);
     Sleep(40);
+    test_noct_wait_waited(1);
     assert(test_noct_built_count == 2 && noct_held &&
            noct_waited == 1); /* popped one, waiting in the build */
     stats.issued = 22;
@@ -165,6 +182,7 @@ static void test_nav_octree(void) {
     assert(noct_join_with(test_noct_cache, NULL, 0, 2000) && noct_closed);
     test_noct_request(0x501);
     Sleep(20);
+    test_noct_wait_waited(2);
     assert(test_noct_built_count == 8 && noct_waited >= 2);
     noct_open_builds();
     test_noct_settle();
@@ -652,7 +670,8 @@ static void test_nav_octree_agreed(void) {
     noct_ctx.pop_serial = noct_serial;
     LeaveCriticalSection(&noct_lock);
     assert(noct_build_with(test_na_noop_build, test_nd_cache, 0xa06, 0) &&
-           noct_find(0xa06 * 2)->state == NOCT_R_NOOP && noct_find(0xa06 * 2)->octree == &test_na_shared);
+           noct_find(0xa06 * 2)->state == NOCT_R_NOOP &&
+           (void *)noct_find(0xa06 * 2)->octree == &test_na_shared);
     assert(noct_hidden_find(&test_na_shared) >= 0 &&
            !strcmp(test_na_report_now(), "05000000"
                                          "00000000000000000000000000000000"));
@@ -1042,7 +1061,7 @@ static void test_nav_octree_join_native(void) {
     r = noct_insert(other_key);
     r->state = NOCT_R_REQUESTED;
     noct_live = 5;
-    const noct_join_hide held[1] = {{0xc03, NOCT_NEVER, 0}};
+    const noct_join_hide held[1] = {{.id = 0xc03, .due = NOCT_NEVER, .flag = 0}};
     noct_join_native(held, 1);
     assert(noct_find(wait_key)->state == NOCT_R_VISIBLE && noct_find(built_key)->state == NOCT_R_VISIBLE &&
            !noct_find(built_key)->octree);
@@ -1076,7 +1095,7 @@ static void test_nav_octree_join_native(void) {
      * without an object here is skipped. */
     test_njn_requests = 0;
     noct_join_request_test = test_njn_request;
-    const noct_join_hide shown[4] = {{0xc06, 0, 0}, {0xc01, 0, 0}, {0xc04, 0, 0}, {0xc07, 0, 1}};
+    const noct_join_hide shown[4] = {{.id = 0xc06}, {.id = 0xc01}, {.id = 0xc04}, {.id = 0xc07, .flag = 1}};
     void *const objects[4] = {(void *)1, (void *)1, (void *)1, NULL};
     EnterCriticalSection(&noct_lock);
     const uint64_t prior_records = noct_record_count;
@@ -1203,7 +1222,7 @@ static void test_nav_octree_snapshot(void) {
     assert(!noct_tls_snapshot && noct_snap_live == 1 && test_ns_count(&live) == 2 && live.b[0x20] == 20);
     /* An invalidation drops A's snapshot; the next request takes a new one at its join. */
     test_ns_object *ao = &test_ns_a;
-    noct_invalidate_with((noct_invalidate_fn)(void *)test_ns_destroy, 4, ao);
+    noct_invalidate_with((void (*)(void *))(void *)test_ns_destroy, 4, ao);
     assert(noct_snap_dropped == 1 && !noct_snap_find(0x701 * 2));
     stats.issued = 40;
     noct_request_with(test_ns_request, NULL, 0x701, 0);
@@ -1247,7 +1266,7 @@ static void test_nav_octree_snapshot(void) {
            strstr(status, " snap_captured=2 snap_gone=1 snap_used=") &&
            strstr(status, " builder_view=1 main_view=0 "));
     /* A full row carries snapshot=. */
-    noct_ring[0] = (noct_row){41, 0x701, 5, 0, 0, 0, 0, 0, 0, 1};
+    noct_ring[0] = (noct_row){.tick = 41, .id = 0x701, .us = 5, .snapshot = 1};
     noct_rows = 1;
     char row[256];
     assert(noct_row_text(0, row, sizeof(row)) && strstr(row, " snapshot=1"));
@@ -1277,9 +1296,7 @@ static void test_nav_octree_snapshot(void) {
     main_thread = saved_main;
     printf("nav octree input snapshot capture/wait/inject/live/invalidate/gone/view/stop tests PASS\n");
 }
-#ifndef X4MP_RUST_NAV_OCTREE /* view_ask (catch-up a9f3947a0) is C only so far: its Rust twin is owed */
 #include "x4/tests/test_nav_view.h"
-#endif
 static void test_nav_octree_native_image(const char *path) {
     FILE *file = fopen(path, "rb");
     assert(file);
@@ -1308,9 +1325,7 @@ static void test_nav_octree_native_image(const char *path) {
         assert(noct_site_state(i) == 0);
     }
     assert(noct_pins_ok());
-#ifndef X4MP_RUST_NAV_OCTREE
     test_noct_view_ask();
-#endif
     /* The thread loop: wait on the semaphore at this+0x50 (cache+0x58), pop and build with rcx=this-8 (the cache). */
     assert(!memcmp(X4P(0x1092210), "\x48\x8b\x4e\x50\xba\xff\xff\xff\xff", 9) &&
            !memcmp(X4P(0x109222f), "\x48\x8d\x4e\xf8", 4));

@@ -20,6 +20,7 @@ pub fn count_us(from: u64, to: u64) -> u64 {
 pub fn count_join(entered: u64, released: u64, joined: u64, left: u64) {
     STATE.rel_pre_us.set(count_us(entered, released));
     STATE.rel_wait_us.set(count_us(released, joined));
+    crate::perf::background::release(STATE.rel_wait_us.get());
     STATE.rel_post_us.set(count_us(joined, left));
     STATE.sum_pre_us.set(STATE.sum_pre_us.get().wrapping_add(STATE.rel_pre_us.get()));
     STATE.sum_wait_us.set(STATE.sum_wait_us.get().wrapping_add(STATE.rel_wait_us.get()));

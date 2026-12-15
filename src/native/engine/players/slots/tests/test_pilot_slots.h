@@ -569,7 +569,13 @@ static unsigned char test_pslot3_is_room(void *self, int cls) {
 /* A slot ship's death: the registry's answer per runtime ID. */
 static uint64_t test_pdeath_ids[3];
 static unsigned char *test_pdeath_objects[3];
+/* Distinguish an expired dock window from a lookup that returned the suit itself. */
+static unsigned *test_pdeath_find_count(void) {
+    static unsigned calls;
+    return &calls;
+}
 static void *test_pdeath_find(void *map, uint64_t runtime, unsigned flags) {
+    ++*test_pdeath_find_count();
     assert(map == test_pdeath_ids && flags == 4);
     for (unsigned i = 0; i < 3; i++) {
         if (test_pdeath_ids[i] == runtime) {
@@ -651,8 +657,12 @@ static void test_crash_note(void) {
     crash_note_armed = 0;
     crash_note_entered = 0;
     crash_note_previous = NULL;
+    gate_module_pinned = 0;
     assert(!crash_note_arm("", NULL) && crash_note_arm(note, NULL) && crash_note_armed &&
            crash_note_previous == test_crash_previous);
+    assert(gate_module_pinned == 1);
+    gate_module_pinned = 0;
+    assert(!luaopen_x4lan_gate(NULL) && gate_module_pinned == 1);
     assert(crash_note_arm(note, NULL) &&
            crash_note_previous == test_crash_previous); /* a UI reload keeps X4's */
     assert(crash_note_filter(&info) == EXCEPTION_EXECUTE_HANDLER && test_crash_previous_calls == 1);
@@ -719,6 +729,21 @@ static void test_crash_note(void) {
         crash_note_quiet = (LONG)GetCurrentThreadId() + 4;
         assert(crash_note_first_chance(&info) == EXCEPTION_CONTINUE_SEARCH && crash_note_outside_count == 1);
         crash_note_quiet = 0;
+        const LONG outside = crash_note_outside_count, first = crash_note_first_count;
+        const LONG guarded = crash_note_guarded_count;
+        crash_note_guard_depth = 1;
+        assert(crash_note_first_chance(&info) == EXCEPTION_CONTINUE_SEARCH &&
+               crash_note_outside_count == outside && crash_note_guarded_count == guarded + 1);
+        test_crash_record.ExceptionAddress = fake_image + 8;
+        assert(crash_note_first_chance(&info) == EXCEPTION_CONTINUE_SEARCH &&
+               crash_note_first_count == first && crash_note_guarded_count == guarded + 2);
+        crash_note_guard_depth = 0;
+        test_crash_record.ExceptionAddress = (void *)(uintptr_t)0x10;
+        assert(crash_note_first_chance(&info) == EXCEPTION_CONTINUE_SEARCH &&
+               crash_note_outside_count == outside + 1);
+        uint64_t word = 0;
+        assert(!sample_read((const void *)(uintptr_t)0x10, &word, 8) && !crash_note_guard_depth);
+        crash_note_outside_count = outside;
         image = saved_image;
         test_crash_record.ExceptionAddress = saved_address;
         crash_note_first_count = crash_note_outside_count = 0;
@@ -1056,6 +1081,35 @@ static void test_pilot_slot_switch(void) {
     pnat_fail_stage = NULL;
     pslot_why = "-";
     pilot_failures = 0;
+    /* Presentation calls skip without entering a slot or failing the simulation. */
+    {
+        const LONG saved_pres = pres_open;
+        pres_open = 1;
+        pstk_scope_slot = 0;
+        pslot_present_skips = 0;
+        memset(&pslot_present_first, 0, sizeof(pslot_present_first));
+        stats.issued = 4363;
+        for (unsigned k = 2; k <= 8; k += k == 3 ? 5 : 1) {
+            test_pswitch_n = 0;
+            outer = 9;
+            assert(!pslot_call_begin(k, &pslots[k], k == 2 ? "environment_scope" : "owner_scope", &outer) &&
+                   !outer && !test_pswitch_n && !pstk_scope_slot);
+            assert(!pslot_failed && !pnat_failed && pslot_refusals == 3 && !strcmp(pslot_why, "-"));
+        }
+        assert(pslot_present_skips == 3 && pslot_present_first.slot == 2 &&
+               pslot_present_first.tick == 4363 && !strcmp(pslot_present_first.why, "environment_scope") &&
+               pslot_present_first.frames == 2);
+        assert(pslot_present_text(text, sizeof(text)) > 0 &&
+               !strcmp(text, " slot_present_skips=3/4363/2/environment_scope/5f0400,5ff998"));
+        {
+            char tiny[8];
+            assert(!pslot_present_text(tiny, sizeof(tiny)));
+        }
+        pres_open = saved_pres;
+        pslot_present_skips = 0;
+        memset(&pslot_present_first, 0, sizeof(pslot_present_first));
+        assert(pslot_present_text(text, sizeof(text)) > 0 && !strcmp(text, " slot_present_skips=0"));
+    }
     pslot_switch_enter = enter_was;
     pslot_switch_leave = leave_was;
     pslot_capture_test = NULL;
@@ -1375,8 +1429,14 @@ static void test_pilot_slots_absent(unsigned char *region, unsigned char *input,
     for (unsigned i = 0; i < PILOT_SLOTS; i++) {
         pilot_from[i] = pilot_until[i] = pilot_enroll[i] = UINT64_MAX;
     }
-    /* native_gate_pilot_seat_live_pose: the late seat (slot 3) takes with its ship's view parents cleared and gets them back;
-     * slot 2's seat at take-1 keeps its own. */
+    /* native_gate_pilot_seat_live_pose: the late seat (slot 3) takes with its ship's view parents cleared and gets them back.
+     * Slot 2's start seat at take-1 takes the same way under native_gate_pilot_seat_settle (seat-2: a view cache is what this
+     * PC drew, so the start seat had the late seat's split too) and keeps its own view parents with the switch off. The
+     * settle is the start seat's only: slot 2 counted (its ship has no controller before its take: left), slot 3 not. */
+    const int settle_was = pslot_seat_settle;
+    pslot_seat_settle = 1; /* the session default */
+    const LONG64 settle_done = pslot_settled, settle_left = pslot_settle_left,
+                 settle_restamped = pslot_settle_restamped;
     void *views[2][2] = {{(void *)0x1110, (void *)0x2220}, {(void *)0x3330, (void *)0x4440}};
     for (unsigned i = 0; i < 2; i++) {
         memcpy(test_pslot3_ship[i] + 0xe0, &views[i][0], 8);
@@ -1433,17 +1493,24 @@ static void test_pilot_slots_absent(unsigned char *region, unsigned char *input,
     pnat_base[sim_offset] = (unsigned char)(sim_was ^ 0x5a);
     pslot_update_tick = take - 1;
     assert(pslot_pass(take) && pslots[3].seated && !strcmp(pslot_stage, "live"));
-    assert(test_pslot3_view_at_take[0][0] == views[0][0] && test_pslot3_view_at_take[0][1] == views[0][1] &&
+    assert(!test_pslot3_view_at_take[0][0] &&
+           !test_pslot3_view_at_take[0][1] && /* the start seat: live, as the late one */
            !test_pslot3_view_at_take[1][0] && !test_pslot3_view_at_take[1][1]);
-    {
+    for (unsigned i = 0; i < 2; i++) { /* both ships have their view parents back */
         void *v0 = NULL, *v1 = NULL;
-        memcpy(&v0, test_pslot3_ship[1] + 0xe0, 8);
-        memcpy(&v1, test_pslot3_ship[1] + 0x160, 8);
-        assert(v0 == views[1][0] && v1 == views[1][1] && pslot_seat_live_seats == live_seats + 1 &&
-               pslot_seat_live_cleared == live_cleared + 2);
+        memcpy(&v0, test_pslot3_ship[i] + 0xe0, 8);
+        memcpy(&v1, test_pslot3_ship[i] + 0x160, 8);
+        assert(v0 == views[i][0] && v1 == views[i][1]);
+    }
+    {
+        assert(pslot_seat_live_seats == live_seats + 2 && pslot_seat_live_cleared == live_cleared + 4 &&
+               pslot_seat_live_pose == 1);
+        assert(pslot_settled == settle_done && pslot_settle_restamped == settle_restamped &&
+               pslot_settle_left == settle_left + 1);
         char row[1024];
         assert(pslot_status(row, sizeof(row)) && strstr(row, " seat_live=1:") &&
-               strstr(row, " first_stores=1:") && strstr(row, " post=0:0:0:0:0:0"));
+               strstr(row, " first_stores=1:") && strstr(row, " post=0:0:0:0:0:0") &&
+               strstr(row, " seat_settle=1/"));
     }
     assert(pslots[3].first[sim_at] == sim_was);
     pnat_base[sim_offset] = sim_was;
@@ -1454,6 +1521,7 @@ static void test_pilot_slots_absent(unsigned char *region, unsigned char *input,
     *PNAT_U8(PNAT_FLIGHT) = flight_was;
     memset(pnat_base + PSLOT_TAKE_INPUT, 0, 8);
     pslot_seat_live_pose = 0;
+    pslot_seat_settle = settle_was;
     for (unsigned i = 0; i < 2; i++) {
         memset(test_pslot3_ship[i] + 0xe0, 0, 8);
         memset(test_pslot3_ship[i] + 0x160, 0, 8);
@@ -1491,9 +1559,60 @@ static void test_pres_plan_firstperson(void *presenter) {
     test_pres_plan_scoped += pres_open != 0;
     ((unsigned char *)presenter)[PRES_PLAN_FLAG] = 1;
 }
+/* Only the planted ship has this class method. */
+static unsigned char test_pslot_is_ship(void *object, int cls) {
+    return object && cls == X4_COMPONENT_CLASS_SHIP;
+}
+
+static void test_pslot_answer(pslot_slot *s, unsigned char **cell, unsigned char *other) {
+    static __typeof__(&test_pslot_is_ship) vt[X4_SLOT_COMPONENT_IS_CLASS + 1];
+    static unsigned char *vec[8];
+    unsigned char **start = vec, **end = vec + 6;
+    __typeof__(&vt[0]) table = vt;
+    int flag = 1;
+    pslot_pq_checks[2] = 0;
+    pslot_post_enter(2, s);
+    assert(*cell == s->player && pslot_pq_state[2] == 5u && pslot_pq_miss[2] == (4u | 8u) &&
+           pslot_pq_checks[2] == 1);
+    pslot_post_leave(2, s);
+    memcpy(s->player + X4_OFF_ENTITY_OCCUPIED_BEGIN, &start, 8);
+    memcpy(s->player + X4_OFF_ENTITY_OCCUPIED_END, &end, 8);
+    vec[5] = s->ship;
+    pslot_post_enter(2, s);
+    assert(pslot_pq_miss[2] == 8u);
+    pslot_post_leave(2, s);
+    vt[X4_SLOT_COMPONENT_IS_CLASS] = test_pslot_is_ship;
+    memcpy(s->ship, &table, 8);
+    memcpy(s->player + X4_OFF_COMPONENT_PARENT, &s->ship, 8);
+    pslot_post_enter(2, s);
+    assert(!pslot_pq_miss[2]);
+    pslot_post_leave(2, s);
+    memcpy(s->player + X4_OFF_PLAYER_WORD_6A08, &flag, 4);
+    *cell = other;
+    pslot_post_enter(2, s);
+    assert(pslot_pq_miss[2] == (2u | 16u));
+    *cell = NULL;
+    s->walking = 1;
+    pslot_post_enter(2, s);
+    assert(pslot_pq_state[2] == 7u && pslot_pq_checks[2] == 4);
+    s->walking = 0;
+    char row[4096];
+    const unsigned mask = pslot_mask;
+    pslot_mask |= 2u;
+    pslot_stage = pslot_stage ? pslot_stage : "off";
+    assert(pslot_status(row, sizeof(row)) && strstr(row, " pq2=7/12/4"));
+    pslot_mask = mask;
+    memset(s->ship, 0, 8);
+    memset(s->player, 0, X4_OFF_PLAYER_WORD_6A08 + 4);
+    pslot_post_swaps = 4;
+    pslot_post_taken = 1;
+    pslot_pq_checks[2] = 0;
+    pslot_pq_state[2] = pslot_pq_miss[2] = 0;
+}
+
 static void test_pilot_slots_post(void) {
     static pslot_slot slot;
-    _Alignas(16) static unsigned char ship[0x500], player[0x100], other[0x100], controller[0x40];
+    _Alignas(16) static unsigned char ship[0x500], player[0x7000], other[0x100], controller[0x40];
     static unsigned char *table[2 * 8], *moved[2 * 8];
     pslot_slot *s = &slot;
     const int on = pslot_post_on;
@@ -1604,6 +1723,7 @@ static void test_pilot_slots_post(void) {
     assert(pslot_post_lost == 3 && *cell == other);
     *cell = NULL;
     assert(pslot_post_swaps == 4);
+    test_pslot_answer(s, cell, other);
     {
         char row[1024];
         pslot_stage = pslot_stage ? pslot_stage : "off";
@@ -1612,7 +1732,23 @@ static void test_pilot_slots_post(void) {
     pslot_post_on = on;
     pslot_post_cell[2] = NULL;
     pslot_post_swaps = pslot_post_same = pslot_post_taken = pslot_post_unreadable = pslot_post_lost = 0;
-    printf("pilot slots post: the pilot post's entry inside the scope (written, put back, off, unseated, walking, docked, taken, unreadable, lost) PASS\n");
+    const int vector_was = pslot_vector_on;
+    const LONG64 restored = pslot_vector_restored;
+    s->vector[s->post] = NULL;
+    pslot_vector_on = 0;
+    pslot_seat_vector(s);
+    assert(!s->vector[s->post] && pslot_vector_restored == restored);
+    pslot_vector_on = 1;
+    pslot_seat_vector(s);
+    assert(s->vector[s->post] == ship && pslot_vector_restored == restored + 1);
+    pslot_seat_vector(s);
+    assert(pslot_vector_restored == restored + 1);
+    char vector_row[4096];
+    assert(pslot_status(vector_row, sizeof(vector_row)) && strstr(vector_row, " seat_vector=1:"));
+    s->vector[s->post] = NULL;
+    pslot_vector_on = vector_was;
+    pslot_vector_restored = restored;
+    printf("pilot slots post: entry, restoration and pilot answers PASS\n");
 }
 /* The HUD's flight control events (phud_*): X4's two dispatch functions and the UI listeners' typed handlers as far as
  * the module sees them. */
@@ -1645,7 +1781,177 @@ static void test_phud_on_stopped(void *l, void *s, double t, void *ship) {
     (void)ship;
     ++test_phud_handled[0];
 }
+/* One client refreshed its parked ship earlier than the other. Both must agree before the take.
+ * The fake refresh copies a bank only after time advances and the read cursor changes. */
+enum {
+    TEST_SETTLE_NAV_BYTES = 0x100,
+    TEST_SETTLE_SHIP_BYTES = 0x300,
+    TEST_SETTLE_POSE = 0x60,
+    TEST_SETTLE_SECOND_VIEW = PSLOT_VIEW_SLOTS + 0x80
+};
+static struct {
+    double now;
+    uint32_t bank;
+    unsigned char vtable[8];
+    float pose[2][4];
+} test_settle;
+static void test_settle_refresh(void *controller) {
+    unsigned char *c = controller;
+    double stamp;
+    uint32_t cursor;
+    memcpy(&stamp, c + PSLOT_NAV_STAMP, 8);
+    memcpy(&cursor, c + PSLOT_NAV_CURSOR, 4);
+    if (!(test_settle.now > stamp) || cursor == test_settle.bank) {
+        return;
+    }
+    memcpy(c + PSLOT_NAV_STAMP, &test_settle.now, 8);
+    memcpy(c + PSLOT_NAV_CURSOR, &test_settle.bank, 4);
+    memcpy(c + TEST_SETTLE_POSE, test_settle.pose[test_settle.bank], sizeof(test_settle.pose[0]));
+}
+static void test_settle_controller(unsigned char *c, double stamp, uint32_t cursor) {
+    memset(c, 0, TEST_SETTLE_NAV_BYTES);
+    const unsigned char *vt = test_settle.vtable;
+    memcpy(c, &vt, 8);
+    memcpy(c + PSLOT_NAV_STAMP, &stamp, 8);
+    memcpy(c + PSLOT_NAV_CURSOR, &cursor, 4);
+    memcpy(c + TEST_SETTLE_POSE, test_settle.pose[cursor & 1u], sizeof(test_settle.pose[0]));
+}
+/* A missing player stops the take. Check that both views and the independent live-pose option
+ * are restored on failure, with initial seat settling enabled and disabled. */
+static void test_settle_failed_take(unsigned k, unsigned char *ship_a, unsigned char *nav_a,
+                                    unsigned char *nav_b) {
+    unsigned char *views[2] = {nav_a, nav_b};
+    memcpy(ship_a + PSLOT_VIEW_SLOTS, &views[0], 8);
+    memcpy(ship_a + TEST_SETTLE_SECOND_VIEW, &views[1], 8);
+    memcpy(ship_a + PSLOT_NAV_CONTROLLER, &nav_a, 8);
+    test_settle_controller(nav_a, 99.95, 0);
+    test_settle.now = 102.0;
+    test_settle.bank = 1;
+    unsigned char *player = pslots[k].player;
+    pslots[k].player = NULL;
+    const int failed = pslot_failed;
+    const char *why = pslot_why, *stage = pslot_stage;
+    const LONG64 seats = pslot_seat_live_seats, cleared = pslot_seat_live_cleared, done = pslot_settled,
+                 missed = pslot_settle_left;
+    pilot_slots[k - 1].object = ship_a;
+    for (int on = 1; on >= 0; on--) {
+        pslot_seat_settle = on;
+        const int live_was = pslot_seat_live_pose;
+        assert(!pslot_seat_start(k) && pslot_seat_live_pose == live_was);
+        unsigned char *v0 = NULL, *v1 = NULL;
+        memcpy(&v0, ship_a + PSLOT_VIEW_SLOTS, 8);
+        memcpy(&v1, ship_a + TEST_SETTLE_SECOND_VIEW, 8);
+        assert(v0 == views[0] && v1 == views[1]);
+        pslot_failed = failed;
+        pslot_why = why;
+        pslot_stage = stage;
+    }
+    assert(pslot_seat_live_seats == seats + 1 && pslot_seat_live_cleared == cleared + 2 &&
+           pslot_settled == done + 1 && pslot_settle_left == missed);
+    double seated_stamp;
+    memcpy(&seated_stamp, nav_a + PSLOT_NAV_STAMP, 8);
+    assert(seated_stamp == 102.0);
+    pslots[k].player = player;
+    memset(ship_a + PSLOT_VIEW_SLOTS, 0, 8);
+    memset(ship_a + TEST_SETTLE_SECOND_VIEW, 0, 8);
+}
+static void test_settle_slot(unsigned k) {
+    /* A read bank 1 at 99.98. B still has bank 0 from 99.95. Both take at 100. */
+    unsigned char ship_a[TEST_SETTLE_SHIP_BYTES], ship_b[TEST_SETTLE_SHIP_BYTES];
+    unsigned char nav_a[TEST_SETTLE_NAV_BYTES], nav_b[TEST_SETTLE_NAV_BYTES];
+    memset(ship_a, 0, sizeof(ship_a));
+    memset(ship_b, 0, sizeof(ship_b));
+    unsigned char *pa = nav_a, *pb = nav_b;
+    memcpy(ship_a + PSLOT_NAV_CONTROLLER, &pa, 8);
+    memcpy(ship_b + PSLOT_NAV_CONTROLLER, &pb, 8);
+    test_settle_controller(nav_a, 99.98, 1);
+    test_settle_controller(nav_b, 99.95, 0);
+    assert(memcmp(nav_a, nav_b, sizeof(nav_a)));
+    test_settle.now = 100.0;
+    test_settle.bank = 1;
+    pslot_seat_settle = 1;
+    const LONG64 settled = pslot_settled, restamped = pslot_settle_restamped, left = pslot_settle_left;
+    pilot_slots[k - 1].object = ship_a;
+    pslot_nav_settle(k);
+    pilot_slots[k - 1].object = ship_b;
+    pslot_nav_settle(k);
+    assert(!memcmp(nav_a, nav_b, sizeof(nav_a))); /* stamp, cursor and pose the same */
+    double stamp;
+    memcpy(&stamp, nav_a + PSLOT_NAV_STAMP, 8);
+    assert(stamp == 100.0);
+    assert(pslot_settled == settled + 2 && pslot_settle_restamped == restamped + 1 &&
+           pslot_settle_left == left);
+    /* A player's controller (another vtable) and a missing controller are left alone. */
+    unsigned char other[TEST_SETTLE_NAV_BYTES];
+    memcpy(other, nav_a, sizeof(other));
+    const unsigned char *vt = other;
+    memcpy(other, &vt, 8);
+    unsigned char *po = other;
+    memcpy(ship_a + PSLOT_NAV_CONTROLLER, &po, 8);
+    unsigned char before[TEST_SETTLE_NAV_BYTES];
+    memcpy(before, other, sizeof(before));
+    pilot_slots[k - 1].object = ship_a;
+    test_settle.now = 101.0;
+    pslot_nav_settle(k);
+    assert(!memcmp(before, other, sizeof(before)) && pslot_settle_left == left + 1);
+    memset(ship_a + PSLOT_NAV_CONTROLLER, 0, 8);
+    pslot_nav_settle(k);
+    assert(pslot_settle_left == left + 2);
+    /* Off: nothing touched. */
+    pslot_seat_settle = 0;
+    memcpy(ship_b + PSLOT_NAV_CONTROLLER, &pb, 8);
+    test_settle_controller(nav_b, 99.95, 0);
+    memcpy(before, nav_b, sizeof(before));
+    pilot_slots[k - 1].object = ship_b;
+    pslot_nav_settle(k);
+    assert(!memcmp(before, nav_b, sizeof(before)));
+    test_settle_failed_take(k, ship_a, nav_a, nav_b);
+    pilot_slots[k - 1].object = NULL;
+}
+static void test_pslot_seat_settle(void) {
+    static const unsigned slots[] = {2, 3, 8};
+    unsigned char *saved_objects[PILOT_SLOTS];
+    for (unsigned i = 0; i < PILOT_SLOTS; i++) {
+        saved_objects[i] = pilot_slots[i].object;
+    }
+    const int saved_on = pslot_seat_settle;
+    pslot_nav_refresh_test = test_settle_refresh;
+    pslot_nav_time_test = &test_settle.now;
+    pslot_nav_bank_test = &test_settle.bank;
+    pslot_nav_vtable_test = test_settle.vtable;
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned j = 0; j < 4; j++) {
+            test_settle.pose[b][j] = (float)(b * 10 + j) + 0.25f;
+        }
+    }
+    for (unsigned i = 0; i < sizeof(slots) / sizeof(*slots); i++) {
+        test_settle_slot(slots[i]);
+    }
+    /* The core's edges: no bank past 1, a time that is no number, a refresh that does not make it current. */
+    unsigned char c[TEST_SETTLE_NAV_BYTES];
+    test_settle_controller(c, 5.0, 0);
+    assert(!pslot_nav_settle_at(c, 6.0, 2, test_settle_refresh) &&
+           !pslot_nav_settle_at(c, NAN, 1, test_settle_refresh));
+    test_settle.now = 4.0;
+    test_settle.bank = 1;
+    assert(!pslot_nav_settle_at(c, 4.0, 1, test_settle_refresh)); /* time not past the stamp */
+    test_settle.now = 6.0;
+    assert(pslot_nav_settle_at(c, 6.0, 1, test_settle_refresh) == 1);
+    assert(pslot_nav_settle_at(c, 6.0, 1, test_settle_refresh) == 1); /* current, same stamp */
+    pslot_nav_refresh_test = NULL;
+    pslot_nav_time_test = NULL;
+    pslot_nav_bank_test = NULL;
+    pslot_nav_vtable_test = NULL;
+    pslot_seat_settle = saved_on;
+    for (unsigned i = 0; i < PILOT_SLOTS; i++) {
+        pilot_slots[i].object = saved_objects[i];
+    }
+    puts("pilot slots: the start seat settles a parked slot ship's navigation state "
+         "(slots 2, 3, 8: a reader's earlier refresh "
+         "and none give the same stamp, cursor and pose before the take) PASS");
+}
 static void test_pilot_slots(void) {
+    test_pslot_seat_settle();
     pstk_focus_forced = 1;
     unsigned char *saved_image_base = pnat_base;
     pnat_fns saved_fns = pnat_fn;
@@ -1809,7 +2115,6 @@ static void test_pilot_slots(void) {
     pilot_source = PILOT_SOURCE_WIRE;
     pilot_slot_count = 2;
     pilot_delay = 3;
-    pilot_device_armed = 0;
     pilot_start = 10;
     pilot_stop = 40;
     pilot_controls_owned = 0;
@@ -3452,6 +3757,67 @@ static void test_pilot_slots(void) {
             pres_slot = saved_present;
         }
         memset(&pstk_build, 0, sizeof(pstk_build));
+        /* Only a previously seen ship disappears. Both hull bounds are strict. */
+        {
+            pilot_slot probe = {0};
+            unsigned char image[PDEATH_HULL + sizeof(double)] = {0};
+            assert(!pdeath_dying(&probe));
+            probe.seen = 1;
+            assert(pdeath_dying(&probe));
+            probe.found = image;
+            double hull = -PDEATH_HULL_EPSILON;
+            memcpy(image + PDEATH_HULL, &hull, sizeof(hull));
+            assert(!pdeath_dying(&probe));
+            hull *= 0.5;
+            memcpy(image + PDEATH_HULL, &hull, sizeof(hull));
+            assert(pdeath_dying(&probe));
+            hull = PDEATH_HULL_EPSILON;
+            memcpy(image + PDEATH_HULL, &hull, sizeof(hull));
+            assert(!pdeath_dying(&probe));
+        }
+        /* Held state and range have independent rows. Preserve the raw range sign bit. */
+        {
+            const unsigned char state_last = pdeath_held[0][511], range_last = pdeath_held[1][511];
+            const unsigned char range_first = pdeath_held[1][0];
+            pdeath_held[0][511] = pdeath_held[1][511] = pdeath_held[1][0] = 0;
+            pstk_event edge = {PSTK_STATE, 511, 1};
+            pdeath_note(&edge);
+            assert(pdeath_held[0][511] == 1 && !pdeath_held[1][511]);
+            edge.id = 512;
+            pdeath_note(&edge);
+            assert(!pdeath_held[1][0]);
+            edge.id = 511;
+            edge.kind = PSTK_RANGE;
+            edge.value = 1u << 31;
+            pdeath_note(&edge);
+            assert(pdeath_held[1][511] == 1);
+            edge.kind = PSTK_SPACE;
+            edge.value = 0;
+            pdeath_note(&edge);
+            assert(pdeath_held[0][511] && pdeath_held[1][511]);
+            edge.kind = PSTK_STATE;
+            pdeath_note(&edge);
+            assert(!pdeath_held[0][511] && pdeath_held[1][511]);
+            pdeath_held[0][511] = state_last;
+            pdeath_held[1][511] = range_last;
+            pdeath_held[1][0] = range_first;
+        }
+        /* A missing ship bypasses the adoption window only when armed. The last tick is included. */
+        {
+            const uint64_t saved_window = pveh_allow_until;
+            const int armed_before = pdeath_armed;
+            pdeath_armed = 0;
+            pveh_allow(100);
+            assert(!pveh_adopt_ok(100, NULL) && !pveh_adopt_ok(100, test_pnat_ship));
+            pdeath_armed = 1;
+            assert(pveh_allow_until == 100 + PVEH_WINDOW && pveh_adopt_ok(100 + PVEH_WINDOW, test_pnat_ship));
+            assert(!pveh_adopt_ok(101 + PVEH_WINDOW, test_pnat_ship) &&
+                   pveh_adopt_ok(101 + PVEH_WINDOW, NULL));
+            pveh_allow(UINT64_MAX - PVEH_WINDOW + 1);
+            assert(!pveh_allow_until && !pveh_adopt_ok(0, test_pnat_ship));
+            pveh_allow_until = saved_window;
+            pdeath_armed = armed_before;
+        }
         /* A claim on the new ship answers to the slot's saved ID. */
         assert(hitn_runtime_of(0xa2) == 0x2002);
         /* 35: slot 1 without a ship: named. With it: controller and ship latched, what its records left held released. */
@@ -3696,7 +4062,9 @@ static void test_pilot_slots(void) {
             d->in_suit = 0;
             d->suit_tick = 44;
             d->suit = 0;
+            assert(pdeath_suit_pass(2, 43) && d->suit_tick == 44);
             assert(!pdeath_suit_pass(2, 44) && !strcmp(pdeath_why, "suit_no_ship") && pdeath_failed);
+            assert(!d->suit_tick && pdeath_suit_pass(2, 45));
             *d = kept;
             pdeath_failed = 0;
             pdeath_why = "-";
@@ -4143,7 +4511,6 @@ static void test_pilot_slots_arming_order(const char *path) {
     pilot_source = PILOT_SOURCE_WIRE;
     pilot_slot_count = 2;
     pilot_delay = 3;
-    pilot_device_armed = 0;
     pilot_start = 30;
     pilot_stop = 600;
     pnat_armed = 0;

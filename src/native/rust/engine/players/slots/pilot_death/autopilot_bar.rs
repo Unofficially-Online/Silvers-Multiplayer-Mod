@@ -10,8 +10,9 @@ use x4::data::xin_base::proposed::{
 };
 use x4::{Address, Row, gate, image};
 
-use super::c_api;
+use super::state::STATE;
 use super::types::PLAYER_SLOTS;
+use super::{bar_sites, c_api};
 
 /// An explicit slot scope takes precedence over the local presentation scope.
 pub fn own() -> bool {
@@ -100,7 +101,7 @@ pub fn hold(controller: Opaque, flight: Option<u8>) -> u64 {
 
 /// The test byte stands in for pilot native's volatile highway flag.
 fn highway() -> bool {
-    let test = c_api::highway_test();
+    let test = STATE.handover_highway_test.get();
     if test.is_null() {
         image::load_value_in::<u8>(c_api::native_base(), &ON_HIGHWAY) != 0
     } else {
@@ -165,7 +166,7 @@ pub fn install_hold() {
     if c_api::release_install() == 0 {
         return;
     }
-    if c_api::stop_install() == 0 {
+    if !bar_sites::hold_stop_install() {
         c_api::release_restore();
         return;
     }
@@ -196,10 +197,10 @@ pub fn install() {
     if c_api::bar_pins_ok() == 0 || c_api::bar_installed() != 0 || c_api::page().is_null() {
         return;
     }
-    if c_api::show_install() == 0 {
+    if !show_install() {
         return;
     }
-    if c_api::hide_install() == 0 {
+    if !hide_install() {
         c_api::show_restore();
         return;
     }
@@ -225,4 +226,16 @@ pub fn restore() -> bool {
         c_api::bar_installed_set(1);
     }
     show && hide && held
+}
+
+/// The show site: X4's call of the HUD's autopilot on, through our stub.
+fn show_install() -> bool {
+    let (site, stub, hook) = (c_api::show_site(), c_api::show_stub(), c_api::show_hook());
+    bar_sites::bar_site_install(site, stub, hook, c_api::show_disp(), c_api::show_patched())
+}
+
+/// The hide site: X4's call of the HUD's autopilot off, through our stub.
+fn hide_install() -> bool {
+    let (site, stub, hook) = (c_api::hide_site(), c_api::hide_stub(), c_api::hide_hook());
+    bar_sites::bar_site_install(site, stub, hook, c_api::hide_disp(), c_api::hide_patched())
 }

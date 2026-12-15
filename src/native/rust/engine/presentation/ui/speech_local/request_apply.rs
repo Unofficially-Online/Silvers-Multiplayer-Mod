@@ -1,6 +1,7 @@
 //! X4's request to speak and its target readout's option check, both through the slots' near page: the speaker
 //! noted with its owner, then X4's own call with every argument as it came.
 use core::ffi::c_int;
+use core::sync::atomic::Ordering;
 
 use x4::c::Opaque;
 use x4::data::component;
@@ -62,6 +63,8 @@ pub fn queue(request: Request) -> u8 {
             1
         });
     }
+    let (mut manager, mut was, mut set) = (Address::NULL, Address::NULL, Address::NULL);
+    let line = here && c_api::line_enter(lines.request_owner.get(), &mut manager, &mut was, &mut set) != 0;
     let result = original(
         request.data,
         request.lines,
@@ -72,6 +75,9 @@ pub fn queue(request: Request) -> u8 {
         request.flags,
         request.text,
     );
+    if line {
+        c_api::line_leave(manager, was, set);
+    }
     if here {
         lines.request_data.set(outer_data);
         lines.request_owner.set(outer_owner);
@@ -80,13 +86,27 @@ pub fn queue(request: Request) -> u8 {
     result
 }
 
+/// Mouse steering is local. Selecting a target must queue the same speech on each client.
+fn readout_answer(on: u8, session: bool, off: bool) -> u8 {
+    if session && off { 0 } else { on }
+}
+
 /// X4's check of the speaktargetname option: when it is on, the speaker of the player the routine runs for is
 /// noted with the open scope's slot (C: spl_option).
 pub fn option(config: Opaque, key: CText, fallback: u8) -> u8 {
     let lines = &STATE.lines;
     let get = lines.option_original.get().unwrap_or_else(c_api::option_getter);
     let on = c_api::option_get(get, config, key, fallback);
-    if on != 0 && STATE.answer.armed.get() != 0 && x4::gate::active() && x4::gate::on_frame_thread() {
+    let session = STATE.answer.armed.get() != 0 && x4::gate::active();
+    let off = lines.readout_off.get() != 0;
+    if session && off {
+        lines.readout_asked.fetch_add(1, Ordering::SeqCst);
+        if on != 0 {
+            lines.readout_off_count.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+    let on = readout_answer(on, session, off);
+    if on != 0 && session && x4::gate::on_frame_thread() {
         let player = match lines.player.get() {
             Some(test) => test(),
             None => c_api::player_now(),
@@ -104,4 +124,19 @@ pub fn option(config: Opaque, key: CText, fallback: u8) -> u8 {
         }
     }
     on
+}
+
+#[cfg(test)]
+mod tests {
+    use super::readout_answer;
+
+    /// Preserve the stock option outside the session and while suppression is disabled.
+    #[test]
+    fn readout_suppression_is_session_local() {
+        for original in [0, 1, 255] {
+            assert_eq!(readout_answer(original, true, true), 0);
+            assert_eq!(readout_answer(original, false, true), original);
+            assert_eq!(readout_answer(original, true, false), original);
+        }
+    }
 }

@@ -150,6 +150,8 @@ def overlay_command(recipe, save, session_json, gate_dll, out, minutes=None, set
            '--save-every', repr(recipe.get('save_every', 0) if save_every is None else save_every)]
     if recipe.get('seta'):
         cmd += ['--seta', recipe['seta']]   # the session's SETA rule (an older recipe: its sets or the default)
+    if recipe['mode'] == 'factions':   # the companies' relations (an older recipe: neutral, what it was built with)
+        cmd += ['--relations', recipe.get('relations') or 'neutral']
     if recipe['full_logs']:
         cmd.append('--full-logs')
     if recipe.get('mixed_platform'):

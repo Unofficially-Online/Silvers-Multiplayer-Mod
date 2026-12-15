@@ -10,12 +10,73 @@ static unsigned char *mpp_page;
 static unsigned char mpp_site_original[MPP_CREATE_SITES][5], mpp_site_patched[MPP_CREATE_SITES][5];
 static int mpp_site_installed[MPP_CREATE_SITES], mpp_hook_restored;
 static const char *mpp_hook_why = "-";
+/* A boarding call can post its event from inside the call. Record the issuing slot first.
+ * Its root arrives within the same tick, so this queue does not belong in a join snapshot. */
+#define MPP_EXPECT_MAX 8u
+static struct {
+    unsigned slots[MPP_EXPECT_MAX], count;
+    uint64_t tokens[MPP_EXPECT_MAX], seq;
+    volatile LONG64 pushed, claimed, dropped;
+} mpp_expect;
+#define mpp_expect_count mpp_expect.count
+#define mpp_expect_slots mpp_expect.slots
+#define mpp_expect_seq mpp_expect.seq
+#define mpp_expect_pushed mpp_expect.pushed
+#define mpp_expect_claimed mpp_expect.claimed
+#define mpp_expect_dropped mpp_expect.dropped
+static uint64_t mpp_expect_push(unsigned k, const char *call) {
+    if (!mpp_armed || !k || k > PILOT_SLOTS || !call || strcmp(call, "CreateBoardingOperation")) {
+        return 0;
+    }
+    if (mpp_expect_count >= MPP_EXPECT_MAX) {
+        InterlockedIncrement64(&mpp_expect_dropped);
+        return 0;
+    }
+    mpp_expect_slots[mpp_expect_count] = k;
+    mpp_expect.tokens[mpp_expect_count++] = ++mpp_expect_seq;
+    InterlockedIncrement64(&mpp_expect_pushed);
+    return mpp_expect_seq;
+}
+static unsigned mpp_expect_remove(unsigned i) {
+    const unsigned slot = mpp_expect_slots[i];
+    --mpp_expect_count;
+    for (; i < mpp_expect_count; ++i) {
+        mpp_expect_slots[i] = mpp_expect_slots[i + 1];
+        mpp_expect.tokens[i] = mpp_expect.tokens[i + 1];
+    }
+    return slot;
+}
+static void mpp_expect_cancel(uint64_t token) {
+    for (unsigned i = 0; token && i < mpp_expect_count; ++i) {
+        if (mpp_expect.tokens[i] == token) {
+            mpp_expect_remove(i);
+            InterlockedIncrement64(&mpp_expect_dropped);
+            return;
+        }
+    }
+}
+static unsigned mpp_expect_take(void) {
+    const script_rng_frame *f = script_rng_current;
+    if (!mpp_expect_count || !f || f->id.kind != SCRIPT_RNG_MD ||
+        strcmp(f->id.name, "Boarding.OperationCreated")) {
+        return 0;
+    }
+    return mpp_expect_remove(0);
+}
 /* A root instance was made: while slot k's own work runs in its scope (its offers' generation, or a frame of
  * a cue it owns further up the MD stack), the new instance is slot k's. */
 static void mpp_created_root(const unsigned char *made) {
     const unsigned scope = pstk_scope_slot;
     uint64_t id = 0;
     if (!mpp_armed || !made || GetCurrentThreadId() != ui_thread) {
+        return;
+    }
+    const unsigned expected = mpp_expect_take();
+    if (expected) {
+        if (!mpp_slot_of(made) && x4_cue_read_id_at(made, &id, 8) && id && !mpp_owner_of(id) &&
+            mpp_claim_id(expected, id)) {
+            InterlockedIncrement64(&mpp_expect_claimed);
+        }
         return;
     }
     /* Slot 1's own work: a frame of a cue slot 1 owns, outside every scope. */
@@ -27,7 +88,7 @@ static void mpp_created_root(const unsigned char *made) {
     if (mpp_slot_of(made) == k) {
         return; /* already slot k's through its parents (an instantiating sub-cue of an owned tree) */
     }
-    if (read_local(made + MPP_CUE_ID, &id, 8) && id && !mpp_owner_of(id) && mpp_claim_id(k, id)) {
+    if (x4_cue_read_id_at(made, &id, 8) && id && !mpp_owner_of(id) && mpp_claim_id(k, id)) {
         InterlockedIncrement64(&mpp_generated);
         if (mpp_notice_depth && mpp_notice_open == k) {
             InterlockedIncrement64(&mpp_notice_claims);

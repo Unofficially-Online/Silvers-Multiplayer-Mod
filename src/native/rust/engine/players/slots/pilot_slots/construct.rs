@@ -207,3 +207,33 @@ pub fn unseat_player(s: *const PslotSlot) {
     c_api::record_walk_room_set(s, Address::NULL);
     copy_vector(c_api::record_saved_vector(s), player.offset(player::CONTROLLED_OBJECTS));
 }
+
+/// Restore the parts of a seated player that belong to the player. The old parent is already gone.
+pub fn drop_player(k: u32, s: *const PslotSlot) -> bool {
+    use x4::data::x_lib_object::proposed as reference;
+
+    let player = c_api::record_player(s);
+    if player.is_null() {
+        return false;
+    }
+    if c_api::record_seated(s) != 0 {
+        player.offset(component::PARENT.offset).store_plain(Address::NULL);
+        copy_vector(c_api::record_saved_vector(s), player.offset(player::CONTROLLED_OBJECTS));
+        c_api::record_seated_set(s, 0, 1);
+    }
+    c_api::slot_player_set(k, Address::NULL);
+    c_api::record_controller_set(s, Address::NULL);
+    c_api::record_ship_set(s, Address::NULL);
+    c_api::record_room_set(s, Address::NULL);
+    c_api::record_walk_room_set(s, Address::NULL);
+    c_api::record_aboard_clear(s);
+    if player.offset(component::REFERENCE_COUNT).decrement_i32() != 0
+        || player.offset(component::REFERENCE_STATE).compare_exchange_i32(2, 3) != 2
+    {
+        return false;
+    }
+    let interface = player.offset(reference::XLIB_REFERENCE_INTERFACE).value() as *mut c_void;
+    type Release = extern "C" fn(*mut c_void);
+    vtable_entry_of_live::<Release>(interface, reference::slot::REFERENCE_INTERFACE_RELEASE)(interface);
+    true
+}

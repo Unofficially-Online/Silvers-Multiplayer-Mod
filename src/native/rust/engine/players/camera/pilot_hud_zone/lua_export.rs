@@ -1,5 +1,5 @@
 //! The Lua method gate.pilot_present_hud_zone(on): arms the module (UI thread).
-use x4::c::is;
+use x4::c::{flag, is};
 use x4::float::to_i32_c;
 use x4::lua::Lua;
 
@@ -22,12 +22,38 @@ pub fn pilot_present_hud_zone(lua: &mut Lua) -> i32 {
         }
         if ok {
             reset();
+            c_api::rooms_reset();
+            c_api::rooms_enable(flag(on == 1.0 && is(c_api::rooms_pins())));
         }
     }
     if ok {
         STATE.asked.set_raw(to_i32_c(on));
-        STATE.on.set(to_i32_c(on) != 0 && c_api::stats_slot() >= 2);
+        let enabled = guest_hud(to_i32_c(on), c_api::stats_slot());
+        STATE.on.set(enabled);
+        if !enabled {
+            c_api::rooms_enable(0);
+        }
     }
     lua.push_flag(ok);
     1
+}
+
+/// Player one keeps the stock scanners on both first arm and an identical UI reload.
+fn guest_hud(requested: i32, slot: u32) -> bool {
+    requested != 0 && slot >= 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guest_hud;
+
+    /// The room pass follows the HUD switch and runs only on a guest.
+    #[test]
+    fn rooms_require_an_enabled_guest() {
+        assert!(!guest_hud(1, 0));
+        assert!(!guest_hud(1, 1));
+        assert!(!guest_hud(0, 2));
+        assert!(guest_hud(1, 2));
+        assert!(guest_hud(1, 8));
+    }
 }

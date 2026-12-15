@@ -673,6 +673,7 @@ class JoinJob(netplay.Job):
     def checked_session(self, folder, expected):
         recipe = netkit.check_session_files(folder, netkit.sha256_file(self.config.kit.gate_dll), expected)
         self.check_dlcs(Path(folder) / netkit.SESSION_SAVE)
+        self.check_mods(recipe, Path(folder) / netkit.SESSION_SAVE)
         self.show('preparing', 'Building the overlay for this game, here, with this PC\'s own release...',
                   progress={'what': 'overlay', 'done': 0.0})
         return netkit.joined_session(self.config.kit, folder, recipe, progress=lambda done: self.progress('overlay', done),
@@ -701,6 +702,40 @@ class JoinJob(netplay.Job):
         if other:
             raise netplay.JobFailed(f'Another version of {x4game.dlc_names(other)} than the host\'s.',
                                     'Every player needs the same DLC versions: let Steam update X4, then join again.')
+
+    def check_mods(self, recipe, save):
+        """The host's game runs the mods its recipe names (mods.py, docs/MODS.md): this PC runs exactly those, the same
+        files (content hash), or the join stops here, before X4 starts, with a line per mod that names it and where to get
+        it. A game without mods: every mod of this PC stays off (mods.activate([]): the views link none)."""
+        from . import mods
+        wanted = recipe.get('mods') or []
+        why = mods.save_refusal(x4game.save_head(save), wanted)
+        if why:
+            raise netplay.JobFailed('The host\'s game cannot be joined:', why)
+        if not wanted:
+            mods.activate([])
+            return
+        self.flow.log('netplay: the host\'s game uses the mods ' + ', '.join(f"{m['folder']}={m['version']}" for m in wanted))
+        local = getattr(self.flow.backend, 'installed_mods', lambda: None)()
+        if local is None:
+            raise netplay.JobFailed('The host\'s game uses mods: ' + ', '.join(mods.label(m) for m in wanted) + '.',
+                                    'This PC\'s X4 folder was not found, so its mods cannot be checked.')
+        self.show('preparing', 'Checking this PC\'s copies of the game\'s mods...', progress={'what': 'mods', 'done': 0.0})
+        cache = mods.default_cache()
+        try:   # X4's stubs of Workshop items (an unsubscribed dependency, a failed install): the line says which
+            stubs = mods.workshop_stubs(getattr(self.flow.backend, 'x4_install', lambda: None)())
+        except (OSError, ValueError, SystemExit):
+            stubs = {}
+        problems, entries = mods.compare(wanted, local, cache, stubs=stubs)
+        cache.save()
+        if problems:
+            for problem in problems:
+                self.flow.log(f"netplay: mod {problem['mod']['folder']}: {problem['kind']}")
+            if callable(getattr(self.flow, 'mods_missing', None)):
+                self.flow.mods_missing(problems)   # the page's "Get this game's mods" for the Workshop items among them
+            raise netplay.JobFailed(problems[0]['line'], *[p['line'] for p in problems[1:]][:3])
+        mods.activate(entries)
+        self.flow.log('netplay: this PC runs the game\'s mods: ' + ', '.join(f"{e['folder']} ({e['path']})" for e in entries))
 
     def install(self, files):
         """X4 with the session, then its Multiplayer page: this player is ready only once the page is up (or the wait

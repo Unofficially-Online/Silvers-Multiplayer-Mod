@@ -273,7 +273,6 @@ static void shape_execute(shape_fn original, shape_sample *s, unsigned actor, un
 }
 /* The detour's target: a fixture ship's or dock's record is keyed (docks are actors 13 and 14). */
 static void shape_move(void *record, unsigned char flag) {
-    registry_observe_owner(record, 0, REGISTRY_SHAPE);
     shape_fn original = (shape_fn)(thunk + 384);
     unsigned actor = 0, which = 0;
     unsigned char *object, *holder;

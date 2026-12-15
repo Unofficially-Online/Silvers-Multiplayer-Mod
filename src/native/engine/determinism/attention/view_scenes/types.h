@@ -1,9 +1,10 @@
 /* View scenes, part: the types and numbers tests and neighbours use (outside the Rust switch). */
 
+#define VSC_EXTRA 6u
+static void *volatile vsc_extra[VSC_EXTRA];
 #define VSC_ENTRIES (VIEW_MAX - 1u)   /* B and the new scenes: one per sector other than view point 1's */
-_Static_assert(
-        VSC_EXTRA == VSC_ENTRIES - 1u,
-        "VSC_EXTRA (determinism/physics/contact.h): the new scenes C, D (always) and E..H (more than four pilot slots)");
+_Static_assert(VSC_EXTRA == VSC_ENTRIES - 1u,
+               "VSC_EXTRA: the new scenes C, D (always) and E..H (more than four pilot slots)");
 #define VSC_GRACE 600u
 #define VSC_BODIES 0x10000u
 #define VSC_SCENE_A X4_RVA_PHYSICS_SCENE_MAIN

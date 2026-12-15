@@ -57,6 +57,12 @@ fn counts(row: &mut Row<'_>) {
         row.append_text("/").append_i64(n(&STATE.k1_unseated));
     }
     if row.fits() {
+        row.i64("k1_stale", n(&STATE.stale_episodes));
+        row.append_text("/").append_i64(n(&STATE.stale_passes));
+        row.append_text("/").append_i64(n(&STATE.unstuck_calls));
+        row.append_text("/").append_int(STATE.lua_menus.get());
+    }
+    if row.fits() {
         row.key("look").append_int(STATE.look_patched.raw()).append_text("/").append_i64(n(&STATE.look_held));
         let [off, on] = STATE.fp_ui.get();
         row.key("k1_ui").append_int(i32::from(off.is_some() && on.is_some()));

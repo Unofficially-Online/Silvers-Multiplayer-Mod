@@ -26,6 +26,7 @@ mod pilot_post;
 mod scope;
 mod scope_store;
 mod seat;
+mod seat_settle;
 mod status_write;
 mod types;
 mod update;

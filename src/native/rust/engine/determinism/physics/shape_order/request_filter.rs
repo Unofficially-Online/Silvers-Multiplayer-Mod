@@ -131,27 +131,32 @@ fn load_key(loader: Option<&Loader>, cache: Address, map: usize, key: u64, timeo
         STATE.counts.resident.bump(); // loaded, not in the cache: nothing to wait for
         return;
     }
-    let Some(done) = loader.done.filter(|_| !loader.lock.is_null()) else {
-        fail(c"loader");
-        return;
-    };
     let start = performance_counter();
     let frequency = performance_frequency();
-    let waited = X4Lock::at(loader.lock).plain(|| {
-        let mut waited = WAIT_FAILED;
-        STATE.hang.waiting.swap(key as i64, Ordering::SeqCst); // the step watch names it (hang text)
-        if queue_load(loader, key) != 0 {
-            waited = done.wait(timeout_ms);
+    if let Some(direct) = loader.direct {
+        c_api::direct_load(loader, direct, key);
+        STATE.counts.direct.bump();
+    } else {
+        let Some(done) = loader.done.filter(|_| !loader.lock.is_null()) else {
+            fail(c"loader");
+            return;
+        };
+        let waited = X4Lock::at(loader.lock).plain(|| {
+            let mut waited = WAIT_FAILED;
+            STATE.hang.waiting.swap(key as i64, Ordering::SeqCst); // the step watch names it (hang text)
+            if queue_load(loader, key) != 0 {
+                waited = done.wait(timeout_ms);
+            }
+            STATE.hang.waiting.swap(0, Ordering::SeqCst);
+            waited
+        });
+        if waited != WAIT_SIGNALLED {
+            fail(if waited == WAIT_TIMED_OUT { c"sync_timeout" } else { c"sync_queue" });
+            return;
         }
-        STATE.hang.waiting.swap(0, Ordering::SeqCst);
-        waited
-    });
+    }
     let now = performance_counter();
     let us = if frequency != 0 { ((now - start) * MICROS / frequency) as u64 } else { 0 };
-    if waited != WAIT_SIGNALLED {
-        fail(if waited == WAIT_TIMED_OUT { c"sync_timeout" } else { c"sync_queue" });
-        return;
-    }
     count_load(cache, map, key, us);
 }
 

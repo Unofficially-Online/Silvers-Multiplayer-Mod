@@ -27,7 +27,12 @@ pub fn build(lua: &mut Lua) -> i32 {
     lua.push_number(f64::from(c_api::first()));
     lua.push_number(f64::from(c_api::reverse()));
     lua.push_number(f64::from(c_api::reverse_first()));
-    6
+    let mut sites = [0u8; 256];
+    let seen = c_api::foreign_status(sites.as_mut_ptr().cast(), sites.len());
+    lua.push_number(f64::from(seen));
+    let end = sites.iter().position(|&b| b == 0).unwrap_or(sites.len());
+    lua.push_text(&sites[..end]);
+    8
 }
 
 /// Push exactly the 64 hex digits or nil for a missing argument or failed digest.

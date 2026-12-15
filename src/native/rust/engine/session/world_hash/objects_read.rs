@@ -25,6 +25,60 @@ fn in_image(vtable: usize) -> bool {
     vtable >= image_start() && vtable < image::address(x4::data::image::rva::END).value()
 }
 
+/// Parse a sixteen-digit word from the shield text in the health hash input.
+fn raw_hex(bytes: &[u8]) -> Option<u64> {
+    let mut value = 0;
+    for &byte in bytes {
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return None,
+        };
+        value = (value << 4) | u64::from(digit);
+    }
+    Some(value)
+}
+
+/// Retain the exact health inputs for display without reading the object again.
+fn raw_health(item: &mut Item, health: &Data) {
+    if health.length < 8 {
+        return;
+    }
+    item.raw_hull = u64::from_le_bytes(health.data[..8].try_into().expect("hull"));
+    item.raw = 1;
+    if health.length >= 40
+        && let Some(value) = raw_hex(&health.data[8..24])
+    {
+        item.raw_shield = value;
+        if let Some(changed) = raw_hex(&health.data[24..40]) {
+            item.raw_shield_changed = changed;
+            item.raw = 3;
+        }
+    }
+}
+
+/// A shorter capture must never publish shield words from an earlier one.
+#[test]
+fn health_words_use_only_the_bytes_of_this_capture() {
+    let mut item = Item::row(1, 1);
+    let mut input = Data::EMPTY;
+    input.data[..8].copy_from_slice(&123u64.to_le_bytes());
+    input.data[8..40].copy_from_slice(b"0123456789abcdef0908070605040302");
+    raw_health(&mut item, &input);
+    assert_eq!(item.raw, 0);
+    input.length = 8;
+    raw_health(&mut item, &input);
+    assert_eq!((item.raw, item.raw_hull), (1, 123));
+    input.length = 40;
+    raw_health(&mut item, &input);
+    assert_eq!(item.raw, 3);
+    assert_eq!(item.raw_shield, 0x0123_4567_89ab_cdef);
+    assert_eq!(item.raw_shield_changed, 0x0908_0706_0504_0302);
+    input.data[39] = b'G';
+    raw_health(&mut item, &input);
+    assert_eq!(item.raw, 1);
+}
+
 /// Fill `item`'s row and the four domains' inputs from `object` (NULL: absent); false fails the capture
 /// (C: world_hash_record).
 pub fn record(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool {
@@ -35,6 +89,10 @@ pub fn record(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> b
     item.ctl = 0;
     item.parent = 0;
     item.nav_raw_length = 0;
+    item.raw = 0;
+    item.raw_hull = 0;
+    item.raw_shield = 0;
+    item.raw_shield_changed = 0;
     let mut object = object;
     if !object.is_null()
         && let Some(vt) = reader.read::<usize>(object)
@@ -114,6 +172,7 @@ fn present(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool
         if !add(health, &shield[..length]) {
             return false;
         }
+        raw_health(item, health);
     }
     if classes & CLASS_POSITIONAL != 0 {
         item.flags |= FLAG_MOTION;

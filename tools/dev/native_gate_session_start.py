@@ -51,6 +51,7 @@ HULLS_MD = 'x4lan_session_hulls.xml'
 SEAT_MD = 'x4lan_session_seat.xml'
 SEAT_SCRIPT = 'X4LAN_SessionSeat'
 SEAT_PILOT = '(@player.occupiedship.pilot == player.entity)'   # the player at the helm of the ship it occupies
+FOOT_CUE = 'Foot'   # base form 'foot': SEAT_SCRIPT's completed cue whose $ship is slot 1's ship (native_gate_scenarios.FOOT_SHIP)
 HULLS_SCRIPT, HULLS_CUE = 'X4LAN_SessionHulls', 'Create'
 NEAR_MIN, NEAR_MAX = '3km', '8km'   # a 'near' hull's safe position around its zone's origin
 HULL_SEED = 5100            # + slot: fixed create_ship seeds (one capture; the save is the truth afterwards)
@@ -175,10 +176,11 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
     if why:
         raise SessionError('session base refused: ' + why)
     base_class, base_parts = gamestarts.classify(rec)
+    galaxy = gamestarts.galaxy_of(rec)   # the session's galaxy follows the base start: every slot's start is of it
     base_form = gamestarts.base_form(rec)
     base_ship = (rec['player'].get('ship') or {}).get('macro')
     base_seat = None    # the ship the capture seats player 1 in, when the start does not seat it there itself
-    if base_form == 'seat':
+    if base_form in ('seat', 'foot'):   # foot: the capture only finds that ship (slot 1's), the player stays on foot
         macro, where = gamestarts.SEATED_STARTS[base_start]
         base_seat = {'macro': macro, 'from': where}
         base_ship = macro
@@ -210,11 +212,11 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
         parts = list(omit.get(k, ()))
         world = 'world' in parts   # --omit K=world: the ship-only form (native_gate_gamestarts.py module text)
         try:
-            tpl = gamestarts.template(catalog, starts[k], world=world)
+            tpl = gamestarts.template(catalog, starts[k], world=world, galaxy=galaxy)
             kit = gamestarts.slot_kit(tpl, mode, k, [p for p in parts if p not in ('world', 'story') and p not in follow_ids])
         except gamestarts.CatalogError as error:
             hint = ''
-            if not world and not gamestarts.per_player_refusal(catalog.record(starts[k]), world=True):
+            if not world and not gamestarts.per_player_refusal(catalog.record(starts[k]), world=True, galaxy=galaxy):
                 hint = f' (its ship, place and kit alone, without its world parts: add --omit {k}=world)'
             raise SessionError(f'slot {k}: {error}{hint}') from None
         n = used.get(tpl['gamestart'], 0)
@@ -714,7 +716,7 @@ def _hull_loadout(actions, hull):
             ET.SubElement(virtual, 'thruster', {'macro': macro})
 
 
-def seat_md(macro):
+def seat_md(macro, foot=False):
     """The generated MD of a capture whose base start puts the player inside a station with a ship of its own (base
     form 'docked' or 'seat', native_gate_gamestarts.base_form): asked by the capture script, it answers 1 at once when
     the player pilots a ship already (the ship it occupies has the player as its pilot: the test X4's autopilot script
@@ -729,12 +731,29 @@ def seat_md(macro):
         raise SessionError(f'unsafe seat macro {macro!r}')
     root = ET.Element('mdscript', {'name': SEAT_SCRIPT, 'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
                                    'xsi:noNamespaceSchemaLocation': 'md.xsd'})
-    cue = ET.SubElement(ET.SubElement(root, 'cues'), 'cue', {'name': 'Seat', 'instantiate': 'true'})
+    cues = ET.SubElement(root, 'cues')
+    if foot:
+        # base form 'foot': the player stays on foot where X4 put it; the ship is only found and named in the save
+        # (FOOT_CUE.$ship, a completed cue's component variable: snapshot_header reads it as slot 1's ship).
+        ET.SubElement(cues, 'cue', {'name': FOOT_CUE})
+    cue = ET.SubElement(cues, 'cue', {'name': 'Seat', 'instantiate': 'true'})
     ET.SubElement(ET.SubElement(cue, 'conditions'), 'event_ui_triggered', {'screen': f"'{SEAT_SCRIPT}'", 'control': "'Seat'"})
     actions = ET.SubElement(cue, 'actions')
     ET.SubElement(actions, 'find_ship', {'name': '$ships', 'trueowner': 'faction.player', 'macro': f'macro.{macro}',
                                          'space': 'player.sector', 'recursive': 'true', 'multiple': 'true',
                                          'sortbydistanceto': 'player.entity'})
+    if foot:
+        found = ET.SubElement(actions, 'do_if', {'value': '$ships.count gt 0'})
+        ET.SubElement(found, 'set_value', {'name': f'{FOOT_CUE}.$ship', 'exact': '$ships.{1}'})
+        ET.SubElement(actions, 'debug_text', {'text': "'[X4LAN] SESSION_FOOT_SHIP found=%s ship=%s macro=%s station=%s player_container=%s "
+                                                      "room=%s'.[$ships.count, @$ships.{1}, @$ships.{1}.macro.id, "
+                                                      "@$ships.{1}.container.macro.id, @player.entity.container.macro.id, @player.room.macro.id]"})
+        ET.SubElement(actions, 'raise_lua_event', {'name': f"'{SEAT_SCRIPT}.Seated'",
+                                                   'param': f'if {FOOT_CUE}.$ship? and {FOOT_CUE}.$ship.exists then 1 else 0'})
+        ET.indent(root, ' ')
+        return ('<?xml version="1.0" encoding="utf-8"?>\n'
+                '<!-- Generated by tools/dev/native_gate_session_start.py for one session save capture (overlay only, never in git). -->\n'
+                + ET.tostring(root, encoding='unicode') + '\n')
     found = ET.SubElement(actions, 'do_if', {'value': f'not {SEAT_PILOT} and $ships.count gt 0'})
     npc = ET.SubElement(found, 'do_if', {'value': '@$ships.{1}.pilot and $ships.{1}.pilot != player.entity'})
     ET.SubElement(npc, 'debug_text', {'text': "'[X4LAN] SESSION_SEAT_DISMISS ship=%s pilot=%s'.[$ships.{1}, $ships.{1}.pilot.knownname]"})
@@ -768,9 +787,10 @@ def build_capture(spec, fixedtick_dll, out):
     if spec.get('player_hull'):   # player 1 at the helm of its own hull: the seat's click by the bot's seat finder
         extra.append('X4LAN_CONFIG.native_gate_snapshot_player_hull = true')
     if spec.get('base_seat'):   # docked and seat forms: the player sits in the start's ship and undocks before the fixture
-        extra_md[SEAT_MD] = seat_md(spec['base_seat']['macro'])
+        extra_md[SEAT_MD] = seat_md(spec['base_seat']['macro'], foot=form == 'foot')
         extra.append(f"X4LAN_CONFIG.native_gate_snapshot_seat = \"{spec['base_seat']['macro']}\"")
-        extra.append('X4LAN_CONFIG.native_gate_snapshot_undock = true')
+        if form != 'foot':   # foot: the seat step only finds the ship; the player stays on foot, nothing undocks
+            extra.append('X4LAN_CONFIG.native_gate_snapshot_undock = true')
     out = scenarios.build_capture_overlay(spec['base_start'], fixedtick_dll, out, allowed={spec['base_start']},
                                           extra_md=extra_md, extra_config=extra, form=form,
                                           fixture=spec.get('fixture', 'battle'))
@@ -797,7 +817,7 @@ def capture_command(spec, overlay, collect, lane_tool=LANE_TOOL, base=LANE_BASE,
     hulls = len(spec['slots'])
     expect = ['NATIVE_SNAPSHOT SAVE_REQUEST', f'NATIVE_SNAPSHOT GAMESTART id={S}'] + ([f'NATIVE_SNAPSHOT HULLS_READY count={hulls}'] if hulls else [])
     if spec.get('base_seat'):
-        expect += ['NATIVE_SNAPSHOT SEATED', 'NATIVE_SNAPSHOT UNDOCKED']
+        expect += ['NATIVE_SNAPSHOT SEATED'] + ([] if spec.get('base_form') == 'foot' else ['NATIVE_SNAPSHOT UNDOCKED'])
     fail = ('NATIVE_SNAPSHOT ERROR|Error while executing.*native_gate_snapshot|Error in MD cue md.X4LAN_NativeGate'
             '|Error in MD cue md.X4LAN_SessionHulls(?!.*Evaluated EquipmentModsDefinition ware)|SESSION_HULL_FAILED'
             '|Error in MD cue md.X4LAN_SessionSeat')   # a mod X4 cannot place leaves the hull whole (session.CAPTURE_NOT_FAIL)
@@ -926,7 +946,12 @@ def register(spec, snapshot):
     header = scenarios.snapshot_header(snapshot)
     if header['start'] != spec['base_start']:
         raise SessionError(f"save start {header['start']} is not the session base start {spec['base_start']}")
-    if spec.get('base_form') in ('docked', 'seat') and spec.get('base_ship') and header['player']['macro'] != spec['base_ship']:
+    shipless = spec.get('base_form') == 'shipless'
+    if shipless:   # the player owns no ship: whatever ship it stands in (Queen's Herald: an NPC ship) is not slot 1's
+        header = scenarios.snapshot_header(snapshot, shipless=True)
+    if spec.get('base_form') == 'foot' and header['player'].get('aboard', True):
+        raise SessionError('base form foot: the save has player 1 aboard a ship, the start puts it on foot')
+    if spec.get('base_form') in ('docked', 'seat', 'foot') and spec.get('base_ship') and header['player']['macro'] != spec['base_ship']:
         raise SessionError(f"save player sits in {header['player']['macro']}, the base start ({spec['base_form']}) gives "
                            f"{spec['base_ship']}")
     import build_native_gate_overlay as builder
@@ -953,8 +978,10 @@ def register(spec, snapshot):
         raise SessionError('save changed while reading it')
     return {'format': SESSION_FORMAT, 'base_start': spec['base_start'], 'base_class': spec['base_class'], 'mode': spec['mode'],
             'players': spec['players'], 'snapshot': {'path': str(snapshot.resolve()), 'sha256': sha, 'bytes': snapshot.stat().st_size},
-            'seed': header.get('seed'), 'build': header.get('build'), 'player_ship': header['player']['ship'],
+            'seed': header.get('seed'), 'build': header.get('build'),
+            'player_ship': gamestarts.SHIPLESS_SHIP if shipless else header['player']['ship'],
             'player_macro': header['player']['macro'], 'player_sector': header['player']['sector'], 'fixture': fixture,
+            **({'shipless': True} if shipless else {}),
             'fixture_form': 'none' if spec.get('fixture') == 'none' else 'battle',
             'hulls': hulls, 'slots': {k: {'gamestart': v['gamestart'], 'class': v['class'], 'sector': v['hull']['sector'],
                                           'ship': v['hull']['macro'], 'world_omitted': v.get('world_omitted', []),
@@ -992,7 +1019,8 @@ def rekit(session, catalog, apply):
         old = slot['kit']
         omit = [part for part in old.get('omitted', []) if part not in apply]
         try:
-            tpl = gamestarts.template(catalog, slot['gamestart'], world=slot.get('class') == 'b')
+            tpl = gamestarts.template(catalog, slot['gamestart'], world=slot.get('class') == 'b',
+                                     galaxy=gamestarts.galaxy_of(catalog.record(out['base_start'])))
             kit = gamestarts.slot_kit(tpl, out['mode'], int(key), omit)
         except gamestarts.CatalogError as error:
             raise SessionError(f'slot {key}: {error}') from None

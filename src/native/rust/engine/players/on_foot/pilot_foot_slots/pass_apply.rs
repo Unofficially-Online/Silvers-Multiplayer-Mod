@@ -80,7 +80,7 @@ pub fn pass(tick: u64) -> bool {
         STATE.stage.set(CText::of(c"released"));
         return true;
     }
-    if tick < take || tick > stop {
+    if tick > stop {
         return true;
     }
     if !STATE.hook_installed.is_set() {
@@ -88,12 +88,18 @@ pub fn pass(tick: u64) -> bool {
             return fail_with(c"slot_hook_install");
         }
         STATE.update_tick.set(if tick != 0 { tick - 1 } else { 0 });
-        STATE.stage.set(CText::of(c"live"));
+        STATE.stage.set(CText::of(if tick < take { c"early" } else { c"live" }));
     } else {
         let site = universe::proposed::site::FRAME_UPDATE_FPC_CALL_9FE604.rva;
         if !x4::image::bytes_are_in(base(), site, &STATE.site_patched.get()) {
             return fail_with(c"slot_hook_lost");
         }
+    }
+    if tick < take {
+        return true;
+    }
+    if STATE.stage.get().bytes() == Some(b"early") {
+        STATE.stage.set(CText::of(c"live"));
     }
     for k in FIRST_SLOT..=LAST_SLOT {
         if !slot(k).reseat.get().is_null() && !reseat(k) {

@@ -29,6 +29,9 @@ pub struct Arming {
     pub hack_pinned: Flag,
     /// ControlPositionAction's possible and execute matched their pins (uics_seat_pinned).
     pub seat_pinned: Flag,
+    /// The map's Teleport from a spacesuit (uics_goto_suit_on; native_gate_suit_teleport, gate.ui_compslot's second
+    /// argument).
+    pub goto_suit_on: Flag,
 }
 
 /// X4's functions the module calls: set at arming (the Lua number by ui_guard's Lua method); tests set their own.
@@ -91,6 +94,12 @@ pub struct Counts {
     pub faults: AtomicI64,
     /// Deep scan starts run as X4's own (uics_scans).
     pub scans: AtomicI64,
+    /// Crate requests refused or faulted.
+    pub crate_stale: AtomicI64,
+    /// Crates opened for this player.
+    pub crate_applied: AtomicI64,
+    /// Crafting benches, consoles and map actions opened on this client.
+    pub consoles: AtomicI64,
     /// Slot k's seat clicks recorded (uics_seat_clicks).
     pub seat_clicks: AtomicI64,
     /// The target system's instant actions (uics_instant).
@@ -109,6 +118,8 @@ pub struct Counts {
     pub goto_applied: AtomicI64,
     /// "Go to Ship" stale (uics_goto_stale).
     pub goto_stale: AtomicI64,
+    /// "Go to Ship" applied from a spacesuit (uics_goto_suits).
+    pub goto_suits: AtomicI64,
     /// Control panel questions opened (uics_hack_menus).
     pub hack_menus: AtomicI64,
     /// Control panel clicks refused (uics_hack_refused).
@@ -199,6 +210,7 @@ pub static STATE: State = State {
         teleport_index: Cell::new(NO_INDEX),
         hack_pinned: Flag::new(false),
         seat_pinned: Flag::new(false),
+        goto_suit_on: Flag::new(true),
     },
     functions: Functions {
         message: Cell::new(None),
@@ -226,6 +238,9 @@ pub static STATE: State = State {
         peeks: ZERO,
         faults: ZERO,
         scans: ZERO,
+        crate_stale: ZERO,
+        crate_applied: ZERO,
+        consoles: ZERO,
         seat_clicks: ZERO,
         instant: ZERO,
         menus: ZERO,
@@ -235,6 +250,7 @@ pub static STATE: State = State {
         goto_refused: ZERO,
         goto_applied: ZERO,
         goto_stale: ZERO,
+        goto_suits: ZERO,
         hack_menus: ZERO,
         hack_refused: ZERO,
         hack_captured: ZERO,

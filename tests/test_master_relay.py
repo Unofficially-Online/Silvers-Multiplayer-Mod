@@ -67,10 +67,11 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(command[1], str(session.RELAY))
         for part in ('--port 47210', '--clients 3', '--ticks 72041', '--relative-real', '--observe', '--keep-going',
                      '--lookahead 1', '--stall-drop-ms 15000', '--bind 0.0.0.0', '--allow-from 203.0.113.10,198.51.100.20',
-                     '--allow-file', '--join --absent 3 --join-savers 1,2', '--join-observe',
+                     '--allow-file', '--join --absent 3 --join-savers 1,2',
                      f'--join-max-pause {serve.join_pause_limit(0)}', '--join-catchup-limit 120'):
             self.assertIn(part, text)
         self.assertIn('--tick-hz 30', text)   # relay_command names every rate but 60
+        self.assertNotIn('--join-observe', text)   # the early stop: never added on its own
 
 
 class AdaptiveRecipeTests(unittest.TestCase):

@@ -1,5 +1,7 @@
 /* Body pose, part: the BODY_POSE_ROW text and the BODY_POSE status row. */
 
+#include "diagnostics/row_hex.h"
+
 static int bpose_row_text(uint64_t index, char *out, size_t cap) {
     LONG64 count = InterlockedCompareExchange64(&bpose_rows, 0, 0);
     status_row row = status_begin(out, cap);
@@ -21,8 +23,8 @@ static int bpose_row_text(uint64_t index, char *out, size_t cap) {
     memcpy(&time, &r->time, 8);
     ptf_ref_text(a, r->a);
     ptf_ref_text(b, r->b);
-    motion_watch_hex(sim, (const unsigned char *)r->sim, 64);
-    motion_watch_hex(native, (const unsigned char *)r->native, 64);
+    row_hex_bytes(sim, (const unsigned char *)r->sim, 64);
+    row_hex_bytes(native, (const unsigned char *)r->native, 64);
     status_u64(&row, "index", index);
     status_u64(&row, "tick", r->tick);
     status_text(&row, "kind", kinds[r->kind < 4 ? r->kind : 0]);
@@ -74,7 +76,17 @@ static int bpose_status(char *out, size_t cap) {
     status_append_i64(&row, bpose_site_diverted[2]);
     status_append_text(&row, "/");
     status_append_i64(&row, bpose_site_differs[2]);
+    status_append_text(&row, ",");
+    status_append_text(&row, bpose_sites[3].name);
+    status_append_text(&row, ":");
+    status_append_i64(&row, bpose_site_diverted[3]);
+    status_append_text(&row, "/");
+    status_append_i64(&row, bpose_site_differs[3]);
     status_int(&row, "active", bpose_active_done);
     status_i64(&row, "active_differs", bpose_active_differs);
+    status_key(&row, "undock");
+    status_append_i64(&row, bpose_undocks);
+    status_append_text(&row, "/");
+    status_append_i64(&row, bpose_undock_changes);
     return status_end(&row);
 }

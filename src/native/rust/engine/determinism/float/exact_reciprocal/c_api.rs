@@ -134,6 +134,8 @@ x4::c_api! {
         lua_exact_reciprocal_status = lua_export::exact_reciprocal_status;
     }
     imports {
+        fn area_arm() -> c_int = "arng_arm()";
+        fn area_status(out: *mut u8, cap: usize) -> c_int = "arng_status((char *)out, cap)";
         fn stats_active() -> c_int = "stats.active";
         fn stats_issued() -> u64 = "stats.issued";
         fn ui_thread() -> u32 = "ui_thread";

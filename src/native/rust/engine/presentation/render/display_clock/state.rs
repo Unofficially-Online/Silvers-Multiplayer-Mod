@@ -33,8 +33,6 @@ pub struct State {
     pub calls: Cell<[u64; SITES]>,
     /// Named draws given the frame's time, per site.
     pub given: Cell<[u64; SITES]>,
-    /// The fx clock diagnostic is armed (it writes this; the effect draw counter reads it).
-    pub fx_armed: Cell<c_int>,
 }
 
 /// The main thread's draw (main thread only).
@@ -164,5 +162,4 @@ pub static STATE: State = State {
     },
     calls: Cell::new([0; SITES]),
     given: Cell::new([0; SITES]),
-    fx_armed: Cell::new(0),
 };

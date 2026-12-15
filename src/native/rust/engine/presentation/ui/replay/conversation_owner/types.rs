@@ -24,3 +24,8 @@ pub type DialogFn = extern "C" fn(Opaque, Opaque, f64);
 pub type MenuFn = extern "C" fn(Opaque, Opaque, Opaque, Opaque) -> u64;
 /// The manager's state reader (state, current): ui_missions' uimis_conv_state, or a test's (cvo_state).
 pub type StateFn = extern "C" fn(&mut c_int, &mut c_int) -> c_int;
+
+/// How many ticks a queued conversation can wait for its started event.
+pub const MD_PENDING: u64 = 30;
+/// X4's script action (action, state, frame).
+pub type ExecuteFn = extern "C" fn(Opaque, Opaque, Opaque) -> u64;

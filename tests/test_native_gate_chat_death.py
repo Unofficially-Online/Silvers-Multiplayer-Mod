@@ -164,7 +164,7 @@ class CauseTests(unittest.TestCase):
     def test_kill_methods_are_x4s_table(self):
         """The ids are the index in X4.exe's killmethod name table (unknown..weaponswap); the gate's own 'removed' is 13."""
         self.assertEqual(K['removed'], 13)
-        self.assertIn('#define PDEATH_KILL_REMOVED 13u', (GATE / 'players/slots/pilot_death.h').read_text(encoding='utf-8'))
+        self.assertIn('#define PDEATH_KILL_REMOVED 13u', (GATE / 'players/slots/pilot_death/types.h').read_text(encoding='utf-8'))
         lua, K_ = core()
         for name, value in K.items():
             self.assertEqual(K_.KILL[name], value)

@@ -363,7 +363,9 @@ class ForcedDesync(unittest.TestCase):
             self.assertIn('X4LAN_CONFIG.native_gate_test_desync = {slot = 2, tick = 2500, world = true}\n',
                           session.client_tail(arm_at=5))
         self.assertEqual(session.test_desync_tail('1:90'), 'X4LAN_CONFIG.native_gate_test_desync = {slot = 1, tick = 90}\n')
-        for bad in ('9:90', '2', '2:x', '2:90:all', '2:90; os.exit()'):
+        self.assertEqual(session.test_desync_tail('1:90:once'),
+                         'X4LAN_CONFIG.native_gate_test_desync = {slot = 1, tick = 90, once = true}\n')
+        for bad in ('9:90', '2', '2:x', '2:90:all', '2:90:once:world', '2:90; os.exit()'):
             with self.assertRaises(SystemExit):
                 session.test_desync_tail(bad)
 

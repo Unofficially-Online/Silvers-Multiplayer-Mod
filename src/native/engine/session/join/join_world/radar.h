@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: GRAV, GRAVC, GRAVS (version 11) and the GRAVP capture (version 12). Included by
  * session/join/join_world.h only. */
 
@@ -16,8 +17,9 @@
 #define JOIN_GRAV_CONTACTS_MAX 65536u
 #define JOIN_GRAV_SECTOR_VT 0x2b1ea48u
 #define JOIN_GRAV_LOOKUP 0x10b2dc0u
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char *join_grav_worker_test; /* tests: a synthetic worker */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_grav_lock_native(void *cs, int enter) {
     if (enter) {
         EnterCriticalSection((CRITICAL_SECTION *)cs);
@@ -25,9 +27,11 @@ static void join_grav_lock_native(void *cs, int enter) {
         LeaveCriticalSection((CRITICAL_SECTION *)cs);
     }
 }
-#endif
 typedef void (*join_grav_lock_fn)(void *, int);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_grav_lock_fn join_grav_lock = join_grav_lock_native; /* tests: no locks */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static void *join_grav_lookup_native(void *worker, uint64_t runtime) {
 #ifdef JW_PLANT_R10_LOOKUP
@@ -35,10 +39,10 @@ static void *join_grav_lookup_native(void *worker, uint64_t runtime) {
 #endif
     return ((void *(*)(void *, uint64_t))(void *)(X4P(JOIN_GRAV_LOOKUP)))(worker, runtime);
 }
-#endif
 typedef void *(*join_grav_lookup_fn)(void *, uint64_t);
+/* in Rust: session/join/join_world/state.rs */
 static join_grav_lookup_fn join_grav_lookup = join_grav_lookup_native;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_capture.rs */
+/* in Rust: session/join/join_world/radar_capture.rs */
 static unsigned char *join_grav_worker(void) {
     unsigned char *w = join_grav_worker_test;
     uintptr_t vtable = 0;
@@ -73,15 +77,14 @@ static int join_grav_vector(const unsigned char *at, uintptr_t *begin, uint64_t 
     *n = (v[1] - v[0]) / 8u;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* native_gate_join_grav_dead: the joiner's radar lists keep the session's destroyed contacts
  * (JOIN_GRAVC_DEAD) for the next scan to remove. Status grav_dead=on:captured:written. */
 static int join_grav_dead_on;
 static uint64_t join_grav_ids[JOIN_GRAV_CONTACTS_MAX];
 static uint32_t join_grav_ccap;
+/* in Rust: session/join/join_world/radar_capture.rs */
 /* One list of a unit into GRAVC (the session's order) and its count. 0: unreadable (counted, the record keeps
  * what was read). */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_capture.rs */
 static int join_grav_list(join_tables *t, join_grav_rec *r, unsigned list, const unsigned char *at) {
     uintptr_t begin = 0;
     uint64_t n = 0;
@@ -114,7 +117,6 @@ static int join_grav_list(join_tables *t, join_grav_rec *r, unsigned list, const
     r->count[list] = (uint32_t)n;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static uint32_t join_grav_cap_units;
 
 /* ---- GRAVP: the published poses the radar reads (version 12) ---- */
@@ -122,15 +124,15 @@ static uint32_t join_grav_cap_units;
 /* the component view cache: one block per view, its parent first, its pose pointer at +0x28 */
 #define JOIN_VIEW_SLOTS 0xe0u
 #define JOIN_VIEW_POSE 0x28u
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char **join_gravp_objects;
 static uint32_t join_gravp_nobjects, join_gravp_ocap, join_gravp_cap;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_capture.rs */
+/* in Rust: session/join/join_world/radar_capture.rs */
 static int join_ptr_cmp(const void *a, const void *b) {
     uintptr_t x = (uintptr_t)*(unsigned char *const *)a, y = (uintptr_t)*(unsigned char *const *)b;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravp_cmp(const void *a, const void *b) {
     const join_gravp_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -138,8 +140,7 @@ static int join_gravp_cmp(const void *a, const void *b) {
     }
     return x->rel < y->rel ? -1 : x->rel > y->rel;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_capture.rs */
+/* in Rust: session/join/join_world/radar_capture.rs */
 static uint32_t join_view_index(void) {
     uint32_t v = 0;
     return join_read(X4P(JOIN_VIEW_INDEX), &v, 4) && v < 2u ? v : 0u;
@@ -220,4 +221,4 @@ static void join_gravp_note(unsigned char *object) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

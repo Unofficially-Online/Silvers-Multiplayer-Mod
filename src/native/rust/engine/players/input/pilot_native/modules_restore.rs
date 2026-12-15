@@ -24,7 +24,6 @@ pub fn restore() {
     area_jobs_restore(); // its call site sits on the same near page
     swarm_seed_restore(); // its one byte
     zone_pending_restore(); // its two call sites too
-    anark_watch_restore(); // its two vtable entries
     anim_listeners_restore(); // its call site sits on the same near page
     undock_screen_restore(); // the UI event raise's entry, the same page
     faction_present_restore(); // the "known to" tail jumps, the same page

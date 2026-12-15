@@ -97,7 +97,7 @@ pub fn write_start(path: Option<&[u16]>, tables: TablesOut, raw: Option<&[u16]>,
         copy_path(job.gz_room(), gz.expect("join_writer_start: gz (C's wcscpy faults)"));
         job.raw_mark();
     }
-    let started = thread::start(0, c_api::write_entry, job.address(), 0);
+    let started = crate::diagnostics::mem_count::start(0, c_api::write_entry, job.address(), 0);
     STATE.writer_thread.set(started);
     if started.is_none() {
         job.clear();

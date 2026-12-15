@@ -42,7 +42,7 @@ static double rdisp_time_offset(void) {
 
 /* ---- The display clock (native_gate_render_clock) and its judder ---- */
 
-/* 'gap' (the default): s anchored at each step's presentation, the step frame 0, the gap's frames about 0.5
+/* 'gap': s anchored at each step's presentation, the step frame 0, the gap's frames about 0.5
  * and 1. 'steady': one clock for every frame from its presentation time, slewed towards s =
  * RDISP_CLOCK_TARGET. Either way RENDER_DISPLAY counts the judder: the drawn time's advance between two
  * frames against the real one. */
@@ -163,6 +163,21 @@ static int rdisp_auto_is_behind(uint64_t window_mean_us, unsigned hz) {
         ++rdisp_auto_switches;
     }
     return rdisp_auto_behind;
+}
+/* Slot 10: this picture's offset under 'best'; alt gets both clocks' drawn times (N + s) for the score. */
+static double rdisp_best(int64_t present, uint64_t n, int64_t step, double gap, double alt[2]) {
+    if (InterlockedExchange(&rdisp_best_rebase, 0) &&
+        step > 0) {   /* steady continues from the picture gap would draw */
+        rdisp_clock_base = present - (int64_t)(((double)n + gap) * (double)step);
+        rdisp_clock_n = n;
+        rdisp_clock_valid = 1;
+    }
+    const double steady = rdisp_steady(present, n, step);
+    alt[0] = (double)n + gap;
+    alt[1] = (double)n + steady;
+    const int pick = InterlockedCompareExchange(&rdisp_best_pick, 0, 0) != 0;
+    ++rdisp_best_frames[pick];
+    return pick ? steady : gap;
 }
 /* While anchored: the smooth clock takes the drawn time as its own (no clamp, no pull), so it continues from
  * it. */

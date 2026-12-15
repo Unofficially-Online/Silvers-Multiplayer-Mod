@@ -18,6 +18,8 @@ x4::c_api! {
         lua_memory_status = lua_export::memory_status;
     }
     imports {
+        fn keep(owner: *mut void, heap: c_int) = "memc_session_keep(owner, heap)";
+        fn track(handle: *mut void) = "(void)memc_track_thread(handle)";
         fn heap_live_bytes() -> i64 = "memc_heap_live";
         fn heap_blocks() -> i64 = "memc_heap_blocks";
         fn heap_in_bytes() -> i64 = "memc_heap_in";

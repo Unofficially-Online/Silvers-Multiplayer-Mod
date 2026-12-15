@@ -85,8 +85,6 @@ static unsigned test_gate_tick_reason(unsigned char loading) {
     X(spawn_rng_armed, spawn_rng_failures, SPAWN_RNG_STOP_REASON);       \
     X(ai_wait_armed, ai_wait_failures, 88);                              \
     X(speech_time_armed, speech_time_failures, SPEECH_TIME_STOP_REASON); \
-    X(damage_installed, damage_failures, 66);                            \
-    X(contact_installed, contact_failures, 70);                          \
     X(ai_seeded, ai_failures, 30);                                       \
     X(agent_seeded, agent_failures, 32);                                 \
     X(ship_seeded, ship_failures, 34);                                   \
@@ -97,7 +95,6 @@ static unsigned test_gate_tick_reason(unsigned char loading) {
     X(shape_installed, shape_failures, 46);                              \
     X(bullet_installed, bullet_failures, 48);                            \
     X(death_installed, death_failures, 50);                              \
-    X(mass_installed, mass_failures, 52);                                \
     X(attention_installed, attention_failures, 54);                      \
     X(flight_installed, flight_failures, 55);                            \
     X(spline_installed, spline_failures, 58);                            \
@@ -201,27 +198,7 @@ static void test_gate_tick_frames(void) {
     assert(VirtualProtect(image + TICK_RVA, sizeof(bytes), PAGE_READWRITE, &old));
     memcpy(image + TICK_RVA, kept_bytes, sizeof(bytes));
 }
-/* gate.c part 18: the step trace's vtable entries (st_slot_swap, st_hw_swap, st_sg_swap): each swapped only
- * from the expected value, on the stand-in image. */
-static void test_gate_tick_entry(unsigned rva, __typeof__(st_slot_swap) *swap) {
-    uint64_t kept, a = 1234567890123ull, b = 9876543210987ull, got;
-    memcpy(&kept, image + rva, 8);
-    memcpy(image + rva, &a, 8);
-    assert(!swap(&b, &a)); /* not the expected entry: kept */
-    memcpy(&got, image + rva, 8);
-    assert(got == a);
-    unsigned char *expected, *value; /* the entry's 8 bytes as a pointer */
-    memcpy(&expected, &a, 8);
-    memcpy(&value, &b, 8);
-    assert(swap(expected, value));
-    memcpy(&got, image + rva, 8);
-    assert(got == b);
-    memcpy(image + rva, &kept, 8);
-}
 static void test_gate_tick(void) {
-    test_gate_tick_entry(ST_SLOT, st_slot_swap);
-    test_gate_tick_entry(ST_HW_SLOT, st_hw_swap);
-    test_gate_tick_entry(ST_SG_SLOT, st_sg_swap);
     test_gate_tick_texts();
     test_gate_tick_frames();
 }

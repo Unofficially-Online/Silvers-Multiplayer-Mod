@@ -5,6 +5,7 @@
 
 /* ---- Who asks: the Lua runtime on the stack ---- */
 
+static int ul_display_rva(uint32_t rva);
 #include "presentation/ui/replay/ui_lazy/c_kept_query.h"
 /* The row window; a configuration rerun with the same window is accepted. Before arming. */
 static int ul_window(uint64_t from, uint64_t to) {
@@ -82,16 +83,19 @@ static int ul_callers_text(char *out, size_t cap) {
 
 /* ---- X4's own display code that asks like the UI ---- */
 
-/* The open map's draw routine asks for the storage of the stations it shows, with no Lua on the stack.
- * A call with one of these return addresses in its chain is a UI query (display=<skipped>/<run>). */
+/* A display request may come from a budget row several calls above the recorded chain. */
 #include "presentation/ui/replay/ui_lazy/c_shared_sites.h"
-static uint64_t ul_display_blocked, ul_display_passed;
-static int ul_from_display(const uint32_t *chain) {
-    for (unsigned i = 0; i < UL_CHAIN; i++) {
-        for (unsigned s = 0; s < sizeof(ul_display_sites) / sizeof(*ul_display_sites); s++) {
-            if (chain[i] == ul_display_sites[s]) {
-                return 1;
-            }
+static struct {
+    uint64_t blocked, passed, target[UL_TARGETS];
+} ul_display;
+#define ul_display_blocked ul_display.blocked
+#define ul_display_passed ul_display.passed
+#define ul_display_target ul_display.target
+
+static int ul_display_rva(uint32_t rva) {
+    for (unsigned i = 0; i < UL_DISPLAY_RANGES; i++) {
+        if (rva - ul_display_ranges[i].start < ul_display_ranges[i].size) {
+            return 1;
         }
     }
     return 0;
@@ -109,17 +113,20 @@ static int ul_ui_query(unsigned target, const void *container, uint64_t a1, uint
         InterlockedIncrement64(&ul_other[target]);
         if (window) {
             uint32_t off[UL_CHAIN];
-            (ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(off);
+            int display;
+            (ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(off, &display);
             ul_record(target, container, off, 0, 0, a1, a2, ul_state_of(target, container));
         }
         return 0;
     }
     uint32_t chain[UL_CHAIN];
-    int lua = (ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(chain);
-    if (!lua && ul_from_display(chain)) {
+    int display = 0;
+    int lua = (ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(chain, &display);
+    if (!lua && display) {
         int skip = ul_mode >= UL_BLOCK;
         if (skip) {
             ++ul_display_blocked;
+            ++ul_display_target[target];
         } else {
             ++ul_display_passed;
         }

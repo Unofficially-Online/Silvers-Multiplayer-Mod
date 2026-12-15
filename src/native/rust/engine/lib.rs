@@ -10,6 +10,7 @@
 pub mod core;
 pub mod determinism;
 pub mod diagnostics;
+pub mod perf;
 pub mod players;
 pub mod presentation;
 pub mod session;

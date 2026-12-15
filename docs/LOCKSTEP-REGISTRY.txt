@@ -62,7 +62,12 @@ Lua-run (the probe's frame of capture tick + delay, slot order, call order).
   0x47        events                               Lua global (AddUITriggeredEvent, SignalObject)
   0x48        missions (players/missions/ui_missions.h)    mission export with a cue reference
   0x49        conversation                         conversation global (number + codec); number 16 = the hire scope's fee
-                                                   (TransferPlayerMoneyTo, UIMIS_C_HIRE_MONEY / K.HIRE_MONEY)
+                                                   (TransferPlayerMoneyTo, UIMIS_C_HIRE_MONEY / K.HIRE_MONEY), 17 = a
+                                                   question's answer (UIMIS_C_ANSWER / K.ANSWER), 18 = the owner's
+                                                   DIALOG_SKIPLINE key (UIMIS_C_SKIPLINE / K.SKIPLINE)
+  0x4b        bulk (presentation/ui/menus/ui_bulk.h)  one part of a selection's order batch (seq, index u16, count u16;
+                                                   part 0 the record's length and FNV-64): every ship's order of one
+                                                   click applied at one step (native_gate_ui_bulk_orders)
   0x50        build, assets (presentation/ui/menus/ui_build.h)  one part of a frame's batch (a station plan travels whole in one
                                                    batch: presentation/ui/menus/ui_construct.h, no op of its own)
   0x58        trade (presentation/ui/menus/ui_trade.h)          trade Lua global (number + codec)
@@ -74,7 +79,7 @@ Lua-run (the probe's frame of capture tick + delay, slot order, call order).
                                                    ahead of a large trade, 10 an encyclopedia entry, 11 a cancelled
                                                    trade deal;
               (native_gate_ui_inventory_core.lua)  then the codec's arguments), run whole in the slot's scope
-  free: 0x06-0x3f, 0x4a-0x4f, 0x51-0x57, 0x5b-0x8f, 0x91-0xff (0x60-0x9f and native 0x08-0x2f are reserved per
+  free: 0x06-0x3f, 0x4a, 0x4c-0x4f, 0x51-0x57, 0x5b-0x8f, 0x91-0xff (0x60-0x9f and native 0x08-0x2f are reserved per
   package of the player actions' division: package 4, this family, holds 0x90-0x9f and 0x28-0x2f).
 
 3. UI GUARD CLAIMS (presentation/ui/replay/ui_guard.h uiguard_claim / uiguard_unclaim)
@@ -489,6 +494,7 @@ Modules (define, owner):
                                 whys slot_*: slot_scope, slot_getup_value (a GET_UP of a value other than the key's
                                 0 and the seat click's PFOOT_SEAT_CLICK), slot_may_stand_fault, slot_release_vtable,
                                 slot_controller_vtable, slot_release_fault, slot_stand_fault, slot_fpc,
+                                slot_giveback_release, slot_giveback_fault, slot_giveback_kept,
                                 slot_fpc_first_update, slot_take_vtable, slot_pilot_position, slot_take_fault,
                                 slot_take_controller, slot_update_scope, slot_update_fault, slot_update_leave,
                                 slot_update_outside_frame, slot_unseated, slot_fpc_lost, slot_moved, slot_player_lost,
@@ -581,8 +587,11 @@ Modules (define, owner):
                                 a default on every client: ship slot 1147 (0x7dcb00) in one of the six ship vtables no
                                 longer ours, why open_slot_lost; status PLAYER_SOUND open=)
   222 PTELE_STOP_REASON         players/slots/pilot_teleport.h (native_gate_pilot_teleport, a default: X4's move of a slot 2..N
-                                player on foot to its ship's bridge transporter; X4 connected a slot's player or gave it
-                                a camera (whys slot_camera, slot_connected; teleport_slot= names it), U::Player's slot 76
+                                player on foot to a ship or station. With native_gate_teleport_room_entry the original
+                                handler runs while connected. A failed attach, arrival or park (teleport_source,
+                                teleport_arrival, teleport_park), a failed body guard (body_universe, body_hold,
+                                body_camera, body_killed), a player left connected or with a camera (slot_camera,
+                                slot_connected, teleport_slot= names it), U::Player's slot 76
                                 entry no longer ours (teleport_entry_lost, teleport_entry_restore), the move's scope
                                 (teleport_leave:<check>) or a fault in it (teleport_fault); the undock key on foot's
                                 scope (undock_leave:<check>) or a fault in it (undock_fault). The pins refuse the arming:
@@ -738,8 +747,32 @@ Modules (define, owner):
                                 page_far, page_protect, post_write; status AREA_JOBS defer=)
   263 HOWN_STOP_REASON          presentation/render/head_own.h (native_gate_head_own, a default: X4 makes the camera's cockpit head
                                 only for this client's own slot and a controller's end drops its own head; the entry
-                                of 0xd895a0 or 0xd89840 no longer jumps to the module. The arming refuses: mode, late,
+                                of 0xd895a0 or 0xd89840 no longer jumps to the module. Only the local player can
+                                reset the external camera or set speed blur (0x6adfb74). Losing an installed
+                                site at 0x713085 or 0x71148a also stops the gate. The arming refuses: mode, late,
                                 no_image, pins, page, protect, make_entry, drop_entry; status HEAD_OWN)
+  264 FPCS_STOP_REASON          players/camera/fpc_seat.h (native_gate_fpc_seat, a default. A local animation camera
+                                cannot seat a walking player. The controller's replayed external view pauses its
+                                walk on every client. Stop when a site no longer calls the module. Arming can
+                                refuse mode, late, no_image, pins, ext_pins, page, protect, site or ext_site.
+                                Status FPC_SEAT)
+  277 UHF_STOP_REASON           presentation/ui/ui_half.h (native_gate_ui_half = H, default off. A fullscreen menu
+                                can limit its scene and script updates to H per second on the UI thread. Stop if
+                                the scene call or manager slot changes. Arming refuses value, site, pins, memory,
+                                stub or cas. Status UI_HALF)
+  265 TLOOK_STOP_REASON         players/camera/talk_look.h (native_gate_talk_look, on by default)
+                                A walking player faces the same point on the speaker on every client.
+                                The integrity check stops the session if the installed call changes.
+                                TALK_LOOK reports the arm status and any reason for refusal.
+  266 SLOTW_STOP_REASON         determinism/random/slot_walk.h (native_gate_slot_walk, a default with world identities.
+                                The equipment walk has no RNG word, unwound or lost its sites or pins. Status SLOT_WALK)
+  269 CACHE_PREFETCH_STOP_REASON presentation/render/cache_prefetch.h (native_gate_cache_prefetch, a default in the Rust
+                                build: the view cache build's loop head prefetches the child K ahead; the stop is asked
+                                by the module's integrity check of its site; status CACHE_PREFETCH)
+  270 HOLO_STEPONLY_STOP_REASON presentation/render/holo_steponly.h (native_gate_holo_steponly, a default in the Rust
+                                build: the HUD mini-map is drawn on step frames only; status HOLO_STEPONLY)
+  271 POSE_LOCAL_STOP_REASON    presentation/render/pose_local.h (native_gate_pose_local, a default in the Rust build:
+                                client-local pose work for drawn bodies; status POSE_LOCAL)
   232 TRATE_STOP_REASON         core/tick_rate.h (native_gate_tick_dynamic, a default: the step rate changes at an agreed
                                 step; a permit's rate entry this client cannot follow; why not_armed, entry_invalid,
                                 entry_copy, epoch, in_flight, entry_late, missed, join_rate, dt_word; status TICK_DYNAMIC,
@@ -747,7 +780,15 @@ Modules (define, owner):
   233 DKS_STOP_REASON           determinism/flight/dock_store.h (native_gate_dock_store, a default: one of its nine calls of 0x418250 no
                                 longer ours; why site_lost. The pins refuse the arming: pins; a page or CAS failure: page,
                                 site; status DOCK_STORE)
-  free: 109, 116-119, 122-129, 148-149, 227, 235.
+  127 LSTR_STOP_REASON          determinism/random/load_steer.h (native_gate_load_steer, a default: the steering behaviours a save builds
+                                draw from a word keyed by the ship's saved ID and the type (the factory 0xec54b0's entry);
+                                the entry no longer ours or a failure (word, unwound). The arming refuses: pins, page,
+                                entry; status LOAD_STEER, rows LOAD_STEER_ROW)
+  128 LKEY_STOP_REASON          determinism/random/load_keys.h (native_gate_load_keys, a default: every object a save loads draws from
+                                a word keyed for it (the component import 0x8e2ec0 by its ordinal, SetAttention 0x3d5660 by
+                                the saved ID and level); an entry no longer ours or a failure (word, unwound). The arming
+                                refuses: pins, page, entry; status LOAD_KEYS, rows LOAD_KEYS_ROW)
+  free: 109, 116-119, 122-126, 129, 148-149, 227, 235.
 Not stop reasons although named *_STOP*: PSLOT_STOP_WAIT (a wait count),
 PFIRE_STOP, PNAT_STOP_IN_MENU, PNAT_FULL_STOP (flags, 0).
 Renumbered on 1 November 2026 (integration): region camera 130 -> 165, speak
@@ -765,6 +806,8 @@ tick). Mirrors: tools/dev/native_gate_inputs_core.lua K.KIND, tools/dev/native_g
                                                                    the Lua multiplexer leaves it out of its receipt (the
                                                                    declared state), a client without it skips it
   0x48  hits      determinism/physics/hit_claims.h / determinism/physics/hit_native.h    hit claims v1
+  0x49  ids       native_gate_map_fresh_core.lua                   the sectors a player's map shows, ids v1: version byte 1,
+                  (determinism/physics/hit_claims.h INPUT_IDS_OK)  an 8-byte head (byte 7: the cell count), then 14-byte cells
   0x4a  join      session/join/join.h / native_gate_join.py           hot join record v1 (version byte 1, op byte): SAVE_AT and
                   (native_gate_join_core.lua)                      HANDOVER/ABORT in an absent slot's relay stand-in blob,
                                                                    SAVED/FAILED in a saving client's own blob

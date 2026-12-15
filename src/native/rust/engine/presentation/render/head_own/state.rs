@@ -15,6 +15,18 @@ pub struct State {
     pub drop_patched: Cell<[u8; PATCH_BYTES]>,
     /// Our near page with the two stubs and the trampoline, None before the first arming (frame thread).
     pub page: Cell<Option<CodePage<PAGE_BYTES>>>,
+    /// The camera reset call as installed, for verification and restoration.
+    pub judge_patched: Cell<[u8; 7]>,
+    /// The camera reset site belongs to this module.
+    pub judge_installed: Flag,
+    /// The camera reset site's last refusal, or "-" for none.
+    pub judge_why: Cell<CText>,
+    /// The speed blur call as installed, for verification and restoration.
+    pub blur_patched: Cell<[u8; 5]>,
+    /// The speed blur site belongs to this module.
+    pub blur_installed: Flag,
+    /// The speed blur site's last refusal, or "-" for none.
+    pub blur_why: Cell<CText>,
     /// Both entry jumps are ours (frame thread).
     pub installed: Flag,
     /// MODE_OFF, MODE_ON or MODE_OBSERVE (frame thread; the hooks read it).
@@ -52,6 +64,12 @@ pub static STATE: State = State {
     make_patched: Cell::new([0; PATCH_BYTES]),
     drop_patched: Cell::new([0; PATCH_BYTES]),
     page: Cell::new(None),
+    judge_patched: Cell::new([0; 7]),
+    judge_installed: Flag::new(false),
+    judge_why: Cell::new(CText::of(c"-")),
+    blur_patched: Cell::new([0; 5]),
+    blur_installed: Flag::new(false),
+    blur_why: Cell::new(CText::of(c"-")),
     installed: Flag::new(false),
     mode: Cell::new(MODE_OFF),
     why: Cell::new(CText::of(c"-")),

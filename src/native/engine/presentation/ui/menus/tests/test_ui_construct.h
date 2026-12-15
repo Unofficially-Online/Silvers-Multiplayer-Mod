@@ -6,15 +6,21 @@
  * X4's constructor seeing the same source sequence, validity and delete, the answer), base/plot/owner/macro skips, factions
  * mode (slot 2 in its faction scope with the trade family, refused without it; the plot's faction ID; scoped money), a
  * cancelled construction, a scripted plan, and the construction ID counter kept canonical. The image test: the pins. */
-static __attribute__((aligned(16))) unsigned char tco_obj[8][0x200]; /* runtime 0x9001..0x9008 */
+static __attribute__((aligned(16))) unsigned char tco_obj[8][0xc00]; /* runtime 0x9001..0x9008 */
 static unsigned char tco_container[8], tco_parent[8];
+enum {
+    TCO_STATION = 0x9001
+};
 static void *tco_owner_of[8], *tco_planned[8];
 static unsigned char tco_faction[2][0x400];
 static void *tco_vtable[720], *tco_iface[1];
-static unsigned tco_destroyed, tco_deleted;
+static struct {
+    unsigned destroyed, deleted;
+} tco_cleanup;
 static unsigned char tco_db_marker[16];
+static unsigned char *tco_task_block;
 static unsigned tco_index(const void *o) {
-    return (unsigned)(((const unsigned char *)o - tco_obj[0]) / 0x200);
+    return (unsigned)(((const unsigned char *)o - tco_obj[0]) / sizeof(tco_obj[0]));
 }
 static unsigned char tco_is_class(void *o, unsigned k) {
     return k == 0x62 && tco_container[tco_index(o)];
@@ -27,7 +33,7 @@ static void *tco_planned_of(void *o) {
 }
 static void tco_destroy(void *c) {
     (void)c;
-    ++tco_destroyed;
+    ++tco_cleanup.destroyed;
 }
 static void *tco_owner(void *o) {
     return o >= (void *)tco_obj[0] && o < (void *)tco_obj[8] ? tco_owner_of[tco_index(o)] : NULL;
@@ -35,10 +41,10 @@ static void *tco_owner(void *o) {
 static void *tco_find(void *map, uint64_t id, unsigned flags) {
     (void)map;
     assert(flags == 4);
-    return id >= 0x9001 && id <= 0x9008 ? tco_obj[id - 0x9001] : NULL;
+    return id >= TCO_STATION && id <= 0x9008 ? tco_obj[id - TCO_STATION] : NULL;
 }
 static uint64_t tco_portable(uint64_t runtime) {
-    return runtime >= 0x9001 && runtime <= 0x9008 ? 0xdef000 + runtime : 0;
+    return runtime >= TCO_STATION && runtime <= 0x9008 ? 0xdef000 + runtime : 0;
 }
 static void tco_string(unsigned char *at, const char *s) {
     size_t n = strlen(s);
@@ -198,16 +204,18 @@ static void tco_loadout(uicons_loadout1 *l, uint64_t holomap, size_t idx, uint64
 static unsigned char tco_upgrade_empty(const void *plan) {
     return !((const unsigned char *)plan)[0];
 }
-static unsigned tco_inits, tco_frees;
+static struct {
+    unsigned inits, frees;
+} tco_upgrades;
 static void *tco_upgrade_init(void *plan) {
     memset(plan, 0, 0x198);
     memcpy(plan, "init", 5);
-    ++tco_inits;
+    ++tco_upgrades.inits;
     return plan;
 }
 static void tco_upgrade_free(void *plan) {
     assert(!memcmp(plan, "init", 4) || !memcmp(plan, "L:", 2));
-    ++tco_frees;
+    ++tco_upgrades.frees;
 }
 static void tco_upgrade_from(void *plan, void *macro, const uicons_loadout1 *l) {
     char *out = plan;
@@ -235,7 +243,7 @@ static __attribute__((aligned(16))) unsigned char tco_task[UICONS_BUILD_TASK_SIZ
 static void *tco_task_vt[2];
 static void tco_task_delete(void *task, unsigned flag) {
     assert(task == (void *)tco_task && flag == 1);
-    ++tco_deleted;
+    ++tco_cleanup.deleted;
 }
 static void *tco_allocate(size_t size, uint64_t a, uint64_t b, uint64_t c, uint32_t alignment) {
     (void)a;
@@ -313,17 +321,18 @@ static void *tco_build_task(void *task, void **container, void **parent, void *f
 }
 static float tco_plot[6] = {8000, 8000, 8000, 0, 0, 0};
 static void *tco_plot_size(void *out, uint64_t station) {
-    assert(station == 0x9001 || station == 0x9002);
+    assert(station == TCO_STATION || station == 0x9002);
     memcpy(out, tco_plot, 12);
     return out;
 }
 static void *tco_plot_center(void *out, uint64_t station) {
-    assert(station == 0x9001 || station == 0x9002);
+    assert(station == TCO_STATION || station == 0x9002);
     memcpy(out, tco_plot + 3, 12);
     return out;
 }
 static void tco_objects(void) {
     memset(tco_obj, 0, sizeof(tco_obj));
+    memcpy(tco_obj[0] + UIBUILD_TASKS, &tco_task_block, sizeof(tco_task_block));
     void *vt = tco_vtable, *iface = tco_iface;
     for (unsigned i = 0; i < 8; i++) {
         LONG count = 5, state = 2;
@@ -358,10 +367,272 @@ static int tco_apply(unsigned slot, uint64_t tick) {
     memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
     uibuild_frame_tick = 0;
     tco_objects();
-    tco_inits = tco_frees = 0;
+    tco_upgrades.inits = tco_upgrades.frees = 0;
     int r = tub_apply(slot, tick, NULL, NULL);
     return r;
 }
+#if !defined(X4MP_RUST_UI_BUILD) && !defined(X4MP_RUST_UI_CONSTRUCT)
+/* Script a station with distinct positions and verify transfers from two slots. */
+static struct {
+    char text[UICONS_SPEC_MAX], rows[4096];
+    tub_event a[UIREP_QUEUE], b[UIREP_QUEUE];
+    unsigned na, nb;
+    double input, output;
+} tcl;
+static const char *tcl_spec(unsigned n) {
+    unsigned at = (unsigned)snprintf(tcl.text, sizeof(tcl.text), "prod_gen_refinedmetals_macro,-,-,-,0,0,0");
+    for (unsigned i = 1; i < n && at + 64 < sizeof(tcl.text); i++) {
+        at += (unsigned)snprintf(tcl.text + at, sizeof(tcl.text) - at,
+                                 ";struct_y_macro,Snap_A,%u,connectionsnap001,%u,%u,%u", i - 1, i % 97,
+                                 i / 97, i % 13);
+    }
+    return tcl.text;
+}
+/* Confirm a plan and collect the parts, or return the refusal. */
+static int tcl_send(unsigned slot, unsigned n, const char **why) {
+    tco_objects();
+    pstk_capture_slot = slot;
+    tub_capture_phase(1);
+    *why = "";
+    int ok = uicons_script_plan(TCO_STATION, tcl_spec(n), why);
+    tub_capture_phase(0);
+    pstk_capture_slot = 1;
+    if (!ok) {
+        uibuild_reset_open();
+        return 0;
+    }
+    assert(uibuild_flush("test"));
+    tub_take_queue();
+    return 1;
+}
+static int tcl_feed(unsigned slot, const tub_event *wire, unsigned i, uint64_t tick) {
+    const char *why = NULL;
+    uibuild_stream.part_tick = tick;
+    InterlockedExchange(&uirep_replaying, 1);
+    uirep_ui_depth = 0;
+    int r = uibuild_part(slot, wire[i].data, wire[i].length, &why);
+    if (r < 0) {
+        tub_cat(tcl.rows, sizeof(tcl.rows), "s%u part:%s|", slot, why);
+    }
+    if (r == 1) {
+        for (;;) {
+            char what[160];
+            unsigned lua = 0, length = 0;
+            const unsigned char *payload = NULL;
+            const char *w2 = NULL;
+            int s = uibuild_step(slot, tick, what, sizeof(what), &lua, &payload, &length, &w2, NULL);
+            assert(s == 0 || s == 1);
+            if (s == 0) {
+                tub_cat(tcl.rows, sizeof(tcl.rows), "s%u done|", slot);
+                break;
+            }
+            tub_cat(tcl.rows, sizeof(tcl.rows), "s%u %.100s|", slot, what);
+        }
+    }
+    InterlockedExchange(&uirep_replaying, 0);
+    return r;
+}
+static void tcl_client(unsigned char *region) {
+    memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
+    uibuild_frame_tick = 0;
+    tco_objects();
+    tco_upgrades.inits = tco_upgrades.frees = 0;
+    tco_tasks = 0;
+    tcl.rows[0] = 0;
+    uint64_t c = 3000;
+    memcpy(region + UICONS_CID_COUNTER, &c, 8);
+}
+/* Test repeated arming across UI reloads. */
+static double tbl_number(lua_State *L, int i) {
+    (void)L;
+    (void)i;
+    return tcl.input;
+}
+static void tbl_push(lua_State *L, double v) {
+    (void)L;
+    tcl.output = v;
+}
+static int tbl_long(double on) {
+    tcl.input = on;
+    tcl.output = -1;
+    assert(lua_ui_build_long(NULL) == 1);
+    return (int)tcl.output;
+}
+static void test_ui_build_long_rearm(void) {
+    double (*old_number)(lua_State *, int) = p_lua_tonumber;
+    void (*old_push)(lua_State *, double) = p_lua_pushnumber;
+    int old_armed = uibuild_armed, old_long = uibuild_stream.enabled;
+    DWORD old_ui = ui_thread;
+    p_lua_tonumber = tbl_number;
+    p_lua_pushnumber = tbl_push;
+    ui_thread = GetCurrentThreadId();
+    for (int on = 0; on <= 1; on++) {
+        uibuild_armed = 0;
+        uibuild_stream.enabled = !on;
+        assert(tbl_long(on) == 1 && uibuild_stream.enabled == on); /* the first arming */
+        uibuild_armed = 1; /* the load reloads the UI: the probe arms again */
+        assert(tbl_long(on) == 1 && uibuild_stream.enabled == on); /* the same value: accepted */
+        assert(tbl_long(!on) == 0 && uibuild_stream.enabled == on);
+        assert(tbl_long(2) == 0 && tbl_long(NAN) == 0 && uibuild_stream.enabled == on);
+    }
+    ui_thread = 0;
+    uibuild_armed = 0;
+    assert(tbl_long(1) == 0); /* not the UI thread */
+    p_lua_tonumber = old_number;
+    p_lua_pushnumber = old_push;
+    uibuild_armed = old_armed;
+    uibuild_stream.enabled = old_long;
+    ui_thread = old_ui;
+}
+static void tcl_sizes(unsigned char *region) {
+    const char *why = "";
+    test_ui_build_long_rearm();
+    /* ---- short (the old limits): the largest plan that went, one module more refused at the click ---- */
+    uibuild_stream.enabled = 0;
+    unsigned old_max = 0;
+    for (unsigned n = 100; n <= UICONS_ENTRIES_MAX + 1; n++) {
+        if (!tcl_send(1, n, &why)) {
+            break;
+        }
+        old_max = n;
+    }
+    assert(old_max >= 100 && old_max <= UICONS_ENTRIES_MAX && tub_wire_count <= UIBUILD_PARTS_MAX);
+    const unsigned old_parts = tub_wire_count;
+    assert(!tcl_send(1, old_max + 1, &why) && (!strcmp(why, "too_long") || !strcmp(why, "entries")));
+    printf("UI construct long: the old limits took %u modules (%u parts), refused %u as %s\n", old_max,
+           old_parts, old_max + 1, why);
+    assert(!tcl_send(1, 1000, &why));
+    /* Both clients must assemble the same plan, including plans of 4,000 modules. */
+    uibuild_stream.enabled = 1;
+    static const unsigned sizes[] = {0, 0, 1000, 4000};
+    for (unsigned k = 0; k < 4; k++) {
+        unsigned n = k == 0 ? old_max : k == 1 ? old_max + 1 : sizes[k];
+        assert(tcl_send(1, n, &why));
+        if (k >= 2) {
+            assert(tub_wire_count > UIBUILD_PARTS_MAX);
+        }
+        static char seen_a[4096], rows_a[4096];
+        uint64_t hash_a = 0;
+        for (int client = 0; client < 2; client++) {
+            tcl_client(region);
+            int last = 0;
+            for (unsigned i = 0; i < tub_wire_count; i++) {
+                last = tcl_feed(1, tub_wire, i, 2000 + i);
+                assert(i + 1 < tub_wire_count ? last == 0 : last == 1);
+            }
+            assert(tco_tasks == 1 && strstr(tcl.rows, "task=1 plan="));
+            char want[32];
+            snprintf(want, sizeof(want), "n=%u cur=0", n);
+            assert(strstr(tco_seen, want));
+            if (!client) {
+                memcpy(seen_a, tco_seen, sizeof(seen_a));
+                memcpy(rows_a, tcl.rows, sizeof(rows_a));
+                hash_a = uibuild_frame_hash;
+            } else {
+                assert(!strcmp(seen_a, tco_seen) && !strcmp(rows_a, tcl.rows) &&
+                       hash_a == uibuild_frame_hash);
+            }
+        }
+        printf("UI construct long: %u modules in %u parts, whole on two clients\n", n, tub_wire_count);
+    }
+    /* the bound for memory: over UICONS_ENTRIES_CAP modules refused at the click */
+    assert(!tcl_send(1, UICONS_ENTRIES_CAP + 1, &why) && !strcmp(why, "entries"));
+}
+static void tcl_damage(unsigned char *region) {
+    const char *why = "";
+    /* ---- a lost part: the parts after it are torn, nothing runs; the same on every client ---- */
+    assert(tcl_send(1, 1000, &why));
+    memcpy(tcl.a, tub_wire, sizeof(tub_event) * tub_wire_count);
+    tcl.na = tub_wire_count;
+    tcl_client(region);
+    for (unsigned i = 0; i < tcl.na; i++) {
+        if (i != 5) {
+            int r = tcl_feed(1, tcl.a, i, 3000 + i);
+            assert(i < 5 ? r == 0 : r == -1);
+        }
+    }
+    assert(!tco_tasks && strstr(tcl.rows, "s1 part:torn|") && !uibuild_in_flight());
+    /* a part whose bytes differ (same length): the check drops the whole batch at its end */
+    tcl_client(region);
+    {
+        tub_event bad = tcl.a[7];
+        bad.data[UIBUILD_LONG_HEAD + 3] ^= 1u << 6;
+        for (unsigned i = 0; i < tcl.na; i++) {
+            int r = tcl_feed(1, i == 7 ? &bad : tcl.a, i == 7 ? 0 : i, 3000 + i);
+            assert(i + 1 < tcl.na ? r == 0 : r == -1);
+        }
+    }
+    assert(!tco_tasks && strstr(tcl.rows, "s1 part:check|"));
+}
+static void tcl_interleave(unsigned char *region) {
+    const char *why = "";
+    /* Interleave two players' parts and compare both clients at the same steps. */
+    assert(tcl_send(2, 700, &why));
+    memcpy(tcl.b, tub_wire, sizeof(tub_event) * tub_wire_count);
+    tcl.nb = tub_wire_count;
+    static char rows2[4096];
+    for (int client = 0; client < 2; client++) {
+        tcl_client(region);
+        unsigned ia = 0, ib = 0;
+        uint64_t tick = 4000;
+        while (ia < tcl.na || ib < tcl.nb) {
+            if (ia < tcl.na) {
+                tcl_feed(1, tcl.a, ia++, tick);
+            }
+            if (ib < tcl.nb) {
+                tcl_feed(2, tcl.b, ib++, tick);
+            }
+            if (ia == tcl.na / 2) {
+                assert(uibuild_in_flight()); /* a hot join's save waits now */
+            }
+            ++tick;
+        }
+        assert(strstr(tcl.rows, "s2 SetConstructionSequenceFromConstructionMap task=1") &&
+               strstr(tcl.rows, "s1 SetConstructionSequenceFromConstructionMap skipped=plan_changed"));
+        assert(!uibuild_in_flight());
+        if (!client) {
+            memcpy(rows2, tcl.rows, sizeof(rows2));
+        } else {
+            assert(!strcmp(rows2, tcl.rows));
+        }
+    }
+}
+static void test_ui_construct_long(unsigned char *region) {
+    tcl_sizes(region);
+    tcl_damage(region);
+    tcl_interleave(region);
+    /* A stalled transfer expires at the same step everywhere. */
+    tcl_client(region);
+    for (unsigned i = 0; i < 20; i++) {
+        assert(tcl_feed(1, tcl.a, i, 5000 + i) == 0);
+    }
+    assert(uibuild_in_flight() == 1 && uibuild_sweep(5019 + UIBUILD_RX_STALL - 1) == 0 &&
+           uibuild_sweep(5019 + UIBUILD_RX_STALL) == 1u && !uibuild_in_flight());
+    assert(tcl_feed(1, tcl.a, 20, 7000) == -1 && !tco_tasks); /* what still comes is torn */
+    {
+        unsigned next = 0, count = 0;
+        assert(!uibuild_transfer(1, &next, &count));
+        tcl_client(region);
+        tcl_feed(1, tcl.a, 0, 8000);
+        tcl_feed(1, tcl.a, 1, 8001);
+        assert(uibuild_transfer(1, &next, &count) && next == 2 && count == tcl.na);
+    }
+    /* a joiner / a resync: the next session starts with no partial batch (the arming clears every slot's) */
+    memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
+    assert(!uibuild_in_flight());
+    {
+        char status[512];
+        assert(uibuild_status(status, sizeof(status)) && strstr(status, " long=1/"));
+    }
+    {
+        char rows[2048];
+        while (uibuild_refusals_text(rows, sizeof(rows))) {
+        }
+    } /* the refusals of this part read */
+    uibuild_stream.enabled = 0;
+    uibuild_stream.part_tick = 0;
+}
+#endif
 static void test_ui_construct(void) {
     unsigned char *saved_base = pnat_base, *saved_image = image;
     DWORD saved_ui = ui_thread;
@@ -487,8 +758,8 @@ static void test_ui_construct(void) {
     uint64_t hash_a = 0;
     for (int client = 0; client < 2; client++) {
         tco_tasks = 0;
-        tco_deleted = 0;
-        tco_destroyed = 0;
+        tco_cleanup.deleted = 0;
+        tco_cleanup.destroyed = 0;
         {
             uint64_t c = 1000;
             memcpy(region + UICONS_CID_COUNTER, &c, 8);
@@ -499,7 +770,8 @@ static void test_ui_construct(void) {
         for (unsigned i = 0; i < 8; i++) {
             assert(tco_count(i) == 5); /* every reference taken is given back */
         }
-        assert(!tco_destroyed && !tco_deleted && tco_inits == 3 && tco_frees == 3);
+        assert(!tco_cleanup.destroyed && !tco_cleanup.deleted && tco_upgrades.inits == 3 &&
+               tco_upgrades.frees == 3);
         assert(strstr(tub_rows, "SetConstructionSequenceFromConstructionMap task=1 plan="));
         if (!client) {
             memcpy(seen_a, tco_seen, sizeof(seen_a));
@@ -540,12 +812,12 @@ static void test_ui_construct(void) {
     assert(strstr(tub_rows, "skipped=plot_changed"));
     tco_owner_of[0] = tco_faction[1];
     memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
-    tco_inits = 0;
+    tco_upgrades.inits = 0;
     tco_planned[0] = tco_planned_a.seq;
     assert(tub_apply(1, 603, NULL, NULL) == 1 && strstr(tub_rows, "skipped=owner"));
     tco_invalid = 1;
-    tco_tasks = tco_deleted = 0;
-    assert(tco_apply(1, 604) == 1 && tco_tasks == 1 && tco_deleted == 1 &&
+    tco_tasks = tco_cleanup.deleted = 0;
+    assert(tco_apply(1, 604) == 1 && tco_tasks == 1 && tco_cleanup.deleted == 1 &&
            strstr(tub_rows, "task=0 plan=0000000000000000"));
     tco_invalid = 0;
     tco_macro_wrong = 1;
@@ -590,17 +862,49 @@ static void test_ui_construct(void) {
                strstr(rows, UIBUILD_PLAN_CLAIM ":owner"));
         assert(uicons_refused == 5 && !strcmp(uicons_last_why, "owner"));
     }
-    /* ---- a cancelled construction: captured, answered true, X4's function with the same task ID at the apply ---- */
-    tub_reset_counts();
-    assert(((unsigned char (*)(uint64_t, uint64_t))tub_entry("CancelConstruction"))(0x9001,
-                                                                                    0x1234567890ULL) == 1 &&
-           !tub_calls[cancel_claim]);
-    tub_capture_phase(0);
-    assert(uibuild_flush("test"));
-    tub_take_queue();
-    assert(tco_apply(1, 606) == 1 && tub_calls[cancel_claim] == 1 &&
-           !strcmp(tub_seen[cancel_claim], "9001;1234567890;") &&
-           strstr(tub_rows, "CancelConstruction=1|done|"));
+    /* The task ID differs between clients. Capture the running task by its position. */
+    {
+        static uint64_t queued[2], running[3];
+        static _Alignas(16) unsigned char tasks[2 * UIBUILD_TASK_STRIDE];
+        uint64_t *v[4] = {queued, queued + 2, running, running + 3};
+        memcpy(tasks, v, 16);
+        memcpy(tasks + UIBUILD_TASK_STRIDE, v + 2, 16);
+        tco_task_block = tasks;
+        memcpy(tco_obj[0] + UIBUILD_TASKS, &tco_task_block, sizeof(tco_task_block));
+        queued[0] = 17;
+        queued[1] = 34;
+        running[0] = 51;
+        running[1] = 0x1234567890ULL;
+        running[2] = 68;
+        tub_reset_counts();
+        typedef unsigned char (*cancel_fn)(uint64_t, uint64_t);
+        const cancel_fn cancel = (cancel_fn)tub_entry("CancelConstruction");
+        const uint64_t station = 0x9001;
+        assert(cancel(station, running[1]) == 1 && !tub_calls[cancel_claim]);
+        char rows[512];
+        const unsigned before = uibuild_open_records;
+        cancel(station, 21845);
+        assert(uibuild_open_records == before);
+        assert(uibuild_refusals_text(rows, sizeof(rows)) && strstr(rows, "CancelConstruction:task"));
+        tub_capture_phase(0);
+        assert(uibuild_flush("test"));
+        tub_take_queue();
+        running[1] = 0x8342cULL;
+        assert(tco_apply(1, 606) == 1 && tub_calls[cancel_claim] == 1);
+        assert(!strcmp(tub_seen[cancel_claim], "9001;8342c;") &&
+               strstr(tub_rows, "CancelConstruction=1|done|"));
+        tub_capture_phase(1);
+        assert(cancel(station, running[2]) == 1);
+        tub_capture_phase(0);
+        assert(uibuild_flush("test"));
+        tub_take_queue();
+        memcpy(tasks + UIBUILD_TASK_STRIDE + 8, &v[2], 8);
+        tub_calls[cancel_claim] = 0;
+        assert(tco_apply(1, 607) == 1 && !tub_calls[cancel_claim]);
+        assert(strstr(tub_rows, "CancelConstruction skipped=gone"));
+        tco_task_block = NULL;
+        memcpy(tco_obj[0] + UIBUILD_TASKS, &tco_task_block, sizeof(tco_task_block));
+    }
     /* ---- factions mode, slot 2: refused without the trade family's scope; with it, the slot's own station in its scope ---- */
     uibuild_factions = 1;
     pstk_capture_slot = 2;
@@ -696,8 +1000,8 @@ static void test_ui_construct(void) {
     tub_capture_phase(1);
     {
         const char *why = "";
-        assert(!uicons_script_plan(0x9001, "nosuch_macro,-,-,-,0,0,0", &why) && !strcmp(why, "macro"));
-        assert(!uicons_script_plan(0x9001, "dockarea_x,connectionsnap001,0,-,0,0,0", &why) &&
+        assert(!uicons_script_plan(TCO_STATION, "nosuch_macro,-,-,-,0,0,0", &why) && !strcmp(why, "macro"));
+        assert(!uicons_script_plan(TCO_STATION, "dockarea_x,connectionsnap001,0,-,0,0,0", &why) &&
                !strcmp(why, "order"));
         assert(uicons_script_plan(
                 0x9001,
@@ -717,6 +1021,9 @@ static void test_ui_construct(void) {
             tco_seen,
             "0:id=7d1,m=prod_gen_refinedmetals_macro,c=-,p=65535,pc=-,t=0.0.0.0.3f800000.0.0.0.0.3f800000.0.0.0.0.3f800000.0.,f=000,u=init|"));
     assert(strstr(tco_seen, "1:id=7d2,m=dockarea_x,c=Snap_A,p=0,pc=connectionsnap002,t=0.0.451c4000.0."));
+#if !defined(X4MP_RUST_UI_BUILD) && !defined(X4MP_RUST_UI_CONSTRUCT)
+    test_ui_construct_long(region);
+#endif
     /* ---- the construction ID counter: local draws go back at the probe frame's start and the UI move's end ---- */
     {
         volatile uint64_t *ctr = uicons_cid_counter();

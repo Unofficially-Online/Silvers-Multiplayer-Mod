@@ -3,13 +3,16 @@
 //! release routed through the thunk (enable_path_experiment); gate.start. The session's state, the socket and
 //! Winsock, the 16-byte swap and finish stay C's (core/gate/state.h; test_portable_transport puts its own
 //! socket calls around the unit), reached through imports.
+use core::sync::atomic::Ordering;
+
 use x4::c::c_ulong;
 use x4::lua::Lua;
 use x4::{Address, CText, float, image, os};
 
 use super::c_api;
 use super::pins_check::hash_ok;
-use super::sites_swap::{install_dt, restore_dt, swap_word};
+use super::sites_swap::{install_dt, restore_dt, swap_path, swap_word};
+use super::state;
 use super::stops_finish;
 use super::thunks_make::make_thunk;
 use super::types::{
@@ -76,7 +79,7 @@ pub fn enable_path_experiment(options: u32) -> bool {
     let mut patched = original;
     patched[PATH_REL_AT..PATH_REL_AT + 4].copy_from_slice(&relative.to_le_bytes());
     c_api::path_words_set_c(original.as_ptr(), patched.as_ptr());
-    if c_api::path_swap_c() == 0 {
+    if !swap_path(state::PATH_ORIGINAL.get(), state::PATH_PATCHED.get()) {
         return false;
     }
     c_api::path_options.set(options);
@@ -199,6 +202,11 @@ pub fn start_gate(
         c_api::pgone_install_c(); // X4 verified: the player-gone guard (with the note)
     }
     c_api::installed.set(1);
+    let multi = boot && c_api::wire_clients() > 1;
+    if multi && (c_api::minimize_arm_c() == 0 || c_api::sl_setup_arm_c() == 0) {
+        stops_finish::finish(20);
+        return 20;
+    }
     0
 }
 
@@ -225,4 +233,17 @@ pub fn start(lua: &mut Lua) -> i32 {
     }
     lua.push_number(f64::from(result));
     1
+}
+
+/// C's gate_pin_module: this DLL pinned for the process, once (the step watch and the process-wide exception
+/// handlers outlive the Lua state that loaded this copy); false when Windows refused.
+pub fn pin_module() -> bool {
+    if state::GATE_MODULE_PINNED.load(Ordering::SeqCst) != 0 {
+        return true;
+    }
+    if c_api::module_pin_held_c(MODULE_FROM_ADDRESS | MODULE_PIN) == 0 {
+        return false;
+    }
+    state::GATE_MODULE_PINNED.store(1, Ordering::SeqCst);
+    true
 }

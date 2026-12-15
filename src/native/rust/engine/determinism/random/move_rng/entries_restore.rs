@@ -29,6 +29,7 @@ fn clock_restore() {
     clock.rows_on.swap(0, Ordering::SeqCst);
     clock.clock_on.swap(0, Ordering::SeqCst);
     clock.observe_on.swap(0, Ordering::SeqCst);
+    clock.load_mode.swap(0, Ordering::SeqCst);
     if clock.installed.get() == 0 {
         return;
     }

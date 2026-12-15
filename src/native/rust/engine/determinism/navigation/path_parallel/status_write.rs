@@ -58,6 +58,10 @@ fn until_zero(text: &[u8]) -> &[u8] {
 pub fn write_status(row: &mut Row<'_>) {
     let mut keyed = [0u8; KEYED_ROOM];
     keyed_status(&mut keyed);
+    let mut dock = [0u8; 256];
+    if c_api::dock_status(dock.as_mut_ptr().cast(), dock.len()) <= 0 {
+        dock[0] = 0;
+    }
     let t = &STATE.timings;
     let c = &STATE.counters;
     let order = STATE.order.get();
@@ -107,5 +111,6 @@ pub fn write_status(row: &mut Row<'_>) {
     row.i64("hints", c.hints.load(Ordering::Relaxed));
     row.key("hint_bad").append_i64(c_api::lean_hint_bad());
     row.append_chars(until_zero(&keyed));
+    row.append_chars(until_zero(&dock));
     row.i64("failures", c.failures.load(Ordering::Relaxed).wrapping_add(c_api::lean_hint_bad()));
 }

@@ -6,6 +6,7 @@
  * Rows name the warp's poster. History: docs/native/history/warp_rng.md */
 
 #ifndef X4MP_RUST_WARP_RNG /* the C module; Rust: src/native/rust/engine */
+#include "determinism/random/warp_rng/c_shared_filter.h"
 /* Entry points.
  *   wr_arm(mode)                Lua gate.warp_rng(mode): before the first admitted step, UI thread
  *   wr_dispatch(event, ...)     called by X4: WarpEvent's Dispatch slot, the MoveWorker in admitted steps
@@ -14,13 +15,12 @@
  *   wr_restore()                core/gate.c at the stop: X4's entry and constructor back
  *   wr_status(out, capacity)    Lua gate.warp_rng_status(): the WARP_RNG row
  *   wr_row(index, out, cap)     Lua gate.warp_rng_row(): one row per admitted warp
- * Uses step_trace's st_key_watched and st_watching, path_thread_class, actor_all_steps. The Linux gate
+ * Uses the warp filter, path_thread_class and actor_all_steps. The Linux gate
  * (linux/gate_warp_rng.h) defines WR_OWN_PLATFORM: its own entry, pins, dispatch, arming, check, restore.
  * The Lua methods are in determinism/random/warp_rng/warp_rng_lua.h. */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_warp_rng     true or 'split' (default): keyed | 'observe': counts and rows only
- *   native_gate_step_trace   diagnostic: its saved IDs get watch rows here
  * Stop: 143 WR_STOP_REASON, an exception through a dispatch, or the entry or a pinned block changed.
  * The arming refuses with needs, pins, ctor or entry. */
 

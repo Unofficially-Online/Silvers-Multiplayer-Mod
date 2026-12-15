@@ -114,7 +114,7 @@ pub fn agent_fields(out: &mut [u8]) {
         if count == 0 {
             continue;
         }
-        let text = cstr(c_api::agent_field_name_c(i));
+        let text = Some(c_api::AGENT_FIELD_NAMES[i as usize].to_bytes());
         let first = used == 0;
         let written = print(out, used, |p| {
             p.append_text(after(!first, ",")).append_chars(name(text)).append_text(":").append_u64(count);
@@ -127,6 +127,24 @@ pub fn agent_fields(out: &mut [u8]) {
     if used == 0 {
         print(out, 0, |p| {
             p.append_text("-");
+        });
+    }
+}
+
+/// The uncarried classes, each with its count. Leave the same 24-byte margin as the C status writer.
+pub fn steer_classes(out: &mut [u8]) {
+    print(out, 0, |row| {
+        row.append_text("-");
+    });
+    let mut at = 0;
+    for i in 0..super::steer_capture::OTHER_CLASSES {
+        let key = c_api::steer_class_key_c(i);
+        if key == 0 || at + 24 >= out.len() {
+            break;
+        }
+        at += print(out, at, |row| {
+            row.append_text(after(i > 0, ","));
+            row.append_hex(key).append_text(":").append_uint(c_api::steer_class_n_c(i));
         });
     }
 }

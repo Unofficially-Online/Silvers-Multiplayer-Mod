@@ -97,7 +97,10 @@ fn configure(g: u32) -> Result<(), CText> {
                 key.store(0, Ordering::Relaxed);
             }
         }
-        group::POLICY => c_api::set_policy(1),
+        group::POLICY => {
+            c_api::set_policy(1);
+            super::super::load_traffic::prepare();
+        }
         group::FIELD_STORES => STATE.field_stores.set(1),
         group::EFFECT_VIEWS => STATE.effect_views.set(1),
         group::VIEW_SCENES => {

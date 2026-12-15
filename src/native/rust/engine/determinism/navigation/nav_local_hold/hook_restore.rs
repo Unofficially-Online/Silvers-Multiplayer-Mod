@@ -6,17 +6,18 @@ use super::c_api;
 use super::entry_switch::switch;
 use super::page_write::{entry, entry_state, page_ok};
 use super::state::STATE;
+use super::step_hold;
 use super::types::{Entry, HEAD};
 
-/// Not installed, or the entry holds our jump and our page its code.
+/// The preview hold's entry is ours while installed, and the hook is not installed or the entry holds our
+/// jump and our page its code.
 pub fn owned() -> bool {
-    !STATE.hook.installed.is_set() || (entry_state() == Entry::OURS && page_ok())
+    step_hold::owned() && (!STATE.hook.installed.is_set() || (entry_state() == Entry::OURS && page_ok()))
 }
 
-/// Every gate tick: the watch's rows flushed; false (stop 198) once the entry or our page changed.
+/// Every gate tick: false (stop 198) once the entry or our page changed.
 pub fn check() -> bool {
-    c_api::watch_flush();
-    let failures = &STATE.watch.failures;
+    let failures = &STATE.hook.failures;
     if failures.load(Ordering::SeqCst) != 0 {
         return false;
     }
@@ -32,8 +33,6 @@ pub fn check() -> bool {
 /// holds our jump.
 pub fn restore() {
     STATE.hold.on.swap(0, Ordering::SeqCst); // every call runs as X4's own from here
-    STATE.stores.owner_on.swap(0, Ordering::SeqCst);
-    STATE.stores.counting.swap(0, Ordering::SeqCst);
     let hook = &STATE.hook;
     if !hook.installed.is_set() {
         return;
@@ -48,13 +47,11 @@ pub fn restore() {
     }
     hook.installed.set(false);
     hook.restored.set(true);
-    STATE.watch.watching.swap(0, Ordering::SeqCst);
     hook.stage.set(CText::of(c"restored"));
     let hold_stage = STATE.hold.stage.get().bytes();
     if hold_stage.is_some_and(|stage| stage.first() == Some(&b'a')) {
         STATE.hold.stage.set(CText::of(c"restored"));
     }
-    c_api::watch_flush();
 }
 
 /// `bytes` bytes at `source` cover part of our jump while it may be in place.

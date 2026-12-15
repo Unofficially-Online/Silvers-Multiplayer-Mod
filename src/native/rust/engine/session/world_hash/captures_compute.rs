@@ -51,9 +51,7 @@ pub fn open(tick: u64, schema: u32, find: FindFn, spread: bool) -> bool {
     reset(tick);
     let listed = STATE.statics.tick_count.get();
     // The per-item observers and WORLD_STATIC rows describe one tick: no spread with them.
-    if spread
-        && (listed != 0 || STATE.hooks.member_note.get().is_some() || STATE.hooks.after_item.get().is_some())
-    {
+    if spread && (listed != 0 || STATE.hooks.member_note.get().is_some()) {
         stage(c"spread_observers");
         return false;
     }

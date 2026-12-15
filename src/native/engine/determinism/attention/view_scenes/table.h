@@ -33,6 +33,12 @@ static void *vsc_new_scene(void) {
     return (vsc_ctor_native ? vsc_ctor_native : (vsc_ctor_fn)(void *)(X4P(VSC_CTOR)))(
             self, &name, 0, VSC_BODIES, VSC_BODIES, VSC_BODIES);
 }
+/* X4LS_SCENE_A_KEEP (answer.h vsc_a_keeps_sector): read when the scenes are made; on unless it is "0". */
+static void vsc_a_keep_read(void) {
+    char text[8];
+    const DWORD n = GetEnvironmentVariableA("X4LS_SCENE_A_KEEP", text, sizeof(text));
+    vsc_a_keep_on = !(n == 1 && text[0] == '0');
+}
 static int vsc_create(void) {
     void *b = NULL;
     if (!read_local(X4P(VSC_SCENE_B), &b, 8) || !b) {
@@ -54,6 +60,7 @@ static int vsc_create(void) {
         vsc_entries[1 + i].scene = made[i];
         vsc_extra[i] = made[i];
     }
+    vsc_a_keep_read();
     vsc_created = 1;
     return 1;
 }
@@ -80,7 +87,22 @@ static int vsc_free(const vsc_entry_t *e, uint64_t tick) {
 }
 /* The table for this frame, from the latched view points; home is view point 1's sector (A's). */
 static int vsc_a_pin_from(void *scene, void *next);
-static void vsc_latch_home(uint64_t tick, void *const home) {
+/* On returning from a spacesuit the latched suit can lose its parent before the ship replaces it.
+ * A still holds the zone and all its bodies. Treating that sector as foreign even for one query
+ * gives a second player there a new scene, which the next latch keeps for both players. The
+ * walkers then leave A, but their floors stay behind. Use the held zone only in this gap. */
+static void *vsc_home_sector(void *home) {
+    if (home || !vsc_anchor_latch || !vsc_a.scene || vsc_a.sector) {
+        return home;
+    }
+    void *zone = NULL;
+    return x4_physics_scene_read_anchor_at(vsc_a.scene, &zone, sizeof(zone))
+                   ? rc_ancestor(zone, X4_CLASS_SECTOR)
+                   : NULL;
+}
+static void vsc_latch_home(uint64_t tick, void *current) {
+    void *const home = vsc_home_sector(current);
+    vsc_arrival_room = NULL; /* the arrival is the latched view point's from here (vsc_arrival_note) */
     void *points[VIEW_MAX], *sectors[VIEW_MAX], *own[VIEW_MAX];
     memset(points, 0, sizeof(points));
     memset(sectors, 0, sizeof(sectors));

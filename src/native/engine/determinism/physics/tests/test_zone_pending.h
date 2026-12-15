@@ -167,6 +167,8 @@ static void test_near_page(void) {
     NEAR_STUB("autopilot hold release", PVEHK_HOLD_RELEASE_STUB, 0x20);
     NEAR_STUB("autopilot hold take", PVEHK_HOLD_TAKE_STUB, 0x20);
     NEAR_STUB("weapon dots", PAIMP_DOT_STUB, 0x20);
+    NEAR_STUB("view events", VEV_STUB, 0x20);
+    NEAR_STUB("door locks", PFLOCK_STUB, 0x20);
 #undef NEAR_STUB
     for (unsigned i = 0; i < n; i++) {
         assert(used[i].at + used[i].size <= PVIEW_PAGE);

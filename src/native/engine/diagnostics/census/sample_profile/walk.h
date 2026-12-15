@@ -56,7 +56,6 @@ static int sprof_module_order(const void *a, const void *b) {
     return x->base < y->base ? -1 : x->base > y->base;
 }
 /* Every module loaded now (K32EnumProcessModules), sorted; x4 is the module at x4_base. */
-typedef BOOL(WINAPI *sprof_enum_fn)(HANDLE, HMODULE *, DWORD, LPDWORD);
 static int sprof_tables(const unsigned char *x4_base) {
     static HMODULE handles[SPROF_MODULES];
     DWORD bytes = 0;

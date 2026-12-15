@@ -27,14 +27,33 @@
 /* Noted travels kept at most; when all are taken, the oldest goes. */
 #define PFTR_WAITS 8u
 #define PFTR_WAIT_TICKS 900u /* a noted travel whose event never came is forgotten after this */
+/* The booth snapshots (presentation/ui/menus/ui_compslot/c_kept_booth.h, status booth=): the press before and
+ * after X4's export, the carry before and after it. */
+enum {
+    PFTR_SNAP_PRESS,
+    PFTR_SNAP_PRESSED,
+    PFTR_SNAP_CARRY,
+    PFTR_SNAP_CARRIED,
+    PFTR_SNAPS
+};
 typedef void (*pftr_dispatch_fn)(void *event, void *listener, void *target, double time);
 typedef void (*pftr_carry_fn)(void *container, void *out, void *from, void *from_connection, void *to,
                               void *to_connection, void *entity, double time);
 typedef void (*pftr_connection_fn)(void *component, float *out, void *connection, double time,
                                    unsigned char a, unsigned char b, void *c);
 typedef void (*pftr_relative_fn)(void *component, float *inout, double time, void *space, unsigned char flag);
-/* One noted travel: the slot, the target's runtime ID, the tick it was noted at (pftr_waits). */
+#define PFTR_DOOR_TICKS 90u /* the carry takes two seconds, bound a missing event */
+/* The booth has two entries. Its effect is on the rider, but its nearby door must close in every player's door
+ * pass. That pass normally copies the first player's locks, undoing a second rider's lock. Keep just the
+ * identities of the two triggers X4 locked for this trip. They are compared with live records, never
+ * dereferenced after the press. */
+typedef struct {
+    const void *component, *connection;
+} pftr_door;
+/* One noted travel: the slot, the target's runtime ID, the tick it was noted at, the booth doors its press
+ * locked (pftr_waits). */
 typedef struct {
     unsigned slot;
     uint64_t to, tick;
+    pftr_door doors[2];
 } pftr_wait;

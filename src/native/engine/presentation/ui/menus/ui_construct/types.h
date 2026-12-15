@@ -7,6 +7,17 @@
 /* Ours: the record's version, its limits, the fingerprint of no plan and the fingerprint's basis. */
 #define UICONS_PLAN_VERSION 1u
 #define UICONS_ENTRIES_MAX 200u
+#define UICONS_ENTRIES_CAP 8192u
+#define UICONS_SPEC_MAX (1024u * 1024u)
+#ifndef X4MP_RUST_UI_CONSTRUCT
+static unsigned uicons_entries_limit(void) {
+#ifdef X4MP_RUST_UI_BUILD
+    return UICONS_ENTRIES_MAX;
+#else
+    return uibuild_stream.enabled ? UICONS_ENTRIES_CAP : UICONS_ENTRIES_MAX;
+#endif
+}
+#endif
 #define UICONS_NONE 0xffffu
 #define UICONS_BASE_NONE 0x4e4f504c414e3031ULL /* "NOPLAN01": the station has no planned sequence */
 #define UICONS_FNV 0x55494355434f4e53ULL /* "UICUCONS" */
@@ -141,5 +152,5 @@ typedef struct {
     uint32_t plot[6], bookmark;
     unsigned char seq_flag;
     unsigned count;
-    uicons_entry e[UICONS_ENTRIES_MAX];
+    uicons_entry e[UICONS_ENTRIES_CAP];
 } uicons_plan;

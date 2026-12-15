@@ -124,7 +124,9 @@ fn run_tasks(group: Group, tls: Address, update: AgentFn) -> i64 {
             }
         }
         let list = task_at(i).offset(offset_of!(Task, list));
+        c_api::dock_enter(i, Address::new(k.agent));
         update(k.agent as *mut c_void, list.as_c().cast(), STATE.dt.get(), STATE.time.get(), k.cheap);
+        c_api::dock_leave(i, Address::new(k.agent));
         c_api::hint_clear();
         if carries {
             chain.store_plain::<u64>(tls.offset(thread_state::RNG_STATE).load_plain::<u64>());

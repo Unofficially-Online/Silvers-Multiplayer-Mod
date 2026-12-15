@@ -166,6 +166,27 @@ class OutOfSyncNotice(unittest.TestCase):
         self.assertIn('OUT OF SYNC since step 41400', self.chat()[-1])
         self.assertTrue(self.g.X4LAN_RESYNC_UI.state().flagged)
 
+    def test_only_the_host_saves_once_and_uses_the_lasting_split_after_a_blip(self):
+        self.lua.execute("""ticklog.desync_save = function(step) saves[#saves + 1] = step end
+          X4LAN_SYNCVIEW = {out_first = 121}""")
+        for host in (1, 2):
+            for mode, expected in (('nil', [301]), ('true', [301]), ('false', [121])):
+                for slot in (1, 2):
+                    with self.subTest(host=host, slot=slot, mode=mode):
+                        self.slot(slot, host)
+                        self.lua.execute(f"""saves = {{}}
+                            mp_menu.watch = {{}}
+                            mp_menu.resync = {{}}
+                            cfg.native_gate_desync_save_apart = {mode}""")
+                        for step, count, start, last, diverged in ((130, 1, 121, 121, 0), (181, 1, 121, 121, 0),
+                                                                  (360, 61, 301, 360, 1), (361, 62, 301, 361, 1),
+                                                                  (420, 121, 301, 420, 1)):
+                            other = 'bb' if diverged else 'aa'
+                            self.view(f'{step}|{count}|121|{diverged}|1:aa,2:{other}||-|-|||{start}:{last}||')
+                            self.g.mp_menu.session_watch()
+                            due = slot == host and (mode == 'false' or step >= 361)
+                            self.assertEqual(list(self.g.saves.values()), expected if due else [], step)
+
     def test_a_split_that_stays_apart_is_told_after_the_check(self):
         """The owner's second case (10 Dec, step 3528): every step apart from the split on: told when 60 steps of it are
         compared. Digests equal at single steps only (9 Dec) are no heal: told 600 steps after the split at the latest."""

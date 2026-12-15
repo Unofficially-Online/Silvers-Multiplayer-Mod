@@ -3,6 +3,7 @@
  * Turn on: native_gate_physics_trace = N (diagnostic, off). Needs native_gate_world_identities.
  * Module: diagnostics/traces/physics_trace.h. History: docs/native/history/physics_trace.md */
 
+#ifndef X4MP_RUST_PHYSICS_TRACE /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 /* physics_trace(rows): rows = the last tick with body/contact rows (0: step rows only). */
@@ -69,3 +70,9 @@ static int lua_physics_trace_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/traces/physics_trace/rust_check.h"
+#endif
+#else
+#include "diagnostics/traces/physics_trace/rust_lua.h"
+#endif

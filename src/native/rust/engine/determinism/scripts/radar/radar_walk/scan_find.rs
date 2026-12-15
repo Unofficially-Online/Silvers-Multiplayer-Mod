@@ -5,6 +5,7 @@ use x4::{Address, CText, Ordering};
 use super::bank_read::bank_read;
 use super::c_api;
 use super::children_find::{Out, children_find};
+use super::lean;
 use super::state::STATE;
 use super::types::{CHECK_MAX, Mode, VECTOR_END};
 
@@ -44,15 +45,22 @@ pub fn scan_find(scan: &Scan) {
         return;
     }
     STATE.walks.fetch_add(1, Ordering::SeqCst);
-    if mode == Mode::ON.value() {
+    let run = |out: &mut Out, counts: &mut (i64, i64)| {
+        if mode == Mode::LEAN.value() || mode == Mode::LEAN_CHECK.value() {
+            lean::walk(scan, out, bank_read(), counts);
+        } else {
+            children_find(scan.component, out, scan.accept, scan.descend, bank_read(), counts);
+        }
+    };
+    if mode == Mode::ON.value() || mode == Mode::LEAN.value() {
         if scan.clear != 0 {
             scan.out.offset(VECTOR_END).store_plain(scan.out.load_plain::<Address>());
         }
         let mut out = Out::X4(scan.out);
-        children_find(scan.component, &mut out, scan.accept, scan.descend, bank_read(), &mut counts);
+        run(&mut out, &mut counts);
     } else {
         let mut mine = Out::Own(0);
-        children_find(scan.component, &mut mine, scan.accept, scan.descend, bank_read(), &mut counts);
+        run(&mut mine, &mut counts);
         let had = if scan.clear != 0 { 0 } else { entries_count(scan.out) };
         c_api::walk_native(scan);
         let n = entries_count(scan.out).wrapping_sub(had);

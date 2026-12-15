@@ -1,7 +1,7 @@
 //! What the C unit sees of pilot aim while C code still reads it (tools/dev/rust_shell.py): the vtable entries X4
 //! calls (the return-address ones stay C in c_kept.h and call the answers here), the rules pilot_aim_present
 //! asks; the neighbours' C it reads and calls (pilot_native, pilot_stock, pilot_fire, pilot_slots, ui_replay,
-//! own_predict, render_ahead, pilot_aim_present, hybrid, the gate); X4's functions as C's typed pointers.
+//! own_predict, render_ahead, pilot_aim_present, the gate); X4's functions as C's typed pointers.
 use core::ffi::c_void;
 
 use x4::c::*;
@@ -415,11 +415,6 @@ fn floats3_in(p: *const f32) -> [f32; 3] {
     [s[0], s[1], s[2]]
 }
 
-/// C's answer of slot_private as a flag.
-pub fn slot_private(slot: c_uint) -> bool {
-    slot_private_c(slot) != 0
-}
-
 /// C's answer of pin_holds as a flag.
 pub fn pin_holds(i: c_uint) -> bool {
     pin_holds_c(i) != 0
@@ -672,7 +667,6 @@ x4::c_api! {
         fn slot_count() -> c_uint = "pilot_slot_count";
         fn slot_object(i: c_uint) -> Address = "(unsigned char *)pilot_slots[i].object";
         fn slot_player(slot: c_uint) -> Address = "(unsigned char *)uirep_slot_player(slot)";
-        fn slot_private_c(slot: c_uint) -> c_int = "hyb_slot_private(slot) != 0";
         fn seed(domain: u64, tick: u64, actor: u64, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "lockstep_seed(domain, tick, actor, stream, ordinal, detail)";
         fn pin_count() -> c_uint = "(unsigned)(sizeof(paim_pins_list) / sizeof(*paim_pins_list))";

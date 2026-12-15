@@ -3,5 +3,6 @@
 
 // Modules (one line each, sorted).
 pub mod params_trace;
+pub mod physics_trace;
 pub mod request;
 pub mod velocity;

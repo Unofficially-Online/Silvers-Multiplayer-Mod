@@ -24,6 +24,9 @@ pub const ROUTE_SUBPOINT: usize = x4::data::flight_point::SUB_POINT;
 pub const ROUTE_SUBSIZE: usize = 0x60;
 /// The Agent's word read with the six ROUTE bytes (C's JOIN_ROUTE_F70).
 pub const ROUTE_F70: usize = 0xf70;
+/// The Agent's forced navigation reference, distinct from the active one at +0xf48; a step can choose it even
+/// with no new waypoint (C's JOIN_AGENT_FORCED_REF).
+pub const AGENT_FORCED_REF: usize = 0xf50;
 /// A waypoint's or sub-point's reference runtime ID.
 const POINT_ID: usize = 0x10;
 /// A waypoint's or sub-point's connection.
@@ -227,6 +230,14 @@ pub fn capture_route(
     if linear {
         h.flags |= ROUTE_LINEAR;
         h.refs[0] = route_portable(word, &mut h.flags, 0);
+    }
+    if c_api::forced_ref_on.get() != 0 {
+        let Some(id) = reader.read::<u64>(agent.offset(AGENT_FORCED_REF)) else {
+            return c_api::note_route(portable, c"forced");
+        };
+        h.flags |= ROUTE_FORCED;
+        let key = route_portable(id, &mut h.flags, ROUTE_FORCE_BIT);
+        h.data[ROUTE_FORCE_AT..ROUTE_FORCE_AT + 8].copy_from_slice(&key.to_ne_bytes());
     }
     for i in 0..ROUTE_IDS {
         let Some(id) = reader.read::<u64>(agent.offset(c_api::route_id_at(i))) else {

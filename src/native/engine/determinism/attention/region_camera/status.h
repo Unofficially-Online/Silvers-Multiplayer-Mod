@@ -131,7 +131,7 @@ static void rc_status_highway_rows(status_row *row) {
 
 static int rc_status(char *out, size_t capacity) {
     char groups[288] = "-", installed[288] = "-", site_picks[240] = "-", scenes[420] = "0", fill[160] = "off",
-         rows[120] = "off", pass[320];
+         rows[120] = "off", pass[448];
     tp_status(pass, sizeof(pass));
     int a = 0, b = 0, c = 0;
     uint32_t attempts = 0, culls = 0;
@@ -230,6 +230,9 @@ static int rc_status(char *out, size_t capacity) {
                 2);
         status_append_text(&row, "/");
         status_append_fixed(&row, own_distance, 2);
+    }
+    if (status_fits(&row)) { /* X4MP_LOAD_TRAFFIC_ONCE (site_states.h) */
+        status_counted(&row, rc_lt_text(status_at(&row), status_room(&row)));
     }
     if (status_fits(&row)) {
         /* region 'sim' (the pass's calls, where the caches' answer differed) and field_fill 'views' (view

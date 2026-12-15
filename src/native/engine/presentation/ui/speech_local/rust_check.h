@@ -77,6 +77,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(spl_cues_cleared), volati
 _Static_assert(_Generic(&(spl_cues_cleared), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state spl_cues_cleared: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_convs_noted), volatile int64_t), "c_api.rs state spl_convs_noted: not the C type");
 _Static_assert(_Generic(&(spl_convs_noted), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state spl_convs_noted: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(spl_readout_off), int), "c_api.rs state spl_readout_off: not the C type");
+_Static_assert(_Generic(&(spl_readout_off), volatile int *: 1, default: 0) == 0, "c_api.rs state spl_readout_off: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(spl_readout_asked), volatile int64_t), "c_api.rs state spl_readout_asked: not the C type");
+_Static_assert(_Generic(&(spl_readout_asked), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state spl_readout_asked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(spl_readout_off_count), volatile int64_t), "c_api.rs state spl_readout_off_count: not the C type");
+_Static_assert(_Generic(&(spl_readout_off_count), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state spl_readout_off_count: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(spl_voices_noted), volatile int64_t), "c_api.rs state spl_voices_noted: not the C type");
+_Static_assert(_Generic(&(spl_voices_noted), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state spl_voices_noted: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_input_owner), unsigned), "c_api.rs state spl_input_owner: not the C type");
 _Static_assert(_Generic(&(spl_input_owner), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state spl_input_owner: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_pick_patched), uint8_t[5]), "c_api.rs state spl_pick_patched: not the C type");
@@ -148,6 +156,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(spl_speaker_note), void (
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_conv_note), void (uint64_t id, unsigned slot)), "c_api.rs function spl_conv_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_queue_note), void (void *data)), "c_api.rs function spl_queue_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_speaker_owner), unsigned (void *data)), "c_api.rs function spl_speaker_owner: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(spl_speaker_voice), unsigned (void *data)), "c_api.rs function spl_speaker_voice: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_request_slot), unsigned (void)), "c_api.rs function spl_request_slot: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_queue), uint8_t (void *data, void *lines, int priority, uint8_t interrupt, void *recipient, void *source, unsigned flags, void *text)), "c_api.rs function spl_queue: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(spl_option), uint8_t (void *config, const char *key, uint8_t fallback)), "c_api.rs function spl_option: not the C prototype");

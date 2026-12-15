@@ -3,6 +3,7 @@
  * Turn on: native_gate_attention_census = N, a count every N ticks (diagnostic, off by default).
  * Module: diagnostics/census/attention_census.h. History: docs/native/history/attention_census.md */
 
+#ifndef X4MP_RUST_ATTENTION_CENSUS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_attention_census(lua_State *L) {
@@ -40,3 +41,9 @@ static int lua_attention_census_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/census/attention_census/rust_check.h"
+#endif
+#else
+#include "diagnostics/census/attention_census/rust_lua.h"
+#endif

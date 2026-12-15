@@ -33,9 +33,13 @@ void x4pftr_pftr_dispatch(void *event, void *listener, void *target, double time
 #define pftr_dispatch x4pftr_pftr_dispatch
 void x4pftr_pftr_carry(void *container_at, void *out, void *from, void *from_connection, void *to, void *to_connection, void *entity, double time);
 #define pftr_carry x4pftr_pftr_carry
-void x4pftr_pftr_note(unsigned slot, uint64_t to);
-static inline void pftr_note(unsigned slot, uint64_t to) {
-    x4pftr_pftr_note(slot, to);
+pftr_wait *x4pftr_pftr_note(unsigned slot, uint64_t to);
+static inline pftr_wait *pftr_note(unsigned slot, uint64_t to) {
+    return x4pftr_pftr_note(slot, to);
+}
+int x4pftr_pftr_door_held(const void *component, const void *trigger);
+static inline int pftr_door_held(const void *component, const void *trigger) {
+    return x4pftr_pftr_door_held(component, trigger);
 }
 unsigned x4pftr_pftr_take(uint64_t to);
 static inline unsigned pftr_take(uint64_t to) {

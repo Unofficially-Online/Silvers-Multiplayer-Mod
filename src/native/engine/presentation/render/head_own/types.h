@@ -25,6 +25,7 @@
 #define HOWN_MAKE_STUB 0x00u /* on this module's own near page */
 #define HOWN_MAKE_TRAMPOLINE 0x20u /* d895a0's first instruction, then on at +5 */
 #define HOWN_DROP_STUB 0x40u
+#include "x4/head_own/sites.h"
 enum {
     HOWN_OFF = 0,
     HOWN_ON = 1,

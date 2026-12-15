@@ -19,6 +19,27 @@ static int lua_render_radar_status(lua_State *L) {
     return 1;
 }
 
+/* gate.render_radar_bars(mode) 'observe' | 'drawn' (true), gate.render_radar_bars_status()
+ * (render_radar/bars.h). */
+static int lua_render_radar_bars(lua_State *L) {
+    size_t length = 0;
+    const char *mode = p_lua_tolstring(L, 1, &length);
+    p_lua_pushnumber(L, rrbars_arm(rrbars_mode_of(mode, length), used));
+    return 1;
+}
+static int lua_render_radar_bars_status(lua_State *L) {
+    char out[1024];
+    out[0] = 0;
+    int n = srow_done("render_radar_bars_status", out, sizeof(out),
+                      accept_ui() ? rrbars_status(out, sizeof(out)) : 0);
+    if (n) {
+        p_lua_pushlstring(L, out, (size_t)n);
+    } else {
+        p_lua_pushnil(L);
+    }
+    return 1;
+}
+
 /* ---- render_shots and render_ahead: gate.render_shots(mode) 'lead' | 'motion' | 'probe' ---- */
 
 static int lua_render_shots(lua_State *L) {
@@ -82,48 +103,7 @@ static int lua_render_pacing(lua_State *L) {
     return 1;
 }
 
-/* ---- render_smooth (a diagnostic, reads only): gate.render_smooth(on), _status(part) ---- */
-
-static int lua_render_smooth(lua_State *L) {
-    const double on = p_lua_tonumber(L, 1);
-    p_lua_pushnumber(L, (on == 0 || on == 1) && rsm_arm((int)on));
-    return 1;
-}
-static int lua_render_smooth_status(lua_State *L) {
-    char out[1024];
-    const double part = p_lua_tonumber(L, 1);
-    out[0] = 0;
-    int n = srow_done("render_smooth_status", out, sizeof(out),
-                      accept_ui() && part >= 0 && part <= RSM_CATS && floor(part) == part
-                              ? rsm_status(out, sizeof(out), (unsigned)part)
-                              : 0);
-    if (n) {
-        p_lua_pushlstring(L, out, (size_t)n);
-    } else {
-        p_lua_pushnil(L);
-    }
-    return 1;
-}
-
-/* ---- diagnostics/watches/crowd_watch (reads only): gate.crowd_watch(on), gate.crowd_watch_status() ---- */
-
-static int lua_crowd_watch(lua_State *L) {
-    const double on = p_lua_tonumber(L, 1);
-    p_lua_pushnumber(L, (on == 0 || on == 1) && cwatch_arm((int)on));
-    return 1; /* armed before the boot: no UI thread yet (as render_smooth) */
-}
-static int lua_crowd_watch_status(lua_State *L) {
-    char out[2048];
-    out[0] = 0;
-    int n = srow_done("crowd_watch_status", out, sizeof(out),
-                      accept_ui() ? cwatch_status(out, sizeof(out)) : 0);
-    if (n) {
-        p_lua_pushlstring(L, out, (size_t)n);
-    } else {
-        p_lua_pushnil(L);
-    }
-    return 1;
-}
+#include "presentation/render/lua/render_smooth_lua.h"
 
 /* ---- render_foot: gate.render_foot(mode) 'move' | 'observe', _rows, _figure, _status, _row ---- */
 
@@ -135,6 +115,12 @@ static int lua_render_foot(lua_State *L) {
 }
 static int lua_render_foot_rows(lua_State *L) {
     p_lua_pushnumber(L, rfoot_rows_arm(used));
+    return 1;
+}
+static int lua_foot_figure_pivot(lua_State *L) {
+    size_t length = 0;
+    const char *mode = p_lua_tolstring(L, 1, &length);
+    p_lua_pushnumber(L, rfoot_pivot_arm(mode && length == 2 && !memcmp(mode, "on", 2), used));
     return 1;
 }
 static int lua_render_foot_figure(lua_State *L) {

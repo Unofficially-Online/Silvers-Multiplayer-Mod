@@ -76,11 +76,10 @@ static uint64_t ul_trade(void *container, uint64_t force, uint64_t a3, uint64_t 
     }
     return result;
 }
+#include "x4/ui_lazy/units.h"
 static uint64_t ul_units(void *container, void *filter, uint64_t flag) {
     if (ul_ui_query(UL_UNITS, container, ul_filter_class(filter), flag & 0xff)) {
-        uint32_t total = 0;
-        read_local((unsigned char *)container + 0x680, &total, 4);
-        return total;
+        return ul_units_peek(container, filter, flag);
     }
     uint64_t seed = 0, *word = ul_key_word(UL_UNITS, container, 0, &seed);
     if (!word) {

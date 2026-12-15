@@ -1,0 +1,5 @@
+# The Mac package's scripts run under macOS's bash: LF in every checkout, also on Windows with core.autocrlf.
+tools/mac/* text eol=lf
+# The Linux package's shell scripts run on Linux: LF in every checkout and in git archive (the release kit), also on
+# Windows with core.autocrlf (a CR after #!/bin/sh stops them).
+tools/linux/* text eol=lf

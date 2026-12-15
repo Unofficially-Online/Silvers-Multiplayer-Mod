@@ -293,7 +293,8 @@ pub extern "C" fn x4_test_threads(record: *mut u64) -> u64 {
 }
 
 /// Core B3i's two c_api forms, read back by test_x4_rust.c: a `constants` entry whose Rust const carries the C
-/// name (FAQ S30: the getter must answer the value, not its own address) and a needs list in `state`.
+/// name (FAQ S30: the getter must answer the value, not its own address) and a needs list in `state`; two entries
+/// carry the #[c_define] marker (rust_shell.py's shell #define; the macro takes and ignores it).
 mod threads;
 
 /// Batch R2 part 2's calls (return-address entries, vtable entries, wide C calls, exports, near_in).
@@ -313,6 +314,8 @@ mod files;
 
 /// Batch R9's return-address entries of five to eight arguments.
 mod r9;
+
+mod views;
 
 mod b3i {
     use crate::facts::Function;
@@ -334,7 +337,11 @@ mod b3i {
     crate::c_api! {
         module "x4/selftest" prefix x4_test_b3i;
         state { test_needs: Needs<2> = TEST_NEEDS; }
-        constants { X4_TEST_S30 = X4_TEST_S30; X4_TEST_F64 = X4_TEST_F64; X4_TEST_F32 = X4_TEST_F32; }
+        constants {
+            #[c_define] X4_TEST_S30 = X4_TEST_S30;
+            #[c_define = "0.004"] X4_TEST_F64 = X4_TEST_F64;
+            X4_TEST_F32 = X4_TEST_F32;
+        }
     }
 }
 

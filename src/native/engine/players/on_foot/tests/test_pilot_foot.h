@@ -91,6 +91,11 @@ static void test_pfoot_ui_on(void) {
     ++test_pfoot_ui_calls[1];
     *test_pfoot_ui_flag = 1;
 }
+static int test_pfoot_dialog(int *state, int *current) {
+    *state = 5;
+    *current = 1;
+    return 1;
+}
 static void test_pfoot_fp_refresh(char present) {
     ++test_pfoot_fp_refreshes;
     uint32_t share = *(volatile uint32_t *)(pnat_base + PFOOT_COUNTER);
@@ -257,7 +262,6 @@ static void test_pilot_foot(void) {
     pilot_source = PILOT_SOURCE_WIRE;
     pilot_slot_count = 2;
     pilot_delay = 3;
-    pilot_device_armed = 0;
     pnat_armed = 0;
     pnat_mode = 0;
     stats.slot = 1;
@@ -399,7 +403,39 @@ static void test_pilot_foot(void) {
     for (uint64_t t = 9; t <= 12; t++) {
         test_pfoot_record(t);
     }
-    assert(test_pfoot_pass(9, controller) && test_pfoot_pass(10, controller));
+    {
+        static unsigned char universe[HOWN_UNIVERSE_PLAYER + sizeof(void *)], player[16];
+        unsigned char *at = universe, *const one = player;
+        unsigned char *const volatile *const was_universe = hown_universe;
+        const DWORD was_thread = ui_thread;
+        const unsigned was_own = hown_own_test;
+        void *const was_judge_owner = hown_judge.own, *const was_blur_owner = hown_blur.own;
+        const int was_installed = hown_installed, was_judge = hown_judge_installed,
+                  was_blur = hown_blur_installed, was_mode = hown_mode;
+        memcpy(universe + HOWN_UNIVERSE_PLAYER, &one, sizeof(one));
+        hown_universe = (unsigned char *const volatile *)&at;
+        ui_thread = GetCurrentThreadId();
+        hown_installed = 1;
+        hown_judge_installed = 1;
+        hown_blur_installed = 1;
+        hown_mode = HOWN_ON;
+        hown_own_test = 1;
+        hown_judge.own = hown_blur.own = NULL;
+        assert(test_pfoot_pass(9, controller) && hown_judge.own == (void *)player &&
+               hown_blur.own == (void *)player);
+        hown_installed = 0;
+        hown_judge.own = hown_blur.own = NULL; /* the module off: the pass leaves the cell alone */
+        assert(test_pfoot_pass(10, controller) && !hown_judge.own && !hown_blur.own);
+        hown_installed = was_installed;
+        hown_judge_installed = was_judge;
+        hown_blur_installed = was_blur;
+        hown_mode = was_mode;
+        hown_judge.own = was_judge_owner;
+        hown_blur.own = was_blur_owner;
+        hown_own_test = was_own;
+        hown_universe = was_universe;
+        ui_thread = was_thread;
+    }
     /* Tick 11: every client runs X4's FIRST_PERSON callback (this client's +0x9063 kept), the walking handlers, the walking
      * handler alone for mouselook, and GET_UP through the player's handler. */
     input[PFOOT_INPUT_FLAG] = 0;
@@ -771,6 +807,29 @@ static void test_pilot_foot(void) {
                pstk_build.events[count].value == bits && pstk_local_pressed == pressed + 1 &&
                pfoot_look_held == held && !pfoot_look_scripted && pstk_focus_forced == -1 &&
                !pstk_local_queued);
+        pstk_focus_forced = focus;
+        pnat_input = input_was;
+    }
+    /* The scripted input uses the same split and can merge a second turn into this record. */
+    {
+        const LONG64 recorded = pfoot_split_recorded;
+        const unsigned count = pstk_build.count;
+        const int focus = pstk_focus_forced;
+        const float f = 0.25f;
+        uint32_t bits;
+        memcpy(&bits, &f, 4);
+        pstk_focus_forced = -1;
+        pstk_local_queued = 0;
+        unsigned char *const input_was = pnat_input;
+        pnat_input = input;
+        assert(count >= 1 && pstk_build.events[count - 1].id == 7);
+        assert(pflook_arm(1, 0) && pstk_local_press(PSTK_RANGE, 7, bits));
+        pstk_local_drain();
+        float sum;
+        memcpy(&sum, &pstk_build.events[count - 1].value, 4);
+        assert(pstk_build.count == count && sum == 0.75f);
+        assert(pfoot_split_recorded == recorded + 1 && pflook.merged == 1);
+        assert(pflook_arm(0, 0));
         pstk_focus_forced = focus;
         pnat_input = input_was;
     }
@@ -1208,6 +1267,32 @@ static void test_pilot_foot(void) {
                    controller[PFOOT_UI_FP_FLAG] == 1 && pfoot_k1_ui_fixed == ui + 1);
             pfoot_k1_ui();
             assert(test_pfoot_ui_calls[1] == 1); /* agrees */
+            /* The owner's active choices take the pointer away from the walking controls. Slot 2 still walks.
+             * Another slot's choice wheel and the end of one's own both give the local control back. */
+            {
+                const int saved_armed = cvo_armed;
+                const unsigned saved_owner = cvo_owner;
+                int (*const saved_state)(int *, int *) = cvo_state;
+                cvo_armed = 1;
+                cvo_owner = 3;
+                cvo_state = test_pfoot_dialog;
+                assert(pfoot_walk_controls());
+                pfoot_k1_ui();
+                assert(controller[PFOOT_UI_FP_FLAG]);
+                cvo_owner = 2;
+                assert(!pfoot_walk_controls() && pfslot_own_walking());
+                pfoot_k1_ui();
+                assert(!controller[PFOOT_UI_FP_FLAG]);
+                cvo_owner = 0;
+                assert(pfoot_walk_controls());
+                pfoot_k1_ui();
+                assert(controller[PFOOT_UI_FP_FLAG]);
+                cvo_armed = saved_armed;
+                cvo_owner = saved_owner;
+                cvo_state = saved_state;
+                test_pfoot_ui_calls[0] = 0;
+                test_pfoot_ui_calls[1] = 1;
+            }
             pfslots[2].walking = 0;
             pfoot_k1_ui();
             assert(test_pfoot_ui_calls[0] == 1 &&

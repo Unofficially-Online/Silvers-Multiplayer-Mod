@@ -49,6 +49,38 @@ pub fn run(draw: DrawFn, word: Option<Word<u64>>, range: f32, ship: Address) -> 
         bump(&STATE.native);
         return c_api::draw_word(draw, word, range);
     };
+    keyed(draw, word, range, ship, tick, stream)
+}
+
+/// The first refresh also gets a stable seed before the snapshot loads.
+pub fn attach_run(draw: DrawFn, word: Option<Word<u64>>, range: f32, ship: Address) -> f32 {
+    bump(&STATE.attach_keyed);
+    if boot_attach(gate::active(), gate::boot_mode(), gate::boot_phase()) {
+        keyed(draw, word, range, ship, 0, super::types::ATTACH_STREAM)
+    } else {
+        run(draw, word, range, ship)
+    }
+}
+
+/// True while the initial refresh still belongs to the pre-load stream.
+fn boot_attach(active: bool, mode: i32, phase: i32) -> bool {
+    active && mode != 0 && phase < PHASE_LOADING
+}
+
+/// Check the initial refresh switches to the regular stream at load.
+#[test]
+fn attach_uses_a_separate_stream_only_before_load() {
+    assert!(boot_attach(true, 1, 0));
+    assert!(boot_attach(true, 1, 1));
+    assert!(!boot_attach(false, 1, 1));
+    assert!(!boot_attach(true, 0, 1));
+    assert!(!boot_attach(true, 1, PHASE_LOADING));
+    assert!(!boot_attach(true, 1, PHASE_ADMITTED));
+    assert_ne!(super::types::ATTACH_STREAM, LOAD_STREAM);
+}
+
+/// Draw from the ship and step seed, using the class when the ship has no ID yet.
+fn keyed(draw: DrawFn, word: Option<Word<u64>>, range: f32, ship: Address, tick: u64, stream: u64) -> f32 {
     let (key, klass) = ship_key(ship);
     if key == 0 {
         if let Some(class) = ship_class(ship) {

@@ -401,6 +401,8 @@ static void test_pvehk_aboard_slots(void) {
     pvehk_owner_test = test_pdf_owned;
     for (unsigned i = 0; i < 3; i++) {
         const unsigned k = suited[i], other = suited[(i + 1) % 3];
+        /* Other ships: never none, never the caller's own (who is at whose controls: below). */
+        assert(!pvehk_others_ship(k, NULL) && !pvehk_others_ship(k, suits[k]));
         assert(!pvehk_aboard_of(k, npc, home)); /* an NPC's ship (X4 let a suit in): no seat */
         assert(pvehk_aboard_of(k, claimed, home) == claimed); /* the ship just claimed */
         assert(pvehk_aboard_of(k, claimed, NULL) == claimed); /* ...also with the ship it left gone */
@@ -448,6 +450,21 @@ static void test_pvehk_aboard_slots(void) {
         test_pdf_connection = connection;
         test_pdf_finds = 0;
         assert(pvehk_entry_target(suit) == deck && test_pdf_finds == 1);
+        /* The deck is accepted at ancestor 32 and refused at 33. */
+        {
+            _Alignas(16) unsigned char links[32][sizeof(dockcomp)], saved[sizeof(dockcomp)];
+            memcpy(saved, dockcomp, sizeof(saved));
+            unsigned char *parent = deck;
+            for (unsigned i = 0; i < 32; i++) {
+                test_pdf_component(links[i], vtable, i + 1, parent, 0);
+                parent = links[i];
+            }
+            test_pdf_component(dockcomp, vtable, 1, links[30], 0);
+            assert(pvehk_entry_target(suit) == deck);
+            test_pdf_component(dockcomp, vtable, 1, links[31], 0);
+            assert(!pvehk_entry_target(suit));
+            memcpy(dockcomp, saved, sizeof(saved));
+        }
         assert(pvehk_aboard(2, pvehk_entry_target(suit), home) == claimed &&
                pvehk_aboard(3, pvehk_entry_target(suit), home) == claimed);
         test_pdf_connection = NULL;
@@ -696,7 +713,11 @@ static void test_pdf_begin(unsigned char *region, unsigned char *input, unsigned
     pdeath_failed = 0;
     pdeath_why = "-";
     test_pnat_eject_option = 1;
+    pdeath_event("live", 2); /* still unread from the previous session */
+    assert(pdeath_event_length);
     assert(pdeath_arm_using(20, 1) && pdeath_armed && pdeath_suit);
+    assert(!pdeath_take_events());
+    assert(!pdeath_suit_ship(2, 0x2003) && !pdeath_slots[1].suit);
     pfoot_armed = 1;
     pfoot_failed = 0;
     pfoot_why = "-";
@@ -844,6 +865,31 @@ static void test_pdf_guard_restore(void) {
     memcpy(pvehk_enter_patched, saved_patch, sizeof(saved_patch));
 }
 
+/* An empty slot mask isolates the pass window from the per-slot work. Only active ticks publish a stage. */
+static void test_pdf_pass_window(void) {
+    const uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
+    const unsigned mask = pstk_slot_mask;
+    const char *stage = pdeath_stage, *why = pdeath_why;
+    assert(pdeath_guard_installed && !pdeath_failed && !pdeath_dead && !strcmp(stage, "armed"));
+    pstk_slot_mask = 0;
+    assert(pdeath_pass(take + 1, NULL) && !strcmp(pdeath_stage, "armed"));
+    assert(pdeath_pass(take + 2, NULL) && !strcmp(pdeath_stage, "live"));
+    pdeath_stage = stage;
+    assert(pdeath_pass(pilot_stop, NULL) && !strcmp(pdeath_stage, "live"));
+    pdeath_stage = stage;
+    assert(pdeath_pass(pilot_stop + 1, NULL) && !strcmp(pdeath_stage, "armed"));
+    /* The guard is checked even outside the window. Mismatch its saved copy for one pass. */
+    pdeath_guard_patched[0] ^= 1;
+    const int accepted = pdeath_pass(pilot_stop + 1, NULL);
+    pdeath_guard_patched[0] ^= 1;
+    assert(!accepted && pdeath_failed);
+    assert(!strcmp(pdeath_stage, "failed") && !strcmp(pdeath_why, "guard_lost"));
+    pdeath_failed = 0;
+    pdeath_why = why;
+    pdeath_stage = stage;
+    pstk_slot_mask = mask;
+}
+
 static void test_pilot_death_foot_block(unsigned char *region, unsigned char *input, unsigned char *p1,
                                         unsigned char *p2) {
     test_pdf_saved v;
@@ -851,6 +897,7 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
     pdeath_cause_ships[1] = 9;
     pdeath_causes_noted = 3; /* an earlier session's notes: the arm clears them */
     test_pdf_begin(region, input, p1, p2, &v);
+    test_pdf_pass_window();
     assert(!pdeath_causes[1].count && !pdeath_cause_ships[1] && !pdeath_causes_noted);
     void *agent = test_pslot_agent2, *room = test_pslot_room;
     unsigned char *controller = test_pnat_controller;
@@ -1023,6 +1070,27 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
     {
         const unsigned kills = test_pdeath_kills;
         void *const parent_was = *(void **)(test_pslot_ship2 + 0x70);
+        /* A death can schedule a replacement suit. A pending walk request ends on ship loss. */
+        {
+            const pdeath_slot original = *d2;
+            const int was_dead = pilot_slots[1].dead;
+            d2->out = 1;
+            d2->suit_tick = 146;
+            d2->suit = 17;
+            d2->home = 18;
+            d2->dock_tick = 140;
+            d2->ask = d2->ranged = d2->arrive = 1;
+            d2->arrive_room = test_pdf_room;
+            d2->lost = 0;
+            pilot_slots[1].dead = 1;
+            assert(pvehk_pass(2, 141) && !d2->out && !d2->home && !d2->dock_tick && !d2->ask && !d2->ranged &&
+                   !d2->arrive && !d2->arrive_room && d2->suit_tick == 146 && d2->suit == 17);
+            pilot_slots[1].dead = was_dead;
+            d2->out = 1;
+            d2->lost = 1;
+            assert(pvehk_pass(2, 141) && !d2->out && !d2->suit_tick && !d2->suit);
+            *d2 = original;
+        }
         assert(pvehk_may(2) && pvehk_ask(2, 141) && !pvehk_ask(2, 141) && d2->out == 1 &&
                d2->suit_tick == 141 + PDEATH_SUIT_LAG && test_pdf_events("out:2"));
         assert(pdeath_pass(142, controller) && d2->out == 1 && f->walking && test_pdf_events(NULL));
@@ -1044,6 +1112,9 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
         assert(pvehk_suited(2) && pvehk_home(2) == 0x2005 && !pvehk_home(1) && !pvehk_home_key(2, 0x7b) &&
                !pvehk_home_key(1, PFOOT_GET_UP));
         {
+            assert(pvehk_range(2, -12.5) && !d2->ranged && d2->range == -12.5);
+            assert(!pvehk_range(2, NAN) && !pvehk_range(2, INFINITY) && d2->range == -12.5 && !d2->ranged);
+            assert(pvehk_range(2, 0.0) && d2->ranged && d2->range == 0.0);
             LONG64 getups = f->getups;
             test_pdf_frame(147, 1, PFOOT_GET_UP);
             assert(pslot_replay(147) && f->getups == getups && !d2->ask && pdeath_pass(147, controller) &&
@@ -1055,6 +1126,16 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
                    d2->out == 2 && test_pdf_events(NULL));
             assert(pvehk_range(2, 10.0) && !pvehk_home_key(2, 0xd3) && pdeath_pass(147, controller) &&
                    d2->out == 2 && test_pdf_events(NULL)); /* no teleport by range */
+            /* The last eligible dock tick performs a lookup. Neither refusal consumes the room. */
+            const unsigned lookups = *test_pdeath_find_count();
+            const uint64_t deadline = d2->dock_tick + PVEHK_DOCK_WINDOW;
+            d2->arrive = 1;
+            d2->arrive_room = test_pdf_room;
+            assert(!pvehk_taken(2, deadline) && *test_pdeath_find_count() == lookups + 1);
+            assert(!pvehk_taken(2, deadline + 1) && *test_pdeath_find_count() == lookups + 1);
+            assert(d2->arrive && d2->arrive_room == test_pdf_room && d2->out == 2);
+            d2->arrive = 0;
+            d2->arrive_room = NULL;
             assert(!pvehk_taken(2, 147) &&
                    !pvehk_taken_in); /* P_2 is not in the ship it left (here: the same test object as its suit) */
             memset(&pstk_build, 0, sizeof(pstk_build));
@@ -1187,11 +1268,32 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
             const pvehk_enter_fn was = pvehk_enter_original;
             const LONG64 enters = pvehk_enters;
             test_pdf_entered = 0;
+            {
+                const int poll = pvehk_poll_on;
+                unsigned char *const base_before = pnat_base;
+                pnat_base = NULL;
+                pvehk_poll_on = 1;
+                pvehk_poll_pins();
+                assert(!pvehk_poll_on);
+                pvehk_poll_on = poll;
+                pnat_base = base_before;
+                assert(!pvehk_home_ship(1) && !pvehk_home_ship(PILOT_SLOTS + 1));
+            }
             pvehk_enter_original = test_pdf_enter;
             pvehk_enter(test_pnat_ship, NULL, NULL, NULL, 0);
             assert(test_pdf_entered == 1 && !d2->arrive && pvehk_enters == enters);
             pvehk_enter(pslots[2].player, NULL, NULL, NULL, 0);
             assert(test_pdf_entered == 1 && d2->arrive == 1 && pvehk_enters == enters + 1);
+            {
+                const unsigned out = d2->out;
+                d2->out = 0;
+                d2->arrive = 0;
+                pvehk_enter(pslots[2].player, NULL, NULL, NULL, 0);
+                assert(!d2->arrive && test_pdf_entered == 1 && pvehk_enters == enters + 2);
+                d2->arrive = 1;
+                d2->out = out;
+                InterlockedExchange64(&pvehk_enters, enters + 1);
+            }
             pvehk_enter_original = was;
         }
         assert(pdeath_pass(149 + PDEATH_SUIT_LAG + 2, controller) && d2->out == 2 && !d2->arrive &&
@@ -1213,6 +1315,8 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
             const unsigned own = pstk_capture_slot, scope = pstk_scope_slot;
             const LONG64 shown = pvehk_fades_shown, kept = pvehk_fades_kept;
             test_pdf_faded = 0;
+            /* Until the test overrides the caller, both hooks must use the real call site. */
+            assert(pvehk_fade_site_test == -1 && pvehk_menu_site_test == -1);
             pvehk_fade_original = test_pdf_fade;
             pvehk_fade_site_test = 1;
             pstk_capture_slot = 1;
@@ -1342,6 +1446,28 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
             pslots[2].player = body;
             pvehk_event_test = test_pdf_post;
             test_pdf_post_n = 0;
+            {
+                const unsigned char flag = pvehk_event_test_flag;
+                uint64_t object = a, cockpit = b;
+                unsigned cls = 0;
+                pslots[2].seated = 0;
+                pvehk_where(2, &object, &cockpit);
+                assert(!object && !cockpit);
+                pvehk_control_of(NULL, &object, &cls);
+                assert(!object && cls == 121);
+                pvehk_control(2, 1);
+                pvehk_control_id(2, 1, 0, 7);
+                pvehk_control_id(PILOT_SLOTS + 1, 1, a, 7);
+                assert(!test_pdf_post_n);
+                pslots[2].seated = 1;
+                pvehk_event_now_flag(2, PVEHK_EVENT_TELEPORT, PVEHK_EVENT_TELEPORT_SIZE, a, b, 197, 2.5);
+                assert(test_pdf_post_n == 1 && pvehk_event_test_flag == 197 &&
+                       pvehk_events_posted == posted + 1);
+                assert(test_pdf_posts[0].player == body && test_pdf_posts[0].was == a &&
+                       test_pdf_posts[0].is == b);
+                pvehk_event_test_flag = flag;
+                test_pdf_post_n = 0;
+            }
             pvehk_changed(2, 0x999, 0x888); /* the object, the room, then the teleport into the new room */
             assert(test_pdf_post_n == 3 && test_pdf_posts[0].player == body &&
                    test_pdf_posts[0].vtable == PVEHK_EVENT_OBJECT && test_pdf_posts[0].was == 0x999 &&
@@ -1379,6 +1505,23 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
                    test_pdf_posts[0].is == 0x778);
             assert(!pvehk_leak_repaired(pslots[1].ship, 0x777, 0x778) &&
                    !pvehk_leak_repaired(pslots[2].ship, 0, 0x778) && test_pdf_post_n == 1);
+            /* Each vtable selects its own payload width. Poison the words outside that width. */
+            {
+                unsigned char record[PVEHK_EVENT_SIZE] = {0};
+                uint64_t first = 11, second = 22;
+                memcpy(record + 24, &a, 8);
+                memcpy(record + 32, &b, 8);
+                assert(pvehk_did_read(NULL, &first, &second) == PVEHK_DID_SITES && !first && !second);
+                assert(pvehk_did_read(record, &first, &second) == PVEHK_DID_SITES);
+                for (unsigned i = 0; i < PVEHK_DID_SITES; i++) {
+                    unsigned char *table = X4B(pnat_base, pvehk_did_sites[i].vtable);
+                    memcpy(record, &table, 8);
+                    first = second = 1;
+                    assert(pvehk_did_read(record, &first, &second) == i);
+                    assert(first == (i == PVEHK_DID_POWERUP ? 0 : a));
+                    assert(second == (i == PVEHK_DID_POWERUP || i == PVEHK_DID_DEFUSED ? 0 : b));
+                }
+            }
             /* the other notices of the table, and the count each keeps */
             test_pdf_post_n = 0;
             assert(pvehk_did(PVEHK_DID_REPAIRED, pslots[2].ship, 0x111, 0x222) == 2 &&
@@ -1391,8 +1534,27 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
                    test_pdf_posts[3].vtable == PVEHK_EVENT_AMMO && test_pdf_posts[3].is == 5);
             assert(!pvehk_did(PVEHK_DID_SITES, pslots[2].ship, 1, 1) &&
                    !pvehk_did(PVEHK_DID_AMMO, NULL, 1, 1) && test_pdf_post_n == 4);
-            for (unsigned i = 0; i < PVEHK_DID_SITES; i++) {
-                InterlockedExchange64(&pvehk_did_sites[i].told, 0);
+            {
+                int installed[PVEHK_DID_SITES];
+                LONG64 seen[PVEHK_DID_SITES];
+                char counts[64] = "untouched";
+                for (unsigned i = 0; i < PVEHK_DID_SITES; i++) {
+                    pvehk_did_site *site = &pvehk_did_sites[i];
+                    installed[i] = site->installed;
+                    site->installed = i % 2 ? 7 : 0;
+                    seen[i] = InterlockedExchange64(&site->seen, i + 10);
+                    InterlockedExchange64(&site->told, i + 1);
+                }
+                assert(pvehk_did_installed() == 3 && pvehk_did_told() == 21);
+                assert(!pvehk_did_seen(counts, 0) && !strcmp(counts, "untouched"));
+                assert(pvehk_did_seen(counts, 2) == 2 && !strcmp(counts, "1"));
+                assert(pvehk_did_seen(counts, 4) == 5 && !strcmp(counts, "10:"));
+                assert(pvehk_did_seen(counts, sizeof(counts)) == 17 && !strcmp(counts, "10:11:12:13:14:15"));
+                for (unsigned i = 0; i < PVEHK_DID_SITES; i++) {
+                    pvehk_did_sites[i].installed = installed[i];
+                    InterlockedExchange64(&pvehk_did_sites[i].seen, seen[i]);
+                    InterlockedExchange64(&pvehk_did_sites[i].told, 0);
+                }
             }
             /* the scan routine's scope: slot 2's seated player only, and never inside an open scope */
             assert(pvehk_scan_slot(pslots[2].player) == 2 && !pvehk_scan_slot(pslots[1].player) &&
@@ -2399,4 +2561,38 @@ static void test_pvehk_menu_conversation(void) {
     pnat_base = base_was;
     printf("seating menu and conversation: another player's conversation kept on every client, the seated player's own "
            "cancelled on every client, else as before PASS\n");
+}
+
+static void test_pvehk_menu_undock(void) {
+    const unsigned scope_was = pstk_scope_slot, capture_was = pstk_capture_slot;
+    const int conv_was = pvehk_menu_conv;
+    assert(pvehk_menu_site(0x71b514u)); /* return from the undock menu call */
+    assert(!pvehk_menu_site(PVEHK_MENU_UNDOCK) && !pvehk_menu_site(PVEHK_MENU_UNDOCK_END));
+    assert(pvehk_menu_site(0x70df36u) && pvehk_menu_site(0x71682cu) &&
+           pvehk_menu_site(X4_PLAYER_DOCKED_SEAT_MENU_RETURN)); /* the seating's */
+    assert(!pvehk_menu_site(0x122d4c9u) &&
+           !pvehk_menu_site(0x1b59c2u)); /* this PC's own key (OnInputAction), Lua's */
+    pvehk_menu_original = test_pvmc_original;
+    pvehk_menu_site_test = 1;
+    pvehk_menu_conv = 0;
+    test_pvmc_opened = 0;
+    pvehk_menus_shown = pvehk_menus_kept = 0;
+    for (unsigned client = 1; client <= 8; client++) {
+        pstk_scope_slot = 0;
+        pstk_capture_slot = client;
+        pvehk_menu(NULL);
+    }
+    assert(test_pvmc_opened == 1 && pvehk_menus_shown == 1 && pvehk_menus_kept == 7);
+    pstk_scope_slot = 0;
+    pstk_capture_slot = 0;
+    pvehk_menu(NULL);
+    assert(test_pvmc_opened == 2); /* a slot-less session */
+    pvehk_menu_original = NULL;
+    pvehk_menu_site_test = -1;
+    pvehk_menu_conv = conv_was;
+    test_pvmc_opened = 0;
+    pvehk_menus_shown = pvehk_menus_kept = 0;
+    pstk_scope_slot = scope_was;
+    pstk_capture_slot = capture_was;
+    printf("undock key's fast travel menu: a site of the menu rule, slot 1's key opens it on client 1 of 8 only PASS\n");
 }

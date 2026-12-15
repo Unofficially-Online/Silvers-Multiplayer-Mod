@@ -1,8 +1,5 @@
-//! Everything the module keeps, in C's statics' types (core/gate.c, gate.spline, the registry, the motion
-//! watch and the tests read and write them by their C names through c_api.rs). Owners: the boot thread
-//! installs and the stop restores (installed, restored, refresh, join); the UI thread arms the join for all;
-//! a fixture ship's sample is written by the pathing thread that updates that ship; the counters are
-//! Interlocked (any pathing thread). The spline phase's flag is C's (scw_phase_on, c_shared.h).
+//! Shared spline state. Boot installs and stop restores the hooks. The UI arms the join for all ships.
+//! C tests and gate users access the same variables through c_api.rs.
 use x4::{AtomicU64, Flag};
 
 use super::types::{ACTOR_SLOTS, Sample};

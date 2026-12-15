@@ -5,6 +5,7 @@ icon colours inside the radar's disc) tracked from one picture to the next.
     py -3.12 tools/dev/radar_capture.py capture PID OUT.npz [--seconds 60] [--box FX0,FY0,FX1,FY1]
     py -3.12 tools/dev/radar_capture.py measure OUT.npz [--json]
     py -3.12 tools/dev/radar_capture.py frame OUT.npz INDEX PNG          (one picture, to check the box)
+    py -3.12 tools/dev/radar_capture.py bars VIDEO [--json] [--csv OUT.csv]  (the hull/shield bars against the icons)
 
 What `measure` reports, per second of pictures:
   appear / vanish   icons that have no icon within --gate px in the previous (next) picture: an icon that pops in or out
@@ -220,6 +221,71 @@ def measure(path, gate=4.0, sub=None):
     return out
 
 
+BAR_MIN_W, BAR_MAX_H = 5, 3   # a hull or shield bar: a short horizontal line, at least 5 px wide and at most 3 px high
+
+
+def video_frames(path):
+    """The frames of a recording (radarbars' -radar.mkv or the whole-window .mp4), as RGB arrays, by ffmpeg."""
+    import subprocess
+    probe = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                            '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout.split(',')
+    w, h = int(probe[0]), int(probe[1])
+    proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE)
+    size = w * h * 3
+    while True:
+        raw = proc.stdout.read(size)
+        if len(raw) < size:
+            break
+        yield np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 3)
+    proc.wait()
+
+
+def bar_and_icon_centres(rgb):
+    """The centres of the bars (white or bright blue runs BAR_MIN_W+ px wide, BAR_MAX_H px high at most) and of the red icons."""
+    from scipy import ndimage
+    a = rgb.astype(np.int16)
+    r, g, b = a[:, :, 0], a[:, :, 1], a[:, :, 2]
+    white = (a.min(axis=2) >= 200)
+    blue = (b >= 200) & (b - r >= 80) & (g >= 100)
+    bars = []
+    for mask in (white, blue):
+        labels, n = ndimage.label(mask, structure=np.ones((3, 3)))
+        for sl in ndimage.find_objects(labels):
+            if sl is None:
+                continue
+            hh, ww = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+            if ww >= BAR_MIN_W and hh <= BAR_MAX_H:
+                bars.append(((sl[1].start + sl[1].stop) / 2, (sl[0].start + sl[0].stop) / 2))
+    red = icon_masks(rgb)['red']
+    red = ndimage.binary_opening(red, structure=np.ones((2, 2)))
+    labels, n = ndimage.label(red, structure=np.ones((3, 3)))
+    icons_at = [((sl[1].start + sl[1].stop) / 2, (sl[0].start + sl[0].stop) / 2) for sl in ndimage.find_objects(labels)
+                if sl is not None and (sl[0].stop - sl[0].start) * (sl[1].stop - sl[1].start) >= ICON_MIN_PX]
+    return np.array(bars).reshape(-1, 2), np.array(icons_at).reshape(-1, 2)
+
+
+def bars(path, csv=None):
+    """Per frame: the bars' centroid minus the red icons' centroid (px). The bars fly as one group (the owner's pictures), so
+    the offset's spread around its median is the drift; frames with no bar or no icon are left out."""
+    rows = []
+    for i, frame in enumerate(video_frames(path)):
+        b, c = bar_and_icon_centres(frame)
+        if len(b) and len(c):
+            d = b.mean(axis=0) - c.mean(axis=0)
+            rows.append((i, len(b), len(c), float(d[0]), float(d[1])))
+    if csv:
+        Path(csv).write_text('frame,bars,icons,dx,dy\n' + ''.join('%d,%d,%d,%.2f,%.2f\n' % r for r in rows))
+    if not rows:
+        return {'frames_with_both': 0}
+    d = np.array([(r[3], r[4]) for r in rows])
+    med = np.median(d, axis=0)
+    dev = np.hypot(d[:, 0] - med[0], d[:, 1] - med[1])
+    return {'frames_with_both': len(rows), 'bars_mean': round(float(np.mean([r[1] for r in rows])), 1),
+            'offset_median_px': [round(float(med[0]), 1), round(float(med[1]), 1)],
+            'drift_p50_px': round(float(np.percentile(dev, 50)), 2), 'drift_p90_px': round(float(np.percentile(dev, 90)), 2),
+            'drift_max_px': round(float(dev.max()), 2)}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='command', required=True)
@@ -233,6 +299,10 @@ def main(argv=None):
     m.add_argument('--gate', type=float, default=4.0, help='px: the farthest an icon moves between two pictures and is the same')
     m.add_argument('--json', action='store_true')
     m.add_argument('--sub', help='FX0,FY0,FX1,FY1: the radar inside the pictures (default: all of it)')
+    bb = sub.add_parser('bars')
+    bb.add_argument('path', type=Path)
+    bb.add_argument('--json', action='store_true')
+    bb.add_argument('--csv', type=Path)
     f = sub.add_parser('frame')
     f.add_argument('path', type=Path)
     f.add_argument('index', type=int)
@@ -240,6 +310,9 @@ def main(argv=None):
     a = p.parse_args(argv)
     if a.command == 'capture':
         capture(a.pid, a.out, a.seconds, tuple(float(x) for x in a.box.split(',')))
+    elif a.command == 'bars':
+        result = bars(a.path, a.csv)
+        print(json.dumps(result) if a.json else '\n'.join(f'{k:22} {v}' for k, v in result.items()))
     elif a.command == 'measure':
         result = measure(a.path, a.gate, tuple(float(x) for x in a.sub.split(',')) if a.sub else None)
         print(json.dumps(result) if a.json else '\n'.join(f'{k:22} {v}' for k, v in result.items()))

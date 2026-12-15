@@ -69,10 +69,12 @@ static void test_thunk_native_image(void) {
     invalid.dispatch = 7;
     assert(!thunk_emit_slot(bounded, &invalid));
     invalid = *thunk_recipe_at(800);
+    invalid.kind = 9; /* The former rotation callback must fail before any output is touched. */
+    assert(!thunk_emit_slot(bounded, &invalid));
     invalid.kind = 999;
     assert(!thunk_emit_slot(bounded, &invalid));
     assert(!memcmp(bounded, untouched, sizeof(bounded)));
-    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 58);
+    assert(sizeof(thunk_recipes) / sizeof(*thunk_recipes) == 43);
     for (unsigned i = 0; i < sizeof(thunk_recipes) / sizeof(*thunk_recipes); i++) {
         const thunk_recipe *r = &thunk_recipes[i];
         assert(r->offset >= end && r->offset + r->size <= 4096 && thunk_slot_ready(r->offset));
@@ -121,9 +123,6 @@ static void test_thunk_native_image(void) {
     unsigned char expected[320] = {0};
     assert(request_emit_thunks(expected, expected + 32, X4P(REQUEST_RVA), (void *)request_dispatch));
     assert(!memcmp(expected, thunk + 2496, 64));
-    memset(expected, 0, sizeof(expected));
-    assert(registry_md_emit(expected, expected + 32, X4P(REGISTRY_MD_RVA), (void *)registry_md_record));
-    assert(!memcmp(expected, thunk + 2432, 64));
     /* Native-entry CAS failure cannot revoke or free the already sealed page. */
     assert(!swap_word(main_word ^ 1, main_word ^ 2) && *(uint64_t *)(X4P(WORD_RVA)) == main_word &&
            thunk_page_rx(thunk));
@@ -165,5 +164,5 @@ static void test_thunk_native_image(void) {
     ai_restored = ai_full_layout_verified = 0;
     assert(VirtualFree(thunk, 0, MEM_RELEASE));
     thunk = previous_thunk;
-    puts("immutable shared thunk: 42 regions/native prefixes, RX and flush failures, bounds/tamper, mixed ABI emitters and concurrent main execution verified");
+    puts("immutable shared thunk: 43 regions/native prefixes, RX and flush failures, bounds/tamper, mixed ABI emitters and concurrent main execution verified");
 }

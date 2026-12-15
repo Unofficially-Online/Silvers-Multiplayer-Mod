@@ -119,6 +119,7 @@ static int sorder_keep_on;
 static uint64_t sorder_seen[SORDER_SEEN];
 static uint8_t sorder_seen_flags[SORDER_SEEN]; /* 1 asked for, 2 held */
 static uint64_t sorder_files, sorder_first_loads, sorder_repeat_loads, sorder_held, sorder_held_full;
+static uint64_t sorder_direct;
 static int sorder_sync_tick_set;
 static const char *sorder_stage = "idle";
 

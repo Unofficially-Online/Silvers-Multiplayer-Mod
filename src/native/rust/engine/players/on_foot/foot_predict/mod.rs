@@ -20,6 +20,7 @@ mod path_compute;
 mod poses_compute;
 mod predict_arm;
 mod records_decode;
+mod spread_draw;
 mod state;
 mod status_write;
 mod steps_latch;

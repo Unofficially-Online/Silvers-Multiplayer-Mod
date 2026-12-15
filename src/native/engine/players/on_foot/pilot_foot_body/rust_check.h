@@ -55,6 +55,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_kill_late), volati
 _Static_assert(_Generic(&(pfbody_kill_late), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfbody_kill_late: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_mark), void (*)(void *, uint8_t)), "c_api.rs state pfbody_mark: not the C type");
 _Static_assert(_Generic(&(pfbody_mark), void (*volatile (*))(void *, uint8_t): 1, default: 0) == 0, "c_api.rs state pfbody_mark: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_attention), void (*)(void *, int)), "c_api.rs state pfbody_attention: not the C type");
+_Static_assert(_Generic(&(pfbody_attention), void (*volatile (*))(void *, int): 1, default: 0) == 0, "c_api.rs state pfbody_attention: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_marks), volatile int64_t), "c_api.rs state pfbody_marks: not the C type");
 _Static_assert(_Generic(&(pfbody_marks), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pfbody_marks: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_unmarks), volatile int64_t), "c_api.rs state pfbody_unmarks: not the C type");
@@ -82,8 +84,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_place_seat), void 
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_unplace), void (unsigned char *player)), "c_api.rs function pfbody_unplace: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_walk_home), void (unsigned k, int rebase)), "c_api.rs function pfbody_walk_home: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_room_notice), void (unsigned k, unsigned char *old, unsigned char *room)), "c_api.rs function pfbody_room_notice: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfground_note), void (unsigned k, unsigned char *fpc)), "c_api.rs function pfground_note: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_walk_to), int (unsigned k, unsigned char *room)), "c_api.rs function pfbody_walk_to: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_up_id), uint64_t (unsigned char *c, int cls)), "c_api.rs function pfbody_up_id: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_call), const char *(pslot_slot *s, void *target, int *fault)), "c_api.rs function pfbody_call: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_guarded), const char *(pslot_slot *s, void *target, int *fault, void (*deliver)(void *, void *), void *context)), "c_api.rs function pfbody_guarded: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_park_in), void (pslot_slot *s, unsigned char *room, int level_in)), "c_api.rs function pfbody_park_in: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_parent), unsigned char *(const pslot_slot *s)), "c_api.rs function pfbody_parent: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_connect_slot), int (unsigned k)), "c_api.rs function pfbody_connect_slot: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfbody_disconnect_slot), int (unsigned k)), "c_api.rs function pfbody_disconnect_slot: not the C prototype");

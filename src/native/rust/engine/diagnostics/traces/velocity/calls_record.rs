@@ -37,7 +37,6 @@ fn before(record: &mut Record, controller: Address, value: Address, caller: Addr
 
 /// Observe every controller owner, then trace fixture ships on the UI thread around X4's original.
 pub fn observe(controller: Address, value: Address, caller: Address) {
-    c_api::observe_owner(controller, navigation_controller::OWNER as u32);
     let original = navigation_controller::function::SET_VELOCITY.as_c_fn::<extern "C" fn(Address, Address)>();
     let Some(actor) = trace::owner(controller, c_api::actor_component, c_api::actor_id) else {
         return original(controller, value);

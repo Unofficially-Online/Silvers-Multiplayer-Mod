@@ -39,6 +39,12 @@ def library_paths(vdf_text):
     return [Path(m.replace('\\\\', '\\')) for m in re.findall(r'"path"\s+"([^"]+)"', vdf_text)]
 
 
+def lanes_root(install):
+    """The lanes folder (client game views) of a command without --lanes: <the game's drive>\\x4ls-lanes (views must be on
+    the game's drive for hard links). linuxplat replaces it on Linux (no drive letters)."""
+    return Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+
+
 # The X4 folder a player chose (the status window's "Choose the X4 folder", when Steam's libraries have no X4): kept in
 # the launcher's own settings file, <kit>\repo\.local\launcher-settings.json (an installed X4 Online: under
 # %LOCALAPPDATA%\X4 Online; .local is kept across updates). Steam's library stays the first choice.
@@ -266,10 +272,10 @@ def create_view(game, view, junction=_junction, leave_out=()):
     for dlc in sorted((game / 'extensions').glob('ego_dlc_*')) if (game / 'extensions').is_dir() else []:
         if dlc.is_dir() and dlc.name not in NOT_IN_VIEWS and dlc.name not in leave_out:
             junction(dlc, extensions / dlc.name)
-    for source in extra_sources(game):
+    for name, source in extra_links(game):
         if not (source / 'content.xml').is_file():
-            raise SystemExit(f'{EXTRA_ENV}: {source} has no content.xml')
-        junction(source, extensions / source.name)
+            raise SystemExit(f'{EXTRA_ENV} / the game\'s mods: {source} has no content.xml')
+        junction(source, extensions / name)
     return view
 
 
@@ -281,23 +287,30 @@ def create_view(game, view, junction=_junction, leave_out=()):
 EXTRA_ENV = 'X4LS_EXTRA_EXTENSIONS'
 
 
-def extra_sources(game):
-    """The extra extension folders (absolute paths) for an installation: X4LS_EXTRA_EXTENSIONS's, then the test
-    universe's (X4LS_UNIVERSE), each once."""
-    from . import universe
-    out = []
+def extra_links(game):
+    """[(folder name in a view's extensions/, folder)] of the extra extensions for an installation: X4LS_EXTRA_EXTENSIONS's,
+    the test universe's (X4LS_UNIVERSE), then the mods of the game this launcher hosts or joins (mods.py, X4LS_GAME_MODS:
+    a Workshop item's folder is named ws_<id> in the view, as X4 names it), each name once."""
+    from . import mods, universe
+    out = {}
     for name in [n.strip() for n in os.environ.get(EXTRA_ENV, '').split(',') if n.strip()] + universe.folders():
         path = Path(name) if os.path.isabs(name) else Path(game) / 'extensions' / name
-        if path not in out:
-            out.append(path)
-    return out
+        out.setdefault(path.name, path)
+    for name, path in mods.links():
+        out.setdefault(name, path)
+    return list(out.items())
+
+
+def extra_sources(game):
+    """The extra extension folders (absolute paths) for an installation (extra_links' folders)."""
+    return [path for _, path in extra_links(game)]
 
 
 def extra_folders():
-    """The folder names the extra extensions have in a view's extensions/ (extra_sources' last parts)."""
-    from . import universe
+    """The folder names the extra extensions have in a view's extensions/ (extra_links' names)."""
+    from . import mods, universe
     names = [n.strip() for n in os.environ.get(EXTRA_ENV, '').split(',') if n.strip()] + universe.folders()
-    return list(dict.fromkeys(Path(n).name for n in names))
+    return list(dict.fromkeys([Path(n).name for n in names] + [name for name, _ in mods.links()]))
 
 
 def extension_id(folder):

@@ -1763,6 +1763,8 @@ def vanilla_main(spec, job):
     old_first = first_line(pdir / 'vanilla.log')        # a reused profile's log of the last run, until X4 starts its own
     cmd = [str(view / 'X4.exe'), '-personalfolderid', str(pid_profile), '-skipintro', '-noworkshopsync', '-nocputhrottle',
            '-seed:%d' % int(spec.get('seed', 276944566)), '-debug', 'scripts', '-logfile', 'vanilla.log']
+    if spec.get('module'):
+        cmd += ['-module', spec['module']]
     proc = subprocess.Popen(cmd, cwd=view, env=steam.client_environment(), startupinfo=session.no_activate_startup())
     session.full_speed(proc)
     import release_check
@@ -1777,76 +1779,86 @@ def vanilla_main(spec, job):
             if proc.poll() is not None or time.time() > deadline:
                 raise SystemExit('X4 wrote no log of its own (exit %s)' % proc.poll())
             time.sleep(0.5)
-        while 'Entering startmenu' not in tail.text:
-            tail.read()
-            if proc.poll() is not None or time.time() > deadline:
-                raise SystemExit('X4 did not reach the start menu (exit %s)' % proc.poll())
-            time.sleep(1)
-        say('start menu')
-        time.sleep(float(spec.get('menu_wait_s', 15)))
-        station_walk_test.window_shot(proc.pid, shots / 'menu.png')
-        hwnd = ui_window_input.mouse(proc.pid).hwnd
-        menu_rss = x4.memory_info().rss
-        tail.read()
-        menu_resets = tail.resets
-        loaded_at = None
-
-        def loading():
-            """The load has begun: the game time runs, or X4 grew by a gigabyte (the universe being read)."""
-            tail.read()
-            return tail.resets > menu_resets or x4.memory_info().rss > menu_rss + 2 ** 30
-
-        def do(n, action):
-            action = action.strip()
-            if action == 'enter':
-                say('load: Enter (%s)' % ui_window_input.act(proc.pid, ('key', 0x0d)))
-            elif action.startswith('key:'):
-                say('load: key (%s)' % ui_window_input.act(proc.pid, ('key', int(action[4:], 0))))
-            elif action.startswith('click:'):
-                fx, fy = (float(v) for v in action[6:].split(','))
-                say('load: click (%s)' % ui_window_input.act(proc.pid, ('click', fx, fy)))
-            time.sleep(3)
-            station_walk_test.window_shot(proc.pid, shots / ('load-%d.png' % n))
-            wait = time.time() + float(spec.get('load_wait_s', 20))
-            while time.time() < wait:
-                if loading():
-                    return True
-                time.sleep(1)
-            return False
-        try:
-            begun = False
-            actions = [a for a in spec.get('load', 'enter').split(';') if a.strip()]
-            for n, action in enumerate(actions):
-                begun = do(n, action)
-                if begun:
+        hwnd = 0
+        if spec.get('module'):   # a new game on that start (X4's -module): no start menu, no load; game time running = begun
+            deadline, loaded_at = time.time() + 600, None
+            while time.time() < deadline and proc.poll() is None:
+                tail.read()
+                if (tail.stamp or 0) > 1.0:
+                    loaded_at = time.time()
                     break
-            # more actions from the PC side while X4 waits at the menu: lines appended to job/actions.txt (each followed
-            # by a picture load-<n>.png), up to interactive_s seconds
-            seen, n, until = 0, len(actions), time.time() + float(spec.get('interactive_s', 0))
-            while not begun and time.time() < until and proc.poll() is None:
-                try:
-                    lines = (job / 'actions.txt').read_text(encoding='utf-8').splitlines()
-                except OSError:
-                    lines = []
-                for action in lines[seen:]:
-                    seen += 1
+                time.sleep(2)
+        else:
+            while 'Entering startmenu' not in tail.text:
+                tail.read()
+                if proc.poll() is not None or time.time() > deadline:
+                    raise SystemExit('X4 did not reach the start menu (exit %s)' % proc.poll())
+                time.sleep(1)
+            say('start menu')
+            time.sleep(float(spec.get('menu_wait_s', 15)))
+            station_walk_test.window_shot(proc.pid, shots / 'menu.png')
+            hwnd = ui_window_input.mouse(proc.pid).hwnd
+            menu_rss = x4.memory_info().rss
+            tail.read()
+            menu_resets = tail.resets
+            loaded_at = None
+
+            def loading():
+                """The load has begun: the game time runs, or X4 grew by a gigabyte (the universe being read)."""
+                tail.read()
+                return tail.resets > menu_resets or x4.memory_info().rss > menu_rss + 2 ** 30
+
+            def do(n, action):
+                action = action.strip()
+                if action == 'enter':
+                    say('load: Enter (%s)' % ui_window_input.act(proc.pid, ('key', 0x0d)))
+                elif action.startswith('key:'):
+                    say('load: key (%s)' % ui_window_input.act(proc.pid, ('key', int(action[4:], 0))))
+                elif action.startswith('click:'):
+                    fx, fy = (float(v) for v in action[6:].split(','))
+                    say('load: click (%s)' % ui_window_input.act(proc.pid, ('click', fx, fy)))
+                time.sleep(3)
+                station_walk_test.window_shot(proc.pid, shots / ('load-%d.png' % n))
+                wait = time.time() + float(spec.get('load_wait_s', 20))
+                while time.time() < wait:
+                    if loading():
+                        return True
+                    time.sleep(1)
+                return False
+            try:
+                begun = False
+                actions = [a for a in spec.get('load', 'enter').split(';') if a.strip()]
+                for n, action in enumerate(actions):
                     begun = do(n, action)
-                    n += 1
                     if begun:
                         break
-                time.sleep(2)
-            if begun:
-                say('load begun')
-                deadline = time.time() + 900
-                while time.time() < deadline and proc.poll() is None:
-                    tail.read()
-                    if tail.resets > menu_resets and (tail.stamp or 0) > 1.0:   # game time from 0 again, running: loaded
-                        loaded_at = time.time()
-                        break
+                # more actions from the PC side while X4 waits at the menu: lines appended to job/actions.txt (each followed
+                # by a picture load-<n>.png), up to interactive_s seconds
+                seen, n, until = 0, len(actions), time.time() + float(spec.get('interactive_s', 0))
+                while not begun and time.time() < until and proc.poll() is None:
+                    try:
+                        lines = (job / 'actions.txt').read_text(encoding='utf-8').splitlines()
+                    except OSError:
+                        lines = []
+                    for action in lines[seen:]:
+                        seen += 1
+                        begun = do(n, action)
+                        n += 1
+                        if begun:
+                            break
                     time.sleep(2)
-        finally:
-            ui_window_input.release(proc.pid)              # X4's own input imports back before anything is measured
-            say('window input released (window %x)' % hwnd)
+                if begun:
+                    say('load begun')
+                    deadline = time.time() + 900
+                    while time.time() < deadline and proc.poll() is None:
+                        tail.read()
+                        if tail.resets > menu_resets and (tail.stamp or 0) > 1.0:   # game time from 0 again, running: loaded
+                            loaded_at = time.time()
+                            break
+                        time.sleep(2)
+            finally:
+                ui_window_input.release(proc.pid)              # X4's own input imports back before anything is measured
+                say('window input released (window %x)' % hwnd)
         if not loaded_at:
             station_walk_test.window_shot(proc.pid, shots / 'not-loaded.png')
             raise SystemExit('the save did not load (no game time in the log): see shots')
@@ -2181,7 +2193,7 @@ class Laptop:
             raise
         task = TASK_PREFIX + name
         onedrive = []
-        started, pm = False, None
+        started, pm, shaken = False, None, False
         try:
             # OneDrive first: its memory then counts as free in the check (it is started again after the job)
             onedrive = self.facts().get('onedrive') or [] if a.onedrive == 'stop' else []
@@ -2205,6 +2217,10 @@ class Laptop:
             self.r.mkdir(job_dir)
             tool = win(self.base, 'laptop_run.py')
             self.put_tool(tool)
+            if getattr(a, 'head_shake', None):
+                env = dict(env or {}, X4LS_HEAD_SHAKE=a.head_shake)
+                shaken = True                 # from here on the finally restores the key (the marker is written first)
+                self.head_shake_on()
             spec = {'kind': kind, 'tree': win(self.base, 'repo'), 'argv': argv, 'profiles': list(a.profiles), 'env': env or {},
                     'memory_floor_gb': a.memory_floor_gb, 'marks': [a.lanes] + list((extra or {}).get('marks', [])),
                     'sound': bool(getattr(a, 'sound', False))}
@@ -2243,6 +2259,8 @@ class Laptop:
             raise
         finally:
             self.delete_task(task)
+            if shaken:
+                self.head_shake_off()
             if onedrive and a.onedrive == 'stop':
                 exe = onedrive[0].get('exe') or 'C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe'
                 try:
@@ -2332,6 +2350,66 @@ class Laptop:
         clients = client_profiles(getattr(self, 'job_text', ''))
         if clients:
             print(self.r.ps(rescue_script(job_dir, win(self.base, 'repo', '.local', 'runs'), clients), check=False).rstrip())
+
+    def head_shake_marker(self):
+        return ROOT / '.local' / ('headshake-key-%s.json' % self.args.machine)
+
+    def head_shake_on(self):
+        """The FreeTrack client key there (HKCU\\Software\\FreeTrack\\FreeTrackClient, value Path) pointing at the test DLL.
+        The second PC only: never this PC or the laptop (a person's own X4 lives there; the key is per Windows user, so
+        every X4 that user starts loads the DLL, which stays inert without a shake.cfg beside its X4.exe). The key's
+        state before is kept in a local marker FIRST; a marker left by a job that died is kept (it holds the true
+        original state) and head_shake_off restores from it."""
+        a = self.args
+        if a.machine in ('laptop', 'local') or not self.r.host or not a.cfg.get('head_shake'):
+            raise SystemExit('--head-shake: only on a test PC whose machines.json entry says "head_shake": true (the second '
+                             'PC), not %s' % a.machine)
+        if not a.head_shake_dll.is_file():
+            raise SystemExit('--head-shake: no test DLL at %s (build: tools/dev/headshake/headshake.c, its header)'
+                             % a.head_shake_dll)
+        folder = win(self.base, 'headshake')
+        self.r.mkdir(folder)
+        self.r.put(a.head_shake_dll, win(folder, 'FreeTrackClient64.dll'))
+        marker = self.head_shake_marker()
+        if not marker.exists():
+            before = self.r.ps_json(
+                "$k = 'HKCU:\\Software\\FreeTrack\\FreeTrackClient'\n"
+                "$root = Test-Path -LiteralPath 'HKCU:\\Software\\FreeTrack'\n"
+                "$key = Test-Path -LiteralPath $k\n"
+                "$p = if ($key) { (Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue).Path } else { $null }\n"
+                "@{root = $root; key = $key; path = $p} | ConvertTo-Json -Compress")
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(json.dumps(dict(before, host=self.r.host, set_at=time.strftime('%Y-%m-%d %H:%M:%S'))),
+                              encoding='utf-8')
+        self.r.ps("$k = 'HKCU:\\Software\\FreeTrack\\FreeTrackClient'\n"
+                  "if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }\n"
+                  "Set-ItemProperty -LiteralPath $k -Name Path -Value %s" % ps_literal(folder))
+        log('head shake: FreeTrack key SET there -> %s (clients %s); restored when the job ends' % (folder, a.head_shake))
+
+    def head_shake_off(self):
+        """The FreeTrack key there back to the marker's state: the old Path value, or no value / key / FreeTrack root
+        when they did not exist before. Then the marker goes. No marker: nothing was changed by this tool."""
+        marker = self.head_shake_marker()
+        if not marker.exists():
+            log('head shake: no marker (%s): the key there was not changed by this tool' % marker)
+            return
+        before = json.loads(marker.read_text(encoding='utf-8'))
+        script = "$k = 'HKCU:\\Software\\FreeTrack\\FreeTrackClient'\n"
+        if before.get('path') is not None:
+            script += "Set-ItemProperty -LiteralPath $k -Name Path -Value %s\n" % ps_literal(before['path'])
+        else:
+            script += "if (Test-Path -LiteralPath $k) { Remove-ItemProperty -LiteralPath $k -Name Path -ErrorAction SilentlyContinue }\n"
+            if not before.get('key'):
+                script += ("if ((Test-Path -LiteralPath $k) -and -not (Get-ChildItem -LiteralPath $k) -and "
+                           "-not (Get-Item -LiteralPath $k).Property) { Remove-Item -LiteralPath $k }\n")
+            if not before.get('root'):
+                script += ("$r = 'HKCU:\\Software\\FreeTrack'\n"
+                           "if ((Test-Path -LiteralPath $r) -and -not (Get-ChildItem -LiteralPath $r) -and "
+                           "-not (Get-Item -LiteralPath $r).Property) { Remove-Item -LiteralPath $r }\n")
+        script += "if (Test-Path -LiteralPath $k) { 'after: ' + (Get-ItemProperty -LiteralPath $k).Path } else { 'after: no key' }"
+        out = self.r.ps(script).strip()
+        marker.unlink()
+        log('head shake: FreeTrack key RESTORED there (%s)' % out.splitlines()[-1] if out else 'head shake: FreeTrack key RESTORED there')
 
     def stop(self, job_dir=None):
         """This job's processes there (by its tree and lanes path); with the job's folder, its clients' logs rescued
@@ -2498,6 +2576,12 @@ def main(argv=None):
         p.add_argument('--lock-what', default='')
         p.add_argument('--out', type=Path, help='local folder of fetched jobs (default .local/laptop-runs)')
         p.add_argument('--fetch-max-mb', type=int, default=400)
+        p.add_argument('--head-shake', metavar='K[:AMP[:RATE[:ALT_MM]]],...',
+                       help='test only, on a configured second PC: X4LS_HEAD_SHAKE for the named clients and the '
+                            'FreeTrack registry key there pointing at the head-shake test DLL for the job\'s time; the key\'s '
+                            'previous state is restored when the job ends, also when it dies (see head_shake_on)')
+        p.add_argument('--head-shake-dll', type=Path, default=ROOT / '.local/headshake/FreeTrackClient64.dll',
+                       help='the built test DLL (tools/dev/headshake/headshake.c; default .local/headshake/)')
         p.add_argument('--fetch-pack', action='store_true', help='a run over --fetch-max-mb: its large files (raw logs) packed '
                        'there with tar -z and fetched as one archive of at most 100 MB (instead of left there)')
         p.add_argument('--poll-s', type=float, default=45, help='how often the job is looked at there (default 45 s)')
@@ -2560,9 +2644,13 @@ def main(argv=None):
     p.add_argument('--size', default='960x540')
     p.add_argument('--seed', type=int, default=276944566)
     p.add_argument('--reuse-profile', action='store_true', help='a profile used before: its config, content and save_009 written over')
+    p.add_argument('--module', help='a new game on this start (X4 -module GAMESTART) in place of loading --snapshot (still required: put in the profile, unused)')
     p.add_argument('--extension', help='a test extension of ours there (a folder with content.xml and md/*.xml only) copied into the new '
                                        'view: plain X4 with one test script, as before no probe and no gate')
     p = sub.add_parser('stop', help="this tool's processes there: by the tree's and the lanes' path in the command line")
+    common(p)
+    p = sub.add_parser('head-shake-off', help="the FreeTrack registry key there back to its state before a --head-shake job "
+                                              "(from the marker such a job leaves while the key is set)")
     common(p)
     p = sub.add_parser('summary', help='the figures of fetched jobs (no ssh)')
     p.add_argument('folders', nargs='+', type=Path)
@@ -2592,6 +2680,9 @@ def main(argv=None):
         return 0
     if args.command == 'stop':
         laptop.stop()
+        return 0
+    if args.command == 'head-shake-off':
+        laptop.head_shake_off()
         return 0
     display = args.display
     if display is None:
@@ -2630,7 +2721,8 @@ def main(argv=None):
         view = args.view or 'C:\\x4ls-lanes-vanilla-%s\\c1' % time.strftime('%Y%m%d-%H%M%S')
         extra = {'snapshot': args.snapshot, 'profile': args.profile, 'view': view, 'minutes': args.minutes, 'settle_s': args.settle_s,
                  'load': args.load, 'interactive_s': args.interactive_s, 'size': args.size, 'seed': args.seed, 'marks': [view],
-                 'reuse_profile': args.reuse_profile, 'extension': args.extension, 'game': args.game}
+                 'reuse_profile': args.reuse_profile, 'extension': args.extension, 'game': args.game,
+                 'module': args.module}
         return laptop.job('vanilla', [], 1, 'vanilla', extra=extra, env=dict(e.split('=', 1) for e in args.env) or None)
     if args.command == 'perf':
         names = [line.strip() for line in laptop.r.ps('Get-ChildItem -LiteralPath %s -Name' % ps_literal(win(laptop.base, 'save'))).splitlines() if line.strip()]

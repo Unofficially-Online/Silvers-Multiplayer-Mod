@@ -59,6 +59,11 @@ static int fpred_arm(int mode, int started) {
     fpred_lat_timeouts = 0;
     fpred_raw_ok = 0;
     fpred_raw_tick = fpred_live_frames = 0;
+    memset(fpred_raw_fit, 0, sizeof(fpred_raw_fit));
+    fpred_shift = 0;
+    fpred_live_now = 0;
+    fpred_step_cp_m = fpred_step_cr_rad = 0;
+    fpred_step_n = 0;
     memset(fpred_raw, 0, sizeof(fpred_raw));
     memset(fpred_sens, 0, sizeof(fpred_sens));
     memset(fpred_raw_yes, 0, sizeof(fpred_raw_yes));
@@ -83,6 +88,7 @@ static int fpred_rows_arm(int started) {
 /* The session's stop: nothing is drawn any more (the module writes nothing of its own; stage 2 puts its bank
  * back). */
 static void fpred_restore(void) {
+    wsm_restore();
     fpred_frame_valid = 0;
     if (fpred_armed && strcmp(fpred_stage, "failed")) {
         fpred_stage = "stopped";

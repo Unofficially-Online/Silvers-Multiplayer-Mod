@@ -21,14 +21,21 @@ fn add(counter: &CVar<u64>) {
     counter.set(counter.get().wrapping_add(1));
 }
 
-/// Sample a diagnostic while both the kind and the join still have space.
-fn world_row(rows: &mut u32, write: impl FnOnce(&mut Row<'_>)) {
+/// Reserve a row for this kind only if both sample limits permit it.
+pub(super) fn begin_row(rows: &mut u32) -> bool {
     if *rows >= WORLD_ROWS || c_api::nrows_c() >= ROWS {
-        return;
+        return false;
     }
     *rows += 1;
-    write(&mut c_api::admission_row());
-    c_api::add_row_c();
+    true
+}
+
+/// Format and publish a sample under the same limits as the variadic C callers.
+fn world_row(rows: &mut u32, write: impl FnOnce(&mut Row<'_>)) {
+    if begin_row(rows) {
+        write(&mut c_api::admission_row());
+        c_api::add_row_c();
+    }
 }
 
 /// Order the joiner's identities by portable ID alone.

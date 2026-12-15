@@ -17,7 +17,7 @@ fn pop() {
 }
 
 /// Discard the oldest unpaired draw if this draw would fill a seventeenth slot.
-pub fn drawn(d: f64, kind: i32, estimate: i64) {
+pub fn drawn(d: f64, kind: i32, estimate: i64, times: Option<[f64; 2]>) {
     c::pace_lock();
     if c::queue_count.get() == QUEUE {
         pop();
@@ -28,6 +28,10 @@ pub fn drawn(d: f64, kind: i32, estimate: i64) {
     pending.d.set(d);
     pending.est.set(estimate);
     pending.kind.set(kind);
+    pending.has_alt.set(i32::from(times.is_some()));
+    pending.alt.store(times.unwrap_or_default());
+    pending.tick.set(c::issued());
+    c::walk_open(index, kind);
     c::queue_count.set(c::queue_count.get() + 1);
     c::pace_unlock();
 }
@@ -68,14 +72,16 @@ fn calibrate(kind: i32, estimate: i64, now: i64) {
 }
 
 /// Drop draws of the wrong kind until a matching presentation is found.
-fn paired(mid: bool, now: i64) -> Option<f64> {
+fn paired(mid: bool, now: i64) -> Option<(f64, u32, Option<[f64; 2]>)> {
     while c::queue_count.get() != 0 {
-        let pending = c::pending(c::queue_head.get());
+        let index = c::queue_head.get();
+        let pending = c::pending(index);
         let (d, estimate, kind) = (pending.d.get(), pending.est.get(), pending.kind.get());
+        let times = (pending.has_alt.get() != 0).then(|| pending.alt.load());
         pop();
         if (kind == MID) == mid {
             calibrate(kind, estimate, now);
-            return Some(d);
+            return Some((d, index, times));
         }
         bump(&c::dropped);
     }
@@ -108,8 +114,12 @@ pub fn present(mid: bool, now: i64) {
         return;
     }
     c::pace_lock();
-    if let Some(d) = paired(mid, now) {
+    if let Some((d, index, times)) = paired(mid, now) {
         record(d, now, step);
+        if let Some(times) = times {
+            super::best_clock::note(now, times, step);
+        }
+        c::walk_present(index, d, c::pending(index).tick.get(), now, step);
     } else {
         bump(&c::unpaired);
     }

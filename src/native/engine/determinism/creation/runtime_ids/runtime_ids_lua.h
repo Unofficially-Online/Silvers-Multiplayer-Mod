@@ -38,6 +38,13 @@ static int lua_runtime_ids(lua_State *L) {
     return 1;
 }
 /* runtime_ids_local(): right after runtime_ids with a base; the view's allocations on their own lists. */
+static int lua_runtime_ids_limit(lua_State *L) {
+    double slots = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && isfinite(slots) && slots >= 1 && slots <= RID_LIMIT_MAX &&
+                                floor(slots) == slots && rid_limit_set((uint32_t)slots));
+    return 1;
+}
+
 static int lua_runtime_ids_local(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && rid_local_arm());
     return 1;
@@ -67,7 +74,7 @@ static int lua_runtime_ids_ui_elements_status(lua_State *L) {
     return 1;
 }
 static int lua_runtime_ids_status(lua_State *L) {
-    char out[900];
+    char out[1200];
     out[0] = 0;
     int n = srow_done("runtime_ids_status", out, sizeof(out), accept_ui() ? rid_status(out, sizeof(out)) : 0);
     if (n) {

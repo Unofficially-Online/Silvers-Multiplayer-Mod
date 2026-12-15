@@ -21,6 +21,11 @@ pub const PATH_DET_LOCAL_CLASS: u32 = 2;
 /// C's PATH_DET_REFRESH_BIT: path_determinism's walk is on.
 pub const PATH_DET_REFRESH_MASK: u32 = 1;
 
+/// Both modules in Rust: the handover is our own table. With the C walk keep its field accessors.
+pub fn shared_table() -> bool {
+    path_det_items_address() == super::super::path_determinism::TABLES.items.as_ptr() as usize
+}
+
 /// The cursor callback path_det_collect calls while the list is made (C: pstamp_cursor).
 extern "C" fn cursor_callback(batch: *const u8) -> *mut u8 {
     cursor_after(Address::new(batch as usize)).as_c()
@@ -161,6 +166,7 @@ x4::c_api! {
             "(path_det_cursor_after = callback)";
         fn path_det_elapsed_us(from: LargeInteger, to: LargeInteger) -> u64 = "path_det_elapsed_us(from, to)";
         fn path_det_mix(hash: u64, word: u64) -> u64 = "path_det_mix(hash, word)";
+        fn path_det_items_address() -> usize = "(uintptr_t)path_det_items";
         fn path_det_item_controller(i: c_uint) -> Address = "path_det_items[i].controller";
         fn path_det_item_id(i: c_uint) -> u64 = "path_det_items[i].id";
         fn path_det_item_klass(i: c_uint) -> u32 = "path_det_items[i].klass";

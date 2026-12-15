@@ -1,161 +1,6 @@
-/* native_gate_runtime_ids: a stand-in AutoIDMap with the native list operations
- * (EnsureFreeSlots, InsertAtSlot, Remove as read from 0xcc670, 0xcc500, 0xcbe70),
- * two "processes" with different pre-load histories, the same load after the set.
- * The native functions themselves are pinned on the image test. */
-typedef struct {
-    unsigned char *map;
-    unsigned blocks;
-} test_rid_process;
-static uint64_t *test_rid_entry(unsigned char *map, uint32_t slot) {
-    return (uint64_t *)rid_slot(map, slot);
-}
-static void test_rid_append_block(unsigned char *map, unsigned block) {
-    /* EnsureFreeSlots: a new block's slots, in order, at the tail. */
-    unsigned char *base = VirtualAlloc(NULL, 0xaaaac0, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(base);
-    memcpy(map + 0x58 + block * 8u, &base, 8);
-    const uint32_t first = block * 0x100000u + 1u, last = block * 0x100000u + 0x100000u;
-    uint32_t tail = *(uint32_t *)(map + 0x54);
-    if (tail) {
-        uint64_t *t = test_rid_entry(map, tail);
-        *t = (*t & 0xffffffffULL) | ((uint64_t)first << 32);
-    } else {
-        *(uint32_t *)(map + 0x50) = first;
-    }
-    for (uint32_t slot = first; slot <= last; slot++) {
-        *test_rid_entry(map, slot) = (slot == first ? (uint64_t)tail : (uint64_t)(slot - 1u)) |
-                                     (slot < last ? (uint64_t)(slot + 1u) << 32 : 0u);
-    }
-    *(uint32_t *)(map + 0x54) = last;
-    *(uint32_t *)(map + 0x44) += 0x100000u;
-}
-static test_rid_process test_rid_new(void) {
-    test_rid_process p;
-    p.map = VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(p.map);
-    p.blocks = 1;
-    InitializeCriticalSection((CRITICAL_SECTION *)(p.map + 0x10));
-    test_rid_append_block(p.map, 0);
-    return p;
-}
-static void test_rid_free_process(test_rid_process *p) {
-    for (unsigned b = 0; b < 32u; b++) {
-        void *base;
-        memcpy(&base, p->map + 0x58 + b * 8u, 8);
-        if (base) {
-            assert(VirtualFree(base, 0, MEM_RELEASE));
-        }
-    }
-    DeleteCriticalSection((CRITICAL_SECTION *)(p->map + 0x10));
-    assert(VirtualFree(p->map, 0, MEM_RELEASE));
-}
-/* AssignNewID: EnsureFreeSlots, then the head through InsertAtSlot. */
-static uint64_t test_rid_insert(test_rid_process *p) {
-    unsigned char *map = p->map;
-    if (*(uint32_t *)(map + 0x44) < RID_FREE_MIN) {
-        test_rid_append_block(map, p->blocks++);
-    }
-    const uint32_t slot = *(uint32_t *)(map + 0x50);
-    assert(slot);
-    uint64_t *e = test_rid_entry(map, slot);
-    const uint32_t prev = (uint32_t)*e, next = (uint32_t)(*e >> 32);
-    if (!prev) {
-        *(uint32_t *)(map + 0x50) = next;
-    } else {
-        uint64_t *q = test_rid_entry(map, prev);
-        *q = (*q & 0xffffffffULL) | ((uint64_t)next << 32);
-    }
-    if (!next) {
-        *(uint32_t *)(map + 0x54) = prev;
-    } else {
-        uint64_t *q = test_rid_entry(map, next);
-        *q = (*q & 0xffffffff00000000ULL) | prev;
-    }
-    unsigned entry;
-    unsigned char *b = rid_bucket(map, slot, &entry);
-    *e = (uint64_t)(uintptr_t)map;
-    *(uint32_t *)(b + 0x1c) |= 1u << (entry * 4u + 16u);
-    *(uint32_t *)(map + 0x40) += 1u;
-    *(uint32_t *)(map + 0x44) -= 1u;
-    *(uint64_t *)(map + 0x38) += 1u;
-    return ((uint64_t)rid_slot_generation(map, slot) << 25) | slot;
-}
-/* Remove as native: generation, unused, appended at the tail. */
-static uint64_t test_rid_remove_native(void *mapv, uint64_t id) {
-    unsigned char *map = mapv;
-    const uint32_t slot = (uint32_t)id & 0x1ffffffu;
-    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
-    EnterCriticalSection(lock);
-    unsigned entry;
-    unsigned char *b = rid_bucket(map, slot, &entry);
-    uint64_t ok = 0;
-    if (b && ((*(uint32_t *)(b + 0x1c) >> (entry * 4u + 16u)) & 1u) &&
-        rid_slot_generation(map, slot) == ((uint32_t)(id >> 25) & 0xffffu)) {
-        *(uint32_t *)(b + 0x1c) &= ~(0xfu << (entry * 4u + 16u));
-        uint32_t *g = (uint32_t *)(b + 0x18 + (entry >> 1) * 4u);
-        const unsigned shift = (entry & 1u) * 16u;
-        const uint32_t next = (((*g >> shift) & 0xffffu) + 1u) & 0xffffu;
-        *g = (*g & ~(0xffffu << shift)) | (next << shift);
-        const uint32_t tail = *(uint32_t *)(map + 0x54);
-        *test_rid_entry(map, slot) = tail;
-        if (!tail) {
-            *(uint32_t *)(map + 0x50) = slot;
-        } else {
-            uint64_t *q = test_rid_entry(map, tail);
-            *q = (*q & 0xffffffffULL) | ((uint64_t)slot << 32);
-        }
-        *(uint32_t *)(map + 0x54) = slot;
-        *(uint32_t *)(map + 0x40) -= 1u;
-        *(uint32_t *)(map + 0x44) += 1u;
-        ok = 1;
-    }
-    LeaveCriticalSection(lock);
-    return ok;
-}
-static uint64_t test_rid_stub_result;
-static uint64_t test_rid_remove_stub(void *map, uint64_t id) {
-    (void)map;
-    (void)id;
-    return test_rid_stub_result;
-}
-/* The pre-load history: live objects stay (their IDs returned), the rest are freed. */
-static unsigned test_rid_preload(test_rid_process *p, uint64_t *live, unsigned stay, unsigned transient) {
-    for (unsigned i = 0; i < transient; i++) {
-        assert(test_rid_remove_native(p->map, test_rid_insert(p)));
-    }
-    for (unsigned i = 0; i < stay; i++) {
-        live[i] = test_rid_insert(p);
-    }
-    return stay;
-}
-/* The same load on both: long enough to run through block 0 into block 1; objects freed along the way, none handed out again;
- * the pre-load objects die early. Returns a digest of every ID handed out. */
-static uint64_t test_rid_load(test_rid_process *p, const uint64_t *old, unsigned olds, uint32_t count,
-                              uint64_t *keep, unsigned keeps) {
-    uint64_t digest = 0;
-    static uint64_t ring[64];
-    memset(ring, 0, sizeof(ring));
-    for (uint32_t i = 0; i < count; i++) {
-        if (i == 100) {
-            for (unsigned k = 0; k < olds; k++) {
-                rid_remove(p->map, old[k]);
-            }
-        }
-        uint64_t id = test_rid_insert(p);
-        digest = lockstep_mix(digest ^ id);
-        if (i < keeps) {
-            keep[i] = id;
-        }
-        if (i % 3 == 0) { /* a transient: freed a little later */
-            uint64_t *r = &ring[i % 64];
-            if (*r) {
-                assert(rid_remove(p->map, *r) & 1u);
-            }
-            *r = id;
-        }
-    }
-    return digest;
-}
+/* Two processes with different allocation histories must agree on the same load. */
+#include "x4/tests/session/runtime_registry.h"
+
 static void test_runtime_ids(void) {
     uint64_t saved_issued = stats.issued;
     DWORD saved_ui = ui_thread;
@@ -163,14 +8,14 @@ static void test_runtime_ids(void) {
     int saved_boot = boot_mode, saved_phase = boot_phase;
     int saved_world = world_identity_installed;
     world_identity_entry *saved_ids = world_identities;
-    void *saved_map = *(void **)(X4P(RID_MAP));
+    unsigned char *saved_map = test_rid_map();
     /* Slot layout: 3 slots per 32-byte bucket, IDs generation<<25 | slot. */
     test_rid_process a = test_rid_new(), b = test_rid_new();
     {
         unsigned entry;
         unsigned char *bucket = rid_bucket(a.map, 4, &entry);
         void *base;
-        memcpy(&base, a.map + 0x58, 8);
+        memcpy(&base, a.map + RID_F_BLOCKS, 8);
         assert(bucket == (unsigned char *)base + 0x20 && entry == 0);
         bucket = rid_bucket(a.map, 3, &entry);
         assert(bucket == (unsigned char *)base && entry == 2);
@@ -182,7 +27,8 @@ static void test_runtime_ids(void) {
     test_rid_preload(&a, old_a, 40, 300);
     test_rid_preload(&b, old_b, 40, 1500);
     rid_base = 0x10000;
-    assert(old_a[0] != old_b[0] && *(uint32_t *)(a.map + 0x50) == 341 && *(uint32_t *)(b.map + 0x50) == 1541);
+    assert(old_a[0] != old_b[0] && *(uint32_t *)(a.map + RID_F_HEAD) == 341 &&
+           *(uint32_t *)(b.map + RID_F_HEAD) == 1541);
     /* Refusals leave the map as it was. */
     {
         const rid_counts_t before = rid_counts(b.map);
@@ -192,17 +38,17 @@ static void test_runtime_ids(void) {
         assert(!rid_apply(b.map, 0x10000) && !strcmp(rid_stage, "block_layout"));
         second = NULL;
         memcpy(b.map + 0x60, &second, 8);
-        uint32_t saved = *(uint32_t *)(b.map + 0x44);
-        *(uint32_t *)(b.map + 0x44) = 5;
+        uint32_t saved = *(uint32_t *)(b.map + RID_F_FREE);
+        *(uint32_t *)(b.map + RID_F_FREE) = 5;
         assert(!rid_apply(b.map, 0x10000) && !strcmp(rid_stage, "free_count"));
-        *(uint32_t *)(b.map + 0x44) = saved;
+        *(uint32_t *)(b.map + RID_F_FREE) = saved;
         uint64_t *hole = test_rid_entry(b.map, 0x5000), keep = *hole;
         *hole = 0;
         assert(!rid_apply(b.map, 0x10000) && !strcmp(rid_stage, "fresh_run"));
         *hole = keep;
-        *(uint32_t *)(b.map + 0x44) = saved + 1u;
+        *(uint32_t *)(b.map + RID_F_FREE) = saved + 1u;
         assert(!rid_apply(b.map, 0x10000) && !strcmp(rid_stage, "freed_run"));
-        *(uint32_t *)(b.map + 0x44) = saved;
+        *(uint32_t *)(b.map + RID_F_FREE) = saved;
         const rid_counts_t after = rid_counts(b.map);
         assert(!memcmp(&before, &after, sizeof(before)));
     }
@@ -212,8 +58,9 @@ static void test_runtime_ids(void) {
     assert(rid_apply(b.map, 0x10000) && rid_head_before == 1541 && rid_cut == 1500);
     {
         const rid_counts_t x = rid_counts(a.map), y = rid_counts(b.map);
-        assert(x.head == 0x10000 && x.tail == RID_BLOCK_LAST && x.free == RID_BLOCK_LAST - 0x10000u + 1u &&
-               y.head == x.head && y.tail == x.tail && y.free == x.free);
+        assert(x.head == 0x10000 && x.tail == RID_BLOCK_LAST &&
+               x.free == RID_BLOCK_LAST - RID_DEFAULT_BASE + 1u && y.head == x.head && y.tail == x.tail &&
+               y.free == x.free);
         assert(!(uint32_t)*test_rid_entry(a.map, 0x10000) && !(*test_rid_entry(a.map, RID_BLOCK_LAST) >> 32));
         assert(rid_walk(a.map) && !rid_below_base);
     }
@@ -223,42 +70,165 @@ static void test_runtime_ids(void) {
     InterlockedExchange(&rid_active, 1);
     rid_dropped = 0;
     static uint64_t keep_a[512], keep_b[512];
-    *(void **)(X4P(RID_MAP)) = a.map;
+    test_rid_select(a.map);
     uint64_t digest_a = test_rid_load(&a, old_a, 39, 1100000, keep_a, 512);
     const LONG64 freed = 39 + (366667 - 64); /* the old objects, every third ID less the ring's first 64 */
     assert(rid_dropped == freed && !rid_failures);
     assert(rid_walk(a.map) && !rid_below_base);
-    *(void **)(X4P(RID_MAP)) = b.map;
+    test_rid_select(b.map);
     uint64_t digest_b = test_rid_load(&b, old_b, 39, 1100000, keep_b, 512);
     assert(rid_dropped == 2 * freed && !rid_failures && digest_a == digest_b);
     assert(!memcmp(keep_a, keep_b, sizeof(keep_a)) && keep_a[0] == 0x10000 && keep_a[511] == 0x10000 + 511);
     {
         const rid_counts_t x = rid_counts(a.map), y = rid_counts(b.map);
         assert(x.head == y.head && x.tail == y.tail && x.free == y.free && x.live == y.live);
-        assert(x.head == 0x10000u + 1100000u && x.tail == 2u * RID_BLOCK_LAST &&
+        assert(x.head == RID_DEFAULT_BASE + 1100000u && x.tail == 2u * RID_BLOCK_LAST &&
                x.free == x.tail - x.head + 1u && x.generation == y.generation);
     }
     /* Past block 0: the next slot in order, never a recycled one; the order objects died in does not matter. */
     {
         const uint64_t x = test_rid_insert(&a), y = test_rid_insert(&b);
-        assert(x == y && x == 0x10000u + 1100000u);
+        assert(x == y && x == RID_DEFAULT_BASE + 1100000u);
     }
     /* The limit: the head entering block 29 stops the gate, one block before the lists at the top of the table. */
     {
         rid_mode = RID_SET;
-        *(void **)(X4P(RID_MAP)) = a.map;
-        const uint32_t saved_head = *(uint32_t *)(a.map + 0x50);
-        *(uint32_t *)(a.map + 0x50) = RID_BLOCK_LIMIT * RID_BLOCK_LAST;
+        test_rid_select(a.map);
+        const uint32_t saved_head = *(uint32_t *)(a.map + RID_F_HEAD);
+        *(uint32_t *)(a.map + RID_F_HEAD) = RID_BLOCK_LIMIT * RID_BLOCK_LAST;
         assert(rid_frame(1) && !rid_failures);
-        *(uint32_t *)(a.map + 0x50) = RID_BLOCK_LIMIT * RID_BLOCK_LAST + 1u;
+        *(uint32_t *)(a.map + RID_F_HEAD) = RID_BLOCK_LIMIT * RID_BLOCK_LAST + 1u;
         assert(!rid_frame(1) && !strcmp(rid_stage, "ids_exhausted"));
-        *(uint32_t *)(a.map + 0x50) = saved_head;
+        assert(rid_limit == RID_LIMIT_MAX && RID_LIMIT_MAX == 29u * RID_BLOCK_LAST);
+        /* The status names the limit (the probe's long-session notices read head= and limit=); 0
+         * outside set mode. */
+        {
+            char text[900];
+            assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " limit=30408704") &&
+                   strstr(text, " head=30408705 "));
+        }
+        /* A test's lower limit (native_gate_runtime_ids_limit): N slots past the head at the seal;
+         * set mode before the seal only. */
+        rid_failures = 0;
+        rid_stage = "set";
+        rid_high =
+                0; /* the limit counts the highest slot the head stood on (recycling moves the head back) */
+        assert(!rid_limit_set(0) && !rid_limit_set(RID_LIMIT_MAX + 1u) && !rid_limit_after &&
+               rid_limit == RID_LIMIT_MAX);
+        rid_sealed = 1;
+        assert(!rid_limit_set(1000u) && !rid_limit_after);
+        rid_sealed = 0;
+        rid_mode = RID_OBSERVE;
+        assert(!rid_limit_set(1000u) && !rid_limit_after);
+        rid_mode = RID_SET;
+        assert(rid_limit_set(1000u) && rid_limit_after == 1000u &&
+               rid_limit == RID_LIMIT_MAX); /* applied at the seal */
+        *(uint32_t *)(a.map + RID_F_HEAD) = (RID_BLOCK_LAST * 2u);
+        assert(rid_frame(1) && !rid_failures); /* not before */
+        /* The seal (rid_seal calls it with the head there): that head plus N, the same on every
+         * client (the head is). */
+        rid_limit_seal((RID_BLOCK_LAST * 2u));
+        assert(rid_limit == (RID_BLOCK_LAST * 2u) + 1000u);
+        *(uint32_t *)(a.map + RID_F_HEAD) = (RID_BLOCK_LAST * 2u) + 1000u;
+        assert(rid_frame(1) && !rid_failures);
+        *(uint32_t *)(a.map + RID_F_HEAD) = (RID_BLOCK_LAST * 2u) + 1001u;
+        assert(!rid_frame(1) && !strcmp(rid_stage, "ids_exhausted"));
+        {
+            char text[900];
+            assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " limit=2098152"));
+        }
+        /* never past the table's limit */
+        /* the highest slot counts, not the head: a head back on a recycled slot below the limit still
+         * stops after a slot past it */
+        *(uint32_t *)(a.map + RID_F_HEAD) = 0x1000u;
+        assert(!rid_frame(1) && rid_high == (RID_BLOCK_LAST * 2u) + 1001u);
+        {
+            char text[900];
+            assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " head=4096 ") &&
+                   strstr(text, " high=2098153 recycle=off"));
+        }
+        rid_failures = 0;
+        rid_stage = "set";
+        rid_high = 0;
+        rid_limit_after = RID_LIMIT_MAX;
+        rid_limit_seal((RID_BLOCK_LAST * 2u));
+        assert(rid_limit == RID_LIMIT_MAX);
+        rid_limit_after = 5;
+        rid_limit_seal(RID_LIMIT_MAX + 3u);
+        assert(rid_limit == RID_LIMIT_MAX);
+        rid_limit_after = 0;
+        rid_limit = 1234u;
+        rid_limit_seal((RID_BLOCK_LAST * 2u));
+        assert(rid_limit == 1234u); /* no test limit: nothing changes */
+        rid_limit = RID_LIMIT_MAX;
+        rid_limit_after = 0;
+        /* The free-set digest (fdigest=): the same slots freed in an epoch, in any order and on any
+         * thread, fold the same; a slot below the agreed base (a process's own object) does not
+         * count; another set, or the same free an epoch later, differs. */
+        {
+            const uint32_t at =
+                    saved_head + 16u; /* fresh slots of a and b (the same head): generation 0 on both */
+            assert(saved_head == *(uint32_t *)(b.map + RID_F_HEAD) && !rid_slot_generation(a.map, at) &&
+                   !rid_slot_generation(b.map, at + 2u));
+            const uint32_t saved_base = rid_base;
+            rid_base = RID_DEFAULT_BASE;
+            uint64_t d[3];
+            uint32_t epochs[3];
+            for (unsigned run = 0; run < 3; run++) {
+                rid_free_total = rid_free_sum = rid_free_digest = rid_free_epoch = 0;
+                rid_free_count = rid_free_last = 0;
+                unsigned char *map = run == 1 ? b.map : a.map;
+                if (run == 1) {
+                    rid_free_note(map, at + 2u);
+                    rid_free_note(map, at);
+                    rid_free_note(map, 0x500u);
+                    rid_free_note(map, at + 1u);
+                } /* b: another order, one pre-arm slot */
+                else {
+                    rid_free_note(map, at);
+                    rid_free_note(map, at + 1u);
+                    if (run == 0) {
+                        rid_free_note(map, at + 2u);
+                    }
+                }
+                rid_free_close(599);
+                assert(!rid_free_digest &&
+                       rid_free_count == (run == 2 ? 2u : 3u)); /* not an epoch boundary */
+                rid_free_close(600);
+                if (run == 2) {
+                    rid_free_note(map, at + 2u);
+                    rid_free_close(1200);
+                } /* run 2: the last free one epoch later */
+                else {
+                    rid_free_close(1200);
+                } /* an empty epoch folds too */
+                d[run] = rid_free_digest;
+                epochs[run] = (uint32_t)rid_free_epoch;
+                assert(!rid_free_sum && !rid_free_count);
+            }
+            assert(d[0] == d[1] && d[0] != d[2] && epochs[0] == 2 && epochs[1] == 2 && epochs[2] == 2 &&
+                   rid_free_total == 3);
+            {
+                char text[900];
+                rid_mode = RID_SET;
+                assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " frees=3 fepoch=2:1 fdigest="));
+            }
+            rid_free_total = rid_free_sum = rid_free_digest = rid_free_epoch = 0;
+            rid_free_count = rid_free_last = 0;
+            rid_base = saved_base;
+        }
+        *(uint32_t *)(a.map + RID_F_HEAD) = saved_head;
         rid_failures = 0;
         rid_stage = "set";
         rid_mode = RID_OFF;
         rid_digest = 0;
         rid_next_id = 0;
         rid_frames_done = 0;
+        rid_high = 0;
+        {
+            char text[900];
+            assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " limit=0"));
+        }
     }
     /* What the digest and the word mean: the next ID only. The pre-load history (+0x38 counts, here 300 and 1500 transients) and frees
      * landing on other ticks (tail, free, live) do not move it; a creation on one client only does, and the rolling digest keeps it. */
@@ -266,45 +236,46 @@ static void test_runtime_ids(void) {
         rid_mode = RID_SET;
         uint64_t digest_one = 7, digest_two = 7, next_one, next_two;
         assert(*(uint64_t *)(a.map + 0x38) != *(uint64_t *)(b.map + 0x38)); /* the histories differ */
-        *(void **)(X4P(RID_MAP)) = a.map;
+        test_rid_select(a.map);
         rid_digest = digest_one;
         assert(rid_frame(100));
         digest_one = rid_digest;
         next_one = rid_next_id;
-        *(void **)(X4P(RID_MAP)) = b.map;
+        test_rid_select(b.map);
         rid_digest = digest_two;
         assert(rid_frame(100));
         digest_two = rid_digest;
         next_two = rid_next_id;
         assert(digest_one == digest_two && next_one == next_two &&
-               (next_one & 0x1ffffffu) == *(uint32_t *)(a.map + 0x50) &&
-               (next_one >> 25) == rid_slot_generation(a.map, *(uint32_t *)(a.map + 0x50)));
+               (next_one & 0x1ffffffu) == *(uint32_t *)(a.map + RID_F_HEAD) &&
+               (next_one >> 25) == rid_slot_generation(a.map, *(uint32_t *)(a.map + RID_F_HEAD)));
         /* A free on one client now, on the other later: the head stays, so nothing differs. */
-        const uint32_t saved_tail = *(uint32_t *)(b.map + 0x54), saved_free = *(uint32_t *)(b.map + 0x44),
-                       saved_live = *(uint32_t *)(b.map + 0x40);
-        *(uint32_t *)(b.map + 0x54) = saved_tail - 1u;
-        *(uint32_t *)(b.map + 0x44) = saved_free + 391u;
-        *(uint32_t *)(b.map + 0x40) = saved_live - 391u;
-        *(void **)(X4P(RID_MAP)) = a.map;
+        const uint32_t saved_tail = *(uint32_t *)(b.map + RID_F_TAIL),
+                       saved_free = *(uint32_t *)(b.map + RID_F_FREE),
+                       saved_live = *(uint32_t *)(b.map + RID_F_LIVE);
+        *(uint32_t *)(b.map + RID_F_TAIL) = saved_tail - 1u;
+        *(uint32_t *)(b.map + RID_F_FREE) = saved_free + 391u;
+        *(uint32_t *)(b.map + RID_F_LIVE) = saved_live - 391u;
+        test_rid_select(a.map);
         rid_digest = digest_one;
         assert(rid_frame(101));
         digest_one = rid_digest;
-        *(void **)(X4P(RID_MAP)) = b.map;
+        test_rid_select(b.map);
         rid_digest = digest_two;
         assert(rid_frame(101));
         digest_two = rid_digest;
         assert(digest_one == digest_two);
-        *(uint32_t *)(b.map + 0x54) = saved_tail;
-        *(uint32_t *)(b.map + 0x44) = saved_free;
-        *(uint32_t *)(b.map + 0x40) = saved_live;
+        *(uint32_t *)(b.map + RID_F_TAIL) = saved_tail;
+        *(uint32_t *)(b.map + RID_F_FREE) = saved_free;
+        *(uint32_t *)(b.map + RID_F_LIVE) = saved_live;
         const uint64_t extra = test_rid_insert(&b);
         assert(extra);
-        *(void **)(X4P(RID_MAP)) = a.map;
+        test_rid_select(a.map);
         rid_digest = digest_one;
         assert(rid_frame(102));
         digest_one = rid_digest;
         next_one = rid_next_id;
-        *(void **)(X4P(RID_MAP)) = b.map;
+        test_rid_select(b.map);
         rid_digest = digest_two;
         assert(rid_frame(102));
         digest_two = rid_digest;
@@ -313,12 +284,12 @@ static void test_runtime_ids(void) {
         /* The other client catches up: the word agrees again, the digest stays different. */
         const uint64_t late = test_rid_insert(&a);
         assert(late);
-        *(void **)(X4P(RID_MAP)) = a.map;
+        test_rid_select(a.map);
         rid_digest = digest_one;
         assert(rid_frame(103));
         digest_one = rid_digest;
         next_one = rid_next_id;
-        *(void **)(X4P(RID_MAP)) = b.map;
+        test_rid_select(b.map);
         rid_digest = digest_two;
         assert(rid_frame(103));
         digest_two = rid_digest;
@@ -332,7 +303,7 @@ static void test_runtime_ids(void) {
     /* Failing loud: an object from before the set freed behind the wrapper's back is found by the walk; a removed slot that is
      * not at the tail stops the gate; another map passes through untouched. */
     {
-        *(void **)(X4P(RID_MAP)) = a.map;
+        test_rid_select(a.map);
         rid_failures = 0;
         assert(test_rid_remove_native(a.map, old_a[39]));
         assert(!rid_walk(a.map) && !strcmp(rid_stage, "below_base") && rid_below_base == 1 &&
@@ -403,7 +374,7 @@ static void test_runtime_ids(void) {
         rid_note_caller(frames, n, RID_ROUTE_SHARED, CREATED_MAIN); /* outside the image: no frames */
         assert(rid_caller_count == 3);
         char row[512];
-        unsigned found = 0;   /* the Lua binding's buffer */
+        unsigned found = 0; /* the Lua binding's buffer */
         for (unsigned i = 0; rid_caller_row(i, row, sizeof(row)); i++) {
             if (strstr(row,
                        "phase=load thread=moveworker route=shared count=2 frames=3d2431,0,0,0,0,0,0,0")) {
@@ -606,6 +577,71 @@ static void test_runtime_ids(void) {
             rid_caller_add(f, 1, 0, RID_ROUTE_SHARED);
         }
         assert(rid_caller_count == RID_CALLERS / 2u && rid_caller_overflow > 0);
+        /* Late callers (soak 11 Dec: the stack of the moved allocations came after the table was full
+         * on one PC): the stacks that miss the full table get a late entry, listed after the table's
+         * rows, key= then late=1. */
+        {
+            assert(rid_caller_late_count > 0 && rid_caller_late_count <= RID_CALLERS_LATE &&
+                   rid_caller_late_count + rid_caller_late_replaced == RID_CALLERS / 2u);
+            const int64_t over = rid_caller_overflow;
+            const uint32_t first[RID_FRAMES] = {1000u, 0, 0, 0, 0, 0};
+            rid_caller_add(first, 1, 0, RID_ROUTE_SHARED); /* a table stack stays there */
+            assert(rid_caller_overflow == over && rid_caller_count == RID_CALLERS / 2u);
+            const uint32_t junction[RID_FRAMES] = {0x5c0017u, 0x5c7a99u, 0x5c805bu, 0x5c8435u,
+                                                   0x5ca2d6u, 0xc08120u, 0xb58ca9u, 0x106e3fbu};
+            rid_caller_add(junction, 1, 0, RID_ROUTE_SHARED);
+            rid_caller_add(junction, 1, 0, RID_ROUTE_SHARED);
+            assert(rid_caller_overflow == over + 2);
+            const uint64_t key = rid_caller_hash(junction, 1, 0, RID_ROUTE_SHARED, NULL);
+            { /* a ui stack of the same bucket does not replace it */
+                uint32_t ui[RID_FRAMES] = {0};
+                const unsigned bucket = (unsigned)(key >> 32) & (RID_CALLERS_LATE - 1u);
+                for (ui[0] = 1; ((unsigned)(rid_caller_hash(ui, 1, 0, RID_ROUTE_UI, NULL) >> 32) &
+                                 (RID_CALLERS_LATE - 1u)) != bucket;
+                     ui[0]++) {
+                }
+                const uint64_t replaced = rid_caller_late_replaced;
+                rid_caller_add(ui, 1, 0, RID_ROUTE_UI);
+                assert(rid_caller_late_replaced == replaced && rid_callers_late[bucket].hash == key &&
+                       rid_caller_overflow == over + 3);
+            }
+            const int rows_were = rid_rows_on;
+            rid_rows_on = 1;
+            char want[48];
+            snprintf(want, sizeof(want), " key=%08x late=1", (uint32_t)key);
+            char row[512];
+            unsigned listed = 0, late_rows = 0, hits = 0, first_hits = 0;
+            for (unsigned i = 0; rid_caller_row(i, row, sizeof(row)); i++) {
+                ++listed;
+                if (strstr(row, " late=1")) {
+                    ++late_rows;
+                    assert(listed > RID_CALLERS / 2u);
+                } /* after every table row */
+                if (strstr(row, "phase=play thread=moveworker route=shared count=2 frames=5c0017,5c7a99,"
+                                "5c805b,5c8435,5ca2d6,c08120,b58ca9,106e3fb key=") &&
+                    strstr(row, want)) {
+                    ++hits;
+                }
+                if (strstr(row, " count=2 frames=3e8,0,0,0,0,0,0,0 key=")) {
+                    ++first_hits;
+                }
+            }
+            assert(hits == 1 && first_hits == 1 && late_rows == rid_caller_late_count &&
+                   listed == RID_CALLERS / 2u + rid_caller_late_count);
+            assert(rid_caller_row(listed - 1u, row, sizeof(row)) > 0 &&
+                   strstr(row, " late=1")); /* by index, outside a pass */
+            assert(!rid_caller_row(listed, row, sizeof(row)));
+            char text[1200];
+            assert(rid_status(text, sizeof(text)) > 0);
+            char counts[64];
+            snprintf(counts, sizeof(counts), " caller_late=%u/%llu", rid_caller_late_count,
+                     (unsigned long long)rid_caller_late_replaced);
+            assert(strstr(text, counts));
+            rid_rows_on = rows_were;
+        }
+        memset(rid_callers_late, 0, sizeof(rid_callers_late));
+        rid_caller_late_count = 0;
+        rid_caller_late_replaced = 0;
         memset(rid_callers, 0, sizeof(rid_callers));
         rid_caller_count = 0;
         rid_caller_overflow = 0;
@@ -651,6 +687,17 @@ static void test_runtime_ids(void) {
         assert(rid_status(text, sizeof(text)) > 0 &&
                strstr(text, "mode=set base=524288 installed=1 restored=1 stage=remove_not_tail ") &&
                strstr(text, " next=ffffffffffffffff allocs="));
+        /* with the late callers at their widest: the Windows binding's buffer
+         * (lua_runtime_ids_status, 1,200 bytes) */
+        {
+            rid_caller_late_count = UINT32_MAX;
+            rid_caller_late_replaced = UINT64_MAX;
+            char wide[1200];
+            assert(rid_status(wide, sizeof(wide)) > 0 &&
+                   strstr(wide, " caller_late=4294967295/18446744073709551615"));
+            rid_caller_late_count = 0;
+            rid_caller_late_replaced = 0;
+        }
         memset(rid_local_now, 0, sizeof(rid_local_now));
         rid_mode = RID_OFF;
         rid_base = 0;
@@ -667,7 +714,7 @@ static void test_runtime_ids(void) {
         rid_map_sum = rid_load_sum = rid_map_min = rid_map_max = 0;
         assert(rid_status(text, sizeof(text)) > 0 && strstr(text, "mode=off base=0 "));
     }
-    *(void **)(X4P(RID_MAP)) = saved_map;
+    test_rid_select(saved_map);
     world_identities = saved_ids;
     world_identity_installed = saved_world;
     stats.issued = saved_issued;
@@ -679,11 +726,14 @@ static void test_runtime_ids(void) {
 }
 /* Local allocations: two clients whose cameras differ. */
 static test_rid_process *test_rid_current;
-static unsigned test_rid_assign_calls;
+static struct {
+    unsigned assign_calls, setatt_calls;
+    unsigned char *setatt;
+} rid_mock;
 static uint64_t test_rid_assign_stub(void *object) {
     const uint64_t id = test_rid_insert(test_rid_current);
     memcpy((unsigned char *)object + 8, &id, 8);
-    ++test_rid_assign_calls;
+    ++rid_mock.assign_calls;
     return id;
 }
 static void *test_rid_allocate(size_t size) {
@@ -698,7 +748,7 @@ static void test_rid_use(test_rid_process *p, rid_local_t *from, rid_local_t *to
         memcpy(from, rid_local, sizeof(rid_local));
     }
     memcpy(rid_local, to, sizeof(rid_local));
-    *(void **)(X4P(RID_MAP)) = p->map;
+    test_rid_select(p->map);
     test_rid_current = p;
 }
 #define TEST_RID_ROUTE(expected, ...)                                  \
@@ -709,7 +759,7 @@ static void test_rid_use(test_rid_process *p, rid_local_t *from, rid_local_t *to
 static void test_runtime_ids_local(void) {
     uint32_t saved_active = stats.active;
     DWORD saved_ui = ui_thread;
-    void *saved_map = *(void **)(X4P(RID_MAP));
+    unsigned char *saved_map = test_rid_map();
     int saved_created = created_installed;
     test_rid_process a = test_rid_new(), b = test_rid_new();
     uint64_t old[8];
@@ -727,7 +777,7 @@ static void test_runtime_ids_local(void) {
     stats.active = 1;
     /* The refusals: not set mode, after the seal, no hook, the wrong build, a taken block, no memory. */
     {
-        *(void **)(X4P(RID_MAP)) = a.map;
+        test_rid_select(a.map);
         rid_mode = RID_OBSERVE;
         assert(!rid_local_arm() && !strcmp(rid_stage, "local_phase"));
         rid_mode = RID_SET;
@@ -741,10 +791,10 @@ static void test_runtime_ids_local(void) {
         rid_allocate_native = test_rid_allocate_null;
         assert(!rid_local_build(a.map) && !strcmp(rid_stage, "local_allocate") && !rid_local_built);
         void *taken = (void *)1;
-        memcpy(a.map + 0x58 + RID_LOCAL_VIEW_BLOCK * 8u, &taken, 8);
+        memcpy(a.map + RID_F_BLOCKS + RID_LOCAL_VIEW_BLOCK * 8u, &taken, 8);
         assert(!rid_local_build(a.map) && !strcmp(rid_stage, "local_blocks"));
         taken = NULL;
-        memcpy(a.map + 0x58 + RID_LOCAL_VIEW_BLOCK * 8u, &taken, 8);
+        memcpy(a.map + RID_F_BLOCKS + RID_LOCAL_VIEW_BLOCK * 8u, &taken, 8);
         rid_allocate_native = test_rid_allocate;
         rid_stage = "set";
     }
@@ -757,7 +807,7 @@ static void test_runtime_ids_local(void) {
 #endif
     assert(rid_local_build(a.map));
     memcpy(lists_a, rid_local, sizeof(rid_local));
-    *(void **)(X4P(RID_MAP)) = b.map;
+    test_rid_select(b.map);
     assert(rid_local_build(b.map));
 #ifdef X4MP_RUST_RUNTIME_IDS
     assert(SetEnvironmentVariableA("X4MP_UI_LOCKS", locks_len ? locks_saved : NULL));
@@ -766,7 +816,7 @@ static void test_runtime_ids_local(void) {
     {
         const rid_local_t *u = &rid_local[RID_ROUTE_UI], *v = &rid_local[RID_ROUTE_VIEW];
         assert(u->head == 0x1f00001u && u->tail == 0x1ffffffu && u->free == 0xfffffu &&
-               v->head == 0x1e00001u && v->tail == 0x1f00000u && v->free == 0x100000u);
+               v->head == 0x1e00001u && v->tail == 0x1f00000u && v->free == RID_BLOCK_LAST);
         assert(!(uint32_t)*test_rid_entry(b.map, u->head) &&
                (*test_rid_entry(b.map, u->head) >> 32) == u->head + 1u &&
                !(*test_rid_entry(b.map, u->tail) >> 32) &&
@@ -775,10 +825,10 @@ static void test_runtime_ids_local(void) {
                !rid_slot_generation(b.map, v->head));
         assert(rid_local_of(0x1f00001u) == u && rid_local_of(0x1ffffffu) == u &&
                rid_local_of(0x1f00000u) == v && rid_local_of(0x1e00001u) == v && !rid_local_of(0x1e00000u) &&
-               !rid_local_of(0x10000u) && !rid_local_of(0));
+               !rid_local_of(RID_DEFAULT_BASE) && !rid_local_of(0));
         /* The shared list did not see them: the walk and the set still hold. */
         rid_counts_t c = rid_counts(b.map);
-        assert(c.head == 0x10000u && c.tail == RID_BLOCK_LAST && rid_walk(b.map));
+        assert(c.head == RID_DEFAULT_BASE && c.tail == RID_BLOCK_LAST && rid_walk(b.map));
     }
     /* Routing. */
     InterlockedExchange(&rid_active, 1);
@@ -812,11 +862,14 @@ static void test_runtime_ids_local(void) {
         TEST_RID_ROUTE(RID_ROUTE_VIEW, 0xc0039, 0xb839a, 0x70608e, 0x99c5b0); /* ... and a cutscene camera */
         TEST_RID_ROUTE(RID_ROUTE_SHARED, 0xc0039, 0xb839a, 0x51ba5b,
                        0x841060); /* a body's own sphere stays shared */
-        /* Before the seal: shared, except a load effect's view object (inside SpawnEffect outside admitted frames, determinism/random/present_rng.h:
-         * the busy save's damage effects, 5 Dec); its UI or shared allocations and every other load allocation stay shared. */
+        /* Before the seal, only known local display work and load effects take local IDs. */
         rid_sealed = 0;
         TEST_RID_ROUTE(RID_ROUTE_SHARED, 0x3d2431, 0x7429dc, 0x8e1b44, 0x95bb77, 0xd72456, 0xd7346a, 0xd74acb,
                        0x522978, 0x51ab3b);
+        rid_load_effect_depth = 0;
+#include "x4/runtime_ids/test_load_views.h"
+#include "x4/runtime_ids/test_load_instances.h"
+#include "x4/runtime_ids/test_junctions.h"
         rid_load_effect_depth = 1;
         TEST_RID_ROUTE(RID_ROUTE_VIEW, 0x3d2431, 0x7429dc, 0x8e1b44, 0x95bb77, 0xd72456, 0xd7346a, 0xd74acb,
                        0x522978, 0x51ab3b);
@@ -937,11 +990,13 @@ static void test_runtime_ids_local(void) {
     assert(rid_frame(5));
     assert(rid_next_id == next_a && rid_digest == digest_a && !memcmp(shared_a, shared_b, sizeof(shared_a)) &&
            !memcmp(view_a, view_b, sizeof(view_a)));
-    assert(shared_a[0] == 0x10000u && shared_a[99] == 0x10000u + 99u && view_a[0] == 0x1e00001u &&
-           view_a[9] == 0x1e00001u + 9u);
+    assert(shared_a[0] == RID_DEFAULT_BASE && shared_a[99] == RID_DEFAULT_BASE + 99u &&
+           view_a[0] == 0x1e00001u && view_a[9] == 0x1e00001u + 9u);
     assert(rid_status(text, sizeof(text)) > 0 && strstr(text, " allocs=100 ") &&
            strstr(text, " local=1,ui:0/0/1048575,view:10/0/1048566"));
     assert(a.blocks == 1u && b.blocks == 1u);
+#include "x4/runtime_ids/test_route_boundary.h"
+#include "x4/runtime_ids/test_instance_boundary.h"
     /* A simulation allocation the table does not know on one client only still shows: the barrier's word moves. */
     {
         const uint64_t extra = test_rid_insert(&b);
@@ -964,12 +1019,13 @@ static void test_runtime_ids_local(void) {
         const rid_local_t *u = &rid_local[RID_ROUTE_UI];
         const uint32_t slot = (uint32_t)ui_a[3];
         assert(d.head == c.head && d.tail == c.tail && d.free == c.free && rid_dropped == dropped);
-        assert(u->tail == slot && u->free == before.free + 1u && u->frees == 1u && u->head == before.head &&
-               !rid_slot_used(a.map, slot) && rid_slot_generation(a.map, slot) == 1u);
+        assert(u->tail == slot && u->free == before.free + 1u && u->frees == before.frees + 1u &&
+               u->head == before.head && !rid_slot_used(a.map, slot) &&
+               rid_slot_generation(a.map, slot) == 1u);
         assert((*test_rid_entry(a.map, before.tail) >> 32) == slot &&
                (uint32_t)*test_rid_entry(a.map, slot) == before.tail);
         assert(!rid_remove(a.map, ui_a[3])); /* a stale ID changes nothing */
-        assert(rid_local[RID_ROUTE_UI].frees == 1u);
+        assert(rid_local[RID_ROUTE_UI].frees == before.frees + 1u);
         /* An emptied list takes a freed slot natively. */
         const rid_local_t held = rid_local[RID_ROUTE_VIEW];
         rid_local[RID_ROUTE_VIEW].head = rid_local[RID_ROUTE_VIEW].tail = rid_local[RID_ROUTE_VIEW].free = 0;
@@ -1013,20 +1069,20 @@ static void test_runtime_ids_local(void) {
         rid_caller_overflow = 0;
         char row[192];
         const uint64_t calls = created_calls;
-        test_rid_assign_calls = 0;
+        rid_mock.assign_calls = 0;
         rid_rows_on = 1;
         memset(&rid_row_open, 0, sizeof(rid_row_open));
         InterlockedExchange(&pres_open, 1);
         const uint64_t local = rid_assign(object, X4P(0x3d2431));
         InterlockedExchange(&pres_open, 0);
-        assert((local & 0x1ffffffu) >= 0x1f00001u && test_rid_assign_calls == 1 &&
+        assert((local & 0x1ffffffu) >= 0x1f00001u && rid_mock.assign_calls == 1 &&
                (uint64_t)created_calls == calls + 1u);
         assert(rid_caller_count == 1 && rid_caller_row(0, row, sizeof(row)) > 0 &&
                strstr(row, "phase=play ") && strstr(row, " route=ui count=1 frames=0,0,0,0,0,0,0,0 key="));
         assert(!rid_row_open.count); /* a local allocation moves no shared ID: no row entry */
-        const uint32_t head = *(uint32_t *)(a.map + 0x50);
+        const uint32_t head = *(uint32_t *)(a.map + RID_F_HEAD);
         const uint64_t shared = rid_assign(object, X4P(0x3d2431));
-        assert(shared == head && test_rid_assign_calls == 2 && rid_caller_count == 2);
+        assert(shared == head && rid_mock.assign_calls == 2 && rid_caller_count == 2);
         {
             const uint32_t none[RID_FRAMES] = {0};
             const uint32_t key =
@@ -1044,7 +1100,7 @@ static void test_runtime_ids_local(void) {
         rid_rows_on = 0;
         memset(&rid_row_open, 0, sizeof(rid_row_open));
         rid_sealed = 0;
-        const uint32_t next_head = *(uint32_t *)(a.map + 0x50);
+        const uint32_t next_head = *(uint32_t *)(a.map + RID_F_HEAD);
         const uint64_t load = rid_assign(object, X4P(0x3d2431));
         assert(load == next_head && rid_caller_count == 3);
         unsigned loads = 0;
@@ -1085,7 +1141,7 @@ static void test_runtime_ids_local(void) {
     memset(&rid_before, 0, sizeof(rid_before));
     test_rid_free_process(&a);
     test_rid_free_process(&b);
-    *(void **)(X4P(RID_MAP)) = saved_map;
+    test_rid_select(saved_map);
     stats.active = saved_active;
     ui_thread = saved_ui;
     created_installed = saved_created;
@@ -1094,11 +1150,9 @@ static void test_runtime_ids_local(void) {
 /* native_gate_runtime_ids_rows: one row per tick with shared allocations, closed at the gate boundary. */
 /* native_gate_runtime_ids_ui_elements: an allocation under SetAttention's handler takes the UI list when that SetAttention's
  * object is a U::UIElement; anything else, or a stack without that frame, stays where the table put it. */
-static unsigned char *test_rid_setatt;
-static unsigned test_rid_setatt_calls;
 static void *test_rid_setatt_object(void) {
-    ++test_rid_setatt_calls;
-    return test_rid_setatt;
+    ++rid_mock.setatt_calls;
+    return rid_mock.setatt;
 }
 static void test_runtime_ids_ui_elements(void) {
     void *(*finder)(void) = rid_setatt_object;
@@ -1114,14 +1168,14 @@ static void test_runtime_ids_ui_elements(void) {
     const uint32_t elsewhere[] = {0x116922du, 0x115e3bcu, 0x1164552u, 0x75529du, 0x754fffu};
     const LONG64 allocs = rid_ui_element_allocs, misses = rid_ui_element_misses;
     rid_ui_elements_on = 0;
-    test_rid_setatt = element;
-    test_rid_setatt_calls = 0;
-    assert(!rid_ui_element_route(under, 8) && !test_rid_setatt_calls); /* off */
+    rid_mock.setatt = element;
+    rid_mock.setatt_calls = 0;
+    assert(!rid_ui_element_route(under, 8) && !rid_mock.setatt_calls); /* off */
     rid_ui_elements_on = 1;
-    assert(!rid_ui_element_route(elsewhere, 5) && !test_rid_setatt_calls); /* no SetAttention handler frame */
-    assert(rid_ui_element_route(under, 8) == RID_ROUTE_UI && test_rid_setatt_calls == 1 &&
+    assert(!rid_ui_element_route(elsewhere, 5) && !rid_mock.setatt_calls); /* no SetAttention handler frame */
+    assert(rid_ui_element_route(under, 8) == RID_ROUTE_UI && rid_mock.setatt_calls == 1 &&
            rid_ui_element_allocs == allocs + 1);
-    test_rid_setatt = other;
+    rid_mock.setatt = other;
     assert(!rid_ui_element_route(under, 8) && rid_ui_element_allocs == allocs + 1); /* a ship: shared */
     {
         uint64_t id = RID_LOCAL_VIEW_BLOCK * 0x100000ull + 5u;
@@ -1135,7 +1189,7 @@ static void test_runtime_ids_ui_elements(void) {
         assert(!rid_ui_element_route(under, 8));
         memset(other + 8, 0, 8);
     } /* a shared ID: shared */
-    test_rid_setatt = NULL;
+    rid_mock.setatt = NULL;
     assert(!rid_ui_element_route(under, 8) && rid_ui_element_misses == misses + 1); /* no frame found */
     rid_ui_elements_on = 0;
     rid_setatt_object = finder;
@@ -1343,4 +1397,177 @@ static void test_runtime_ids_native_image(const char *path) {
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
     puts("runtime IDs native pins, map layout and Remove entry verified");
+}
+
+/* Return low slots for the menu and check that the next load agrees with a fresh process. */
+static void test_rid_all_gone(test_rid_process *p, uint32_t from) {
+    for (uint32_t slot = from; slot <= p->blocks * RID_BLOCK_LAST; slot++) {
+        if (rid_slot_used(p->map, slot)) {
+            assert(test_rid_remove_native(p->map,
+                                          ((uint64_t)rid_slot_generation(p->map, slot) << 25) | slot));
+        }
+    }
+}
+static uint64_t test_rid_first_session(test_rid_process *a, test_rid_process *b, uint64_t old[40],
+                                       uint64_t keep_a[512], uint64_t keep_b[512]) {
+    test_rid_preload(a, old, 40, 300);
+    test_rid_preload(b, old, 40, 900);
+    rid_remove_native = test_rid_remove_native;
+    InterlockedExchange(&rid_active, 1);
+    InterlockedExchange(&rid_local_on, 0);
+    rid_failures = 0;
+    /* The fresh X4's load. */
+    rid_base = 0x10000;
+    rid_again_on = 0;
+    assert(rid_apply(b->map, 0x10000));
+    test_rid_select(b->map);
+    const uint64_t fresh = test_rid_load(b, old, 0, 1100000, keep_b, 512);
+    /* The first session returns its skipped slots at stop. */
+    assert(rid_apply(a->map, 0x10000));
+    test_rid_select(a->map);
+    rid_mode = RID_SET;
+    test_rid_load(a, old, 0, 1200000, keep_a, 512);
+    return fresh;
+}
+static void test_rid_finish_reuse(test_rid_process *a, test_rid_process *b, unsigned char *saved_map) {
+    InterlockedExchange(&rid_active, 0);
+    rid_remove_native = NULL;
+    rid_again_on = 0;
+    rid_low_given = rid_again_used = rid_again_blocks = 0;
+    rid_mode = RID_OFF;
+    rid_base = 0;
+    rid_head_before = rid_cut = rid_skipped = rid_below_base = 0;
+    rid_dropped = rid_failures = 0;
+    rid_stage = "idle";
+    test_rid_select(saved_map);
+    test_rid_free_process(a);
+    test_rid_free_process(b);
+}
+static void test_runtime_ids_again(void) {
+    unsigned char *saved_map = test_rid_map();
+    test_rid_process a = test_rid_new(), b = test_rid_new();
+    uint64_t old[40], menu[200];
+    static uint64_t keep_a[512], keep_b[512];
+    const uint64_t fresh = test_rid_first_session(&a, &b, old, keep_a, keep_b);
+    assert(!rid_give_low(a.map)); /* off by default */
+    rid_again_on = 1;
+    const rid_counts_t before = rid_counts(a.map);
+    assert(rid_give_low(a.map) && !rid_give_low(a.map));
+    {
+        const rid_counts_t now = rid_counts(a.map);
+        assert(now.head == 341 && now.tail == before.tail && now.free == before.free + rid_skipped &&
+               rid_low_given == 0x10000 - 341);
+    }
+    InterlockedExchange(&rid_active, 0);
+    for (unsigned i = 0; i < 200; i++) {
+        menu[i] = test_rid_insert(&a);
+        assert(menu[i] == 341 + i);
+    } /* the start menu's */
+    /* Set while the first session's objects are there: refused, the table as it was. */
+    {
+        const rid_counts_t x = rid_counts(a.map);
+        assert(!rid_apply(a.map, 0x10000) && !strcmp(rid_stage, "again_used") && rid_again_used &&
+               rid_again_blocks == 1);
+        const rid_counts_t y = rid_counts(a.map);
+        assert(!memcmp(&x, &y, sizeof(x)));
+    }
+    test_rid_all_gone(&a, 0x10000);
+    assert(test_rid_remove_native(a.map, menu[3]));
+    assert(rid_apply(a.map, 0x10000) && !strcmp(rid_stage, "set") && rid_head_before == 541 &&
+           !rid_again_used && a.map);
+    {
+        void *one;
+        memcpy(&one, a.map + 0x60, 8);
+        assert(!one);
+    }
+    for (uint32_t slot = 0x10000; slot <= RID_BLOCK_LAST; slot += 4097) {
+        assert(!rid_slot_used(a.map, slot) && !rid_slot_generation(a.map, slot));
+    }
+    a.blocks = 1;
+    InterlockedExchange(&rid_active, 1);
+    rid_below_base = 0;
+    assert(rid_walk(a.map));
+    const uint64_t second = test_rid_load(&a, old, 0, 1100000, keep_a, 512);
+    assert(second == fresh && !memcmp(keep_a, keep_b, sizeof(keep_a)) && !rid_failures);
+    for (unsigned i = 0; i < 200; i++) {
+        if (i != 3) {
+            assert(rid_slot_used(a.map, (uint32_t)menu[i]));
+        }
+    }
+    /* A start menu that used the low slots up: refused. */
+    *(uint32_t *)(a.map + RID_F_HEAD) = 0x10001;
+    assert(!rid_apply(a.map, 0x10000) && !strcmp(rid_stage, "again_head"));
+    test_rid_finish_reuse(&a, &b, saved_map);
+    puts("runtime IDs after menu reuse PASS");
+}
+
+/* native_gate_again_evict keeps the same ID sequence when the previous world leaves objects behind. */
+static void test_rid_keep_four(unsigned char *map, uint64_t left[4]) {
+    unsigned n = 0;
+    for (uint32_t slot = 0x10000; slot <= RID_BLOCK_LAST && n < 3; slot += 0x3001) {
+        if (rid_slot_used(map, slot)) {
+            left[n++] = ((uint64_t)rid_slot_generation(map, slot) << 25) | slot;
+        }
+    }
+    for (uint32_t slot = RID_BLOCK_LAST + 1; slot <= 2u * RID_BLOCK_LAST && n < 4; slot++) {
+        if (rid_slot_used(map, slot)) {
+            left[n++] = ((uint64_t)rid_slot_generation(map, slot) << 25) | slot;
+        }
+    }
+    assert(n == 4);
+    for (uint32_t slot = 0x10000; slot <= 2u * RID_BLOCK_LAST; slot++) {
+        if (rid_slot_used(map, slot)) {
+            const uint64_t id = ((uint64_t)rid_slot_generation(map, slot) << 25) | slot;
+            if (id != left[0] && id != left[1] && id != left[2] && id != left[3]) {
+                assert(test_rid_remove_native(map, id));
+            }
+        }
+    }
+}
+static void test_runtime_ids_again_evict(void) {
+    unsigned char *saved_map = test_rid_map();
+    test_rid_process a = test_rid_new(), b = test_rid_new();
+    uint64_t old[40];
+    static uint64_t keep_a[512], keep_b[512];
+    rid_again_evict = 0;
+    rid_again_evicted = 0;
+    const uint64_t fresh = test_rid_first_session(&a, &b, old, keep_a, keep_b);
+    rid_again_on = 1;
+    assert(rid_give_low(a.map));
+    InterlockedExchange(&rid_active, 0);
+    for (unsigned i = 0; i < 200; i++) {
+        assert(test_rid_insert(&a) == 341 + i); /* the start menu's */
+    }
+    /* Keep three slots in block zero and one in the second block. */
+    uint64_t left[4] = {0};
+    test_rid_keep_four(a.map, left);
+    const uint32_t live = *(uint32_t *)(a.map + RID_F_LIVE);
+    {
+        const rid_counts_t x = rid_counts(a.map);
+        assert(!rid_apply(a.map, 0x10000) && !strcmp(rid_stage, "again_used") && rid_again_used == 4 &&
+               !rid_again_evicted);
+        const rid_counts_t y = rid_counts(a.map);
+        assert(!memcmp(&x, &y, sizeof(x)));
+    }
+    rid_again_evict = 1;
+    assert(rid_apply(a.map, 0x10000) && rid_again_used == 4 && rid_again_evicted == 4 &&
+           *(uint32_t *)(a.map + RID_F_LIVE) == live - 4u && !strcmp(rid_stage, "set"));
+    for (unsigned i = 0; i < 3; i++) {
+        assert(!rid_slot_used(a.map, (uint32_t)left[i] & 0x1ffffffu));
+    }
+    {
+        char s[1024];
+        assert(rid_status(s, sizeof(s)) && strstr(s, "again=1/low:") &&
+               strstr(s, "/used:4/kept:1/evicted:4"));
+    }
+    a.blocks = 1;
+    InterlockedExchange(&rid_active, 1);
+    rid_below_base = 0;
+    assert(rid_walk(a.map));
+    const uint64_t second = test_rid_load(&a, old, 0, 1100000, keep_a, 512);
+    assert(second == fresh && !memcmp(keep_a, keep_b, sizeof(keep_a)) && !rid_failures);
+    rid_again_evict = 0;
+    rid_again_evicted = 0;
+    test_rid_finish_reuse(&a, &b, saved_map);
+    puts("runtime IDs after eviction PASS");
 }

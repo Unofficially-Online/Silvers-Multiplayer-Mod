@@ -11,26 +11,9 @@ use x4::{Address, Ordering, mem, os};
 
 use super::super::fill::tree_nodes_find::next;
 use super::super::state::STATE;
+pub use super::super::types::FsCell;
 use super::super::types::{FS_CELLS, STANDINS};
 use super::field_stores_find::{holder, store_of};
-
-/// A row of the cells' table (C's rc_fs_cell_t).
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct FsCell {
-    /// The holder cluster's id (0: a free row).
-    pub holder: u64,
-    /// The store level's key.
-    pub level: u32,
-    /// The cell's x (X4's int32, as its bits).
-    pub x: u32,
-    /// The cell's y.
-    pub y: u32,
-    /// The cell's z.
-    pub z: u32,
-    /// The store that owns the cell (-1: none yet).
-    pub owner: i32,
-}
 
 /// The table's size in bytes.
 const TABLE_BYTES: usize = size_of::<FsCell>() * FS_CELLS;

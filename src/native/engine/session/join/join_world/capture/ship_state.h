@@ -1,8 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: SHGR, SHPW and the RCNT admission: docked ships' shield groups, ship words, reference
  * counts. Included by session/join/join_world.h only. */
 
 /* ---- SHGR: the shield recharge groups of docked ships ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* A container keeps a shield recharge group for each docked child that has asked for one, each stamped by the
  * client's own load: a docked ship got its group's changed time from the joiner's load. The capture takes,
  * for every container with such a list, each group's value and changed time by the container, the child and a
@@ -19,17 +21,12 @@ static uint64_t join_shgr_written, join_shgr_equal, join_shgr_missing, join_shgr
  * as a part of a ship under construction */
 #define JOIN_SHGR_RUNTIME 1u
 #define JOIN_SHGR_PENDING 4096u
-typedef struct {
-    uint64_t container, child;
-    uint32_t key, pad;
-    double value, changed;
-} join_shgr_wait_rec; /* runtime IDs */
+/* in Rust: session/join/join_world/state.rs */
 static join_shgr_wait_rec join_shgr_wait[JOIN_SHGR_PENDING];
 static uint32_t join_shgr_nwait;
 static uint64_t join_shgr_wait_until;
 #define JOIN_SHGR_LIST 0x5d8u /* a container's shield recharge groups: {begin, end} of group pointers */
 #define JOIN_SHGR_SOURCE_VT 0x2b19700u /* U::ShieldRechargeSource, embedded at group +0x90 */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_shgr_list(unsigned char *o, uintptr_t v[2]) {
     v[0] = v[1] = 0;
     return o && join_read(o + JOIN_SHGR_LIST, v, 16) && v[1] > v[0] && !((v[1] - v[0]) % 8u) &&
@@ -223,22 +220,23 @@ static void join_shgr_late(uint64_t completed) {
         join_shgr_wait_until = 0;
     }
 }
-#endif
 
 /* ---- SHPW: ship words a load leaves at defaults (off) ---- */
 
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs ship_offset */
 /* Some words of a ship object differ from the load on: four floats, an int and a float, a stamp, flags and a
  * sub-object's first field. The capture takes them from every ship; with native_gate_join_shpw (off: no gain)
  * the admission writes the session's where they differ. Counted in the JOIN status row (shpw=). */
 static const unsigned short join_shpw_offsets[JOIN_SHPW_WORDS] = {0x3b0, 0x3b8, 0xa10, 0xa18, 0xa78, 0xc38};
+/* in Rust: session/join/join_world/state.rs */
 static int join_shpw_on;
 /* native_gate_join_shpw_words (experiment): which of the six words the admission writes, bit k for
  * join_shpw_offsets[k]; default all. Carrying the stamp was wrong. */
 static unsigned join_shpw_mask = 0x3fu;
 static uint64_t join_shpw_written, join_shpw_equal, join_shpw_missing;
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs ship_vtable */
 /* ShipXS, S, M, L, XL */
 static const uint32_t join_shpw_vtables[] = {0x2b7d738u, 0x2b7feb8u, 0x2b82440u, 0x2b9bff8u, 0x2b99a88u};
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_shpw_type(unsigned char *o) {
     uintptr_t vt = 0;
     if (!o || !join_read(o, &vt, 8) || vt < (uintptr_t)image) {
@@ -250,6 +248,29 @@ static int join_shpw_type(unsigned char *o) {
         }
     }
     return 0;
+}
+/* STNW (native_gate_join_stnw, default 3). The float at +0xa14 of a container, beside the traffic level
+ * +0xa10 (set from the docking request lists), is a value the container's first update re-initialises from
+ * the configuration when it is negative; a load leaves it at -1.0, while the session holds its running value
+ * (0.0 on the session and -1.0 on the joiner on every station with docking requests; the same on ships). So
+ * the joiner's first update took a branch the session's did not. SHPW's capture carries the qword +0xa10 of
+ * every ship and every station (stations: that word alone); the admission writes the session's float (4
+ * bytes, the level beside it untouched) on stations (mask bit 1) and ships (bit 2) where it differs. A ship
+ * whose whole qword SHPW writes (with its word 2) is SHPW's. Status stnw=mask:written:equal:missing. */
+#define JOIN_STNW_FLOAT 0xa14u
+#define JOIN_SHPW_TRAFFIC 2u /* join_shpw_offsets[2] = +0xa10, the qword holding +0xa14 in its high half */
+enum {
+    JOIN_STNW_STATION = 1,
+    JOIN_STNW_SHIP = 2
+};
+static unsigned join_stnw_mask = JOIN_STNW_STATION | JOIN_STNW_SHIP;
+static uint64_t join_stnw_written, join_stnw_equal, join_stnw_missing;
+static int join_stnw_kind(unsigned char *o) {
+    uintptr_t vt = 0;
+    if (join_shpw_type(o)) {
+        return JOIN_STNW_SHIP;
+    }
+    return o && join_read(o, &vt, 8) && vt == (uintptr_t)X4P(JOIN_VIEWF_STATION_VT) ? JOIN_STNW_STATION : 0;
 }
 static int join_shpw_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_shpw_rec *)a)->portable, y = ((const join_shpw_rec *)b)->portable;
@@ -264,12 +285,16 @@ static void join_capture_shpw(join_tables *t) {
         unsigned char *o = join_object(t->ids[i].runtime);
         join_shpw_rec r;
         int ok = 1;
-        if (!join_shpw_type(o)) {
+        const int kind = join_stnw_kind(o);
+        if (!kind) {
             continue;
         }
         memset(&r, 0, sizeof(r));
         r.portable = t->ids[i].portable;
         for (unsigned k = 0; ok && k < JOIN_SHPW_WORDS; k++) {
+            if (kind != JOIN_STNW_SHIP && k != JOIN_SHPW_TRAFFIC) {
+                continue; /* a station: the traffic word alone */
+            }
 #ifdef JW_PLANT_SHPWWORD
             ok = join_read(o + join_shpw_offsets[0], &r.word[k], 8);
 #else
@@ -306,7 +331,11 @@ static void join_admit_shpw(const join_tables *s, const join_tables *mine) {
         const join_shpw_rec *r = &s->shpw[i];
         unsigned char *o = join_object(join_runtime_of(mine, r->portable));
         int changed = 0;
-        if (!join_shpw_type(o)) {
+        const int kind = join_stnw_kind(o);
+        if (kind == JOIN_STNW_STATION) {
+            continue; /* STNW's */
+        }
+        if (kind != JOIN_STNW_SHIP) {
             ++join_shpw_missing;
             continue;
         }
@@ -325,7 +354,33 @@ static void join_admit_shpw(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif
+static void join_admit_stnw(const join_tables *s, const join_tables *mine) {
+    join_stnw_written = join_stnw_equal = join_stnw_missing = 0;
+    if (!join_stnw_mask) {
+        return;
+    }
+    for (uint32_t i = 0; i < s->nshpw; i++) {
+        const join_shpw_rec *r = &s->shpw[i];
+        unsigned char *o = join_object(join_runtime_of(mine, r->portable));
+        const int kind = join_stnw_kind(o);
+        const uint32_t want = (uint32_t)(r->word[JOIN_SHPW_TRAFFIC] >> 32);
+        if (!kind) {
+            ++join_stnw_missing;
+            continue;
+        }
+        if (!(join_stnw_mask & (unsigned)kind)) {
+            continue;
+        }
+        if (kind == JOIN_STNW_SHIP && join_shpw_on && (join_shpw_mask >> JOIN_SHPW_TRAFFIC & 1u)) {
+            continue; /* SHPW writes the qword */
+        }
+        if (join_poke((uintptr_t)(o + JOIN_STNW_FLOAT), &want, 4)) {
+            ++join_stnw_written;
+        } else {
+            ++join_stnw_equal;
+        }
+    }
+}
 
 /* ---- RCNT: the admission ---- */
 
@@ -335,9 +390,10 @@ static void join_admit_shpw(const join_tables *s, const join_tables *mine) {
  * compared is the own one less those references (join_rcnt_kept_refs). Counted in the JOIN status row
  * (rcnt_held=). */
 /* session/join/join.h, behind the boot event hold */
+/* the C twin's only */
 static uint32_t join_rcnt_kept_refs(unsigned char *object, double now);
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_rcnt_held_objects, join_rcnt_held_refs;
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_admit_rcnt(const join_tables *s, const join_tables *mine) {
     join_rcnt_lowered = join_rcnt_equal = join_rcnt_kept = join_rcnt_missing = 0;
     join_rcnt_held_objects = join_rcnt_held_refs = 0;

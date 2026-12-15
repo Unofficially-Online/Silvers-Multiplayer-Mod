@@ -7,6 +7,20 @@ use super::c_api::Detach;
 /// The module's state.
 #[repr(C, align(16))]
 pub struct State {
+    /// The camera saw the known GetOffset patch.
+    pub foreign: Flag,
+    /// The scope owns all four local rows.
+    pub hold_open: Flag,
+    /// The address of the local position row.
+    pub local: Cell<Address>,
+    /// Original rows, including the fourth component of each row.
+    pub before: Cell<[u8; 64]>,
+    /// The exact bytes the scope installed.
+    pub identity: Cell<[u8; 64]>,
+    /// Successful holds and scopes that lost at least one row.
+    pub holds: AtomicI64,
+    /// Exits where the camera wrote a new value.
+    pub hold_lost: AtomicI64,
     /// The walk camera is armed on a client of slot 2..N and asked (C's Lua arming writes it).
     pub on: Flag,
     /// What the Lua method was last asked (an identical rerun after a UI reload; C's Lua arming).
@@ -53,6 +67,13 @@ pub struct State {
 
 /// The one state.
 pub static STATE: State = State {
+    foreign: Flag::new(false),
+    hold_open: Flag::new(false),
+    local: Cell::new(Address::new(0)),
+    before: Cell::new([0; 64]),
+    identity: Cell::new([0; 64]),
+    holds: AtomicI64::new(0),
+    hold_lost: AtomicI64::new(0),
     on: Flag::new(false),
     asked: Flag::new(false),
     seat_on: Flag::new(false),

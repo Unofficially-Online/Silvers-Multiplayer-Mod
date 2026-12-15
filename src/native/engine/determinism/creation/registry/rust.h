@@ -20,10 +20,10 @@ volatile int64_t *x4reg_state_lean_hint_bad(void);
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern void *actor_components[30];
-extern uint64_t actor_ids[30];
-extern int lean_mode;
-extern volatile long registry_observing;
+extern _Alignas(16) void *actor_components[30];
+extern _Alignas(16) uint64_t actor_ids[30];
+extern _Alignas(16) int lean_mode;
+extern _Alignas(16) volatile long registry_observing;
 
 /* ---- Functions ---- */
 

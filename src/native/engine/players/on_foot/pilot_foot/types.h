@@ -16,14 +16,14 @@
 #define PFOOT_BANK_SIZE 0x54u
 #define PFOOT_ACTIVE 0x38f4e7du           /* the bank's FIRST_PERSON flag (d7d6c0) */
 /* a counter inside the bank that seating, conversations and others move: not hashed */
-#define PFOOT_COUNTER 0x38f4e80u
+#define PFOOT_COUNTER X4_RVA_WALKING_BANK_SEAT_COUNT
 #define PFOOT_INPUT_FLAG 0x9063u          /* input object: this client's FIRST_PERSON context */
 #define PFOOT_PLAYER_FLAG 0x6a0du         /* player: first person controls started (70ecf0 / 70ed50) */
 #define PFOOT_GRACE 24u                   /* ticks after a transition without the flight control check */
 #define PFOOT_LEAVE_TICKS 90u             /* a GET_UP X4 did not take (still seated) is over after this */
 #define PFOOT_DOMAIN 0x50464f4f54314cULL  /* "PFOOT1L" */
 /* the FPC's input contexts requested (d81d20): this client's own, not hashed */
-#define PFOOT_FP_REQUESTED 0x38f4e7cu
+#define PFOOT_FP_REQUESTED X4_RVA_WALKING_BANK_CONTEXTS_REQUESTED
 /* the FPC's context refresh, d9cc30's twin: FIRST_PERSON, FIRST_PERSON_INTERACTION */
 #define PFOOT_FP_REFRESH_RVA 0xd81d20u
 #define PFOOT_CONTROLS_ENABLED 0x2f4b7e0u /* the PlayerController's controls enabled (d9cc30 reads it) */

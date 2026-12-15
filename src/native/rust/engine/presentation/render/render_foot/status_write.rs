@@ -85,4 +85,15 @@ pub fn status(row: &mut Row, named: u32, live: u32) {
     row.append_text("/");
     row.append_u64(c_api::landings());
     row.u64("across", c_api::place_across());
+    row.u64("carry", c_api::carried());
+    row.append_text("/");
+    row.append_fixed(c_api::carry_max() * 1000.0, 0);
+    row.u64("parts", c_api::part_fixed());
+    row.append_text("/").append_fixed(c_api::part_max() * 1000.0, 0);
+    row.append_text("/").append_u64(c_api::part_tries());
+    row.append_text("/").append_u64(c_api::part_far());
+    row.text("pivot", if c_api::pivot_on() != 0 { "on" } else { "off" });
+    row.append_text("/").append_u64(c_api::pivot_frames());
+    row.append_text("/").append_u64(c_api::pivot_held());
+    row.append_text("/").append_fixed(c_api::pivot_max() * 1000.0, 0);
 }

@@ -1,9 +1,9 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the VIEWP and VIEWF captures, VIEWK's shape check, the EVQ census, the GRAV capture and
  * its shape check. Included by session/join/join_world.h only. */
 
 /* ---- VIEWP, VIEWF: the views' settled poses and flags ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_viewp_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_viewp_rec *)a)->portable, y = ((const join_viewp_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -39,6 +39,136 @@ static void join_capture_viewp(join_tables *t) {
     }
     if (t->nviewp > 1) {
         qsort(t->viewp, t->nviewp, sizeof(*t->viewp), join_viewp_cmp);
+    }
+}
+
+/* ---- VIEWM: the views' published motion ---- */
+
+/* VIEWM (native_gate_join_viewm, default on; session/join/join/records.h join_viewm_rec). The saver: every
+ * component with a portable ID whose two view blocks hold a motion (+0x50..+0x6f) that is not all zero, the
+ * current view's first. The joiner at its admission (after VIEWP): each record's motion into its views (the
+ * current one first), and zeros into the motion of its own components the session left without a record (only
+ * when the package has VIEWM). The poses stay GRAVP's and VIEWP's. Row JOIN_VIEWM on records written equal
+ * zeroed missing. */
+#define JOIN_VIEWM_AT 0x50u
+#define JOIN_VIEWM_BYTES 0x20u
+static int join_viewm_on = 1;
+static uint64_t join_viewm_written, join_viewm_equal, join_viewm_zeroed, join_viewm_missing;
+static int join_viewm_cmp(const void *a, const void *b) {
+    uint64_t x = ((const join_viewm_rec *)a)->portable, y = ((const join_viewm_rec *)b)->portable;
+    return x < y ? -1 : x > y;
+}
+/* An object's motion block of view v (the block its view slot's pose pointer names); NULL without one. */
+static unsigned char *join_viewm_block(unsigned char *object, uint32_t v) {
+    unsigned char *pose = NULL;
+    if (!object || !join_read(object + JOIN_VIEW_SLOTS + (size_t)v * 0x80u + JOIN_VIEW_POSE, &pose, 8)) {
+        return NULL;
+    }
+    return pose ? pose + JOIN_VIEWM_AT : NULL;
+}
+static void join_capture_viewm(join_tables *t) {
+    if (!join_viewm_on) {
+        return;
+    }
+    const uint32_t cur = join_view_index();
+    uint32_t cap = 0;
+    static const unsigned char zero[JOIN_VIEWM_BYTES];
+    for (uint32_t i = 0; i < t->nids; i++) {
+        unsigned char *object = t->ids[i].portable ? join_object(t->ids[i].runtime) : NULL;
+        join_viewm_rec r;
+        int any = 0;
+        if (!object) {
+            continue;
+        }
+        memset(&r, 0, sizeof(r));
+        for (uint32_t rel = 0; rel < 2u; rel++) {
+            unsigned char *m = join_viewm_block(object, cur ^ rel);
+            if (m && join_read(m, r.motion[rel], JOIN_VIEWM_BYTES) &&
+                memcmp(r.motion[rel], zero, JOIN_VIEWM_BYTES)) {
+                any = 1;
+            } else if (!m) {
+                memset(r.motion[rel], 0, JOIN_VIEWM_BYTES);
+            }
+        }
+        if (!any) {
+            continue;
+        }
+        r.portable = t->ids[i].portable;
+        if (!JOIN_PUSH(t->viewm, t->nviewm, cap, r)) {
+            return;
+        }
+    }
+    if (t->nviewm > 1) {
+        qsort(t->viewm, t->nviewm, sizeof(*t->viewm), join_viewm_cmp);
+    }
+}
+static const join_viewm_rec *join_viewm_find(const join_tables *s, uint64_t portable) {
+    uint32_t lo = 0, hi = s->nviewm;
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2u;
+        if (s->viewm[mid].portable < portable) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo < s->nviewm && s->viewm[lo].portable == portable ? &s->viewm[lo] : NULL;
+}
+static void join_viewm_put(unsigned char *m, const unsigned char *want) {
+    unsigned char own[JOIN_VIEWM_BYTES];
+    if (!m || !join_read(m, own, sizeof(own))) {
+        ++join_viewm_missing;
+        return;
+    }
+    if (!memcmp(own, want, sizeof(own))) {
+        ++join_viewm_equal;
+        return;
+    }
+    if (join_poke((uintptr_t)m, want, JOIN_VIEWM_BYTES)) {
+        ++join_viewm_written;
+    } else {
+        ++join_viewm_missing;
+    }
+}
+static void join_admit_viewm(const join_tables *s, const join_tables *mine) {
+    join_viewm_written = join_viewm_equal = join_viewm_zeroed = join_viewm_missing = 0;
+    if (join_viewm_on && s->nviewm) {
+        const uint32_t cur = join_view_index();
+        static const unsigned char zero[JOIN_VIEWM_BYTES];
+        for (uint32_t i = 0; i < s->nviewm; i++) {
+            unsigned char *object = join_object(join_runtime_of(mine, s->viewm[i].portable));
+            if (!object) {
+                ++join_viewm_missing;
+                continue;
+            }
+            for (uint32_t rel = 0; rel < 2u; rel++) {
+                join_viewm_put(join_viewm_block(object, cur ^ rel), s->viewm[i].motion[rel]);
+            }
+        }
+        for (uint32_t i = 0; i < mine->nids; i++) { /* the session's zero motion where it has no record */
+            if (!mine->ids[i].portable || join_viewm_find(s, mine->ids[i].portable)) {
+                continue;
+            }
+            unsigned char *object = join_object(mine->ids[i].runtime);
+            for (uint32_t v = 0; object && v < 2u; v++) {
+                unsigned char *m = join_viewm_block(object, v), own[JOIN_VIEWM_BYTES];
+                if (m && join_read(m, own, sizeof(own)) && memcmp(own, zero, sizeof(own)) &&
+                    join_poke((uintptr_t)m, zero, JOIN_VIEWM_BYTES)) {
+                    ++join_viewm_zeroed;
+                }
+            }
+        }
+    }
+    char row[256];
+    const int n =
+            snprintf(row, sizeof(row),
+                     "[X4LAN] NATIVE_GATE JOIN_VIEWM on=%d records=%u written=%llu equal=%llu zeroed=%llu "
+                     "missing=%llu\r\n",
+                     join_viewm_on, s->nviewm, (unsigned long long)join_viewm_written,
+                     (unsigned long long)join_viewm_equal, (unsigned long long)join_viewm_zeroed,
+                     (unsigned long long)join_viewm_missing);
+    if (n > 0 && n < (int)sizeof(row)) {
+        crash_note_write(row, n);
     }
 }
 /* Every component's view flags and published attention in both views, marked in flight where the views
@@ -87,13 +217,12 @@ static void join_capture_viewf(join_tables *t) {
         qsort(t->viewf, t->nviewf, sizeof(*t->viewf), join_viewf_cmp);
     }
 }
-#endif
 
 /* ---- VIEWK's shape check ---- */
 
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* By (component, view) each once, view 0 or 1, known flags, UNREAD without children; VIEWKC exactly each
  * record's children in order, a child 0 exactly under UNMAPPED. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_viewk_shape(const join_viewk_rec *k, uint32_t nk, const join_viewkc_rec *c, uint32_t nc) {
     uint32_t j = 0;
     for (uint32_t i = 0; i < nk; i++) {
@@ -119,12 +248,10 @@ static int join_viewk_shape(const join_viewk_rec *k, uint32_t nk, const join_vie
     }
     return j == nc;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The EVQ census and the GRAV capture ---- */
 
 /* The pending events at the saver's capture: the census for the JOIN status row. */
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_capture_evq_census(double now) {
     join_evq_census(now, &join_cap.evq_sources, &join_cap.evq_events, &join_cap.evq_due, &join_cap.evq_fault,
                     join_cap.evq_top, sizeof(join_cap.evq_top));
@@ -297,15 +424,14 @@ sorted:
     join_capture_gravp(t);
     join_capture_gravq(t, w);
 }
-#endif
 
 /* ---- GRAV's shape check ---- */
 
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* GRAV by portable ID, kinds and flags known, a passive or uncarried unit without contacts; GRAVC exactly
  * each unit's counted contacts in (list, index) order, a contact 0 only with its flag; GRAVS by kind then
  * index (sources counted from 0), known flags, SEEN and a value only on sectors, portable 0 only with its
  * flag. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_grav_shape(const join_grav_rec *g, uint32_t ng, const join_gravc_rec *c, uint32_t nc,
                            const join_gravs_rec *s, uint32_t ns) {
     uint32_t at = 0;
@@ -363,4 +489,4 @@ static int join_grav_shape(const join_grav_rec *g, uint32_t ng, const join_gravc
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

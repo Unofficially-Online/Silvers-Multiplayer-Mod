@@ -16,6 +16,20 @@ pub struct PaceState {
     pub slips: u64,
     /// The sum of those moves.
     pub slipped: i64,
+    /// Whether this step may accrue debt.
+    pub debt_on: i32,
+    /// Time left to recover from the last slip, in counter units.
+    pub debt: i64,
+    /// Time already recovered.
+    pub debt_paid: i64,
+    /// Steps held until a deadline.
+    pub holds: u64,
+    /// Slips that opened a debt.
+    pub debt_made: u64,
+    /// Steps that spent some of their hold on debt.
+    pub debt_steps: u64,
+    /// Further slips that cancelled a pending recovery.
+    pub debt_dropped: u64,
 }
 
 /// The gate's own rate before gate.tick_rate.

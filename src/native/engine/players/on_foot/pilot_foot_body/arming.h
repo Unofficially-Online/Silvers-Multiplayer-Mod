@@ -1,7 +1,5 @@
 /* Pilot foot body, part: the parts' state; install, restore and arming. */
 
-#include "players/on_foot/pilot_foot_body/c_shared.h" /* the parts' state, declared for the status row */
-
 /* ---- Install, restore and arming ---- */
 
 /* The Move hooks, the room wrapper and the parts, all on or all off. */
@@ -93,6 +91,7 @@ static int pfbody_arm_using(void) {
     pfbody_moves_scoped = pfbody_moves_parked = pfbody_moves_plain = 0;
     pfbody_drives = pfbody_drive_skips = pfbody_rooms_held = pfbody_rooms_passed = 0;
     pfbody_rooms_moved = pfbody_rooms_home = pfbody_room_notices = 0;
+    memset(pfground, 0, sizeof(pfground));
     pfbody_moves_install(1);
     pfbody_stage = "armed";
     pfbody_why = "-";

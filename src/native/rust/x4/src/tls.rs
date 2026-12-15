@@ -6,11 +6,14 @@ use crate::address::Address;
 use crate::generated::{teb, thread_state};
 use crate::mem::Plain;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn TlsAlloc() -> u32;
     fn TlsGetValue(index: u32) -> *mut c_void;
     fn TlsSetValue(index: u32, value: *mut c_void) -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{TlsAlloc, TlsGetValue, TlsSetValue};
 
 /// TLS_OUT_OF_INDEXES.
 const NO_INDEX: u32 = u32::MAX;
@@ -100,6 +103,7 @@ impl<T: Plain> ThreadLocal<T> {
 }
 
 /// This thread's value of a TLS index below 64: one load of the TEB's TlsSlots (TlsGetValue's own read).
+#[cfg(windows)]
 #[inline(always)]
 fn slot_get_low(index: u32) -> u64 {
     let value: u64;
@@ -111,7 +115,24 @@ fn slot_get_low(index: u32) -> u64 {
     value
 }
 
+/// This thread's value of a TLS index (not Windows: the pthread key TlsAlloc gave).
+#[cfg(not(windows))]
+#[inline(always)]
+fn slot_get_low(index: u32) -> u64 {
+    // SAFETY: a key of TlsAlloc; pthread_getspecific only reads the calling thread's value.
+    unsafe { TlsGetValue(index) as u64 }
+}
+
+/// Store this thread's value of a TLS index (not Windows: the pthread key TlsAlloc gave).
+#[cfg(not(windows))]
+#[inline(always)]
+fn slot_set_low(index: u32, bits: u64) {
+    // SAFETY: as slot_get_low; the calling thread's own value.
+    unsafe { TlsSetValue(index, bits as *mut c_void) };
+}
+
 /// Store this thread's value of a TLS index below 64: one store into the TEB's TlsSlots (TlsSetValue's own).
+#[cfg(windows)]
 #[inline(always)]
 fn slot_set_low(index: u32, bits: u64) {
     // SAFETY: as slot_get_low; the thread's own slot.
@@ -123,7 +144,7 @@ fn slot_set_low(index: u32, bits: u64) {
 
 /// This thread's value of a TLS index (TlsGetValue's read): 0 for a slot the thread never stored.
 fn slot_get(index: u32) -> u64 {
-    if index < TEB_SLOTS {
+    if index < TEB_SLOTS || cfg!(not(windows)) {
         return slot_get_low(index);
     }
     let teb = teb().as_c().cast::<u8>();
@@ -139,7 +160,7 @@ fn slot_get(index: u32) -> u64 {
 /// Store this thread's value of a TLS index (TlsSetValue's store; the call itself only where Windows must first
 /// allocate the thread's expansion slots).
 fn slot_set(index: u32, bits: u64) {
-    if index < TEB_SLOTS {
+    if index < TEB_SLOTS || cfg!(not(windows)) {
         slot_set_low(index, bits);
         return;
     }
@@ -193,7 +214,14 @@ fn from_bits<T: Plain>(bits: u64) -> T {
     unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<T>()) }
 }
 
+/// This thread's TEB (not Windows: none, 0; the readers of X4's thread block need the Linux image layer).
+#[cfg(not(windows))]
+pub(crate) fn teb() -> Address {
+    Address::new(0)
+}
+
 /// This thread's TEB.
+#[cfg(windows)]
 #[inline(always)]
 pub(crate) fn teb() -> Address {
     let teb: usize;
@@ -267,7 +295,15 @@ pub fn block_load<T: Plain>(offset: usize) -> Option<T> {
 static STATIC_INDEX: AtomicU32 = AtomicU32::new(NO_INDEX);
 
 /// The calling thread's static TLS block of the gate (where C's `_Thread_local` variables live), as C's own
+/// thread-local access finds it: `gs:[0x58][_tls_index]`. Not Windows: no C gate's block yet (0).
+#[cfg(not(windows))]
+pub fn static_block() -> Address {
+    Address::new(0)
+}
+
+/// The calling thread's static TLS block of the gate (where C's `_Thread_local` variables live), as C's own
 /// thread-local access finds it: `gs:[0x58][_tls_index]`.
+#[cfg(windows)]
 #[inline(always)]
 pub fn static_block() -> Address {
     let index = STATIC_INDEX.load(Ordering::Relaxed);

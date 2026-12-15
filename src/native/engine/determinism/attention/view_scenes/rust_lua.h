@@ -5,3 +5,7 @@ int x4vsc_lua_view_scenes_anchor(lua_State *L);
 static int lua_view_scenes_anchor(lua_State *L) {
     return x4vsc_lua_view_scenes_anchor(L);
 }
+int x4vsc_lua_view_scenes_arrival(lua_State *L);
+static int lua_view_scenes_arrival(lua_State *L) {
+    return x4vsc_lua_view_scenes_arrival(L);
+}

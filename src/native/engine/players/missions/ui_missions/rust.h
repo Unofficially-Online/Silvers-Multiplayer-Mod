@@ -46,6 +46,10 @@ volatile int64_t *x4uimis_state_uimis_rows_lost(void);
 
 /* ---- Functions ---- */
 
+int x4uimis_uimis_send_dialog(unsigned kind);
+static inline int uimis_send_dialog(unsigned kind) {
+    return x4uimis_uimis_send_dialog(kind);
+}
 int x4uimis_uimis_read(const void *from, void *to, size_t n);
 static inline int uimis_read(const void *from, void *to, size_t n) {
     return x4uimis_uimis_read(from, to, n);

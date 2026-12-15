@@ -468,10 +468,20 @@ fn restore_paths(
 }
 
 /// Write all head fields, including the linear model's state word when present.
-fn route_head(agent: Address, model: Option<Address>, h: &RouteRecord, ids: &[u64; ROUTE_REFS]) {
+fn route_head(
+    agent: Address,
+    model: Option<Address>,
+    h: &RouteRecord,
+    ids: &[u64; ROUTE_REFS],
+    forced: Option<u64>,
+) {
     let mut changed = false;
     for (i, id) in ids[1..].iter().enumerate() {
         changed |= poke(agent.offset(c_api::route_id_at(i)), &id.to_le_bytes()) != 0;
+    }
+    // An explicit 0 clears a stale override; a head without the flag leaves it alone.
+    if let Some(id) = forced {
+        changed |= poke(agent.offset(AGENT_FORCED_REF), &id.to_le_bytes()) != 0;
     }
     for (i, &byte) in h.data[4..10].iter().enumerate() {
         changed |= poke(agent.offset(c_api::route_byte_at(i)), &[byte]) != 0;
@@ -517,7 +527,8 @@ pub fn admit_route(s: Tables, mine: Tables) -> c_int {
         let count = if other { 0 } else { usize::from(n[0]) + usize::from(n[1]) };
         let (points, tail) = rest.split_at(count);
         records = tail;
-        let Some((_, object)) = lookup(mine, h.portable, &mut rows, source, c_api::route_missing_c) else {
+        let Some((runtime, object)) = lookup(mine, h.portable, &mut rows, source, c_api::route_missing_c)
+        else {
             continue;
         };
         let agent = nav_agent(object);
@@ -538,6 +549,18 @@ pub fn admit_route(s: Tables, mine: Tables) -> c_int {
             continue;
         }
         let mut ok = 1;
+        // The forced reference in the joiner's IDs; never the ship itself.
+        let forced = (h.flags & ROUTE_FORCED != 0).then(|| {
+            let key =
+                u64::from_ne_bytes(h.data[ROUTE_FORCE_AT..ROUTE_FORCE_AT + 8].try_into().expect("8 bytes"));
+            route_runtime(mine, key, h.flags, ROUTE_FORCE_BIT, &mut ok)
+        });
+        if let Some(id) = forced
+            && id != 0
+            && id == runtime
+        {
+            ok = 0;
+        }
         let mut ids = [0; ROUTE_REFS];
         for (i, id) in ids.iter_mut().enumerate() {
             *id = route_runtime(mine, h.refs[i], h.flags, i as u32, &mut ok);
@@ -571,7 +594,7 @@ pub fn admit_route(s: Tables, mine: Tables) -> c_int {
             route_shape(&mut rows, h.portable, check, n);
             continue;
         }
-        route_head(agent, model, h, &ids);
+        route_head(agent, model, h, &ids, forced);
     }
     1
 }

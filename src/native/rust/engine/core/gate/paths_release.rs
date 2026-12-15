@@ -248,6 +248,7 @@ pub fn release(semaphore: Opaque, count: i32, previous: *mut i32) -> i32 {
     if valid {
         entered = c_api::gate_sim_begin_c();
         pre_at[0] = entered;
+        c_api::rf_tls_step_c();
     }
     if !run_stages(&FIRST, valid, manager, &mut pre_at) {
         return release_pass(semaphore, count, previous);
@@ -292,9 +293,6 @@ pub fn release(semaphore: Opaque, count: i32, previous: *mut i32) -> i32 {
     pre_at[4] = os::performance_counter();
     if !run_stages(&MIDDLE, valid, manager, &mut pre_at) {
         return release_pass(semaphore, count, previous);
-    }
-    if valid && active() {
-        c_api::co_before_release_c();
     }
     pre_at[5] = os::performance_counter();
     if !run_stages(&LAST, valid, manager, &mut pre_at) {
@@ -346,6 +344,7 @@ pub fn release(semaphore: Opaque, count: i32, previous: *mut i32) -> i32 {
     let joined = join(manager, mode, entered, released, &pre_at);
     if joined {
         c_api::rmid_after_join_c(); // a midstep frame: after the join, before slot 3, nothing else running
+        c_api::mt_late_finish_c(); // X4MP_TRAFFIC_NOWAIT=1: the previous tick's traffic and region passes
         c_api::uif_step_note_c(); // slot 3 (the step's own map update) starts now
     }
     result
@@ -359,6 +358,8 @@ fn pass_kick(mode: i32, publish: Opaque) -> bool {
 /// The pass joined at the gate (its completion token taken, then put back for X4's own join) and the
 /// post-join work with the timing; false when the join stopped the gate (23 / 24).
 fn join(manager: Address, mode: i32, entered: i64, released: i64, pre_at: &[i64]) -> bool {
+    // X4MP_PICTURE=4: the picture's job on the background pool, inside this wait (before the token is taken).
+    crate::perf::background::parked_picture::before_wait();
     let done = Opaque::of_value(manager.offset(MANAGER_DONE).load_plain::<usize>());
     // the stamps' list is made in the wait
     let waited = c_api::pstamp_wait_c(manager, done, c_api::step_wait_ms_c(JOIN_WAIT_MS));
@@ -413,10 +414,6 @@ fn join(manager: Address, mode: i32, entered: i64, released: i64, pre_at: &[i64]
         stops_finish::finish(STOP_BUDGET);
     }
     post_at[4] = os::performance_counter();
-    // After the stamping: its refreshes post transition and waypoint events too.
-    if active() {
-        c_api::co_after_join_c(i32::from(c_api::tsnap_active_c() != 0));
-    }
     post_at[5] = os::performance_counter();
     // SPLINE_PHASE: the routes the pass's spline updates requested, while nothing else moves the world.
     if active() && !on(c_api::scw_phase_drain_c(1)) {

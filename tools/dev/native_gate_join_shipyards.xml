@@ -11,6 +11,16 @@
      Rows: JOIN_SHIPYARDS (counts), JOIN_SHIPYARD_SHIP (16), JOIN_SHIPYARD (per shipyard; - for a read the mask leaves out). -->
 <mdscript name="X4LAN_NativeJoinShipyards" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
  <cues>
+  <!-- This unowned cue hears the probe on every client. Repeat the player list on
+       the galaxy for story copies, whose player event sources can change on load.
+       Keep the join counter for older copies that check it on their timer. -->
+  <cue name="JoinPlotWatch" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_NativeGate'" control="'JoinPlotWatch'"/></conditions>
+   <actions>
+    <set_value name="global.$X4LAN_PlotJoin" exact="if global.$X4LAN_PlotJoin? then global.$X4LAN_PlotJoin + 1 else 1"/>
+    <signal_objects object="player.galaxy" param="'x4lan_join_plot_watch'" param2="event.param3"/>
+   </actions>
+  </cue>
   <!-- native_gate_join_refresh_builds: every client of a join (the session's at T+1 of each SAVE_AT, a joiner at its first tick)
        brings every station's builds to the same frame time: X4 advances them lazily, when a free-processor test asks
        (U::BuildFilterByIsBusy -> 0x38dd40 -> 0x4280e0), and a joiner's load leaves its stations' lazy state elsewhere than the

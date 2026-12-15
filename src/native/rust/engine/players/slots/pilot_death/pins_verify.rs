@@ -2,17 +2,17 @@
 //! table, X4's player-killed slot, the suit's movement setter, the eject's ware filter), the failure that
 //! stops the session (stop 163) and the event text gate.pilot_death_frame answers. The pin table is C's
 //! (pilot_death/c_kept_pins_cause.h); the two vtable slots are the generated facts'.
-use x4::data::{component, player, ship_small, space_suit};
+use x4::data::{component, player, ship_small, space_suit, ware_filter_by_equipment};
 use x4::facts::{Function, Global, Slot};
 use x4::mem::{hash_ok_c, image_slice};
 use x4::{Address, CText, Row, image};
 
-use super::c_api;
+use super::x4_needs::{PINS, Pin};
+use super::{c_api, suit_state};
 
-/// Pin `i` of C's table holds: its range hashes as pinned.
-fn pin_holds(i: u32) -> bool {
-    let size = c_api::pin_size(i);
-    hash_ok_c(image_slice(image::p(c_api::pin_rva(i)), size as usize), c_api::pin_sha(i))
+/// A pinned range holds: it hashes as pinned.
+fn pin_holds(pin: &Pin) -> bool {
+    hash_ok_c(image_slice(image::p(pin.0), pin.1 as usize), pin.2.as_ptr())
 }
 
 /// `slot` of `vtable` in the running image holds `function`'s entry.
@@ -23,8 +23,8 @@ fn slot_holds(vtable: Global, slot: Slot, function: &Function) -> bool {
 
 /// Every check in C's order; the first failure's RVA, None when all hold.
 fn first_failure() -> Option<u32> {
-    if let Some(i) = (0..c_api::pin_count()).find(|&i| !pin_holds(i)) {
-        return Some(c_api::pin_rva(i));
+    if let Some(pin) = PINS.iter().find(|pin| !pin_holds(pin)) {
+        return Some(pin.0);
     }
     if !slot_holds(player::global::VTABLE, player::slot::KILLED_VSLOT, &player::proposed::function::KILLED) {
         return Some(player::global::VTABLE.rva);
@@ -34,8 +34,8 @@ fn first_failure() -> Option<u32> {
     if !slot_holds(suit, setter, &ship_small::proposed::function::SET_CONTROLLER) {
         return Some(suit.rva);
     }
-    if c_api::suit_filter_ok() == 0 {
-        return Some(c_api::suit_filter_vtable());
+    if !suit_state::filter_ok() {
+        return Some(ware_filter_by_equipment::global::VTABLE.rva);
     }
     None
 }

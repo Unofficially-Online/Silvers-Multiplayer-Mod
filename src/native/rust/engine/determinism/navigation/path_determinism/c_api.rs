@@ -5,7 +5,6 @@ use x4::{Address, Cell};
 use super::batches_read::admits;
 use super::budget_restore::restore;
 use super::budget_set::budget_frame;
-use super::controllers_find::{set_has, set_publish};
 use super::hashes_compute::{HASH_V, fnv, mix};
 use super::items_compute::{collect, elapsed_us, item_order, sort_items};
 use super::keys_resolve::{id_epoch, saved};
@@ -85,7 +84,6 @@ x4::c_api! {
         path_det_restamped: u64 = STATE.stamping.restamped;
         path_det_reuses: u64 = STATE.order.reuses;
         path_det_seq_valid: c_int = STATE.walk.valid;
-        path_det_set_on: Volatile<c_long> = STATE.switches.set_on;
         path_det_skipped: u64 = STATE.stamping.skipped;
         path_det_sort_us: u64 = STATE.timings.sort_us;
         path_det_stage: *const c_char = STATE.stage;
@@ -140,8 +138,6 @@ x4::c_api! {
                   refer(lookups.cast_const().cast::<Cell<u64>>()).expect("lookups"),
                   refer(hits.cast_const().cast::<Cell<u64>>()).expect("hits"),
                   slice_mut(sealed_miss, 1).first_mut().expect("sealed_miss"));
-        fn path_det_set_has(controller: usize) -> c_int = set_has(Address::new(controller));
-        fn path_det_set_publish(items: *const Item, n: c_uint) = set_publish(slice(items, n as usize), n as usize);
         fn path_det_sort_items(items: *mut Item, n: c_uint) = sort_items(slice_mut(items, n as usize), n as usize);
         fn path_det_status(out: *mut c_char, capacity: usize) -> c_int = row(out, capacity, status);
     }

@@ -29,6 +29,7 @@ pub const WAIT_SIGNALLED: u32 = 0;
 /// A wait's answer when the time ran out (WAIT_TIMEOUT).
 pub const WAIT_TIMED_OUT: u32 = 0x102;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn CreateThread(
         attributes: *mut c_void,
@@ -82,6 +83,8 @@ unsafe extern "system" {
     fn SwitchToThread() -> i32;
     fn SetThreadIdealProcessor(thread: *mut c_void, number: u32) -> u32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{CreateThread, WaitForSingleObject, CloseHandle, SuspendThread, ResumeThread, SetThreadPriority, CreateEventW, SetEvent, ResetEvent, CreateSemaphoreW, ReleaseSemaphore, Sleep, OpenThread, GetThreadTimes, WaitForMultipleObjects, GetCurrentThread, CreateWaitableTimerExW, SetWaitableTimer, SwitchToThread, SetThreadIdealProcessor};
 
 /// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
 pub const OPEN_SUSPEND_RESUME: u32 = 0x0002;

@@ -6,6 +6,7 @@ mod c_api;
 mod diagnosis_write;
 mod hook_install;
 mod hook_restore;
+mod hud_apply;
 mod lua_export;
 mod mode_apply;
 mod mode_read;

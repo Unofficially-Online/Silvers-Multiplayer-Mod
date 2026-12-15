@@ -1,0 +1,252 @@
+//! Exact binary32 sin, cos and sincos results. X4MP_TRIG_CACHE=1 reuses them, 2 checks every hit
+//! against the library and returns the library's bits. X4MP_PM_FAST=1 or 2 selects the guarded kernel
+//! in place of the cache. With both off the original stub targets stay in place.
+use crate::determinism::cut_rows::{OWN1, OWN2};
+use x4::float::{mxcsr, set_mxcsr};
+use x4::{AtomicU32, AtomicU64, Ordering::Relaxed, Row, ThreadLocal};
+
+use super::c_api;
+use super::state::STATE;
+
+/// One slot per hash. The index recovers the low byte of the key given the stored high 24 bits.
+const SLOTS: usize = 1024;
+/// A populated tag. Even +0 -> +0 is distinct from an empty word.
+const VALID: u32 = 1 << 7;
+/// MXCSR's six sticky exception bits.
+const FLAGS: u32 = 63;
+/// The library leaves new flags visible only with these controls (nearest, gradual, all masked).
+const DEFAULT: u32 = 8064;
+/// Number of single-writer counter rows before falling back to a shared row.
+const WRITERS: usize = 128;
+/// Compute only on misses.
+const REUSE: u32 = 1;
+/// Compute on hits too and always return the original.
+const VERIFY: u32 = 2;
+/// Modes 3 and 4 select the polynomial with the same use/verify policy.
+const KERNEL: u32 = VERIFY;
+
+/// Each word carries its own key. A competing write can only evict a result, even between pair loads.
+struct Slot {
+    /// Scalar results by function.
+    scalar: [AtomicU64; 2],
+    /// The two outputs of the paired operation, whose exception flags can differ from either scalar's.
+    pair: [AtomicU64; 2],
+}
+
+/// Isolated single-writer counters, read at status time.
+#[repr(align(64))]
+struct Counts {
+    /// Misses then hits.
+    by_hit: [AtomicU64; 2],
+}
+
+/// Process-lifetime answers and observational counters. Mode is set before writing the jump table.
+pub struct Cache {
+    /// Off, reuse, or verify.
+    mode: AtomicU32,
+    /// Direct-mapped answer table.
+    slots: [Slot; SLOTS],
+    /// Counter row per thread.
+    writer: ThreadLocal<u32>,
+    /// Next unassigned row.
+    next: AtomicU32,
+    /// Last row shared by excess writers.
+    counts: [Counts; WRITERS + 1],
+    /// Hits that failed bit comparison.
+    mismatches: AtomicU64,
+}
+
+impl Cache {
+    /// Empty and off.
+    pub const fn new() -> Self {
+        Self {
+            mode: AtomicU32::new(0),
+            slots: [const {
+                Slot { scalar: [const { AtomicU64::new(0) }; 2], pair: [const { AtomicU64::new(0) }; 2] }
+            }; SLOTS],
+            writer: ThreadLocal::new(0),
+            next: AtomicU32::new(0),
+            counts: [const { Counts { by_hit: [const { AtomicU64::new(0) }; 2] } }; WRITERS + 1],
+            mismatches: AtomicU64::new(0),
+        }
+    }
+
+    /// Only exact single-digit switches are accepted.
+    pub fn configure(&self) {
+        use crate::determinism::step_checks::mode as setting;
+        let mode = match setting(c"X4MP_PM_FAST") {
+            0 => setting(c"X4MP_TRIG_CACHE"),
+            fast => KERNEL + fast,
+        };
+        self.proof();
+        OWN1.mode(mode.saturating_sub(KERNEL));
+        OWN2.mode(if mode > KERNEL { 0 } else { mode });
+        self.mode.store(mode, Relaxed);
+    }
+
+    /// Fold the existing single-writer shards before a mode switch and on every snapshot.
+    /// The two modes never run together. No contended increment on the math path.
+    pub(super) fn proof(&self) {
+        /// Hits already attributed to either mode.
+        static SEEN: AtomicU64 = AtomicU64::new(0);
+        let mode = self.mode.load(Relaxed);
+        if mode != 0 {
+            let total = self.counts.iter().map(|c| c.by_hit[1].load(Relaxed)).sum::<u64>();
+            let delta = total.saturating_sub(SEEN.fetch_max(total, Relaxed));
+            if delta != 0 {
+                let counter = if mode > KERNEL { &OWN1 } else { &OWN2 };
+                counter.hit(delta);
+            }
+        }
+    }
+
+    /// Which target the page writer and checker both use.
+    pub fn enabled(&self) -> bool {
+        self.mode.load(Relaxed) != 0
+    }
+
+    /// Count without a contended atomic add on every call.
+    #[inline]
+    fn count(&self, hit: bool) {
+        let mut id = self.writer.get();
+        if id == 0 {
+            id = self.next.fetch_add(1, Relaxed).min(WRITERS as u32) + 1;
+            self.writer.set(id);
+        }
+        let count = &self.counts[(id - 1) as usize].by_hit[usize::from(hit)];
+        if id as usize <= WRITERS {
+            count.store(count.load(Relaxed).wrapping_add(1), Relaxed);
+        } else {
+            count.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// Calls per angle, eligible hits, actual skipped evaluations, and bit mismatches.
+    pub fn report(&self, row: &mut Row<'_>) {
+        let mode = self.mode.load(Relaxed);
+        if mode != 0 {
+            let total = |i: usize| self.counts.iter().map(|c| c.by_hit[i].load(Relaxed)).sum::<u64>();
+            let hits = total(1);
+            let fast = mode.saturating_sub(KERNEL);
+            let policy = if fast == 0 { mode } else { fast };
+            row.uint("trig", if fast == 0 { mode } else { 0 });
+            row.uint("pm_fast", fast);
+            row.u64("trig_fallback", total(0));
+            row.u64("trig_calls", total(0) + hits);
+            row.u64("trig_hits", hits);
+            row.u64("trig_saved", if policy == REUSE { hits } else { 0 });
+            row.u64("trig_mismatch", self.mismatches.load(Relaxed));
+        }
+    }
+}
+
+/// High bits and the folded slot index together distinguish every input, including signed zeros and NaNs.
+#[inline]
+fn slot(bits: u32) -> &'static Slot {
+    let mixed = bits ^ (bits >> 8) ^ (bits >> 16) ^ (bits >> 24);
+    &STATE.trig.slots[mixed as usize & (SLOTS - 1)]
+}
+
+/// Nondefault controls restore the caller's MXCSR exactly. At default controls a hit requires all flags
+/// seen after the original call already set. Results learned under other controls require all six.
+#[inline]
+fn flags() -> u32 {
+    let csr = mxcsr();
+    if csr & !FLAGS == DEFAULT { csr & FLAGS } else { FLAGS }
+}
+
+/// A hit must reproduce both the input bits and the effect on sticky flags.
+#[inline]
+fn matches(word: u64, tag: u32, already_set: u32) -> bool {
+    (word >> 32) as u32 & !already_set == tag
+}
+
+/// Under nonstandard controls go straight to the library. Otherwise restore sticky flags before any
+/// fallback or shadow evaluation. A shadow compares the caller-visible MXCSR as well as every result bit.
+#[inline]
+fn kernel<const N: usize>(x: f32, cosine: bool, mode: u32, original: impl FnOnce() -> [u32; N]) -> [u32; N] {
+    let timer = OWN1.sample();
+    let cache = &STATE.trig;
+    let before = mxcsr();
+    let answer =
+        if before & !FLAGS == DEFAULT { super::trig_kernel::compute::<N>(x.to_bits(), cosine) } else { None };
+    cache.count(answer.is_some());
+    if mode == KERNEL + REUSE
+        && let Some(result) = answer
+    {
+        return result;
+    }
+    let answer = core::hint::black_box(answer);
+    let after = mxcsr();
+    if before != after {
+        set_mxcsr(before);
+    }
+    let reference = if answer.is_some() { OWN1.reference(timer.is_some(), original) } else { original() };
+    if let Some(result) = answer
+        && (reference != result || mxcsr() != after)
+    {
+        cache.mismatches.fetch_add(1, Relaxed);
+    }
+    reference
+}
+
+/// Compute the original on a miss or to check a hit. Cache only the result actually returned.
+#[inline]
+fn evaluate<const N: usize>(
+    x: f32,
+    cosine: bool,
+    cells: &[AtomicU64; N],
+    original: impl FnOnce() -> [u32; N],
+) -> [u32; N] {
+    let mode = STATE.trig.mode.load(Relaxed);
+    if mode == 0 {
+        return original();
+    }
+    if mode > KERNEL {
+        return kernel(x, cosine, mode, original);
+    }
+    let timer = OWN2.sample();
+    let tag = (x.to_bits() & !u32::from(u8::MAX)) | VALID;
+    let words: [u64; N] = core::array::from_fn(|i| cells[i].load(Relaxed));
+    let before = flags();
+    let hit = words.iter().all(|&word| matches(word, tag, before));
+    let cache = &STATE.trig;
+    cache.count(hit);
+    if hit {
+        let cached = words.map(|word| word as u32);
+        if mode == REUSE {
+            return cached;
+        }
+        let answer = OWN2.reference(timer.is_some(), original);
+        if answer != cached || flags() != before {
+            cache.mismatches.fetch_add(1, Relaxed);
+        }
+        return answer;
+    }
+    let answer = OWN2.reference(timer.is_some(), original);
+    let header = u64::from(tag | flags()) << 32;
+    for (cell, bits) in cells.iter().zip(answer) {
+        cell.store(header | u64::from(bits), Relaxed);
+    }
+    answer
+}
+
+/// One scalar target. Sine and cosine never substitute for one another.
+pub fn scalar(x: f32, cosine: bool) -> f32 {
+    let cell = &slot(x.to_bits()).scalar[usize::from(cosine)];
+    let [bits] = evaluate(x, cosine, core::array::from_ref(cell), || {
+        let y = if cosine { c_api::cosine(x) } else { c_api::sine(x) };
+        [y.to_bits()]
+    });
+    f32::from_bits(bits)
+}
+
+/// The paired target, packed low sine then high cosine for the SSE lane adapter.
+pub fn pair(x: f32) -> u64 {
+    let [s, c] = evaluate(x, false, &slot(x.to_bits()).pair, || {
+        let (mut sin, mut cos) = (0.0, 0.0);
+        c_api::sine_cosine(x, &mut sin, &mut cos);
+        [sin.to_bits(), cos.to_bits()]
+    });
+    u64::from(s) | (u64::from(c) << 32)
+}

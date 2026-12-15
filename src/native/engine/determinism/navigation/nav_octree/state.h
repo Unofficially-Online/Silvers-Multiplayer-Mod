@@ -1,7 +1,11 @@
-/* Nav octrees, part: limits, modes, states and the module's state. */
+/* Nav octrees, part: limits, modes, states, the records' types and the module's state (the C module's; while
+ * the module is Rust, its state is src/native/rust/engine/determinism/navigation/nav_octree/state.rs and C
+ * sees it through the generated shell). */
 
 /* ---- Limits, modes and states ---- */
 
+/* While the module is Rust these names are its constants (c_api.rs #[c_define], defined by the generated shell). */
+#ifndef X4MP_RUST_NAV_OCTREE
 /* Table sizes, the join's timeout, the 'deadline' delay's default and cap. */
 #define NOCT_JOIN_MS 10000u
 #define NOCT_STOP_REASON 137u /* 136 is the engine refresh module's */
@@ -24,6 +28,8 @@
 #define NOCT_SNAP_PARTS 65536u /* parts one scratch collection may hold (never grown) */
 #define NOCT_BUILDER_SIZE 0x1a0u
 #define NOCT_LOOK_RING 16384u
+#define NOCT_JOIN_WAITS 1024u
+#define NOCT_JOIN_MARKS 4096u
 /* native_gate_nav_octree's modes. */
 enum {
     NOCT_OFF,
@@ -47,9 +53,104 @@ enum {
     NOCT_S_CAPTURED,
     NOCT_S_GONE
 };
+/* Lookup and invalidation rows: site (0..3 lookups, 4..8 invalidations, 9 other), result. */
+enum {
+    NOCT_L_MISS,
+    NOCT_L_HIDDEN,
+    NOCT_L_VISIBLE,
+    NOCT_L_INVALIDATED
+};
+#endif
+
+/* ---- Records ---- */
+
+/* Per thread: the build in progress (builder thread or the join's inline build). */
+#ifndef X4MP_RUST_NAV_OCTREE /* Rust: the shell defines these records from the Rust layouts */
+typedef struct {
+    uint64_t key, gen, serial, pop_serial;
+    int has, valid, built;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[4];
+#endif
+    void *existing;
+} noct_context; /* existing: a build's no-op octree */
+/* One NAV_OCTREE_ROW. joined: built while a join waited, or inline; due: the assignment tick in 'agreed'. */
+typedef struct {
+    uint64_t tick, id, us, due, index, content, cells;
+    uint8_t flag, joined, snapshot;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[5];
+#endif
+} noct_row;
+/* A record is one request: key = ID*2+flag. */
+typedef struct {
+    uint64_t key, due, gen, us, index, opened, content, cells;
+    void *octree;
+    uint8_t state, inlined, snapshot;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[5];
+#endif
+} noct_record; /* index: assigned index + 1 */
+/* An octree a lookup reads as absent until its due tick. */
+typedef struct {
+    void *octree;
+    uint64_t due, key;
+} noct_hidden_entry;
+/* An invalidation that dropped a record or the held ID: builds popped before its serial are stale. */
+typedef struct {
+    uint64_t id, serial;
+} noct_inval;
+/* 'agreed': index -> record (key, generation), agreement and publication. */
+typedef struct {
+    uint64_t key, gen, assigned;
+    uint8_t agreed, shown;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[6];
+#endif
+} noct_order_entry;
+/* The latest report of each slot. */
+typedef struct {
+    uint64_t w;
+    unsigned char bits[16]; /* NOCT_REPORT_BITS / 8 */
+    int seen;
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[4];
+#endif
+} noct_slot_report;
+typedef struct {
+    uint64_t tick, id;
+    uint32_t count;
+    uint8_t site, flag, ask, result;
+} noct_look;
+typedef struct {
+    uint64_t key, tick;
+    unsigned char *parts;
+    uint32_t count;
+    uint8_t state;
+    unsigned char box[0x30];
+#ifdef X4_RUST_BRIDGE
+    unsigned char pad[3];
+#endif
+} noct_snap;
+#endif
+
+#ifndef X4MP_RUST_NAV_OCTREE
+/* The lookup sites' return addresses (rows name their call site by it). */
+static const unsigned noct_look_returns[9] = {
+        0x446a90u, X4_DOCKING_BAY_CALL_OCTREE_LOOKUP_A_RETURN,
+        0x53fcffu, X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS_CALL_CACHE_GET_RETURN,
+        0x7450d8u, 0x74525au,
+        0x753515u, 0x784696u,
+        0};
+#endif
+/* Replay: adapt_replay in a journal replay (a test tool). */
+#ifndef X4MP_RUST_NAV_OCTREE /* only this module's C reads it before core/net/adaptive.h */
+static int adapt_replay; /* core/net/adaptive.h */
+#endif
 
 /* ---- State ---- */
 
+#ifndef X4MP_RUST_NAV_OCTREE
 /* Install: set on the UI thread at arm and restore (the snapshot's scratch and event at arm); noct_stage by
  * noct_fail on any thread. */
 static int noct_installed, noct_restored, noct_mode;
@@ -79,37 +180,12 @@ static uint64_t noct_pops, noct_builds, noct_deferrals, noct_join_builds, noct_f
         noct_max_build_us, noct_waited;
 static uint64_t noct_joins, noct_join_passes, noct_join_us, noct_max_join_us, noct_last_pending,
         noct_max_pending, noct_held_deferred;
-/* Per thread: the build in progress (builder thread or the join's inline build). */
-typedef struct {
-    uint64_t key, gen, serial, pop_serial;
-    int has, valid, built;
-    void *existing;
-} noct_context; /* existing: a build's no-op octree */
 static _Thread_local noct_context noct_ctx;
 static _Thread_local int noct_tls_snapshot; /* the last slot 1 on this thread was filled from a snapshot */
-/* One NAV_OCTREE_ROW. joined: built while a join waited, or inline; due: the assignment tick in 'agreed'. */
-typedef struct {
-    uint64_t tick, id, us, due, index, content, cells;
-    uint8_t flag, joined, snapshot;
-} noct_row;
 /* The rows' ring, written under the lock at an interlocked index; failures counted interlocked. */
 static noct_row noct_ring[NOCT_RING];
 static volatile LONG64 noct_rows, noct_failures;
-/* Records, under noct_lock. A record is one request: key = ID*2+flag. */
-typedef struct {
-    uint64_t key, due, gen, us, index, opened, content, cells;
-    void *octree;
-    uint8_t state, inlined, snapshot;
-} noct_record; /* index: assigned index + 1 */
-/* An octree a lookup reads as absent until its due tick. */
-typedef struct {
-    void *octree;
-    uint64_t due, key;
-} noct_hidden_entry;
-/* An invalidation that dropped a record or the held ID: builds popped before its serial are stale. */
-typedef struct {
-    uint64_t id, serial;
-} noct_inval;
+/* Records, under noct_lock. */
 static noct_record noct_records[NOCT_RECORDS];
 static noct_hidden_entry noct_hidden[NOCT_HIDDEN];
 static noct_inval noct_invals[NOCT_INVALS];
@@ -122,11 +198,6 @@ static uint64_t noct_gen, noct_serial, noct_inval_count, noct_visible_tick, noct
 static uint64_t noct_requested, noct_published, noct_hides, noct_rerequests, noct_invalidations, noct_stale,
         noct_unrecorded, noct_inline, noct_inline_us, noct_max_inline_us, noct_postponed, noct_max_records,
         noct_max_hidden, noct_drain_us;
-/* 'agreed': index -> record (key, generation), agreement and publication. */
-typedef struct {
-    uint64_t key, gen, assigned;
-    uint8_t agreed, shown;
-} noct_order_entry;
 /* Under noct_lock: the index table, the records opened since the last join, the indices, this client's
  * report, the receipt's totals and keys hash. noct_held_id and noct_held_flag: the builder thread's popped
  * ID. */
@@ -139,48 +210,17 @@ static uint64_t noct_next_index, noct_shown_index, noct_local_w, noct_agreed_tot
 static unsigned noct_silent; /* the last admission's slots without a report of their own (bit k-1: slot k) */
 static uint32_t noct_held_flag;
 static int noct_enumerated;
-/* The latest report of each slot. */
-typedef struct {
-    uint64_t w;
-    unsigned char bits[NOCT_REPORT_BITS / 8];
-    int seen;
-} noct_slot_report;
 static noct_slot_report noct_slot_reports[GATE_CLIENTS_MAX];
-/* Lookup and invalidation rows: site (0..3 lookups, 4..8 invalidations, 9 other), result. */
-enum {
-    NOCT_L_MISS,
-    NOCT_L_HIDDEN,
-    NOCT_L_VISIBLE,
-    NOCT_L_INVALIDATED
-};
-typedef struct {
-    uint64_t tick, id;
-    uint32_t count;
-    uint8_t site, flag, ask, result;
-} noct_look;
-/* The frame's rows (under the lock), the ring (interlocked index), the sites' return addresses and names. */
+/* The frame's rows (under the lock), the ring (interlocked index), the sites' and results' names. */
 static noct_look noct_look_frame[NOCT_LOOK_FRAME], noct_look_ring[NOCT_LOOK_RING];
 static unsigned noct_look_frame_count;
 static volatile LONG64 noct_looks;
 static uint64_t noct_look_overflow;
-static const unsigned noct_look_returns[9] = {
-        0x446a90u, X4_DOCKING_BAY_CALL_OCTREE_LOOKUP_A_RETURN,
-        0x53fcffu, X4_RVA_POSITIONAL_NAV_OCTREE_LOOKUP_WITHOUT_TRIGGER_PARTS_CALL_CACHE_GET_RETURN,
-        0x7450d8u, 0x74525au,
-        0x753515u, 0x784696u,
-        0};
 static const char *const noct_look_sites[10] = {"446a8b", "53f129", "53fcfa", "75b0db", "7450d3",
                                                 "745255", "753510", "784691", "tail",   "other"};
 static const char *const noct_look_results[4] = {"miss", "hidden", "visible", "invalidated"};
 /* Snapshots, under noct_lock: by key, and those to capture at the next join. The scratch builder and
  * main_view: the join (main thread); builder_view: the builder thread's bank view, interlocked. */
-typedef struct {
-    uint64_t key, tick;
-    unsigned char *parts;
-    uint32_t count;
-    uint8_t state;
-    unsigned char box[0x30];
-} noct_snap;
 static noct_snap noct_snaps[NOCT_SNAPS];
 static unsigned noct_snap_count;
 static uint64_t noct_snap_fresh[NOCT_FRESH];
@@ -192,7 +232,6 @@ static uint64_t noct_snap_captured, noct_snap_gone, noct_snap_used, noct_snap_li
         noct_snap_max_parts, noct_snap_us, noct_snap_max_us, noct_snap_dropped;
 /* Hot join, main thread (under the lock at the adoption): the octrees the joiner's first join waits for, at
  * most noct_join_hold_ms; the counts of join_native=records:waited_ms:left:added. */
-#define NOCT_JOIN_WAITS 1024u
 static uint64_t noct_join_waits[NOCT_JOIN_WAITS];
 static unsigned noct_join_nwaits;
 static uint64_t noct_join_native_records, noct_join_waited_ms, noct_join_wait_left, noct_join_shown_added;
@@ -200,12 +239,11 @@ static int noct_join_hold;
 static unsigned noct_join_hold_ms = 300000u;
 /* Keys the session held hidden that had no octree here at the admission: a later build of one without a
  * record stays hidden, as the session's. */
-#define NOCT_JOIN_MARKS 4096u
 static uint64_t noct_join_marks[NOCT_JOIN_MARKS];
 static unsigned noct_join_nmarked;
 static uint64_t noct_join_marked_hides;
-/* Replay: adapt_replay in a journal replay (a test tool); noct_join_replay_until, set by session/join/join.h
- * at the admission (no bound) and at the handover (the bound); the inline builds' counters (main thread). */
-static int adapt_replay; /* core/net/adaptive.h */
+/* noct_join_replay_until, set by session/join/join.h at the admission (no bound) and at the handover (the
+ * bound); the inline builds' counters (main thread). */
 static uint64_t noct_join_replay_until;
 static uint64_t noct_replay_inline, noct_replay_unbuilt, noct_replay_inline_us;
+#endif

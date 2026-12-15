@@ -1,7 +1,9 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: SOLVER, PCSV and BULLET (version 10). Included by session/join/join_world.h only. */
 
 /* ---- SOLVER and BULLET (version 10) ---- */
 
+/* the C twin's only */
 /* SOLVER: the Agent's motion solver, a flat block of JPM controllers with a fixed-step clock, which the save
  * does not hold. The record is the whole block with its pointers made relative; the joiner gets a solver from
  * X4's own prepare call when it has none, and overwrites it. BULLET: every live bullet, compared at the
@@ -12,23 +14,26 @@
 #define JOIN_BULLET_SHOOTER 0x2a0u
 /* its linear movement controller (0xb0 bytes; of a static or beam one the first 0x60 are read) */
 #define JOIN_BULLET_LINEAR 0x2c3f7c0u
+/* the C twin's only */
 #define JOIN_CHILDREN 0xf0u /* a component's children vector {begin, end} of view 0 */
 #define JOIN_VIEW_STRIDE 0x80u
 /* the radar worker's mapped bounds buffer the update compares with (JOIN_GRAVB) */
 #define JOIN_GRAVB_READ 0x38f5260u
 #define JOIN_GRAVB_WRITE 0x2f4b99cu /* and the one it writes */
 #define JOIN_VIEW_INDEX 0x38f4eb4u /* g_ComponentViewCacheIndex: the view the main thread reads */
+/* the C twin's only */
 #define JOIN_CHILDREN_MAX 4000000u
 /* U::Macro; its name is an MSVC string (determinism/scripts/radar/gravidar_round_robin.h) */
 #define JOIN_MACRO_VTABLE 0x2ba5430u
 #define JOIN_PARENT 0x70u /* a component's parent (the census's parent field, session/world_hash.h) */
+/* in Rust: session/join/join_world/state.rs */
 static uint32_t join_solver_dormant;
 static join_solver_rec join_solver_scratch;
 static join_bullet_rec join_bullet_scratch;
+/* in Rust: session/join/join_world/solver_capture.rs */
 /* Every qword of data that points into [self, self+n) as its offset, into the image as its RVA. list: their
  * (offset/8)<<1 | image, in offset order. Returns the count, cap+1 when they do not fit (the data past that
  * point stays raw). Without a list: only normalized. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/solver_capture.rs */
 static uint32_t join_relative(unsigned char *data, size_t n, uintptr_t self, uint32_t *list, uint32_t cap) {
     uint32_t count = 0;
     for (size_t at = 0; at + 8u <= n; at += 8) {
@@ -58,8 +63,7 @@ static int join_solver_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_solver_rec *)a)->portable, y = ((const join_solver_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* in Rust: session/join/join_world/shapes_census.rs */
 static int join_bullet_cmp(const void *a, const void *b) {
     const join_bullet_rec *x = a, *y = b;
     if (x->zone != y->zone) {
@@ -67,10 +71,9 @@ static int join_bullet_cmp(const void *a, const void *b) {
     }
     return x->position < y->position ? -1 : x->position > y->position;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* SOLVER by portable ID; known flags, its pointer list in offset order with each value in range, the rest of
  * the list 0. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_solver_shape(const join_solver_rec *s, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_solver_rec *r = &s[i];
@@ -99,10 +102,9 @@ static int join_solver_shape(const join_solver_rec *s, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* BULLET by (zone, position), index counting each zone's bullets; known flags; a shooter only without its
  * bit; a macro name of printable characters, 0 behind it, none with its bit. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_bullet_shape(const join_bullet_rec *s, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_bullet_rec *r = &s[i];
@@ -131,14 +133,14 @@ static int join_bullet_shape(const join_bullet_rec *s, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* Version 12: a solver qword that is an address of the session's own memory means nothing in another process.
  * The saver marks it JOIN_SOLVER_HEAP and the joiner keeps its own value there. A qword that only looks like
  * an address is not mapped and rides as it is. */
 #define JOIN_SOLVER_HEAP 0x8000000000000007ull
+/* the C twin's only */
 #define JOIN_HEAPISH(q) ((q) >= 0x100000000ull && (q) < 0x800000000000ull && !((q) & 7u))
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_mapped_lo, join_mapped_hi; /* the last committed region found (one solver's capture) */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_mapped_os(uint64_t q) {
     if (q >= join_mapped_lo && q < join_mapped_hi) {
 #ifdef JW_PLANT_R6CACHE
@@ -156,13 +158,11 @@ static int join_mapped_os(uint64_t q) {
     join_mapped_hi = join_mapped_lo + m.RegionSize;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static int (*join_mapped)(uint64_t) = join_mapped_os;
 /* Under Wine the process's heap lies below 4 GiB too, so a Wine saver also marks a low qword that can be a
  * block's address in committed private memory of this process (not an image or a file view). A Windows saver
  * keeps the old rule: a float over a zero high word is a value there. join_low_heap: -1 not asked yet. */
 static int join_low_heap = -1;
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_low_heap_on(void) {
     if (join_low_heap < 0) {
         HMODULE nt = GetModuleHandleW(L"ntdll.dll");
@@ -174,10 +174,8 @@ static int join_low_heap_on(void) {
     return join_low_heap;
 #endif
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static uint64_t join_private_lo,
         join_private_hi; /* the last committed private region found below 4 GiB (one solver's capture) */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_mapped_private_os(uint64_t q) {
     if (q >= join_private_lo && q < join_private_hi) {
         return 1;
@@ -194,11 +192,10 @@ static int join_mapped_private_os(uint64_t q) {
     join_private_hi = join_private_lo + m.RegionSize;
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static int (*join_mapped_low)(uint64_t) = join_mapped_private_os;
+/* in Rust: session/join/join_world/solver_capture.rs */
 /* A low qword that can be a heap block's address: 8-aligned, 64 KiB .. 4 GiB, not 64 KiB-aligned (a block
  * lies behind its segment's or heap's header) and not packed flags (every byte 0 or 1). */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/solver_capture.rs */
 static int join_low_heapish(uint64_t q) {
     if (q < 0x10000u || q >= 0x100000000ull || (q & 7u) || !(q & 0xffffu)) {
         return 0;
@@ -279,7 +276,6 @@ static int join_capture_solver(join_tables *t, const unsigned char *agent, uint6
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- PCSV: the PlayerControllers' motion solvers ---- */
 
@@ -288,10 +284,11 @@ static int join_capture_solver(join_tables *t, const unsigned char *agent, uint6
  * the switch the admission writes it into the joiner's controller of the same ship. Status
  * pcsv=on:written:equal:missing:shape. */
 #define JOIN_PCSV_AT 0x3b0u
+/* in Rust: session/join/join_world/state.rs */
 static int join_pcsv_on;
 static uint32_t join_pcsv_capn;
 static uint64_t join_pcsv_written, join_pcsv_equal, join_pcsv_missing, join_pcsv_shape;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/solver_capture.rs */
+/* in Rust: session/join/join_world/solver_capture.rs */
 static int join_capture_pcsv(join_tables *t, const unsigned char *controller, uint64_t portable) {
     join_solver_rec *r = &join_solver_scratch;
     memset(r, 0, sizeof(*r));
@@ -394,14 +391,14 @@ static void join_capture_bullet(join_tables *t, unsigned char *child, uint32_t s
         ++join_cap.bullet_fault;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* Every live U::Bullet of X4's component registry, since bullets are in no zone's children vector. The walk
  * is by slot, so the order is the runtime IDs', the same on every client. */
 #define JOIN_REGISTRY 0x6cf1500u
 #define JOIN_REGISTRY_BLOCKS 0x58u
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char *join_bullet_registry; /* tests: a synthetic registry; NULL: the engine's */
 static uint32_t join_bullet_block_slots = 1u << 20; /* tests shrink it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/solver_capture.rs */
+/* in Rust: session/join/join_world/solver_capture.rs */
 static void join_capture_bullets(join_tables *t, uint32_t *cap) {
     unsigned char *reg = join_bullet_registry;
     if (!reg && (!join_read(X4P(JOIN_REGISTRY), &reg, 8) || !reg)) {
@@ -450,4 +447,4 @@ static void join_capture_bullets(join_tables *t, uint32_t *cap) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

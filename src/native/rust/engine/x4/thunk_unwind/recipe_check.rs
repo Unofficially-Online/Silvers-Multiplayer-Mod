@@ -3,8 +3,8 @@ use ::x4::thunk::Slot;
 
 use super::c_api;
 
-/// Number of entries in the registration table, including the retired solver observer.
-pub const RECIPE_COUNT: u32 = 5;
+/// Number of entries in the shared registration table for parameter tracing and attention.
+pub const RECIPE_COUNT: u32 = 2;
 /// Space occupied by the return jump after the copied prologue.
 const RETURN_BYTES: u32 = 13;
 

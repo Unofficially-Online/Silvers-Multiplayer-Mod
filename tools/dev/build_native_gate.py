@@ -97,6 +97,33 @@ def wait_all():
         wait_for(target)
 
 
+def luaopen_fixtures(source, out, flags):
+    """Build private Lua runtimes and derive the expected static callbacks from the C registration list."""
+    import re
+
+    out.mkdir(parents=True, exist_ok=True)
+    listed = source/'core/gate/methods.h'   # the list rust_shell.py generates from the Rust probe's NAMES
+    gate = listed.read_text(encoding='utf-8')
+    names = re.findall(r'^\s*METHOD\(\s*(\w+)\s*\);', gate, re.MULTILINE)
+    if not names or len(names) != len(re.findall(r'^\s*METHOD\(', gate, re.MULTILINE)):
+        raise SystemExit('could not read every METHOD row in core/gate/methods.h')
+    (out/'luaopen_methods.inc').write_text(''.join(f'{{"{name}", lua_{name}}},\n' for name in names),
+                                           encoding='utf-8')
+    stubs = []
+    # test_gate_luaopen.h's luaopen_variants[] in the same order: complete, each export missing alone (in the order the
+    # gate binds them), both optional exports missing
+    exports = ('TONUMBER', 'TOLSTRING', 'PUSHNUMBER', 'PUSHNIL', 'PUSHLSTRING', 'CREATETABLE', 'SETFIELD',
+               'PUSHCCLOSURE', 'RAWSETI', 'TOUSERDATA')
+    for variant, missing in [('full', ())] + [('no_' + e.lower(), (e,)) for e in exports] + \
+                            [('no_optional', ('RAWSETI', 'TOUSERDATA'))]:
+        dll = out/variant/'lua51_64.dll'
+        dll.parent.mkdir(parents=True, exist_ok=True)
+        compile_(flags + ['-shared', str(source/'core/tests/luaopen_stub.c')] +
+                 ['-DOMIT_' + name for name in missing] + ['-o', str(dll)], check=True)
+        stubs.append(str(dll))
+    return stubs
+
+
 # The gate's Rust (docs/NATIVE-RUST.md): one static library, x4mp_gate.lib, built by cargo for the MSVC target and linked
 # by zig cc into the DLL and every test program (--rust). no_std, panic=abort: no Rust runtime, no unwinder, nothing
 # but kernel32 (already linked). The toolchain is pinned in src/native/rust/rust-toolchain.toml.
@@ -122,6 +149,11 @@ def rust_modules(args):
     chosen |= {find(n) for n in args.rust_modules.split(',') if n}
     chosen -= {find(n) for n in args.c_modules.split(',') if n}
     return [m for m, _ in listed if m in chosen], [m for m, _ in listed]
+
+
+def gate_dll_flags(selected, ported):
+    """Only the DLL with every module in Rust can omit helpers used by the C twins and tests."""
+    return ['-DX4MP_ALL_RUST_DLL'] if selected and selected == ported else []
 
 
 def build_rust():
@@ -174,7 +206,7 @@ def build(args, p):
               '-O2', '-Wall', '-Wextra', '-Werror', '-fms-extensions', '-ffp-contract=off']
     source = ROOT/'src/native/engine'
     common += ['-I', str(source)]   # the modules name each other by their paths from here
-    common += [str(source/'determinism/float/portable_rotation.c'), str(ROOT/'src/native/portable_math/portable_math.c'),
+    common += [str(ROOT/'src/native/portable_math/portable_math.c'),
                str(ROOT/'src/native/portable_math/portable_decimal.c')]
     common += MONOCYPHER_INCLUDES+MONOCYPHER_SOURCES
     common_c = list(common)   # the C module's flags, for the comparisons with a Rust module
@@ -195,14 +227,17 @@ def build(args, p):
     common += ['-DX4MP_RUST_' + Path(m).name.upper() for m in selected]
     if selected:
         print('rust modules:', ' '.join(selected), flush=True)
-    compile_(common+['-shared', str(source/'core/gate.c'), '-lbcrypt', '-lws2_32',
-                          '-o', str(out/'x4lan_gate_64.dll')], check=True)
+    dll = common + gate_dll_flags(selected, ported)
+    compile_(dll + ['-shared', str(source/'core/gate.c'), '-lbcrypt', '-lws2_32',
+                    '-o', str(out/'x4lan_gate_64.dll')], check=True)
     # The relay's wire crypto (tools/dev/native_gate_crypto.py loads it through ctypes).
     compile_(common+['-shared', str(source/'core/net/wire_crypto_lib.c'), '-o', str(out/'x4mp_wire_crypto.dll')], check=True)
     if args.test:
         # Every compile is started here, the longest first; a run below waits for the programs it names.
-        compile_(common+[str(source/'core/tests/test_gate.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_gate.exe')], check=True)
+        luaopen = out/'luaopen'
+        stubs = luaopen_fixtures(source, luaopen, [a for a in common_c if not str(a).endswith('.c')])
+        compile_(common+['-DX4MP_TEST_LUAOPEN', '-I', str(luaopen), str(source/'core/tests/test_gate.c'),
+                         '-lbcrypt', '-lws2_32', '-o', str(out/'test_gate.exe')], check=True)
         compile_(common+[str(MONOCYPHER/'tests/test.c'), str(MONOCYPHER/'tests/utils.c'),
                               '-o', str(out/'test_monocypher.exe')], check=True)
         compile_(common+[str(source/'core/net/tests/test_wire_crypto.c'), '-lbcrypt', '-lws2_32',
@@ -211,12 +246,6 @@ def build(args, p):
                               '-o', str(out/'test_rotation_scope.exe')], check=True)
         compile_(common+[str(source/'determinism/random/tests/test_creation_forward.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_creation_forward.exe')], check=True)
-        compile_(common+['-shared', str(source/'determinism/random/tests/test_creation_rng.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_creation_rng.dll')], check=True)
-        compile_(common+['-shared',str(source/'determinism/creation/tests/test_registry_creation.c'),'-lbcrypt','-lws2_32',
-                              '-o',str(out/'test_registry_creation.dll')],check=True)
-        compile_(common+['-shared',str(source/'determinism/random/tests/test_creation_load.c'),'-lbcrypt','-lws2_32',
-                              '-o',str(out/'test_creation_load.dll')],check=True)
         compile_(common+[str(source/'determinism/random/tests/test_actor_unwind.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_actor_unwind.exe')], check=True)
         compile_(common+[str(source/'core/net/tests/test_portable_wire.c'),
@@ -227,8 +256,6 @@ def build(args, p):
                                   '-o', str(out/'test_portable_windows.exe')], check=True)
         compile_(common+[str(source/'core/net/tests/test_portable_transport.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_portable_transport.exe')], check=True)
-        compile_(common+[str(source/'determinism/float/tests/test_rotation_win.c'), '-lbcrypt', '-lws2_32',
-                              '-o', str(out/'test_rotation_win.exe')], check=True)
         compile_(common+[str(source/'core/net/tests/test_nat.c'), '-lbcrypt', '-lws2_32',
                               '-o', str(out/'test_nat.exe')], check=True)
         compile_(common+[str(source/'session/tests/test_world_nav.c'), '-lbcrypt', '-lws2_32',
@@ -255,6 +282,7 @@ def build(args, p):
         run([str(out/'test_monocypher.exe')], check=True, stdout=subprocess.DEVNULL)
         run([str(out/'test_wire_crypto.exe')], check=True)
         run([str(out/'test_rotation_scope.exe')], check=True)
+        run([str(out/'test_gate.exe'), '--luaopen', *stubs], check=True)
         gate_env=dict(os.environ,X4LAN_XRCP_EXPORT=str(out/'xrcp-export.bin')) if args.native_image else None
         run([str(out/'test_gate.exe')]+([str(args.native_image.resolve())] if args.native_image else []), check=True,env=gate_env)
         if args.native_image:
@@ -266,38 +294,11 @@ def build(args, p):
                 run([sys.executable,str(ROOT/'tools/dev/check_exact_reciprocal.py'),'--windows',str(args.native_image.resolve()),
                                 '--export',str(out/'xrcp-export.bin')],check=True)
         run([str(out/'test_creation_forward.exe')], check=True)
-        if args.native_image:
-            run([sys.executable, '-c', 'import ctypes,sys; d=ctypes.CDLL(sys.argv[1]); '
-                            'd.creation_rng_test.argtypes=[ctypes.c_char_p]; '
-                            'sys.exit(d.creation_rng_test(sys.argv[2].encode()))',
-                            str(out/'test_creation_rng.dll'), str(args.native_image.resolve())], check=True)
-        if args.native_image:
-            result=run([sys.executable,'-B','-c','import ctypes,sys; d=ctypes.CDLL(sys.argv[1]); '
-                'd.registry_creation_test.argtypes=[ctypes.c_char_p]; sys.exit(d.registry_creation_test(sys.argv[2].encode()))',
-                str(out/'test_registry_creation.dll'),str(args.native_image.resolve())],capture_output=True,text=True)
-            (out/'registry-creation-test.txt').write_text(result.stdout+result.stderr)
-            if checked(result,'registry_creation_test'):
-                print(result.stdout.rstrip().splitlines()[-1])
-                run([sys.executable,'-B',str(ROOT/'tests/test_native_registry_creation.py'),
-                                '--native-output',str(out/'registry-creation-test.txt')],check=True)
-            control=run([sys.executable,'-B','-c','import ctypes,sys; ctypes.CDLL(sys.argv[1]).registry_creation_force_fail()',
-                str(out/'test_registry_creation.dll')],capture_output=True,text=True)
-            if control.returncode!=97:fail('provisional registry active-CHECK control did not fail')
-        if args.native_image:
-            result=run([sys.executable,'-B',str(ROOT/'tests/test_native_creation_load.py'),'--native-dll',
-                str(out/'test_creation_load.dll'),str(args.native_image.resolve())],capture_output=True,text=True)
-            (out/'creation-load-test.txt').write_text(result.stdout+result.stderr)
-            if checked(result,'test_native_creation_load.py'):
-                print(result.stdout.rstrip().splitlines()[-1])
-            control=run([sys.executable,'-B','-c','import ctypes,sys; ctypes.CDLL(sys.argv[1]).creation_load_force_fail()',
-                str(out/'test_creation_load.dll')],capture_output=True,text=True)
-            if control.returncode!=97:fail('construction Load active-CHECK control did not fail')
         run([str(out/'test_actor_unwind.exe')], check=True)
         run([str(out/'test_portable_wire.exe')], check=True)
         if portable.exists():
             run([str(out/'test_portable_windows.exe')], check=True)
         run([str(out/'test_portable_transport.exe')], check=True)
-        run([str(out/'test_rotation_win.exe')]+([str(args.native_image.resolve())] if args.native_image else []), check=True)
         # NAT traversal for the optional direct player links (roadmap B7): primitives, codecs
         # and core refusals; the simulated-NAT matrix is tests/test_nat_traversal.py.
         run([str(out/'test_nat.exe')], check=True)

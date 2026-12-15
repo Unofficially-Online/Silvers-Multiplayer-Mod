@@ -30,12 +30,18 @@ void (*(*x4ptele_state_ptele_notice(void)))(void *, unsigned, unsigned, unsigned
 #define ptele_notice (*x4ptele_state_ptele_notice())
 int *x4ptele_state_ptele_armed(void);
 #define ptele_armed (*x4ptele_state_ptele_armed())
+int *x4ptele_state_ptele_room_entry(void);
+#define ptele_room_entry (*x4ptele_state_ptele_room_entry())
 int *x4ptele_state_ptele_installed(void);
 #define ptele_installed (*x4ptele_state_ptele_installed())
 int *x4ptele_state_ptele_pins_checked(void);
 #define ptele_pins_checked (*x4ptele_state_ptele_pins_checked())
 unsigned *x4ptele_state_ptele_failed_slot(void);
 #define ptele_failed_slot (*x4ptele_state_ptele_failed_slot())
+unsigned *x4ptele_state_ptele_picker_slot(void);
+#define ptele_picker_slot (*x4ptele_state_ptele_picker_slot())
+uint64_t *x4ptele_state_ptele_picker_tick(void);
+#define ptele_picker_tick (*x4ptele_state_ptele_picker_tick())
 const char **x4ptele_state_ptele_stage(void);
 #define ptele_stage (*x4ptele_state_ptele_stage())
 const char **x4ptele_state_ptele_why(void);
@@ -105,6 +111,14 @@ int x4ptele_ptele_board(unsigned k);
 static inline int ptele_board(unsigned k) {
     return x4ptele_ptele_board(k);
 }
+void x4ptele_ptele_picker_request(unsigned k);
+static inline void ptele_picker_request(unsigned k) {
+    x4ptele_ptele_picker_request(k);
+}
+int x4ptele_ptele_picker_take(void);
+static inline int ptele_picker_take(void) {
+    return x4ptele_ptele_picker_take();
+}
 int x4ptele_ptele_undock_key(unsigned k);
 static inline int ptele_undock_key(unsigned k) {
     return x4ptele_ptele_undock_key(k);
@@ -116,6 +130,10 @@ static inline int ptele_pins(void) {
 int x4ptele_ptele_arm_using(void);
 static inline int ptele_arm_using(void) {
     return x4ptele_ptele_arm_using();
+}
+int x4ptele_ptele_arm(int entry);
+static inline int ptele_arm(int entry) {
+    return x4ptele_ptele_arm(entry);
 }
 int x4ptele_ptele_status(char *out, size_t capacity);
 static inline int ptele_status(char *out, size_t capacity) {

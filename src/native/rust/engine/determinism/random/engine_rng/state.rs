@@ -23,6 +23,14 @@ pub struct State {
     pub fallback: Cell<u64>,
     /// Draws of the snapshot load (stream 2).
     pub load: Cell<u64>,
+    /// Calls through the controller attach site, including unkeyed calls.
+    pub attach_keyed: Cell<u64>,
+    /// The optional site is active.
+    pub attach_installed: Cell<i32>,
+    /// The optional swap still needs restoring.
+    pub attach_done: Cell<i32>,
+    /// The stage reached by the optional swap.
+    pub attach_stage: Cell<CText>,
     /// Failed gate-tick checks (stop 136).
     pub failures: AtomicI64,
     /// Where the arming or the check stands.
@@ -40,6 +48,10 @@ pub static STATE: State = State {
     unmapped: Cell::new(0),
     fallback: Cell::new(0),
     load: Cell::new(0),
+    attach_keyed: Cell::new(0),
+    attach_installed: Cell::new(0),
+    attach_done: Cell::new(0),
+    attach_stage: Cell::new(CText::of(c"off")),
     failures: AtomicI64::new(0),
     stage: Cell::new(CText::of(c"idle")),
 };

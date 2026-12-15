@@ -5,9 +5,9 @@ use super::state::{bump, peak};
 use super::types::{Children, FAR_WALK, FAR_ZONE, FAR_ZONES, ITEMS, NEAR_PER, Pass, Pose};
 use super::{banks_read, c_api as c, items_sample as items, pose_compute as pose, x4_needs as x};
 
-/// Allow only zero and one. A running session can repeat the chosen value.
+/// A running session may only repeat its current sampling mode.
 pub fn arm(on: i32, started: bool) -> bool {
-    if !matches!(on, 0 | 1) {
+    if !(0..=2).contains(&on) {
         return false;
     }
     if started {
@@ -218,7 +218,9 @@ pub fn sample(bank: u32) -> bool {
     c::near_items.set(0);
     if c::wide_on.get() != 0 {
         let zone_items = count;
-        near(pass, &mut count, index);
+        if c::wide_on.get() == 1 {
+            near(pass, &mut count, index);
+        }
         c::near_items.set(count - zone_items);
         peak(&c::near_items_max, c::near_items.get());
         let own = count;

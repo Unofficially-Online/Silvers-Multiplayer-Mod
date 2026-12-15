@@ -2,9 +2,24 @@
 
 /* ---- Caller table storage, failures ---- */
 
-static rid_caller_t rid_callers[RID_CALLERS];
-static SRWLOCK rid_callers_lock = SRWLOCK_INIT;
-static unsigned rid_caller_count;
+static struct {
+    SRWLOCK lock;
+    rid_caller_t entries[RID_CALLERS];
+    unsigned count;
+    /* Sample new stacks after the main table fills, one per hash bucket. */
+    rid_caller_t late[RID_CALLERS_LATE];
+    unsigned late_count;
+    uint64_t replaced;
+} rid_caller_table = {.lock = SRWLOCK_INIT};
+
+/* Share the same lvalue names as the Rust view and the standalone tests. */
+#define rid_callers_lock rid_caller_table.lock
+#define rid_callers rid_caller_table.entries
+#define rid_caller_count rid_caller_table.count
+#define rid_callers_late rid_caller_table.late
+#define rid_caller_late_count rid_caller_table.late_count
+#define rid_caller_late_replaced rid_caller_table.replaced
+
 static int rid_fail(const char *why) {
     rid_stage = why;
     InterlockedIncrement64(&rid_failures);
@@ -71,7 +86,99 @@ static uint64_t rid_next(unsigned char *map) {
 
 /* Under the critical section: head and tail end up identical on every client. 0 with rid_stage set: nothing
  * changed. */
+/* At stop, put the skipped low slots back in front of the free list for menu allocations. At reuse,
+ * preserve the menu objects and rebuild the first bank from the agreed base. Refuse live objects
+ * beyond the base unless eviction was explicitly enabled. */
+static int rid_again_on;
+static uint32_t rid_low_given, rid_again_used, rid_again_blocks;
+/* Test only. With native_gate_again_evict, detach any remaining occupied slots from the old session.
+ * Keep the old storage allocated. */
+static int rid_again_evict;
+static uint32_t rid_again_evicted;
+static int rid_give_low(unsigned char *map) {
+    if (!rid_again_on || rid_mode != RID_SET || !rid_skipped || rid_low_given) {
+        return 0;
+    }
+    const uint32_t low = rid_head_before, high = rid_base - 1u,
+                   head = *(volatile uint32_t *)(map + RID_F_HEAD);
+    volatile uint64_t *l = rid_slot(map, low), *h = rid_slot(map, high),
+                      *n = head > high ? rid_slot(map, head) : NULL;
+    if (!l || !h || !n || rid_slot_used(map, low) || rid_slot_used(map, high) || (uint32_t)*l ||
+        (uint32_t)(*h >> 32) != rid_base || (uint32_t)*n) {
+        return 0;
+    }
+    *h = (*h & 0xffffffffULL) | ((uint64_t)head << 32);
+    *n = (*n & 0xffffffff00000000ULL) | high;
+    *(volatile uint32_t *)(map + RID_F_HEAD) = low;
+    *(volatile uint32_t *)(map + RID_F_FREE) += rid_skipped;
+    rid_low_given = rid_skipped;
+    return 1;
+}
+static int rid_again(unsigned char *map, uint32_t base) {
+    const rid_counts_t c = rid_counts(map);
+    const uint32_t last = RID_BLOCK_LAST;
+    rid_stage = "again_head";
+    if (!c.head || c.head > base || !rid_slot(map, c.head)) {
+        return 0;
+    }
+    rid_stage = "again_used";
+    rid_again_used = rid_again_blocks = 0;
+    for (uint32_t slot = c.head; slot <= last; slot++) {
+        if (rid_slot_used(map, slot)) {
+            ++rid_again_used;
+        }
+    }
+    for (unsigned b = 1; b < 32u; b++) {
+        const unsigned char *at = *(unsigned char *volatile *)(map + RID_F_BLOCKS + b * 8u);
+        if (!at) {
+            continue;
+        }
+        ++rid_again_blocks;
+        for (uint32_t k = 0; k < RID_BLOCK_BYTES / 0x20u; k++) {
+            const uint32_t f = *(const volatile uint32_t *)(at + k * 0x20u + 0x1cu) >> 16;
+            rid_again_used += (f & 1u) + ((f >> 4) & 1u) + ((f >> 8) & 1u);
+        }
+    }
+    if (rid_again_used && !rid_again_evict) {
+        return 0;
+    }
+    if (rid_again_used) {
+        for (uint32_t slot = c.head; slot <= last; slot++) {
+            if (rid_slot_used(map, slot)) {
+                unsigned entry;
+                unsigned char *b = rid_bucket(map, slot, &entry);
+                *(volatile uint32_t *)(b + 0x1c) &= ~(0xfu << (entry * 4u + 16u));
+            }
+        }
+        *(volatile uint32_t *)(map + RID_F_LIVE) -= rid_again_used;
+        rid_again_evicted = rid_again_used;
+        rid_stage = "again_evicted";
+    }
+    unsigned char *none = NULL;
+    for (unsigned b = 1; b < 32u; b++) {
+        memcpy(map + RID_F_BLOCKS + b * 8u, &none, 8);
+    }
+    for (uint32_t slot = c.head; slot <= last; slot++) {
+        unsigned entry;
+        unsigned char *b = rid_bucket(map, slot, &entry);
+        *(uint64_t *)(b + entry * 8u) = (slot == c.head ? 0ULL : (uint64_t)(slot - 1u)) |
+                                        ((uint64_t)(slot < last ? slot + 1u : 0u) << 32);
+        *(volatile uint32_t *)(b + 0x18 + (entry >> 1) * 4u) &=
+                ~(0xffffu << ((entry & 1u) * 16u));   /* the generation */
+    }
+    *(volatile uint32_t *)(map + RID_F_TAIL) = last;
+    *(volatile uint32_t *)(map + RID_F_FREE) = last - c.head + 1u;
+    return 1;
+}
+static int rid_block_present(const unsigned char *map, unsigned offset) {
+    return *(unsigned char *volatile const *)(map + offset) != NULL;
+}
+
 static int rid_apply(unsigned char *map, uint32_t base) {
+    if (rid_again_on && rid_block_present(map, RID_F_BLOCKS) && rid_block_present(map, RID_F_BLOCK1) &&
+        !rid_again(map, base)) {
+        return 0;
+    }
     const rid_counts_t c = rid_counts(map);
     const uint32_t last = RID_BLOCK_LAST;
     rid_stage = "head_past_base";
@@ -79,7 +186,7 @@ static int rid_apply(unsigned char *map, uint32_t base) {
         return 0;
     }
     rid_stage = "block_layout";
-    if (!*(void *volatile *)(map + RID_F_BLOCKS) || *(void *volatile *)(map + RID_F_BLOCK1)) {
+    if (!rid_block_present(map, RID_F_BLOCKS) || rid_block_present(map, RID_F_BLOCK1)) {
         return 0;
     }
     rid_stage = "free_count";

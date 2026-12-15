@@ -1,12 +1,12 @@
 //! The latch: which objects are view points this step, the same on every PC. In step slot 6 of every admitted step:
 //! with pilot slots each slot's ship (a dead slot seated in its spacesuit: that suit) in slot order, without the
-//! slots left out (masked, nobody at it, another PC's under hybrid sectors); without pilot slots X4's local player
+//! slots left out (masked, nobody at it); without pilot slots X4's local player
 //! object or the ship it sits in. When the set or a view point's zone changed, the chains of the old and new
 //! view points are recomputed.
 use x4::{CText, Component, Ordering};
 
 use super::c_api;
-use super::chains_refresh::{chain_refresh, sector_find, zone_find};
+use super::chains_refresh::{chain_refresh, class_find, sector_find, zone_find};
 use super::phantoms_arm;
 use super::state::STATE;
 use super::types::*;
@@ -95,6 +95,22 @@ fn dead_suit_find(slot: u32) -> Option<(Component, u64)> {
     Some((suit, runtime))
 }
 
+/// Only a known destination outside the ship's zone needs a new point.
+fn different_zone<T: Eq>(destination: Option<T>, ship_zone: impl FnOnce() -> Option<T>) -> bool {
+    destination.is_some() && destination != ship_zone()
+}
+
+/// A teleported walker needs attention and a physics scene around the new container.
+fn follow(slot: u32, ship: Option<Component>) -> Option<(Component, u64)> {
+    let class = x4::data::class_id::proposed::CONTAINER as i32;
+    let container = class_find(c_api::slot_parent(slot), class)?;
+    if Some(container) == ship || !different_zone(zone_find(Some(container)), || zone_find(ship)) {
+        return None;
+    }
+    let id = container.runtime_id().filter(|&id| id != 0)?;
+    Some((container, id))
+}
+
 /// With pilot slots: each slot's ship, or a dead slot's suit, in slot order, without the slots left out.
 fn slots_latch(tick: u64, set: &mut LatchSet) {
     set.source = LatchSource::SLOTS;
@@ -119,15 +135,14 @@ fn slots_latch(tick: u64, set: &mut LatchSet) {
             STATE.source.masked.bump();
             continue;
         }
-        if c_api::hybrid_latch_skip(index as u32) != 0 {
-            continue;
-        }
-        let Some(id) = object.and_then(Component::runtime_id).filter(|&id| id == wanted) else {
+        let Some(mut id) = object.and_then(Component::runtime_id).filter(|&id| id == wanted) else {
             STATE.counts.unreadable.bump();
             continue;
         };
-        if c_api::hybrid_latch_own(index as u32) != 0 {
-            set.own_index = set.count as i32;
+        if !suit && let Some((container, runtime)) = follow(slot, object) {
+            object = Some(container);
+            id = runtime;
+            set.followed += 1;
         }
         let at = set.count as usize;
         set.points[at] = object;
@@ -212,6 +227,10 @@ fn points_store(set: &LatchSet, changed: bool) {
     STATE.count.set(set.count);
     STATE.before.source.set(set.source);
     STATE.before.suits.set(set.suits);
+    STATE.before.followed.set(set.followed);
+    if set.followed != 0 {
+        STATE.before.follow_latches.bump();
+    }
     STATE.slots.store(set.slots);
     STATE.source.nobody_mask.set(set.nobody);
     STATE.before.zones.store(set.zones);
@@ -252,20 +271,16 @@ fn chains_refresh(tick: u64, set: &LatchSet, first: bool, owed: u32) {
 pub fn viewpoints_latch(tick: u64, refresh: bool) -> bool {
     let mut set = LatchSet::EMPTY;
     let first = STATE.latched.get() == 0;
-    // Hybrid sectors: the split starts at this latch on every PC.
-    let hybrid_start = c_api::hybrid_latch_begin(tick) != 0;
     if c_api::pilot_slot_count() != 0 {
         slots_latch(tick, &mut set);
     } else {
         player_latch(&mut set);
     }
-    let mut changed = STATE.latched.get() == 0 || set.count != STATE.count.get() || hybrid_start;
+    let mut changed = STATE.latched.get() == 0 || set.count != STATE.count.get();
     if zones_latch(&mut set) {
         changed = true;
     }
     points_store(&set, changed);
-    // Before the refreshes: they evaluate with the split.
-    c_api::hybrid_view_index_set(set.own_index);
     let owed = STATE.refresh.owed.get();
     let refreshing = refresh && (changed || owed != 0) && STATE.mode.get() == Mode::PLAYERS;
     if refreshing && STATE.refresh_hold.get().is_some_and(|hold| hold() != 0) {
@@ -280,8 +295,6 @@ pub fn viewpoints_latch(tick: u64, refresh: bool) -> bool {
     }
     // Cutscene camera shots noted or ended since the last latch.
     c_api::cutscene_cameras_latch();
-    // The hybrid boundary: owners inside their sectors, nobody else in them.
-    c_api::hybrid_latch_verify();
     true
 }
 
@@ -299,4 +312,18 @@ pub fn frame_latch(tick: u64) -> bool {
         return false;
     }
     STATE.lock.with(|| viewpoints_latch(tick, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::different_zone;
+
+    /// Short-circuit an unknown destination and keep the ship in a shared zone.
+    #[test]
+    fn only_follow_across_zones() {
+        assert!(!different_zone(None::<u32>, || panic!("unexpected ship read")));
+        assert!(!different_zone(Some(3), || Some(3)));
+        assert!(different_zone(Some(3), || Some(4)));
+        assert!(different_zone(Some(3), || None));
+    }
 }

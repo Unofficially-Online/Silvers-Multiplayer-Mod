@@ -121,6 +121,7 @@ static hit_claim test_hit_claim(unsigned kind, uint64_t observe, uint64_t projec
     return c;
 }
 static void test_hit_mux(void) {
+    _Static_assert(sizeof(input_sections) == 14 * (sizeof(void *) + sizeof(unsigned)), "input sections");
     unsigned char pilot[PILOT_RECORD_BYTES], orders[12] = {0x50, 1, 1, 0, 0, 0, 9, 0, 1, 1, 6, 0},
                                              hits[1 + HIT_CLAIM_BYTES], blob[INPUT_MUX_MAX + 8],
                                              again[INPUT_MUX_MAX];
@@ -254,6 +255,43 @@ static void test_hit_mux(void) {
     unsigned char octree[INPUT_OCTREE_BYTES];
     for (unsigned i = 0; i < sizeof(octree); i++) {
         octree[i] = (unsigned char)(0x30 + i);
+    }
+    /* The runtime ID recycling cells (0x49, after the hit claims): version 1, a header of 8 bytes,
+     * 1..8 cells of 14 (RRC_PER_STEP). */
+    {
+        unsigned char cells[8 + 8 * 14];
+        memset(cells, 0x5a, sizeof(cells));
+        cells[0] = INPUT_IDS_VERSION;
+        unsigned char built[240];
+        input_sections with;
+        memset(&with, 0, sizeof(with));
+        with.ids = cells;
+        with.pilot = pilot;
+        with.pilot_len = PILOT_RECORD_BYTES;
+        for (unsigned count = 1; count <= 8; count++) {
+            cells[7] = (unsigned char)count;
+            with.ids_len = 8 + count * 14;
+            const size_t n = input_mux_encode(&with, built, sizeof(built));
+            assert(n == 2 + 2 + PILOT_RECORD_BYTES + 2 + with.ids_len && built[2] == INPUT_KIND_PILOT &&
+                   built[2 + 2 + PILOT_RECORD_BYTES] == INPUT_KIND_IDS &&
+                   input_mux_decode(built, n, &out, &why) && out.ids_len == with.ids_len &&
+                   !memcmp(out.ids, cells, with.ids_len) && out.pilot_len == PILOT_RECORD_BYTES);
+            built[2 + 2 + PILOT_RECORD_BYTES + 2 + 7] = (unsigned char)(count + 1);
+            assert(!input_mux_decode(built, n, &out, &why) && !strcmp(why, "ids_length"));
+        }
+        cells[7] = 1;
+        with.ids_len = 8 + 13;
+        assert(!input_mux_encode(&with, built, sizeof(built)));
+        cells[0] = 2;
+        with.ids_len = 8 + 14;
+        assert(!input_mux_encode(&with, built, sizeof(built)));
+        /* alone it uses the container (no legacy form) */
+        cells[0] = INPUT_IDS_VERSION;
+        with.pilot = NULL;
+        with.pilot_len = 0;
+        const size_t n = input_mux_encode(&with, built, sizeof(built));
+        assert(n == 2 + 2 + 22 && built[0] == INPUT_MUX_TAG && input_mux_decode(built, n, &out, &why) &&
+               out.ids_len == 22);
     }
     for (unsigned mask = 1; mask < 16; mask++) {
         memset(&in, 0, sizeof(in));

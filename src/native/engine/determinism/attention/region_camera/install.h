@@ -48,6 +48,9 @@ static int rc_install_group(unsigned g) {
 /* Restore every site and call still ours; 1 when none is left patched. */
 static int rc_remove_patches(void) {
     int all = 1;
+    if (!rc_lt_finish()) {
+        all = 0;
+    }
     for (unsigned i = 0; i < RC_SITES; i++) {
         if (rc_site_done[i]) {
             int state = rc_site_state(i);
@@ -201,7 +204,9 @@ static void *rc_stub_target(unsigned i) {
                                      (void *)rc_fs_exclude,
                                      (void *)rc_fs_return,
                                      (void *)rc_ev_entry,
-                                     (void *)fsc_density};
+                                     (void *)fsc_density,
+                                     (void *)tk_distance,
+                                     (void *)tp_render};
     return i < RC_CALLS ? targets[i] : NULL;
 }
 /* Bytes before the stub's jump: the call's move, if any. */

@@ -68,7 +68,7 @@ pub struct GravdKeep {
     /// The session's parent's runtime ID (0: none).
     pub want: u64,
     /// The ship's live parent at the admission.
-    pub live: usize,
+    pub live: Address,
     /// The view's slot.
     pub slot: u32,
     /// The session's unpublished view word (VIEWK) ...
@@ -385,7 +385,7 @@ pub fn gravd_keep_build(s: Tables, mine: Tables) {
         let e = GravdKeep {
             runtime,
             want,
-            live,
+            live: Address::new(live),
             slot: cur ^ r.rel,
             word: word.unwrap_or(0),
             has_word: u32::from(word.is_some()),
@@ -415,7 +415,7 @@ pub fn gravd_keep_apply() {
             e.dropped = 1;
             continue;
         };
-        if live != e.live {
+        if live != e.live.value() {
             // the ship changed its parent in this step: the engine's own
             e.dropped = 1;
             add(&c_api::gravd_keep_dropped, 1);

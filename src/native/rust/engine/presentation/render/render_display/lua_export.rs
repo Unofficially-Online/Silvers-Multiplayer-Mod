@@ -73,10 +73,19 @@ pub fn clock(lua: &mut Lua) -> i32 {
     1
 }
 
-/// Only the exact numeric values zero and one are accepted.
+/// Reject fractional modes before converting the Lua number.
+fn wide_mode(on: f64) -> Option<i32> {
+    match on {
+        0.0 => Some(0),
+        1.0 => Some(1),
+        2.0 => Some(2),
+        _ => None,
+    }
+}
+
+/// Select the camera zone, full sampling, or nearby zones without the camera chain.
 pub fn wide(lua: &mut Lua) -> i32 {
-    let on = lua.number(1);
-    let ok = (on == 0.0 || on == 1.0) && wide_sample::arm(i32::from(on == 1.0), c::used() != 0);
+    let ok = wide_mode(lua.number(1)).is_some_and(|on| wide_sample::arm(on, c::used() != 0));
     lua.push_flag(ok);
     1
 }
@@ -84,4 +93,15 @@ pub fn wide(lua: &mut Lua) -> i32 {
 /// Return the wide sampling counters or nil.
 pub fn wide_status(lua: &mut Lua) -> i32 {
     status(lua, CText::of(c"render_wide_status"), &mut [0; 512], wide_write::status)
+}
+
+/// The Lua interface takes three exact numeric modes, including the default far mode.
+#[test]
+fn wide_modes() {
+    for mode in 0..=2 {
+        assert_eq!(wide_mode(f64::from(mode)), Some(mode));
+    }
+    for invalid in [-1.0, 0.5, 1.5, 3.0, f64::NAN] {
+        assert_eq!(wide_mode(invalid), None);
+    }
 }

@@ -74,7 +74,9 @@ pub fn enter() -> bool {
         return false;
     }
     if c::prediction() != 0 {
-        c::foot_frame(c::s_camera.get(), c::s_time.get());
+        let shift = c::foot_shift();
+        c::foot_frame(c::s_camera.get() + shift, c::s_time.get() + shift);
+        c::walk_pose();
     }
     let items = c::motion_mode.get() != 0
         && c::items_valid.get() != 0

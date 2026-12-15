@@ -7,7 +7,7 @@ use x4::{Address, CText, data};
 use super::c_api::{self, REF, SEAT_CLICK, SLOTS, SlotArg};
 use super::classes_read::{
     CLASS_COMM, CLASS_CONTROL, CLASS_PERSON, CLASS_SCAN, CLASS_TRANSPORT, CLASS_TRANSPORTER, action_class,
-    is_bomb, name, verdict,
+    name, slot_performs, verdict,
 };
 use super::seats_resolve::{other_slot_seat, post_aboard_ok, seat_note, seat_term, slot_airlock};
 use super::state::{STATE, bump};
@@ -73,7 +73,9 @@ pub fn capture(
     // A slot 2..N: its ship's airlock, or the transporter's command to a place.
     if c_api::capture_slot() >= 2
         && class != CLASS_TRANSPORT
-        && !is_bomb(class)
+        && !slot_performs(class)
+        && !((super::parts_apply::is_part(class) || class == super::crate_open::CRATE)
+            && c_api::own_walking() != 0)
         && !slot_airlock(c_api::capture_slot(), class, c_api::component_of(component_id))
     {
         return refuse(index, ret);
@@ -186,4 +188,32 @@ pub fn talk_take() -> u64 {
         bump(&STATE.counts.talks_taken);
     }
     person
+}
+
+/// Validate the slot before looking up the walking flag. Only physical consoles require it.
+fn may_open(k: u32, kind: i32, walking: impl FnOnce() -> bool) -> bool {
+    (1..=SLOTS).contains(&k) && kind >= 0 && (k == 1 || kind == 0 || walking())
+}
+
+/// Workbench and console actions open this client's menu without posting an event.
+pub fn local_workbench(k: u32, class: u32) -> bool {
+    may_open(k, c_api::menu_kind(class), || c_api::own_walking() != 0)
+}
+
+#[cfg(test)]
+/// No menu results from an unknown class or an invalid player number.
+mod menu_tests {
+    use super::{SLOTS, may_open};
+
+    /// Trade and info work while seated. A guest at a bench must be walking.
+    #[test]
+    fn seated_actions_are_limited_to_map_menus() {
+        assert!(!may_open(0, 0, || true));
+        assert!(!may_open(SLOTS + 1, 0, || true));
+        assert!(!may_open(1, -1, || true));
+        assert!(may_open(1, 1, || false));
+        assert!(may_open(2, 0, || false));
+        assert!(!may_open(2, 1, || false));
+        assert!(may_open(SLOTS, 1, || true));
+    }
 }

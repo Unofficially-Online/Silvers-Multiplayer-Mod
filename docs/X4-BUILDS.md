@@ -135,7 +135,7 @@ every start. The launcher therefore decides it per player (`ownsettings.privacy_
   game). From then on the STAMP keeps `privacy: acknowledged`, and the profile names `configversion = 5` (no upgrade,
   so no flag) with `effectdistance = 0.50`, the session value the upgrade gives every fresh profile: a player whose
   upgrade ran and one whose did not hold the same session settings. Until 0.25.1 this named 0.30, which no upgraded
-  profile holds: an acknowledged player culled effects nearer than the others, the desync of game 1c48af2a (3 Dec;
+  profile holds: an acknowledged player culled effects nearer than the others, causing a desync (3 Dec,
   `determinism/attention/region_camera.h` 'Effect distance', where the gate now gives the simulation 0.5 whatever a profile says). The own-settings import and the session's
   values are written on top as at every start. Live (2 Dec): the first start showed the notice and the test rig
   pressed OK; the next start showed only X4's modified-game notice.

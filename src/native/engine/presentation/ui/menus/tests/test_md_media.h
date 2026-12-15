@@ -4,26 +4,34 @@
 static unsigned char test_mdv_manager[0x100], test_mdv_notes[0x60], test_mdv_sentinel[0x18];
 static unsigned char test_mdv_note[TMDV_NOTES][0x90], test_mdv_desc[TMDV_NOTES][0xb0],
         test_mdv_scene[TMDV_NOTES][0x210], test_mdv_node[TMDV_NOTES][0x18];
-static int test_mdv_alive[TMDV_NOTES], test_mdv_next_scene, test_mdv_pin_answer;
-static unsigned test_mdv_original_ran, test_mdv_starts, test_mdv_stops, test_mdv_removes, test_mdv_make_next;
+static struct {
+    int alive[TMDV_NOTES], next_scene, pin_answer;
+    unsigned original_ran, starts, stops, removes, make_next;
+    double time;
+    unsigned adds;
+    unsigned char *ask;
+    int ask_id, raised_id;
+    double lua_number, lua_pushed;
+    void *lua_pointer;
+    unsigned lua_originals[MDV_UI];
+} tmdv;
 static struct {
     void *manager, *key, *first, *second;
     int type, id;
     uintptr_t a7, mode, target, a10, a11, a12, a13;
 } test_mdv_start_args;
-static double test_mdv_time;
 static int test_mdv_pin(void) {
-    return test_mdv_pin_answer;
+    return tmdv.pin_answer;
 }
 static int test_mdv_now(double *now) {
-    *now = test_mdv_time;
+    *now = tmdv.time;
     return 1;
 }
 static void *test_mdv_find(int id) {
     for (unsigned i = 0; i < TMDV_NOTES; i++) {
         int at = 0;
         memcpy(&at, test_mdv_note[i] + 8, 4);
-        if (test_mdv_alive[i] && at == id) {
+        if (tmdv.alive[i] && at == id) {
             return test_mdv_note[i];
         }
     }
@@ -68,24 +76,24 @@ static void *test_mdv_start(void *manager, void *key, int type, int id, void *fi
     test_mdv_start_args.a11 = a11;
     test_mdv_start_args.a12 = a12;
     test_mdv_start_args.a13 = a13;
-    ++test_mdv_starts;
-    if (test_mdv_next_scene < 0) {
+    ++tmdv.starts;
+    if (tmdv.next_scene < 0) {
         return NULL; /* a key the manager does not know */
     }
-    assert(test_mdv_next_scene < (int)TMDV_NOTES);
-    unsigned char *scene = test_mdv_scene[test_mdv_next_scene];
-    const int cid = 0x700 + test_mdv_next_scene;
+    assert(tmdv.next_scene < (int)TMDV_NOTES);
+    unsigned char *scene = test_mdv_scene[tmdv.next_scene];
+    const int cid = 0x700 + tmdv.next_scene;
     memset(scene, 0, sizeof(test_mdv_scene[0]));
     memcpy(scene + 8, &cid, 4);
-    test_mdv_link(test_mdv_node[test_mdv_next_scene], scene);
-    ++test_mdv_next_scene;
+    test_mdv_link(test_mdv_node[tmdv.next_scene], scene);
+    ++tmdv.next_scene;
     return scene;
 }
 static void test_mdv_stop(void *manager, int id) {
     unsigned char *node = NULL;
     memcpy(&node, test_mdv_sentinel, 8);
-    assert(manager == (void *)test_mdv_manager);
-    ++test_mdv_stops;
+    assert(manager == test_mdv_manager);
+    ++tmdv.stops;
     for (; node != test_mdv_sentinel; memcpy(&node, node, 8)) {
         unsigned char *scene = NULL, *next = NULL, *previous = NULL, *running = NULL;
         int at = 0;
@@ -112,15 +120,15 @@ static void test_mdv_stop(void *manager, int id) {
 }
 /* The notification goes; its destructor stops its descriptor's cutscene. */
 static void test_mdv_remove(void *notes, int *id) {
-    assert(notes == (void *)test_mdv_notes);
-    ++test_mdv_removes;
+    assert(notes == test_mdv_notes);
+    ++tmdv.removes;
     for (unsigned i = 0; i < TMDV_NOTES; i++) {
         int at = 0, cid = 0;
         memcpy(&at, test_mdv_note[i] + 8, 4);
-        if (!test_mdv_alive[i] || at != *id) {
+        if (!tmdv.alive[i] || at != *id) {
             continue;
         }
-        test_mdv_alive[i] = 0;
+        tmdv.alive[i] = 0;
         memcpy(&cid, test_mdv_desc[i] + 0xa0, 4);
         if (cid) {
             test_mdv_stop(test_mdv_manager, cid);
@@ -130,37 +138,55 @@ static void test_mdv_remove(void *notes, int *id) {
 static void *test_mdv_make_fn(void *self) {
     return self;
 }
-static unsigned test_mdv_adds;
 static void test_mdv_add(void *note, void *person, void *third, uintptr_t fourth, uintptr_t fifth) {
     (void)note;
     (void)person;
     (void)third;
     (void)fourth;
     (void)fifth;
-    ++test_mdv_adds;
+    ++tmdv.adds;
 }
 /* The interaction handle table and the UI's answer: one descriptor of the test's, its ID at +8. */
-static unsigned char *test_mdv_ask;
-static int test_mdv_ask_id, test_mdv_raised_id;
-static unsigned test_mdv_raised;
+static struct {
+    unsigned raised, scope, calls;
+    int refuse;
+} test_mdv_answer;
+#define test_mdv_raised test_mdv_answer.raised
+#define test_mdv_raised_scope test_mdv_answer.scope
+#define test_mdv_scope_calls test_mdv_answer.calls
+#define test_mdv_scope_refuse test_mdv_answer.refuse
+static int test_mdv_scope_enter(unsigned k) {
+    ++test_mdv_scope_calls;
+    if (test_mdv_scope_refuse || pstk_scope_slot) {
+        return 0;
+    }
+    pstk_scope_slot = k;
+    return 1;
+}
+static int test_mdv_scope_leave(unsigned k) {
+    ++test_mdv_scope_calls;
+    assert(pstk_scope_slot == k);
+    pstk_scope_slot = 0;
+    return 1;
+}
 static void *test_mdv_interaction(int id) {
-    return test_mdv_ask && id == test_mdv_ask_id ? (void *)test_mdv_ask : NULL;
+    return tmdv.ask && id == tmdv.ask_id ? tmdv.ask : NULL;
 }
 static void *test_mdv_raise(void *notes, void *text, int id) {
-    assert(notes == (void *)test_mdv_notes && text);
+    assert(notes == test_mdv_notes && text);
     ++test_mdv_raised;
-    test_mdv_raised_id = id;
+    tmdv.raised_id = id;
+    test_mdv_raised_scope = pstk_scope_slot;
     return text;
 }
-/* The action: the target monitor branch makes the notification test_mdv_make_next-1 (0: another branch, none). */
+/* The action: the target monitor branch makes the notification tmdv.make_next-1 (0: another branch, none). */
 static void test_mdv_original(void *node, void *exec, void *frame) {
     (void)node;
     (void)exec;
     (void)frame;
-    ++test_mdv_original_ran;
-    if (test_mdv_make_next) {
-        assert(mdv_make(test_mdv_note[test_mdv_make_next - 1]) ==
-               (void *)test_mdv_note[test_mdv_make_next - 1]);
+    ++tmdv.original_ran;
+    if (tmdv.make_next) {
+        assert(mdv_make(test_mdv_note[tmdv.make_next - 1]) == test_mdv_note[tmdv.make_next - 1]);
     }
 }
 static void test_mdv_plant(unsigned i, int id, float seconds, int interactive) {
@@ -172,7 +198,7 @@ static void test_mdv_plant(unsigned i, int id, float seconds, int interactive) {
     memcpy(test_mdv_note[i] + 0x78, &desc, 8);
     memcpy(test_mdv_note[i] + 0x80, &interaction, 8);
     memcpy(desc + 0xa4, &id, 4);
-    test_mdv_alive[i] = 1;
+    tmdv.alive[i] = 1;
 }
 static int test_mdv_int(const unsigned char *at) {
     int v = 0;
@@ -180,25 +206,22 @@ static int test_mdv_int(const unsigned char *at) {
     return v;
 }
 /* The UI's four Lua functions: X4's own (counted, answering 7 results) and a Lua state of one argument. */
-static double test_mdv_lua_number, test_mdv_lua_pushed;
-static void *test_mdv_lua_pointer;
-static unsigned test_mdv_lua_originals[MDV_UI];
 static double test_mdv_lua_tonumber(lua_State *L, int index) {
     (void)L;
-    return index == 1 ? test_mdv_lua_number : 0.0;
+    return index == 1 ? tmdv.lua_number : 0.0;
 }
 static void *test_mdv_lua_touserdata(lua_State *L, int index) {
     (void)L;
-    return index == 1 ? test_mdv_lua_pointer : NULL;
+    return index == 1 ? tmdv.lua_pointer : NULL;
 }
 static void test_mdv_lua_pushnumber(lua_State *L, double value) {
     (void)L;
-    test_mdv_lua_pushed = value;
+    tmdv.lua_pushed = value;
 }
 #define TEST_MDV_LUA(i)                                  \
     static int test_mdv_lua_original_##i(lua_State *L) { \
         (void)L;                                         \
-        ++test_mdv_lua_originals[i];                     \
+        ++tmdv.lua_originals[i];                         \
         return 7;                                        \
     }
 TEST_MDV_LUA(0)
@@ -234,12 +257,12 @@ static void test_md_media(void) {
         const int mode = 7;
         memcpy(test_mdv_manager + 0xc0, &mode, 4);
     }
-    memset(test_mdv_alive, 0, sizeof(test_mdv_alive));
-    test_mdv_next_scene = 0;
-    test_mdv_original_ran = test_mdv_starts = test_mdv_stops = test_mdv_removes = 0;
+    memset(tmdv.alive, 0, sizeof(tmdv.alive));
+    tmdv.next_scene = 0;
+    tmdv.original_ran = tmdv.starts = tmdv.stops = tmdv.removes = 0;
     mdv_armed = 0;
     mdv_pin = test_mdv_pin;
-    test_mdv_pin_answer = 1;
+    tmdv.pin_answer = 1;
     mdv_slot_installed = mdv_site_installed = 0;
     ui_thread = GetCurrentThreadId();
     stats.active = 1;
@@ -260,9 +283,9 @@ static void test_md_media(void) {
     ui_thread = GetCurrentThreadId() + 1;
     assert(!mdv_arm());
     ui_thread = GetCurrentThreadId();
-    test_mdv_pin_answer = 0;
+    tmdv.pin_answer = 0;
     assert(!mdv_arm() && !strcmp(mdv_why, "pins") && !mdv_armed);
-    test_mdv_pin_answer = 1;
+    tmdv.pin_answer = 1;
     assert(mdv_arm() && mdv_armed && mdv_arm() && mdv_fn.action == (mdv_action_fn)(X4P(MDV_ACTION)) &&
            mdv_fn.start == (mdv_start_fn)(X4P(MDV_START)));
     mdv_fn.action = test_mdv_original;
@@ -273,12 +296,12 @@ static void test_md_media(void) {
     mdv_fn.remove = test_mdv_remove;
     mdv_fn.target = test_mdv_target;
     mdv_fn.now = test_mdv_now;
-    test_mdv_time = 100.0;
+    tmdv.time = 100.0;
     assert(mdv_fn.interaction == (mdv_interaction_fn)(X4P(MDV_INTERACTION)) &&
            mdv_fn.raise == (mdv_raise_fn)(X4P(MDV_RAISE)));
     mdv_fn.interaction = test_mdv_interaction;
     mdv_fn.raise = test_mdv_raise;
-    test_mdv_ask = NULL;
+    tmdv.ask = NULL;
     test_mdv_raised = 0;
     /* Without the slots' near page nothing is installed (a session of one); the slot itself swaps both ways. */
     {
@@ -297,18 +320,18 @@ static void test_md_media(void) {
                mdv_slot_swap((void *)mdv_action, X4P(MDV_ACTION)));
     }
     /* An action of another branch (full screen, a menu's render target): X4's own, nothing noted. */
-    test_mdv_make_next = 0;
+    tmdv.make_next = 0;
     mdv_action(NULL, NULL, NULL);
-    assert(test_mdv_original_ran == 1 && mdv_actions == 1 && !mdv_started && !test_mdv_starts);
+    assert(tmdv.original_ran == 1 && mdv_actions == 1 && !mdv_started && !tmdv.starts);
     /* Nobody's frame: the notification's cutscene starts at once, as the UI's StartCutscene starts it; everybody's. */
     test_mdv_plant(0, 0x41, 0.0f, 0);
-    test_mdv_make_next = 1;
+    tmdv.make_next = 1;
     mdv_action(NULL, NULL, NULL);
-    assert(mdv_started == 1 && test_mdv_starts == 1 && !test_mdv_stops &&
-           test_mdv_start_args.manager == (void *)test_mdv_manager &&
-           test_mdv_start_args.key == (void *)test_mdv_desc[0] && test_mdv_start_args.type == 2 &&
-           test_mdv_start_args.id == 0x41 && test_mdv_start_args.first == (void *)(test_mdv_desc[0] + 0x20) &&
-           test_mdv_start_args.second == (void *)(test_mdv_desc[0] + 0x60) && !test_mdv_start_args.a7 &&
+    assert(mdv_started == 1 && tmdv.starts == 1 && !tmdv.stops &&
+           test_mdv_start_args.manager == test_mdv_manager && test_mdv_start_args.key == test_mdv_desc[0] &&
+           test_mdv_start_args.type == 2 && test_mdv_start_args.id == 0x41 &&
+           test_mdv_start_args.first == (test_mdv_desc[0] + 0x20) &&
+           test_mdv_start_args.second == (test_mdv_desc[0] + 0x60) && !test_mdv_start_args.a7 &&
            test_mdv_start_args.mode == 7 && test_mdv_start_args.target == 0x500001234ull &&
            test_mdv_start_args.a10 == 1 && !test_mdv_start_args.a11 && !test_mdv_start_args.a12 &&
            !test_mdv_start_args.a13);
@@ -336,31 +359,31 @@ static void test_md_media(void) {
         mdv_ui_original[1] = test_mdv_lua_original_1;
         mdv_ui_original[2] = test_mdv_lua_original_2;
         mdv_ui_original[3] = test_mdv_lua_original_3;
-        memset(test_mdv_lua_originals, 0, sizeof(test_mdv_lua_originals));
-        test_mdv_lua_number = 0x41;
+        memset(tmdv.lua_originals, 0, sizeof(tmdv.lua_originals));
+        tmdv.lua_number = 0x41;
         assert(mdv_lua_priority(NULL) == 7 &&
-               test_mdv_lua_originals[0] == 1); /* everybody's: X4 answers its priority */
-        assert(mdv_lua_release(NULL) == 0 && !test_mdv_lua_originals[3]); /* ours: not removed by a UI */
-        test_mdv_lua_number = 0x99;
-        assert(mdv_lua_release(NULL) == 7 && test_mdv_lua_originals[3] == 1 && mdv_lua_stop(NULL) == 7 &&
-               test_mdv_lua_originals[2] == 1);
-        test_mdv_lua_number = 0x700;
-        assert(mdv_lua_stop(NULL) == 0 && test_mdv_lua_originals[2] == 1); /* ours: not stopped by a UI */
-        test_mdv_lua_pointer = test_mdv_desc[0];
-        test_mdv_lua_pushed = 0;
-        assert(mdv_lua_start(NULL) == 1 && test_mdv_lua_pushed == (double)0x700 &&
-               !test_mdv_lua_originals[1]); /* ours: the running one's ID */
-        test_mdv_lua_pointer = test_mdv_desc[1];
-        assert(mdv_lua_start(NULL) == 7 && test_mdv_lua_originals[1] == 1); /* a menu's own descriptor */
-        test_mdv_lua_pointer = NULL;
-        test_mdv_lua_number = 1.5;
+               tmdv.lua_originals[0] == 1); /* everybody's: X4 answers its priority */
+        assert(mdv_lua_release(NULL) == 0 && !tmdv.lua_originals[3]); /* ours: not removed by a UI */
+        tmdv.lua_number = 0x99;
+        assert(mdv_lua_release(NULL) == 7 && tmdv.lua_originals[3] == 1 && mdv_lua_stop(NULL) == 7 &&
+               tmdv.lua_originals[2] == 1);
+        tmdv.lua_number = 0x700;
+        assert(mdv_lua_stop(NULL) == 0 && tmdv.lua_originals[2] == 1); /* ours: not stopped by a UI */
+        tmdv.lua_pointer = test_mdv_desc[0];
+        tmdv.lua_pushed = 0;
+        assert(mdv_lua_start(NULL) == 1 && tmdv.lua_pushed == (double)0x700 &&
+               !tmdv.lua_originals[1]); /* ours: the running one's ID */
+        tmdv.lua_pointer = test_mdv_desc[1];
+        assert(mdv_lua_start(NULL) == 7 && tmdv.lua_originals[1] == 1); /* a menu's own descriptor */
+        tmdv.lua_pointer = NULL;
+        tmdv.lua_number = 1.5;
         assert(mdv_lua_start(NULL) == 7 && mdv_lua_priority(NULL) == 7); /* not an ID, no descriptor */
         stats.slot = 2;
-        test_mdv_lua_number = 0x41;
+        tmdv.lua_number = 0x41;
         assert(mdv_lua_priority(NULL) == 7);
         stats.slot = 1; /* nobody's: every client's monitor */
         ui_thread = GetCurrentThreadId() + 1;
-        test_mdv_lua_number = 0x700;
+        tmdv.lua_number = 0x700;
         assert(mdv_lua_stop(NULL) == 7);
         ui_thread = GetCurrentThreadId(); /* another thread */
         p_lua_tonumber = number_was;
@@ -382,11 +405,11 @@ static void test_md_media(void) {
     pstk_scope_slot = 2;
     mpp_depth = 1;
     test_mdv_plant(1, 0x42, 0.0f, 0);
-    test_mdv_make_next = 2;
+    tmdv.make_next = 2;
     mdv_action(NULL, NULL, NULL);
     pstk_scope_slot = 0;
     mpp_depth = 0;
-    assert(mdv_started == 2 && mdv_replaced == 1 && test_mdv_stops == 1 && test_mdv_scene[0][0x200] == 1 &&
+    assert(mdv_started == 2 && mdv_replaced == 1 && tmdv.stops == 1 && test_mdv_scene[0][0x200] == 1 &&
            test_mdv_int(test_mdv_scene[0] + 0x204) == 3);
     assert(test_mdv_target_hidden && test_mdv_start_args.target == 0x500005678ull && mdv_hidden_starts == 1);
     {
@@ -398,13 +421,13 @@ static void test_md_media(void) {
            mdv_ui_note(0x41, 0) == 1);
     {
         double (*const number_was)(lua_State *, int) = p_lua_tonumber;
-        const unsigned asked = test_mdv_lua_originals[0];
+        const unsigned asked = tmdv.lua_originals[0];
         p_lua_tonumber = test_mdv_lua_tonumber;
-        test_mdv_lua_number = 0x42;
-        assert(mdv_lua_priority(NULL) == 0 && test_mdv_lua_originals[0] == asked &&
+        tmdv.lua_number = 0x42;
+        assert(mdv_lua_priority(NULL) == 0 && tmdv.lua_originals[0] == asked &&
                mdv_ui_hidden == 2); /* slot 2's on client 1: no answer */
         stats.slot = 2;
-        assert(mdv_lua_priority(NULL) == 7 && test_mdv_lua_originals[0] == asked + 1);
+        assert(mdv_lua_priority(NULL) == 7 && tmdv.lua_originals[0] == asked + 1);
         stats.slot = 1; /* on client 2: X4's */
         p_lua_tonumber = number_was;
         mdv_ui_hidden = 1;
@@ -412,13 +435,13 @@ static void test_md_media(void) {
     stats.slot = 2;
     assert(mdv_ui_note(0x42, 0) == 1 && mdv_ui_cutscene(test_mdv_desc[1]) == 0x701 && mdv_ui_hidden == 1);
     stats.slot = 1;
-    assert(mdv_ui_cutscene(test_mdv_desc[0]) == 0 && mdv_ui_none == 1 && test_mdv_starts == 2);
+    assert(mdv_ui_cutscene(test_mdv_desc[0]) == 0 && mdv_ui_none == 1 && tmdv.starts == 2);
     /* A frame of slot 1's own cue: client 2's monitor is not told. Slot 2's picture goes on (another monitor's): each
      * client's monitor shows its own player's call (two players' story calls at once, showcase probe take of 26 Nov:
      * one ended the other, whose owner saw its caption over noise). Client 1's monitor: slot 1's, at the monitor's target. */
     mpp_depth1 = 1;
     test_mdv_plant(2, 0x43, 0.0f, 0);
-    test_mdv_make_next = 3;
+    tmdv.make_next = 3;
     mdv_action(NULL, NULL, NULL);
     mpp_depth1 = 0;
     assert(mdv[2].used && mdv[2].owner == 1 && mdv_replaced == 1 && mdv_ui_note(0x43, 0) == 1 &&
@@ -453,7 +476,7 @@ static void test_md_media(void) {
     /* A notification with an interaction (a fleet ship asks its player for orders) is the simulation's too: its picture
      * starts in the action on every client, in nobody's frame it is everybody's, and it ends with the script's stop. */
     test_mdv_plant(3, 0x44, 0.0f, 1);
-    test_mdv_make_next = 4;
+    tmdv.make_next = 4;
     mdv_action(NULL, NULL, NULL);
     assert(mdv_interactive == 1 && mdv_started == 4 && mdv_replaced == 2 && mdv_ui_note(0x44, 0) == 1 &&
            mdv_ui_cutscene(test_mdv_desc[3]) == 0x703);
@@ -471,49 +494,78 @@ static void test_md_media(void) {
         memset(ask, 0, sizeof(ask));
         memcpy(ask + 8, &aid, 4);
         memcpy(test_mdv_note[3] + 0x80, &p, 8);
-        test_mdv_ask = ask;
-        test_mdv_ask_id = aid;
+        tmdv.ask = ask;
+        tmdv.ask_id = aid;
         assert(mdv_interaction_seq(0x5001) == 4 && !mdv_interaction_seq(0x5002) && !mdv_interaction_seq(0) &&
                mdv_question() == 0x5001);
-        assert(mdv_answer(4) == 1 && test_mdv_raised == 1 && test_mdv_raised_id == 0x5001 &&
+        /* Only the visible client can answer via the chat key. The probe sees the actual owner. */
+        {
+            mdv_t *q = NULL;
+            unsigned o = 9;
+            for (unsigned i = 0; i < MDV_MAX; i++) {
+                if (mdv[i].used && mdv[i].seq == 4) {
+                    q = &mdv[i];
+                }
+            }
+            assert(q && !q->owner && !q->answered);
+            assert(mdv_question_of(1, &o) == aid && !o && mdv_question_of(0, &o) == aid && !o);
+            q->show = 2;
+            assert(!mdv_question_of(1, &o) && !o && mdv_question_of(0, &o) == aid && !o);
+            q->owner = 2;
+            assert(!mdv_question_of(1, &o) && !o && mdv_question_of(0, &o) == aid && o == 2);
+            stats.slot = 2;
+            assert(mdv_question_of(1, &o) == aid && o == 2);
+            stats.slot = 3;
+            assert(!mdv_question_of(1, &o) && !mdv_question_of(1, NULL));
+            stats.slot = 1;
+            q->owner = 0;
+            q->show = 0;
+            stats.active = 0;
+            assert(!mdv_question_of(1, &o) && !o);
+            stats.active = 1;
+        }
+        assert(mdv_answer_as(4, 1u) == 1 && test_mdv_raised == 1 && tmdv.raised_id == 0x5001 &&
                mdv_answers == 1);
-        assert(!mdv_answer(3) && !mdv_answer(9) && !mdv_answer(0) && test_mdv_raised == 1 &&
-               mdv_answers_gone == 2); /* no question; no such one */
+        assert(!mdv_answer_as(4, 1u) && test_mdv_raised == 1 && mdv_answers == 1);
+        assert(mdv_answers_gone == 1 && mdv_question() == aid);
+        assert(!mdv_answer_as(3, 1u) && !mdv_answer_as(9, 1u) && !mdv_answer_as(0, 1u) &&
+               test_mdv_raised == 1 && mdv_answers_gone == 3); /* no question; no such one */
+#include "x4/md_media/test_answer.h"
         stats.active = 0;
-        assert(!mdv_interaction_seq(0x5001) && !mdv_answer(4) && !mdv_question());
+        assert(!mdv_interaction_seq(0x5001) && !mdv_answer_as(4, 1u) && !mdv_question());
         stats.active = 1;
     }
     {
         int id = 0x44;
         test_mdv_remove(test_mdv_notes, &id);
     }
-    assert(!mdv_answer(4) && !mdv_question()); /* the notification is gone: so is its question */
+    assert(!mdv_answer_as(4, 1u) && !mdv_question()); /* the notification is gone: so is its question */
     assert(mdv_frame() == 2 && mdv_gone == 2 && !mdv_ui_note(0x44, 0) &&
            mdv_ui_cutscene(test_mdv_desc[3]) == -1);
     /* A key the manager does not know starts nothing and is not noted. */
     test_mdv_plant(3, 0x45, 0.0f, 0);
-    test_mdv_next_scene = -1;
+    tmdv.next_scene = -1;
     mdv_action(NULL, NULL, NULL);
-    test_mdv_next_scene = 3;
+    tmdv.next_scene = 3;
     {
         unsigned char *running = test_mdv_manager;
         memcpy(&running, test_mdv_manager + 0xa8, 8);
         assert(!running && mdv_failed == 1 && mdv_started == 4 && !mdv_ui_note(0x45, 0));
     }
     /* A timeout counts game time from the start: at its end the notification is removed (its cutscene stops). */
-    test_mdv_time = 200.0;
+    tmdv.time = 200.0;
     test_mdv_plant(4, 0x46, 10.0f, 0);
-    test_mdv_make_next = 5;
+    tmdv.make_next = 5;
     {
-        const unsigned removes = test_mdv_removes;
+        const unsigned removes = tmdv.removes;
         mdv_action(NULL, NULL, NULL);
         assert(mdv_started == 5 && mdv[1].used && mdv[1].id == 0x46 && mdv[1].end == 210.0);
-        test_mdv_time = 209.9;
-        assert(mdv_frame() == 3 && test_mdv_removes == removes && mdv_ui_cutscene(test_mdv_desc[4]) == 0x703);
-        test_mdv_time = 210.0;
-        assert(mdv_frame() == 2 && test_mdv_removes == removes + 1 && mdv_timeouts == 1 &&
-               !test_mdv_alive[4] && test_mdv_scene[3][0x200] == 1 &&
-               test_mdv_int(test_mdv_scene[3] + 0x204) == 1 && mdv_ui_cutscene(test_mdv_desc[4]) == -1);
+        tmdv.time = 209.9;
+        assert(mdv_frame() == 3 && tmdv.removes == removes && mdv_ui_cutscene(test_mdv_desc[4]) == 0x703);
+        tmdv.time = 210.0;
+        assert(mdv_frame() == 2 && tmdv.removes == removes + 1 && mdv_timeouts == 1 && !tmdv.alive[4] &&
+               test_mdv_scene[3][0x200] == 1 && test_mdv_int(test_mdv_scene[3] + 0x204) == 1 &&
+               mdv_ui_cutscene(test_mdv_desc[4]) == -1);
     }
     /* The ID the UI says it displays is not one of ours (AbortCurrentNotification removes that one); another's stays. */
     {
@@ -529,17 +581,17 @@ static void test_md_media(void) {
     }
     /* Off the frame thread and after the session: X4's own action, nothing answered as ours. */
     {
-        const unsigned ran = test_mdv_original_ran;
+        const unsigned ran = tmdv.original_ran;
         const LONG64 actions = mdv_actions;
-        test_mdv_make_next = 0;
+        tmdv.make_next = 0;
         ui_thread = GetCurrentThreadId() + 1;
         mdv_action(NULL, NULL, NULL);
-        assert(test_mdv_original_ran == ran + 1 && mdv_actions == actions && !mdv_ui_note(0x43, 0) &&
+        assert(tmdv.original_ran == ran + 1 && mdv_actions == actions && !mdv_ui_note(0x43, 0) &&
                !mdv_frame());
         ui_thread = GetCurrentThreadId();
         stats.active = 0;
         mdv_action(NULL, NULL, NULL);
-        assert(test_mdv_original_ran == ran + 2 && mdv_ui_cutscene(test_mdv_desc[2]) == -1);
+        assert(tmdv.original_ran == ran + 2 && mdv_ui_cutscene(test_mdv_desc[2]) == -1);
         stats.active = 1;
     }
     /* A full table leaves the next one to X4's own way. */
@@ -550,14 +602,14 @@ static void test_md_media(void) {
             mdv[i] = kept[0];
         } /* sixteen entries of a live notification */
         test_mdv_plant(5, 0x47, 0.0f, 0);
-        test_mdv_make_next = 6;
+        tmdv.make_next = 6;
         {
-            const unsigned starts = test_mdv_starts;
+            const unsigned starts = tmdv.starts;
             mdv_action(NULL, NULL, NULL);
-            assert(mdv_full == 1 && test_mdv_starts == starts);
+            assert(mdv_full == 1 && tmdv.starts == starts);
         }
         memcpy(mdv, kept, sizeof(kept));
-        test_mdv_make_next = 0;
+        tmdv.make_next = 0;
     }
     {
         char status[400];
@@ -572,12 +624,12 @@ static void test_md_media(void) {
         const unsigned owner_was = cvo_owner;
         const LONG64 started = mdv_started;
         mdv_fn.add = test_mdv_add;
-        test_mdv_adds = 0;
+        tmdv.adds = 0;
         cvo_armed = 1;
         cvo_owner = 2;
         test_mdv_plant(5, 0x48, 0.0f, 0);
         mdv_conv_add(test_mdv_note[5], NULL, NULL, 0, 0);
-        assert(test_mdv_adds == 1 && mdv_conv_adds == 1 && mdv_started == started + 1 &&
+        assert(tmdv.adds == 1 && mdv_conv_adds == 1 && mdv_started == started + 1 &&
                mdv_ui_note(0x48, 0) == 3); /* client 1: player 2's */
         stats.slot = 2;
         assert(mdv_ui_note(0x48, 0) == 1);
@@ -590,7 +642,7 @@ static void test_md_media(void) {
         cvo_owner = 0;
         test_mdv_plant(5, 0x49, 0.0f, 0);
         mdv_conv_add(test_mdv_note[5], NULL, NULL, 0, 0);
-        assert(test_mdv_adds == 2 && mdv_started == started + 2 && mdv_ui_note(0x49, 0) == 1);
+        assert(tmdv.adds == 2 && mdv_started == started + 2 && mdv_ui_note(0x49, 0) == 1);
         {
             int id = 0x49;
             test_mdv_remove(test_mdv_notes, &id);
@@ -598,7 +650,7 @@ static void test_md_media(void) {
         (void)mdv_frame();
         ui_thread = GetCurrentThreadId() + 1;
         mdv_conv_add(test_mdv_note[5], NULL, NULL, 0, 0);
-        assert(test_mdv_adds == 3 && mdv_conv_adds == 2); /* not live: X4's add alone */
+        assert(tmdv.adds == 3 && mdv_conv_adds == 2); /* not live: X4's add alone */
         ui_thread = GetCurrentThreadId();
         cvo_armed = armed_was;
         cvo_owner = owner_was;
@@ -612,8 +664,8 @@ static void test_md_media(void) {
      * picture on client 1's monitor goes on (slot 3's shares no monitor with it). */
     mpp_depth1 = 1;
     test_mdv_plant(4, 0x4b, 0.0f, 0);
-    test_mdv_make_next = 5;
-    test_mdv_next_scene = 4;
+    tmdv.make_next = 5;
+    tmdv.next_scene = 4;
     mdv_action(NULL, NULL, NULL);
     mpp_depth1 = 0;
     {
@@ -623,7 +675,7 @@ static void test_md_media(void) {
         pstk_scope_slot = 3;
         mpp_depth = 1;
         test_mdv_plant(5, 0x4a, 0.0f, 0);
-        test_mdv_make_next = 6;
+        tmdv.make_next = 6;
         mdv_action(NULL, NULL, NULL);
         pstk_scope_slot = 0;
         mpp_depth = 0;
@@ -659,6 +711,7 @@ static void test_md_media(void) {
             assert(!running);
         }
     }
+#include "x4/md_media/test_display.h"
     /* The end: the table is empty and nothing is answered. */
     mdv_restore();
     assert(!mdv_armed && !mdv[0].used && !mdv_ui_note(0x41, 0) && !strcmp(mdv_why, "-"));

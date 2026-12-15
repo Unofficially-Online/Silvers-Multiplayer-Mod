@@ -35,6 +35,24 @@ CONTENT_STORY = (CONTENT_HEAD
                  + '</content>\n')
 
 
+def content_text(after_dlcs=False, mod_ids=None):
+    """The extension's content.xml: CONTENT_STORY for a story or chains session, else CONTENT; with the game's mods
+    (mod_ids, default mods.ids(): the active ones) an optional dependency on each, so that X4 loads this extension after
+    them and our patches of the base game's scripts apply on top of a mod's patches of the same files. No mods: as
+    before, byte for byte."""
+    from . import mods
+    mod_ids = mods.ids() if mod_ids is None else list(mod_ids)
+    text = CONTENT_STORY if after_dlcs else CONTENT
+    if not mod_ids:
+        return text
+    rows = ''.join(f'  <dependency id="{escape(name)}" optional="true" />\n' for name in mod_ids)
+    return text.replace('</content>\n', rows + '</content>\n')
+
+
+def escape(text):
+    return (str(text).replace('&', '&amp;').replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;'))
+
+
 def verify_overlay(overlay):
     overlay = Path(overlay)
     manifest_path = overlay / 'x4lane-manifest.json'
@@ -143,7 +161,7 @@ def compose(overlay, extensions, slot, port, token, clients, extra=None, config_
     for name, source in (extra or {}).items():
         shutil.copyfile(source, target / name)
     after_dlcs = (overlay / STORY_MD).is_file() or (overlay / CHAINS_MD).is_file()
-    (target / 'content.xml').write_text(CONTENT_STORY if after_dlcs else CONTENT)
+    (target / 'content.xml').write_text(content_text(after_dlcs), encoding='utf-8')   # its header says so (a mod's id may not be ASCII)
     (target / 'ui.xml').write_text(ui_xml([*BASE_UI, *(extra or {}), *files]))
     (target / 'ui/config.lua').write_text(config)
     return target

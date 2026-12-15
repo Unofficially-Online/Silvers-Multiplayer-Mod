@@ -12,8 +12,8 @@ use super::c_api;
 use super::sample_begin::{rng_value, sample_begin, sample_end, unwind_fault};
 use super::state::STATE;
 use super::types::{
-    FRAME_BYTES, FrameScope, KIND_RANGE, OriginScope, PilotScope, RANGE_MIX, RUN_THUNK, Run, RunFn,
-    SCRIPT_TEXT, SEED_DOMAIN,
+    FRAME_BYTES, FrameScope, KIND_RANGE, PilotScope, RANGE_MIX, RUN_THUNK, Run, RunFn, SCRIPT_TEXT,
+    SEED_DOMAIN,
 };
 
 /// X4's run-range call entered from `back` (C's interrupt_run: X4's own function through the slot's copied
@@ -71,8 +71,6 @@ fn range_observe_native(original: RunFn, rng: Address, run: Run, caller: usize) 
         c_api::pilot_origin_set(&pilot, caller);
     }
     let context = run_context(run.exec);
-    let origin = OriginScope(Cell::new([0; 296]));
-    c_api::origin_enter_range(&origin, caller, context, &run, rng);
     let sample = if context.is_null() { None } else { sample_begin(context, KIND_RANGE, rng) };
     let saved = rng_value(rng);
     let restore_rng = Local::new(false);
@@ -91,7 +89,6 @@ fn range_observe_native(original: RunFn, rng: Address, run: Run, caller: usize) 
                     os::set_last_error(error);
                 },
             );
-            c_api::origin_leave(&origin, result as u64);
             c_api::pilot_end(&pilot, pilot_entered, rng);
             Flow::Done(result)
         },
@@ -102,7 +99,6 @@ fn range_observe_native(original: RunFn, rng: Address, run: Run, caller: usize) 
                 if keyed && STATE.seeded.get() == 0 {
                     STATE.failures.fetch_add(1, Ordering::SeqCst);
                 }
-                c_api::origin_abort(&origin);
             }
         },
     )

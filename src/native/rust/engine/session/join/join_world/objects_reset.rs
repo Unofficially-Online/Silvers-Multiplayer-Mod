@@ -379,6 +379,7 @@ pub fn admit_code(s: Tables) {
     c_api::code_own_seed.set(code_word(CODE_SEED) & (CODE_WRAP - 1));
     if c_api::code_on.get() != 0 && c_api::poke(image::address(CODE_COUNTER), &r.counter.to_le_bytes()) != 0 {
         c_api::code_written.set(1);
+        c_api::codes_canonical();
     }
 }
 
@@ -405,6 +406,7 @@ pub fn code_hold(begin: bool) {
     if c != held {
         let _ = c_api::poke(image::address(CODE_COUNTER), &held.to_le_bytes());
     }
+    c_api::codes_canonical();
 }
 
 /// An engine: an object of the class U::Engine (C's join_engr_type).

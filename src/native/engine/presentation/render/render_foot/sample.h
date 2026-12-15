@@ -9,6 +9,11 @@ static void rfoot_sample(void) {
     }
     rfoot_window = 1;
     rfoot_s = rdisp_window ? rdisp_s_world : 0.0;
+    int held = 0;
+    rfoot_tp = rfoot_pivot_time(rdisp_window ? rdisp_s_time : 0.0, rdisp_window ? fpred_shift : 0.0, &held);
+    if (held && rfoot_pivot) {
+        ++rfoot_pivot_held;
+    }
     if (rfoot_mode == RFOOT_CYCLE) {
         rdisp_walk_on = rfoot_mode_now() != RFOOT_OBSERVE;
     }
@@ -59,13 +64,15 @@ static void rfoot_sample(void) {
         it->ground = -1;
         it->lift = it->lift_d = 0;
         float place[16];
-        if ((rfoot_mode == RFOOT_FOLLOW || rfoot_mode == RFOOT_CYCLE) && rfoot_player_place(k, place)) {
+        if ((rfoot_mode == RFOOT_FOLLOW || rfoot_mode == RFOOT_CARRY || rfoot_mode == RFOOT_CYCLE) &&
+            rfoot_player_place(k, place)) {
             unsigned char *room = rfoot_player_room(k);
             float there[16]; /* the player's place in the figure's room */
             const int same = room && room == it->parent,
                       across = !same && room && rfoot_across(room, it->parent, bank, place, there);
             if (same) {
                 memcpy(there, place, 64);
+                rfoot_ride(k, it->parent, bank, there);
             }
             if (same || across) {
                 const int consecutive =
@@ -78,13 +85,16 @@ static void rfoot_sample(void) {
                 it->place[0] = there[0];
                 it->place[1] = there[2];
                 it->place[2] = rfoot_yaw(there);
+                it->place_y = there[1];
+                it->place_dy = 0;
                 ++rfoot_places;
                 if (consecutive) {
                     it->place_d[0] = it->place[0] - was.place[0];
                     it->place_d[1] = it->place[1] - was.place[1];
                     it->place_d[2] = rfoot_wrap(it->place[2] - was.place[2]);
+                    it->place_dy = it->place_y - was.place_y;
                     if (hypot(it->place_d[0], it->place_d[1]) > RFOOT_SNAP_M ||
-                        fabs(it->place_d[2]) > RDISP_SNAP_ANGLE) {
+                        fabs(it->place_d[2]) > RDISP_SNAP_ANGLE || fabs(it->place_dy) > RFOOT_SNAP_M) {
                         ++rfoot_place_snaps;
                     } else {
                         it->place_motion = 1;

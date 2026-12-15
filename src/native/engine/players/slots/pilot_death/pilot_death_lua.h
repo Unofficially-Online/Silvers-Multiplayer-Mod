@@ -144,6 +144,13 @@ static int lua_pilot_death_ship(lua_State *L) {
     p_lua_pushnumber(L, lua_pilot_death_answer(L, &slot, &runtime) && pdeath_ship(slot, runtime));
     return 1;
 }
+/* gate.pilot_slot_made(slot, runtime) takes a new player's hull before the pilot window. */
+static int lua_pilot_slot_made(lua_State *L) {
+    unsigned slot = 0;
+    uint64_t runtime = 0;
+    p_lua_pushnumber(L, lua_pilot_death_answer(L, &slot, &runtime) && pilot_slot_made(slot, runtime));
+    return 1;
+}
 /* gate.pilot_death_suit(slot, runtime): the spacesuit MD built for a dead slot 2..N. */
 static int lua_pilot_death_suit(lua_State *L) {
     unsigned slot = 0;

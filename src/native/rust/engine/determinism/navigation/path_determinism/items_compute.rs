@@ -5,7 +5,6 @@ use x4::Address;
 
 use super::batches_read::{Walked, walk};
 use super::c_api;
-use super::controllers_find::set_publish;
 use super::state::{STATE, TABLES};
 use super::types::{Class, Item};
 
@@ -133,9 +132,6 @@ pub fn collect(manager: Address, nav_vtable: Address, count: &mut u32, skipped: 
     }
     let sort_end = x4::os::performance_counter();
     STATE.timings.sort_us.set(elapsed_us(sort_start, sort_end));
-    if STATE.switches.set_on.load(x4::Ordering::Relaxed) != 0 {
-        TABLES.items.with_mut(|items| set_publish(items, n));
-    }
     STATE.order.valid.set(true);
     1
 }

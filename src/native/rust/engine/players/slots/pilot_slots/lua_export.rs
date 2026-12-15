@@ -95,6 +95,28 @@ pub fn pilot_slots_post(lua: &mut Lua) -> i32 {
     1
 }
 
+/// Set the seat repair switch before the first tick, or repeat the same setting on a UI reload.
+pub fn pilot_seat_vector(lua: &mut Lua) -> i32 {
+    let on = lua.number(1);
+    let ok = (on == 0.0 || on == 1.0) && (c_api::issued() == 0 || c_api::vector_on() == to_i32_c(on));
+    if ok {
+        c_api::vector_on_set(to_i32_c(on));
+    }
+    lua.push_flag(ok);
+    1
+}
+
+/// Only a matching request can be repeated once the first tick has run.
+pub fn pilot_seat_settle(lua: &mut Lua) -> i32 {
+    let on = lua.number(1);
+    let ok = (on == 0.0 || on == 1.0) && (c_api::issued() == 0 || c_api::seat_settle() == to_i32_c(on));
+    if ok {
+        c_api::seat_settle_set(to_i32_c(on));
+    }
+    lua.push_flag(ok);
+    1
+}
+
 /// gate.pilot_seat_live_pose(on) (native_gate_pilot_seat_live_pose): a late seat clears the slot ship's view
 /// parents around its take, so every client reads the live pose. Armed before the HANDOVER it applies to.
 pub fn pilot_seat_live_pose(lua: &mut Lua) -> i32 {

@@ -1,17 +1,73 @@
 /* native_gate_ui_lazy: UI (Lua) queries counted/blocked in admitted frames, simulation calls native, rows,
  * trampoline and stub layout, arming refusals, the pinned prologues. */
-static int test_ul_lua;
-static uint32_t
-        test_ul_site;   /* a return address for the chain's second place (a display caller of X4's own) */
-static int test_ul_from_lua(uint32_t *chain) {
+#include "x4/ui_lazy/test_units.h"
+#include "x4/ui_lazy/test_display.h"
+
+static struct {
+    int lua, deep;
+    uint32_t site;
+    const uint32_t *chain;
+} test_ul_stack;
+#define test_ul_lua test_ul_stack.lua
+#define test_ul_site test_ul_stack.site
+
+static int test_ul_from_lua(uint32_t *chain, int *display) {
+    *display = test_ul_stack.deep;
     for (unsigned i = 0; i < UL_CHAIN; i++) {
-        chain[i] = 0x1000u + i;
-    }
-    if (test_ul_site) {
-        chain[1] = test_ul_site;
+        chain[i] = test_ul_stack.chain ? test_ul_stack.chain[i] : 0x1000u + i;
+        if (i == 1 && test_ul_site) {
+            chain[i] = test_ul_site;
+        }
+        if (chain[i] != UINT32_MAX && ul_display_rva(chain[i])) {
+            *display = 1;
+        }
     }
     return test_ul_lua;
 }
+
+static void test_ul_display_queries(unsigned char *station) {
+    static char text[4096];
+    const uint64_t cargo = ul_sim[UL_CARGO], trade = ul_sim[UL_TRADE], units = ul_sim[UL_UNITS];
+    const uint64_t lua = ul_lua[UL_CARGO], blocked = ul_blocked;
+    test_ul_lua = 0;
+    memset(ul_display_target, 0, sizeof(ul_display_target));
+    ul_callers_full = 0;
+    for (int mode = UL_BLOCK; mode <= UL_KEY; mode++) {
+        ul_mode = mode;
+        test_ul_stack.chain = ul_cargo_chain;
+        assert(ul_ui_query(UL_CARGO, station, 1, 0) == 1);
+        test_ul_stack.chain = ul_units_chain;
+        assert(ul_ui_query(UL_UNITS, station, 0, 0) == 1);
+    }
+    assert(ul_display_blocked == 4 && !ul_display_passed && ul_display_target[UL_CARGO] == 2);
+    assert(ul_display_target[UL_UNITS] == 2 && ul_sim[UL_CARGO] == cargo && ul_sim[UL_UNITS] == units);
+    assert(ul_lua[UL_CARGO] == lua && ul_blocked == blocked);
+    assert(ul_callers_text(text, sizeof(text)) > 0 && !strcmp(text, "sites=0 full=0"));
+    assert(ul_units(station, NULL, 0) == 17 && ul_display_target[UL_UNITS] == 3);
+    test_ul_stack.chain = NULL;
+    test_ul_stack.deep = 1;
+    assert(ul_ui_query(UL_TRADE, station, 0, 0) == 1 && ul_display_target[UL_TRADE] == 1);
+    test_ul_stack.deep = 0;
+    ul_mode = UL_OBSERVE;
+    test_ul_stack.chain = ul_cargo_chain;
+    assert(ul_ui_query(UL_CARGO, station, 1, 0) == 0 && ul_display_passed == 1 && ul_display_blocked == 6);
+    ul_mode = UL_KEY;
+    test_ul_stack.chain = ul_trade_sim;
+    assert(ul_ui_query(UL_TRADE, station, 0, 0) == 0 && ul_sim[UL_TRADE] == trade + 1);
+    test_ul_stack.chain = ul_cargo_sim;
+    assert(ul_ui_query(UL_CARGO, station, 1, 0) == 0 && ul_sim[UL_CARGO] == cargo + 1);
+    assert(ul_callers_text(text, sizeof(text)) > 0);
+    assert(!strcmp(text, "sites=2 full=0 c:3fa89f/41ac7c=1 t:40a40a/ce0b78=1"));
+    assert(ul_status(text, sizeof(text)) > 0 && strstr(text, " display=6/1 displayt=2/1/3/0"));
+    ul_sim[UL_CARGO] = cargo;
+    ul_sim[UL_TRADE] = trade;
+    test_ul_stack.chain = NULL;
+    test_ul_lua = 1;
+    ul_display_blocked = ul_display_passed = 0;
+    memset(ul_display_target, 0, sizeof(ul_display_target));
+    memset(ul_callers, 0, sizeof(ul_callers));
+}
+
 static uint64_t *test_ul_word_ptr;
 static uint64_t *test_ul_word(void) {
     return test_ul_word_ptr;
@@ -55,6 +111,28 @@ static void test_ui_lazy(void) {
     ul_row_t *saved_ring = ul_ring;
     ul_ring = VirtualAlloc(NULL, sizeof(ul_row_t) * UL_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     assert(ul_ring);
+    /* Read the ring before any real query, including a slot whose writer has not published it. */
+    {
+        char line[256] = "old";
+        ul_rows = 0;
+        assert(!ul_row(0, line, sizeof(line)) && !strcmp(line, "old"));
+        ul_rows = UL_RING + 1;
+        assert(ul_row(0, line, sizeof(line)) > 0 && !strcmp(line, "index=0 evicted=1"));
+        assert(!ul_row(UL_RING, line, sizeof(line)) && !strcmp(line, "index=0 evicted=1"));
+        ul_ring[0].target = ul_ring[0].klass = 255;
+        for (unsigned i = 0; i < UL_CHAIN; i++) {
+            ul_ring[0].chain[i] = 10 + i;
+        }
+        InterlockedExchange64(&ul_ring[0].ready, UL_RING);
+        int n = ul_row(UL_RING, line, sizeof(line));
+        assert(n > 0 && strstr(line, " target=cargo class=none "));
+        assert(strstr(line, " chain=0000000a,0000000b,0000000c,0000000d,0000000e,0000000f other=0"));
+        char short_line[8];
+        assert(ul_row(UL_RING, short_line, sizeof(short_line)) == 0);
+        assert(!memcmp(short_line, line, sizeof(short_line) - 1) && !short_line[sizeof(short_line) - 1]);
+        memset(ul_ring, 0, sizeof(*ul_ring));
+        ul_rows = 0;
+    }
     ul_from_lua_fn = test_ul_from_lua;
     memset(ul_lua, 0, sizeof(ul_lua));
     memset(ul_sim, 0, sizeof(ul_sim));
@@ -214,15 +292,24 @@ static void test_ui_lazy(void) {
             test_ul_site = 0xdd1322u;
             assert(ul_ui_query(UL_CARGO, station, 1, 0) == 1 && ul_display_blocked == 3);
             --ul_display_blocked;
-            test_ul_site = 0xdd0820u;
+            test_ul_site = ul_display_ranges[0].start + ul_display_ranges[0].size;
             assert(ul_ui_query(UL_CARGO, station, 1, 0) == 0 && ul_sim[UL_CARGO] == sim0 + 1 &&
                    ul_display_blocked == 2);
+            test_ul_site = ul_display_ranges[0].start - 1;
+            assert(ul_ui_query(UL_CARGO, station, 1, 0) == 0 && ul_sim[UL_CARGO] == sim0 + 2);
+            for (unsigned i = 0; i < UL_DISPLAY_RANGES; i++) {
+                const uint32_t start = ul_display_ranges[i].start, end = start + ul_display_ranges[i].size;
+                assert(ul_display_rva(start) && ul_display_rva(end - 1));
+                assert(!ul_display_rva(start - 1) && !ul_display_rva(end));
+            }
+            assert(!ul_display_rva(UINT32_MAX) && !ul_display_rva(0));
             ul_sim[UL_CARGO] = sim0;
             test_ul_site = 0;
             test_ul_lua = 1;
             ul_display_blocked = ul_display_passed = 0;
             memset(ul_callers, 0, sizeof(ul_callers));
         }
+        test_ul_display_queries(station);
         VirtualFree(ul_page, 0, MEM_RELEASE);
         ul_page = saved_page;
     }
@@ -318,6 +405,7 @@ static void test_ui_lazy(void) {
         // clang-format off: tools/dev/x4_build_table.py reads the numbers near these bytes by line
         ul_tls_word_fn=NULL;memset(ul_keyed,0,sizeof(ul_keyed));ul_unkeyed=0;test_ul_lua=1;
     }
+#include "x4/ui_lazy/test_capacity.h"
     /* Code layout: stolen bytes, jmp [rip] back; entry stub at +0x20 jmp [rip] to the C entry. */
     unsigned char page[UL_STUB];const unsigned char stolen[7]={0x48,0x8b,0xc4,0x48,0x89,0x58,0x10};ul_write_code(page,UL_TRADE,stolen);
     assert(!memcmp(page,stolen,7) && page[7]==0xff && page[8]==0x25 && *(void**)(page+13)==(void*)(X4P(0x4079e7u)));
@@ -436,13 +524,14 @@ static void test_ui_lazy_native_image(const char *path) {
     assert(X4P(0x3f9799)[0] == 0xe8 && X4REL(0x3f979eu, *(int32_t *)(X4P(0x3f979a))) == 0x41a910u &&
            !memcmp(X4P(0x3f978e), "\x45\x33\xc0", 3));
     assert(X4P(0x2e9a2c)[0] == 0xe8 && X4REL(0x2e9a31u, *(int32_t *)(X4P(0x2e9a2d))) == 0x3f9760u);
-    assert(ul_display_sites[0] == 0xdd081fu);
+    assert(ul_display_rva(0xdd081fu));
     /* ... and its second question: 0x4254a0 at 0xdd131d (return address 0xdd1322), which reaches the same update
      * through 0x424390 (call at 0x4254e2) and its call of 0x41a910 at 0x424424. */
     assert(X4P(0xdd131d)[0] == 0xe8 && X4REL(0xdd1322u, *(int32_t *)(X4P(0xdd131e))) == 0x4254a0u);
     assert(X4P(0x4254e2)[0] == 0xe8 && X4REL(0x4254e7u, *(int32_t *)(X4P(0x4254e3))) == 0x424390u);
     assert(X4P(0x424424)[0] == 0xe8 && X4REL(0x424429u, *(int32_t *)(X4P(0x424425))) == 0x41a910u);
-    assert(ul_display_sites[1] == 0xdd1322u && sizeof(ul_display_sites) / sizeof(*ul_display_sites) == 2);
+    assert(ul_display_rva(0xdd1322u));
+    test_ul_display_image(&nt);
     /* 0x4d8110 is Defensible slot 1105 in the Container/BuildStorage/Station vtables; its fast path returns +0x680. */
     assert(*(uint64_t *)(X4P(0x2a91478)) == 0x140000000ULL + x4_rva(0x4d8110u) &&
            !memcmp(X4P(0x4d813e), "\x8b\x81\x80\x06\x00\x00", 6));

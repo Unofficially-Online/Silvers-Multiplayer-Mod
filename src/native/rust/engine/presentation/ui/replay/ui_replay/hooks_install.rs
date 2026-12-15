@@ -303,6 +303,7 @@ pub fn install() -> bool {
     }
     super::ui_scope::install(c_api::ui_thread());
     super::handoff::install();
+    c_api::codes_installed();
     true
 }
 

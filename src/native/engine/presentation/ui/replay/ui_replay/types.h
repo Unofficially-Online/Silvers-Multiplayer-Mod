@@ -16,7 +16,7 @@ _Static_assert(UIREP_EVENT_FIT <= UIREP_EVENT_MAX &&
                "an event of that length fits a tick's blob beside the stock section");
 #define UIREP_EVENTS_MAX 32u
 /* Pending local input can span many ticks. Section and staging limits stay unchanged. */
-#define UIREP_QUEUE 2048u
+#define UIREP_QUEUE 8192u
 #define UIREP_RING 64u
 #define UIREP_REF 12u
 #define UIREP_OFFSET 16u
@@ -43,6 +43,7 @@ enum {
     UIREP_OP_TARGET_SET = 3,
     UIREP_OP_TARGET_CLEAR = 4,
     UIREP_OP_CALL = 5,
+    UIPEV_OP = 10, /* construction map UI event */
     UIREP_OP_LUA_FIRST = 0x40,
     UIREP_OP_ORDERS_CLEAR = 0x41,
     UIREP_OP_ORDERS_CLEAR2 = 0x42,
@@ -72,9 +73,11 @@ enum {
 #define UIINV_OP_CLICK 0x90u
 /* native_gate_ui_inventory_core.lua K.KIND; 3: the menu's Drop, captured natively
  * (players/inventory/ui_inventory.h) */
-#define UIINV_KINDS 13u /* 12 player alert, 13 pilot assignment */
+#define UIINV_KINDS 14u /* 12 player alert, 13 pilot assignment, 14 leading wares of a drop */
 /* The build and assets families (presentation/ui/menus/ui_build.h): their parts of a batch. */
 #define UIBUILD_OP_PART 0x50u
+/* Orders for a selection as one batch (presentation/ui/menus/ui_bulk.h): its parts (Lua-run). */
+#define UIBULK_OP_PART 0x4bu
 /* The faction family (players/factions/ui_faction.h): a part of one claimed call's record (Lua-run). */
 #define UIFAC_OP_PART 0x5au
 

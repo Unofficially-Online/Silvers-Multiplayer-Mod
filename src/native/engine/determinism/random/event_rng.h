@@ -273,6 +273,7 @@ static int event_rng_arm(int mode, int order_installed) {
     if (!event_rng_ring) {
         event_rng_ring = VirtualAlloc(NULL, sizeof(event_rng_row_t) * EVENT_RNG_RING,
                                       MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(event_rng_ring);
     }
     if (!event_rng_ring) {
         event_rng_stage = "ring";

@@ -245,14 +245,26 @@ pub fn call_length(spec: &[u8], data: &[u8]) -> u32 {
     at
 }
 
-// The station editor's ID draws stay local (presentation/ui/menus/ui_construct); the frame thread's scope flags
-// start here (core/scope_flags).
+/// Notify both preview counters only when the outermost UI move starts or finishes.
+fn preview_boundary(depth: core::ffi::c_long, entering: bool, update: impl FnOnce(i32)) -> bool {
+    if depth != core::ffi::c_long::from(entering) {
+        return false;
+    }
+    update(i32::from(entering));
+    true
+}
+
+/// The editor and the ship preview share the same local window, including on a failed UI move.
+fn preview_counters(enter: i32) {
+    c_api::construct_ui(enter);
+    c_api::codes_ui(enter);
+}
+
 /// X4's UI move on the frame thread: the outermost one marks the client-local scope; the depth drops however
 /// X4's move ends (C's uirep_ui_move, __finally).
 pub fn ui_move(object: Address) {
-    let outer = c_api::ui_depth_enter() == 1;
+    let outer = preview_boundary(c_api::ui_depth_enter(), true, preview_counters);
     if outer {
-        c_api::construct_ui(1);
         c_api::frame_top();
         super::handoff::sample();
     }
@@ -273,12 +285,32 @@ pub fn ui_move(object: Address) {
                 super::step_driver::cancel();
             }
             super::ui_scope::leave(scope);
-            if c_api::ui_depth_leave() == 0 {
-                c_api::construct_ui(0);
-            }
+            preview_boundary(c_api::ui_depth_leave(), false, preview_counters);
         },
     );
 }
 
 /// A component argument no other client can name (C's literal).
 const UNMAPPED: CText = CText::of(c"unmapped");
+
+/// A nested move must leave the first ship preview's snapshot intact until outer cleanup.
+#[cfg(test)]
+mod preview_tests {
+    use super::preview_boundary;
+
+    /// Record the post-increment and post-decrement depths of two nested moves and a new frame.
+    #[test]
+    fn nested_moves_keep_one_snapshot_per_frame() {
+        let mut edges = [0; 4];
+        let mut count = 0;
+        for (depth, entering) in [(1, true), (2, true), (1, false), (0, false), (1, true), (0, false)] {
+            let outer = preview_boundary(depth, entering, |edge| {
+                edges[count] = edge;
+                count += 1;
+            });
+            assert_eq!(outer, matches!((depth, entering), (1, true) | (0, false)));
+        }
+        assert_eq!(count, 4);
+        assert_eq!(edges, [1, 0, 1, 0]);
+    }
+}

@@ -6,13 +6,14 @@ use x4::math::{exp, fabs, floor, sqrt};
 use super::c_api;
 use super::guard_compute::wall_clip;
 use super::model_compute::{quiet_ticks, tick_model};
-use super::mouse_read::raw_sign;
-use super::poses_compute::{between, distance, dot, flat, minus, scaled};
+use super::mouse_read::raw_k;
+use super::poses_compute::{between, distance, dot, flat, minus, pitch_by, scaled, turn_rows};
 use super::records_decode::{fold, input_at};
+use super::spread_draw;
 use super::state::STATE;
 use super::types::{
-    BIG_M, BIG_RAD, CHECKS, HIST, HORIZON_MAX, Input, Pose, RAMP, RESP, ROWS, Record, SMALL_M, SNAP_M,
-    SNAP_RAD, Slot, TAU_MS, Walk,
+    BIG_M, BIG_RAD, CHECKS, HIST, HORIZON_MAX, Input, Mode, Pose, RAMP, RESP, ROWS, Record, SMALL_M, SNAP_M,
+    SNAP_RAD, Slot, Spread, TAU_MS, Walk,
 };
 
 /// The path at q (ticks after the step): before 0 back along the last step's motion, past the end on along its
@@ -68,12 +69,17 @@ fn decay(since: f64, dt: f64) -> f64 {
 
 /// What the frame at stage 2's offset s_cam (s_time: the display clock's, for the decay) shows of the own camera.
 pub fn eval(p: &Slot, s_cam: f64, s_time: f64) -> Pose {
+    eval_view(p, s_cam, s_time, None)
+}
+
+/// Only a displayed frame can withhold part of a turn, before applying the usual correction.
+pub fn eval_view(p: &Slot, s_cam: f64, s_time: f64, spread: Option<&Spread>) -> Pose {
     let q = p.lead + s_cam;
     let dt = c_api::tick_dt();
     let mut out = shown_at(p, q);
     if p.path_model_p != 0 && q > 0.0 && p.path_n != 0 {
         for (x, up) in out.t.iter_mut().zip(p.path_up) {
-            *x += up * p.path_v_un * dt * s_cam; // a lift, a jump: at s
+            *x += up * p.path_v_un * dt * (s_cam - c_api::walk_shift());
         }
     }
     // A part the model does not draw: the place as stage 2's own camera has it, the step's pose on along its last
@@ -100,6 +106,19 @@ pub fn eval(p: &Slot, s_cam: f64, s_time: f64) -> Pose {
                 );
             }
             out.r = x.r;
+        }
+    }
+    if let Some(s) = spread {
+        if s.active != 0 {
+            out.r = p.path[p.path_n as usize].r;
+            if s.left[0] != 0.0 {
+                turn_rows(&mut out, &p.path_up, -s.left[0]);
+            }
+            if s.left[1] != 0.0 {
+                pitch_by(&mut out, &p.path_up, -s.left[1]);
+            }
+        } else if s.was_active != 0 && s_cam < 0.0 {
+            out.r = p.path[p.path_n as usize - 1].r;
         }
     }
     let f = decay(s_time - p.s0_time, dt);
@@ -238,7 +257,8 @@ fn walk_start(p: &Slot, n: u64, lag: u64, start: &Input) -> Walk {
 }
 
 /// The model run from the lagged input through the records not in the camera yet: the poses 0..=got, got.
-fn model_run(p: &mut Slot, slot: u32, n: u64, h: u32) -> ([Pose; HORIZON_MAX + 1], u32) {
+fn model_run(p: &mut Slot, slot: u32, n: u64, h: u32) -> ([Pose; HORIZON_MAX + 1], u32, [f64; 2]) {
+    let mut turn = [0.0; 2];
     let lag = p.lag as u64;
     let mut model = [Pose::ZERO; HORIZON_MAX + 1];
     let mut got = 0u32;
@@ -261,14 +281,19 @@ fn model_run(p: &mut Slot, slot: u32, n: u64, h: u32) -> ([Pose; HORIZON_MAX + 1
                 }
                 fold(&mut bank, Some(&r), t, &mut input);
             }
-            tick_model(p, &input, &p.up, &mut st);
+            let moving = input.mouse != [0.0; 2] || p.spread.left != [0.0; 2];
+            let mouse = c_api::spread_on() != 0 && k == h && moving;
+            let angles = tick_model(p, &input, &p.up, &mut st);
+            if mouse {
+                turn = angles;
+            }
             wall_clip(p, n, &mut st.pose.t);
             model[k as usize] = st.pose;
             got = k; // the walk goes on from the wall, not from behind it
         }
         STATE.predictions.bump();
     }
-    (model, got)
+    (model, got, turn)
 }
 
 /// The step's prediction: the path through the records not in the camera yet, the lead, the correction.
@@ -279,7 +304,7 @@ pub fn predict(p: &mut Slot, slot: u32, n: u64, s_cam: f64, s_time: f64) {
     if h > HORIZON_MAX as u32 {
         h = HORIZON_MAX as u32;
     }
-    let (model, got) = model_run(p, slot, n, h);
+    let (model, got, turn) = model_run(p, slot, n, h);
     if got < h {
         STATE.short.bump();
     }
@@ -314,7 +339,8 @@ pub fn predict(p: &mut Slot, slot: u32, n: u64, s_cam: f64, s_time: f64) {
     } else {
         dr = p.pose;
     }
-    p.live = (p.ready_a != 0 && got != 0 && STATE.raw_ok.is_set() && raw_sign(0) != 0) as i32;
+    let live = (STATE.raw_ok.is_set() && raw_k(0) != 0.0) || c_api::look_now() != 0;
+    p.live = (c_api::spread_on() == 0 && p.ready_a != 0 && got != 0 && live) as i32;
     p.path_model_p = (p.ready_p != 0 && p.guard == 0) as i32;
     p.path_model_a = (p.ready_a != 0) as i32;
     p.path_n = got;
@@ -354,9 +380,19 @@ pub fn predict(p: &mut Slot, slot: u32, n: u64, s_cam: f64, s_time: f64) {
         p.cp = scaled(&cp_was, f_was);
         p.cr = scaled(&cr_was, f_was);
     }
+    STATE.step_cp_m.set(sqrt(dot(&p.cp, &p.cp)));
+    STATE.step_cr_rad.set(sqrt(dot(&p.cr, &p.cr)));
+    STATE.step_n.bump();
     p.path_valid = 1;
     p.path_tick = n;
     p.path_epoch = p.epoch;
+    if c_api::spread_on() != 0 && STATE.mode.get() == Mode::PRESENT {
+        if got != 0 && got == h && p.path_model_a != 0 && lead == f64::from(got) {
+            spread_draw::begin(&mut p.spread, &turn);
+        } else {
+            p.spread = Spread::ZERO;
+        }
+    }
     row_add(p, n, got, corr_m, corr_rad, p.err_p.model, p.err_a.model);
 }
 

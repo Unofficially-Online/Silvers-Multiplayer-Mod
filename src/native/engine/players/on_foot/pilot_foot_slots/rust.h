@@ -39,6 +39,10 @@ volatile int64_t *x4pfslot_state_pfslot_getups_claimed(void);
 #define pfslot_getups_claimed (*x4pfslot_state_pfslot_getups_claimed())
 volatile int64_t *x4pfslot_state_pfslot_dying_skips(void);
 #define pfslot_dying_skips (*x4pfslot_state_pfslot_dying_skips())
+volatile int64_t *x4pfslot_state_pfslot_early(void);
+#define pfslot_early (*x4pfslot_state_pfslot_early())
+volatile int64_t *x4pfslot_state_pfslot_giveback_drops(void);
+#define pfslot_giveback_drops (*x4pfslot_state_pfslot_giveback_drops())
 volatile int64_t *x4pfslot_state_pfslot_dock_takes(void);
 #define pfslot_dock_takes (*x4pfslot_state_pfslot_dock_takes())
 volatile int64_t *x4pfslot_state_pfslot_dock_sits(void);
@@ -119,6 +123,14 @@ static inline void pfslot_bank_exchange(unsigned k) {
 uint64_t x4pfslot_pfslot_bank_hash_live(void);
 static inline uint64_t pfslot_bank_hash_live(void) {
     return x4pfslot_pfslot_bank_hash_live();
+}
+unsigned char *x4pfslot_pfslot_fpc_of(unsigned char *player);
+static inline unsigned char *pfslot_fpc_of(unsigned char *player) {
+    return x4pfslot_pfslot_fpc_of(player);
+}
+unsigned char *x4pfslot_pfslot_ancestor(unsigned char *component, int cls);
+static inline unsigned char *pfslot_ancestor(unsigned char *component, int cls) {
+    return x4pfslot_pfslot_ancestor(component, cls);
 }
 int x4pfslot_pfslot_is(void *component, int cls, unsigned slot);
 static inline int pfslot_is(void *component, int cls, unsigned slot) {

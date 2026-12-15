@@ -9,9 +9,14 @@
  * constructor's call is answered instead.
  * Status: did=installed/sites/told, seen=kill:leak:powerup:ammo:defused:repaired, kill= and leak=
  *   installed/told. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_KILL_ASK 0x9f9250u
 #define PVEHK_KILL_ASK_SIZE 0x100u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_KILL_ASK_SHA "8658e6b8562c4baea792f82004644aa7434e561df2f80333ffa1d611705c38ed"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_EVENT_KILLED 0x2baadc8u
 #define PVEHK_EVENT_LEAK 0x2ba65d0u
 #define PVEHK_EVENT_POWERUP 0x2ac1668u
@@ -20,7 +25,11 @@
 #define PVEHK_EVENT_DEFUSED 0x2bab260u
 #define PVEHK_REPAIRED_CTOR 0x9cfc70u
 #define PVEHK_REPAIRED_CTOR_SIZE 0x40u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_REPAIRED_CTOR_SHA "eff31ea1abc2056f615b0a8cd5857451db5fde1254bce8359d9deca8db216734"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: notices.rs (the kinds) and notice_sites.rs (the table) */
 enum {
     PVEHK_DID_KILL = 0,
     PVEHK_DID_LEAK,
@@ -30,15 +39,6 @@ enum {
     PVEHK_DID_REPAIRED,
     PVEHK_DID_SITES
 };
-typedef struct {
-    /* the call, what it calls, the pinned 0x100 bytes, the stub on the slots' near page, the event's vtable
-     * and size */
-    unsigned site, target, block, stub, vtable, size;
-    const char *sha;
-    int installed;
-    unsigned char patched[5];
-    volatile LONG64 told, seen; /* seen: notices of this kind that came by, anybody's */
-} pvehk_did_site;
 static pvehk_did_site pvehk_did_sites[PVEHK_DID_SITES] = {
         [PVEHK_DID_KILL] = {0x3e5563u,
                             PVEHK_EVENT_POST_NOW,
@@ -107,6 +107,8 @@ static pvehk_did_site pvehk_did_sites[PVEHK_DID_SITES] = {
                                 0,
                                 0},
 };
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (notices.rs) */
 /* The slot whose ship the actor is (0: none, or player 1's, which X4 tells itself); the event goes out. */
 static unsigned pvehk_did(unsigned which, unsigned char *actor, uint64_t first, uint64_t second) {
     double now = 0;
@@ -260,3 +262,4 @@ static int pvehk_did_seen(char *out, size_t capacity) { /* kill:leak:powerup:amm
     }
     return n;
 }
+#endif

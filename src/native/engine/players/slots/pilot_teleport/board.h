@@ -99,6 +99,7 @@ static int ptele_board(unsigned k) {
         x->docked = 0;
         x->at_post = 0;
         x->aboard = NULL;
+        vsc_arrival_note(k, room);
         *(unsigned char *volatile *)(x->player + 0x70) = room;
         x->walk_room = room == x->room ? NULL : room;
         /* X4's own: P_k in that room, the place */

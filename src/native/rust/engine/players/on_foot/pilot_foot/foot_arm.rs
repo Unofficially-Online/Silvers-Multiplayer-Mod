@@ -47,6 +47,12 @@ fn use_image() {
 /// The state a fresh arming starts from (pfoot_reset_state).
 pub fn reset_state() {
     STATE.k1_held.set(0);
+    STATE.lua_menus.set(-1);
+    STATE.lua_menus_tick.set(0);
+    STATE.stale_run.set(0);
+    STATE.stale_on.set(false);
+    STATE.unstuck_due.set(false);
+    c_api::stale_reset();
     STATE.failed.set(false);
     STATE.on.set(false);
     STATE.local_fp.set(-1);

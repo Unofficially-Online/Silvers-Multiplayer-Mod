@@ -6,15 +6,9 @@
 /* The children of the sector's other zones within RDISP_FAR_M of the camera join the items with their own
  * zone as parent; farther, a step's motion is under a pixel. The camera zone's children come first. The zones
  * in reach are kept for the bullets (render_shots.h). */
-/* OFF unless asked (native_gate_render_wide = true) since 5 Dec: on the rc3 base, rooms --apart with this
- * stage on and the frame cap at 240 had the runtime-ID word of the two clients apart in five short bursts
- * (ticks 12,289 to 12,461, both runs of that configuration; two people of the room player 1 stood in spoke
- * their lines in the opposite order), clean with the stage off and with the cap at 60. The cause was not this
- * stage (6 Dec: presentation/render/character_play.h, "What a body draws for its looks"; docs/PIPELINING.md);
- * off until its gain is measured again. */
 #include "presentation/render/render_display/c_shared_wide.h"
 static int rdisp_wide_arm(int on, int started) {
-    if (on != 0 && on != 1) {
+    if (on != 0 && on != 1 && on != 2) {
         return 0;
     }
     if (started) {
@@ -257,7 +251,9 @@ static int rdisp_sample_items(unsigned bank) {
     rdisp_near_items = 0;
     if (rdisp_wide_on) {
         const unsigned zone_n = n;
-        rdisp_sample_near(bank, next, &n, zi);
+        if (rdisp_wide_on == 1) {
+            rdisp_sample_near(bank, next, &n, zi);
+        }
         rdisp_near_items = n - zone_n;
         if (rdisp_near_items > rdisp_near_items_max) {
             rdisp_near_items_max = rdisp_near_items;

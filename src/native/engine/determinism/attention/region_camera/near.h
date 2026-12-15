@@ -157,10 +157,7 @@ static float rc_xs_distance(void *ship) {
     return best;
 }
 /* camera_probe: pass-through counters by thread class. */
-#endif
-/* kept C in both builds (Rust counts by an import) */
 static volatile LONG64 rc_probe_counts[RC_PROBE_SITES][3];
-#ifndef X4MP_RUST_REGION_CAMERA
 static volatile LONG64 rc_probe_crystal_far;
 static rc_probe_distance_fn rc_probe_distance_native; /* tests only */
 static rc_probe_walk_fn rc_probe_walk_native;

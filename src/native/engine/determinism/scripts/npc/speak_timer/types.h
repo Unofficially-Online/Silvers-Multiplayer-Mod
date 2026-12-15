@@ -2,6 +2,8 @@
  * presentation/ui/speech_local.h use them). Included first by determinism/scripts/npc/speak_timer.h and by the
  * generated rust.h. */
 
+#include "x4/ui/speech_language_layout.h"
+
 /* The timer site in SpeakNextLine: the jne that sends a line with a sound handle to the audio's path. */
 #define SPEAK_TIMER_SITE 0x5617cdu
 #define SPEAK_TIMER_ORIGINAL 0x7275u /* jne rel8 +0x72 (little endian 75 72) */

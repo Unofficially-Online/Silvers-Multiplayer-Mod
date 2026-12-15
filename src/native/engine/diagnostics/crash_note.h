@@ -193,6 +193,9 @@ static LONG WINAPI crash_note_filter(EXCEPTION_POINTERS *info) {
 static LONG WINAPI crash_note_first_chance(EXCEPTION_POINTERS *info) {
     const EXCEPTION_RECORD *e = info ? info->ExceptionRecord : NULL;
     uintptr_t base = (uintptr_t)image, at = e ? (uintptr_t)e->ExceptionAddress : 0;
+    if (e && crash_note_guarded(e->ExceptionCode)) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if (e && crash_note_after_kind(e->ExceptionCode) && base &&
         InterlockedCompareExchange(&crash_note_armed, 0, 0) && crash_note_teardown_seen()) {
         const LONG quiet = InterlockedCompareExchange(&crash_note_quiet, 0, 0);
@@ -288,6 +291,9 @@ static int crash_note_arm(const char *note, const char *log) {
     if (log && *log &&
         !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, log, -1, crash_note_path[1], MAX_PATH)) {
         crash_note_path[1][0] = 0;
+    }
+    if (!gate_pin_module()) {
+        return 0;
     }
     if (!InterlockedCompareExchange(&crash_note_armed, 1, 0)) {
         LPTOP_LEVEL_EXCEPTION_FILTER previous = SetUnhandledExceptionFilter(crash_note_filter);

@@ -7,6 +7,7 @@ mod boxes_arm;
 mod boxes_inject;
 pub(crate) mod c_api;
 mod frame_apply;
+pub(crate) use frame_apply::frame;
 mod lua_export;
 mod scene_find;
 mod sentinel_keep;

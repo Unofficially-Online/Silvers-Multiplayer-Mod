@@ -73,6 +73,11 @@ static uint64_t uirep_queue_call(unsigned hook, uint64_t a[UIREP_ARGS]);
 static int uibuild_event_ok(unsigned slot, unsigned op, const unsigned char *data, unsigned n,
                             const char **why);
 static void uibuild_before_push(unsigned op);
+/* Orders for a selection as one batch (presentation/ui/menus/ui_bulk.h, included at the end): its parts'
+ * section rule, the hold a click's events wait in and the check of a hold nobody closed. */
+static int uibulk_event_ok(unsigned slot, const unsigned char *data, unsigned n, const char **why);
+static int uibulk_hold_push(unsigned op, const unsigned char *data, unsigned length);
+static void uibulk_take_check(uint64_t tick);
 /* The faction family (players/factions/ui_faction.h, included at the end): a part of one claimed call's
  * record (op 0x5a, Lua-run), its section rule, its prerequisite at the first pass and its part of every
  * pass. */
@@ -89,6 +94,8 @@ const char **x4uifac_state_uifac_why(void);
 /* presentation/ui/menus/ui_construct.h: the construction ID counter at this client's UI move */
 static void uicons_cid_ui(int enter);
 static void uicons_cid_probe(int on);
+static void uicode_ui(int enter);
+static void uicode_installed(void);
 /* The queue editor's FFI mutators: with the queue family they are captured (uirep_queue_call); with the
  * orders family alone a call from the UI gets the failure value, the others pass, and so does a call with its
  * check-only flag (the menus ask that to enable a button; it changes nothing). */

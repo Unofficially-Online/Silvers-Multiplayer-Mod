@@ -148,6 +148,7 @@ static void opred_status_head(status_row *row) {
         status_int(row, "turns_rule", opred_turns_rule);
         status_int(row, "zones_rule", opred_zones_rule);
         status_int(row, "smooth_rule", opred_smooth_rule);
+        status_int(row, "ramp_rule", opred_ramp_rule);
     }
     if (status_fits(row) && opred_present_catchup) {
         status_u64(row, "present_catchup", opred_present_catchup);
@@ -306,6 +307,19 @@ static void opred_status_errors(status_row *row, const opred_slot *p) {
 static int opred_status(char *out, size_t capacity) {
     status_row row = status_begin(out, capacity);
     opred_status_head(&row);
+    uint64_t steps = 0, swaps = 0, solved = 0;
+    for (unsigned i = 0; i < pilot_slot_count && i < PILOT_SLOTS; i++) {
+        steps += opred_slots[i].suit_ticks;
+        swaps += opred_slots[i].suit_swaps;
+        solved += opred_slots[i].suit_solver;
+    }
+    status_text(&row, "suit", opred_suit_names[opred_suit_mode]);
+    status_append_text(&row, "/");
+    status_append_u64(&row, steps);
+    status_append_text(&row, "/");
+    status_append_u64(&row, swaps);
+    status_append_text(&row, "/");
+    status_append_u64(&row, solved);
     for (unsigned i = 0; status_fits(&row) && i < pilot_slot_count && i < PILOT_SLOTS; i++) {
         const opred_slot *p = &opred_slots[i];
         if (!p->enabled) {

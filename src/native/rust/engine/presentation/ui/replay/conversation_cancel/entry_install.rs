@@ -49,14 +49,17 @@ pub fn install() -> bool {
     let stub = page.address_at(STUB).expect("cvc_page stub");
     let patched: [u8; PATCHED] = patch::jump_bytes(patch::rel32(entry, stub));
     STATE.patched.set(patched);
-    for counter in [&STATE.passed, &STATE.refused, &STATE.kept] {
+    for counter in [&STATE.passed, &STATE.refused, &STATE.kept, &STATE.sent] {
         counter.store(0, Ordering::SeqCst);
     }
+    super::dialog_apply::reset();
     let expected: [u8; PATCHED] = [head[0], head[1], head[2], head[3], head[4]];
     if !c_api::swap_entry_bytes(&expected, &patched) {
         set_why(c"entry");
         return false;
     }
+    let dialog = image::address_in(c_api::image_base(), super::x4_needs::DIALOG);
+    STATE.handler.set(if c_api::dialog_pin() != 0 { dialog.as_c_fn() } else { None });
     STATE.installed.set(1);
     set_why(c"-");
     true

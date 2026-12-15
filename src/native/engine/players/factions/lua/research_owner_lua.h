@@ -1,4 +1,5 @@
-/* Research owner, Lua surface: gate.research_per_faction(1) arms the module before the first tick;
+/* Research owner, Lua surface: gate.research_per_faction(1) arms the module before the first tick, then
+ * gate.research_known(1) (native_gate_research_known) the researchables list's exchange with it;
  * gate.research_status(), gate.research_receipt() (the digest part or nil), gate.research_list(k) (slot k's
  * research wares and the number of its blueprints). players/factions/research_owner.h.
  * Turn on: native_gate_research_per_faction (on by default).
@@ -12,11 +13,18 @@ static int lua_research_per_faction(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && on == 1 && rsch_arm());
     return 1;
 }
+/* gate.research_known(1) (native_gate_research_known): after gate.research_per_faction(1), before the first tick.
+ * 1 = armed. */
+static int lua_research_known(lua_State *L) {
+    const double on = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && on == 1 && rsch_known_arm());
+    return 1;
+}
 
 /* ---- Status, receipt and a slot's list ---- */
 
 static int lua_research_status(lua_State *L) {
-    char out[512];
+    char out[1024];
     size_t n = accept_ui() ? rsch_status(out, sizeof(out)) : 0;
     if (n) {
         p_lua_pushlstring(L, out, n);

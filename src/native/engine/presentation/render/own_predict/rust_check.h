@@ -95,6 +95,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(opred_zones_rule), int), 
 _Static_assert(_Generic(&(opred_zones_rule), volatile int *: 1, default: 0) == 0, "c_api.rs state opred_zones_rule: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_smooth_rule), int), "c_api.rs state opred_smooth_rule: not the C type");
 _Static_assert(_Generic(&(opred_smooth_rule), volatile int *: 1, default: 0) == 0, "c_api.rs state opred_smooth_rule: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(opred_ramp_rule), int), "c_api.rs state opred_ramp_rule: not the C type");
+_Static_assert(_Generic(&(opred_ramp_rule), volatile int *: 1, default: 0) == 0, "c_api.rs state opred_ramp_rule: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(opred_suit_mode), int), "c_api.rs state opred_suit_mode: not the C type");
+_Static_assert(_Generic(&(opred_suit_mode), volatile int *: 1, default: 0) == 0, "c_api.rs state opred_suit_mode: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_index), int (const uint16_t *list, unsigned count, unsigned id)), "c_api.rs function opred_index: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rls_init), void (double *p, unsigned n)), "c_api.rs function opred_rls_init: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rls_gain), int (double *p, unsigned n, const double *x, double *k)), "c_api.rs function opred_rls_gain: not the C prototype");
@@ -118,6 +122,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rate_score), void (
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_future), unsigned (opred_slot *p, unsigned slot, uint64_t tick, unsigned h, const double *u_now, double (*u)[OPRED_CHANNELS])), "c_api.rs function opred_future: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_sums), int (const opred_held *now, const double *u_now, unsigned *differs)), "c_api.rs function opred_sums: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_mouse), void (const opred_held *now, const double *u_now, const opred_held *then, int exact, double *u)), "c_api.rs function opred_mouse: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(opred_band_part), void (const predict_pose *continuation, const predict_pose *next, double band_position, double band_angle, predict_offset *b)), "c_api.rs function opred_band_part: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_smooth), int (predict_offset *c, const predict_pose *continuation, const predict_pose *next, double lambda, double snap_position, double band_position, double band_angle)), "c_api.rs function opred_smooth: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_stat_add), void (opred_stat *s, double value, const double *edges)), "c_api.rs function opred_stat_add: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_floats), void (const predict_pose *pose, float *out)), "c_api.rs function opred_floats: not the C prototype");
@@ -133,7 +138,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(opred_arm), int (int mode
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_delay_adopted), void (void)), "c_api.rs function opred_delay_adopted: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_frame), int (uint64_t tick, const char **why)), "c_api.rs function opred_frame: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_slot_frame), void (unsigned index, uint64_t tick)), "c_api.rs function opred_slot_frame: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(opred_feel), int (int stop, int turns, int zones, int smooth)), "c_api.rs function opred_feel: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(opred_suit_set), int (int mode)), "c_api.rs function opred_suit_set: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(opred_feel), int (int stop, int turns, int zones, int smooth, int ramp)), "c_api.rs function opred_feel: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rate_reset), void (opred_rate *r)), "c_api.rs function opred_rate_reset: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rate_target), double (const opred_rate *r, const double *u)), "c_api.rs function opred_rate_target: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(opred_rate_ready), int (const opred_rate *r)), "c_api.rs function opred_rate_ready: not the C prototype");

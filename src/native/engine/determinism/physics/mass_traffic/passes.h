@@ -200,8 +200,11 @@ static int mt_join_pass(mt_pass *p, uint64_t tick, unsigned timeout_ms, int park
                 sampled = 1;
             }
             gate_wait_pause(&t0);
-            /* the join's wait is where a long step's midstep picture falls due (render_midstep.h) */
-            rmid_draw_due(0);
+            /* the join's wait is where a long step's midstep picture falls due (render_midstep.h); not in a
+             * nowait collection, which runs inside the next step's path release */
+            if (!mt_late_pending()) {
+                rmid_draw_due(0);
+            }
         } while (!*(volatile unsigned char *)(task + p->ready));
     }
     QueryPerformanceCounter(&t1);

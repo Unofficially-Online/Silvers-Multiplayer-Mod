@@ -112,6 +112,74 @@ pub fn room_alive_and_placed(room: Address) -> bool {
     !matches!(room.offset(data::component::IN_UNIVERSE.offset).read::<u8>(), None | Some(0))
 }
 
+/// X4's original handler for the event's player as the bodies' guard delivers it: the room, the place and the
+/// posted flag; not into control, with a place (ptele_deliver). `context` is the move's `Teleport`.
+extern "C" fn deliver(player: *mut x4::c::void, context: *mut x4::c::void) {
+    // enter_room passes its own `Teleport`, alive for the guarded call.
+    let event = x4::c::refer(context.cast_const().cast::<Teleport>()).expect("ptele_deliver context");
+    let player = Address::new(player as usize);
+    call_x4(player, &Teleport { target: player, control: 0, bare: 0, ..*event });
+}
+
+/// A C reason as the row's text (the bodies' and this module's whys are static literals).
+fn text_str(why: CText) -> &'static str {
+    why.bytes().and_then(|bytes| core::str::from_utf8(bytes).ok()).unwrap_or("?")
+}
+
+/// native_gate_teleport_room_entry, in the walking slot's scope: X4's original handler on a connected, guarded
+/// player, parked again before leaving. None done, else the why (ptele_enter_room).
+fn enter_room(slot: u32, old: Address, event: &Teleport) -> Option<CText> {
+    // X4 needs a real source connection for the old room ID and for removal from that room, and the destination
+    // must already be the character's scene when the handler places it. X4 owns the change of room, the placement
+    // of the walking character and the success event. The parent is left alone on an incomplete disconnect (the
+    // stop path releases a listed player).
+    let player = c_api::slot_player(slot);
+    if c_api::slot_listed(player) != 0 {
+        return Some(CText::of(c"slot_connected"));
+    }
+    player.offset(data::component::PARENT.offset).store_plain(Address::NULL);
+    let mut fault: i32 = 0;
+    let mut why = c_api::body_call_into(slot, old, &mut fault);
+    if why.is_null() && fault == 0 && c_api::body_parent(slot) != old {
+        why = CText::of(c"teleport_source");
+    }
+    if why.is_null() && fault == 0 {
+        c_api::fpc_rescene_at(c_api::walking_fpc(slot), event.room);
+        let deliver = Address::new(deliver as *const () as usize);
+        let context = Address::new(core::ptr::from_ref(event) as usize);
+        why = c_api::body_guarded(slot, event.room, &mut fault, deliver, context);
+    }
+    let parent = c_api::body_parent(slot);
+    if fault != 0 || parent == Address::new(1) {
+        return Some(CText::of(c"teleport_fault"));
+    }
+    if why.is_null() && parent != event.room {
+        why = CText::of(c"teleport_arrival");
+    }
+    let mut level = -1;
+    if !parent.is_null() {
+        level = player.offset(data::component::ATTENTION.offset).read::<i32>().unwrap_or(-1);
+        let off = c_api::body_call(slot, &mut fault);
+        if fault != 0 {
+            return Some(CText::of(c"teleport_fault"));
+        }
+        if !c_api::body_parent(slot).is_null() {
+            return Some(if off.is_null() { CText::of(c"teleport_park") } else { off });
+        }
+        if why.is_null() {
+            why = off;
+        }
+    }
+    let room = if why.is_null() { event.room } else { old };
+    player.offset(data::component::PARENT.offset).store_plain(room);
+    c_api::set_walk_room(slot, if room == c_api::slot_room(slot) { Address::NULL } else { room });
+    if why.is_null() {
+        c_api::body_park_in(slot, room, level);
+        return None;
+    }
+    Some(why)
+}
+
 /// Slot `slot`'s move: None done, else why it was held (ptele_apply).
 pub fn apply(slot: u32, event: &Teleport) -> Option<&'static str> {
     if let Some(why) = held_before(slot, event) {
@@ -131,19 +199,36 @@ pub fn apply(slot: u32, event: &Teleport) -> Option<&'static str> {
     }
     let was = c_api::up_id(old, data::class_id::proposed::ROOM as i32);
     let is = event.room.offset(data::component::RUNTIME_ID.offset).read::<u64>().unwrap_or(0);
-    player.offset(data::component::PARENT.offset).store_plain(event.room);
-    c_api::set_walk_room(slot, if event.room == c_api::slot_room(slot) { Address::NULL } else { event.room });
-    // X4's own: the player in that room, so the place and the events.
-    let fault = guard::catch(Filter::AccessViolation, || {
-        c_api::call_room_handler(player, player, event.time, event.room, event.place);
-    })
-    .is_err();
-    if !fault {
-        c_api::room_notice(slot, old, event.room);
-        post_teleported(slot, was, is, event.posted);
+    c_api::arrival_note(slot, event.room); // view scenes: the arrival's sector gets its scene at once
+    let mut why = None;
+    let mut fault = false;
+    if STATE.room_entry.get() != 0 {
+        why = enter_room(slot, old, event);
+        if let Some(text) = why {
+            STATE.failed_slot.set(slot);
+            fail(text);
+        }
+    } else {
+        player.offset(data::component::PARENT.offset).store_plain(event.room);
+        c_api::set_walk_room(
+            slot,
+            if event.room == c_api::slot_room(slot) { Address::NULL } else { event.room },
+        );
+        // X4's own: the player in that room, so the place and the events.
+        fault = guard::catch(Filter::AccessViolation, || {
+            c_api::call_room_handler(player, player, event.time, event.room, event.place);
+        })
+        .is_err();
+        if !fault {
+            c_api::room_notice(slot, old, event.room);
+            post_teleported(slot, was, is, event.posted);
+        }
     }
     if !own && c_api::slot_leave(slot) == 0 {
         fail(c_api::leave_named(CText::of(c"teleport_leave")));
+    }
+    if let Some(text) = why {
+        return Some(text_str(text));
     }
     if fault {
         fail(CText::of(c"teleport_fault"));

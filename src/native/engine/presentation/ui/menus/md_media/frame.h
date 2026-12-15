@@ -30,6 +30,15 @@ static void mdv_connected(void) {
         InterlockedIncrement64(&mdv_refills);
     }
 }
+/* X4 asks which caller is on the line when it queues a request to speak. */
+#include "x4/ui/speech_picture.h"
+#include "x4/ui/speech_line.h"
+
+static int mdv_line_set(int on) {
+    mdv_line_on = on != 0;
+    return mdv_line_on;
+}
+
 /* gate.md_media_frame(): once per step, in the probe's frame, on every client. The notifications that are
  * gone leave the table, a timeout that is over removes its notification, and the UI's displayed ID is not one
  * of ours. Answers how many pictures the table holds. */
@@ -75,6 +84,26 @@ static int mdv_frame(void) {
 }
 
 /* ---- Status ---- */
+
+/* Separate display routing from playback and delivery counters. */
+static void mdv_status_routes(status_row *row) {
+    status_i64(row, "present", mdv_present_scope);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_present_world);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_present_cmd);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_present_ai);
+    status_i64(row, "answers", mdv_answers);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_answers_gone);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_answers_scoped);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_answers_refused);
+    status_append_text(row, "/");
+    status_append_i64(row, mdv_answers_foreign);
+}
 
 /* The MD_MEDIA_STATUS row. */
 static int mdv_status(char *out, size_t capacity) {
@@ -127,5 +156,12 @@ static int mdv_status(char *out, size_t capacity) {
     status_append_i64(&row, mdv_conv_adds);
     status_i64(&row, "hidden", mdv_hidden_starts);
     status_i64(&row, "connected", mdv_refills);
+    status_key(&row, "line");
+    status_append_int(&row, mdv_line_on);
+    status_append_text(&row, "/");
+    status_append_i64(&row, mdv_line_swaps);
+    status_append_text(&row, "/");
+    status_append_i64(&row, mdv_line_kept);
+    mdv_status_routes(&row);
     return status_end(&row);
 }

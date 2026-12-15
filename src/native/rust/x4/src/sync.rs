@@ -56,12 +56,17 @@ impl Default for Lock {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" {
     pub(crate) fn AcquireSRWLockExclusive(lock: *mut c_void);
     pub(crate) fn ReleaseSRWLockExclusive(lock: *mut c_void);
     fn AcquireSRWLockShared(lock: *mut c_void);
     fn ReleaseSRWLockShared(lock: *mut c_void);
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{AcquireSRWLockShared, ReleaseSRWLockShared};
+#[cfg(not(windows))]
+pub(crate) use crate::platform::win32::{AcquireSRWLockExclusive, ReleaseSRWLockExclusive};
 
 /// A Windows SRWLOCK of our own (C's `static SRWLOCK lock = SRWLOCK_INIT;`), 16-aligned (see Global); C sees it as an
 /// SRWLOCK through the module's c_api.rs. Not recursive. Nothing is left on an unwind, as C's plain

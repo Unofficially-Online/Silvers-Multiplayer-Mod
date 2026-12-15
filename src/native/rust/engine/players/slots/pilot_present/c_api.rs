@@ -100,6 +100,11 @@ pub fn hud_zone_status(rest: &mut [u8]) -> c_int {
     hud_zone_status_c(rest.as_mut_ptr().cast(), rest.len())
 }
 
+/// Append the room scanner counts between the zone and transit fragments.
+pub fn hud_rooms_status(rest: &mut [u8]) -> c_int {
+    hud_rooms_status_c(rest.as_mut_ptr().cast(), rest.len())
+}
+
 /// pilot_transit's part of the present row at the row's end (ptran_status).
 pub fn transit_status(rest: &mut [u8]) -> c_int {
     transit_status_c(rest.as_mut_ptr().cast(), rest.len())
@@ -273,6 +278,7 @@ x4::c_api! {
         fn foot_scopes() -> i64 = "pres_foot_scopes";
         fn foot_moved() -> i64 = "pres_foot_moved";
         fn hud_zone_status_c(out: *mut c_char, capacity: usize) -> c_int = "phz_status(out, capacity)";
+        fn hud_rooms_status_c(out: *mut c_char, capacity: usize) -> c_int = "phr_status(out, capacity)";
         fn transit_status_c(out: *mut c_char, capacity: usize) -> c_int = "ptran_status(out, capacity)";
         fn eye_status_c(out: *mut c_char, capacity: usize) -> c_int = "peye_status(out, capacity)";
         fn walk_camera_status_c(out: *mut c_char, capacity: usize) -> c_int = "pwcam_status(out, capacity)";

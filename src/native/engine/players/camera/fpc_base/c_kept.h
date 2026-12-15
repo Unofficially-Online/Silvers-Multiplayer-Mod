@@ -17,32 +17,6 @@ static int fpcb_ui_installed;
 /* Written by the canonical player's update, read by the UI thread (interlocked). */
 static volatile LONG fpcb_at_seat; /* the canonical player's base is its seat (its last call) */
 static volatile LONG64 fpcb_ui_kept, fpcb_ui_now, fpcb_ui_max;
-/* Diagnostic, read and zeroed by diagnostics/watches/map_watch.h: calls, the largest move
- * (micrometres) and turn (microradians) a link's pose gave the UI's camera, the largest move left out. */
-static volatile LONG64 fpcb_uiw_calls, fpcb_uiw_um, fpcb_uiw_urad, fpcb_uiw_kept_um;
-static void fpcb_uiw_max(volatile LONG64 *at, double value) {
-    const LONG64 v = value >= 0 && value < 1e12 ? (LONG64)value : -1;
-    if (v > InterlockedCompareExchange64(at, 0, 0)) {
-        InterlockedExchange64(at, v);
-    }
-}
-/* The turn between two poses' rotations (rows out[4..6], [8..10], [12..14]), microradians. */
-static double fpcb_turn_urad(const float *a, const float *b) {
-    double trace = 0;
-    for (unsigned r = 1; r <= 3; r++) {
-        for (unsigned c = 0; c < 3; c++) {
-            trace += (double)a[4 * r + c] * (double)b[4 * r + c];
-        }
-    }
-    double cosine = (trace - 1.0) / 2.0;
-    if (cosine > 1.0) {
-        cosine = 1.0;
-    }
-    if (cosine < -1.0) {
-        cosine = -1.0;
-    }
-    return acos(cosine) * 1e6;
-}
 /* The eye has no head movement: the canonical player's base is its seat and the picture is from there. */
 static int fpcb_ui_still(void) {
     if (fpcb_mode != FPCB_ON || !InterlockedCompareExchange(&fpcb_at_seat, 0, 0) || !fpcb_ui_universe) {
@@ -75,13 +49,9 @@ static __attribute__((noinline)) void *fpcb_ui_pose(unsigned which, void *link, 
     void *const answer = pose(link, out, time, replace);
     const double x = (double)out[0] - kept[0], y = (double)out[1] - kept[1], z = (double)out[2] - kept[2],
                  moved = sqrt(x * x + y * y + z * z) * 1e6;
-    InterlockedIncrement64(&fpcb_uiw_calls);
     if (!still) {
-        fpcb_uiw_max(&fpcb_uiw_um, moved);
-        fpcb_uiw_max(&fpcb_uiw_urad, fpcb_turn_urad(out, kept));
         return answer;
     }
-    fpcb_uiw_max(&fpcb_uiw_kept_um, moved);
     memcpy(out, kept, sizeof(kept));
     const LONG64 um = moved >= 0 && moved < 1e12 ? (LONG64)moved : -1;
     InterlockedExchange64(&fpcb_ui_now, um);

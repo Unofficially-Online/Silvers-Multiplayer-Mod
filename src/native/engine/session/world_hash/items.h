@@ -12,13 +12,8 @@ static unsigned world_hash_schema = 1;
 static const char *world_hash_stage = "not_started";
 static world_class_cache world_classes[512];
 static unsigned world_class_count;
-/* Optional per-item observer of a capture (read-only; NULL by default): the motion watch's zone membership
- * (diagnostics/watches/motion_watch.h) sees every recorded item with its live object, in key order. */
+/* The golden capture test observes each item with its live object in key order. */
 static void (*world_hash_member_note)(uint64_t tick, const world_hash_item *item, unsigned char *object);
-/* Optional per-item observer after the item's domain hashes are final (read-only; NULL by default): the
- * hybrid sectors' census split (determinism/attention/hybrid.h) sorts each item into the outside or inside
- * roots. */
-static void (*world_hash_after_item)(uint64_t tick, const world_hash_item *item, unsigned char *object);
 
 /* The native bank number can differ after a different number of load/menu
  * swaps. Record it without changing either selector or any controller cursor. */

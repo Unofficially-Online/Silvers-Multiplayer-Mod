@@ -8,8 +8,8 @@ use core::ffi::{c_char, c_int};
 
 use x4::Row;
 
-use super::c_api;
 use super::types::SCAN_POSTS;
+use super::{c_api, suit_state};
 
 /// pdeath_status over a C buffer of `capacity` bytes (C's `char *out, size_t capacity`).
 pub fn status_c(out: *mut c_char, capacity: usize) -> c_int {
@@ -156,25 +156,28 @@ fn vehicle_airlock_kit(row: &mut Row<'_>, piece: u32) {
         1 => {
             row.append_text(" airlock=").append_u64(c_api::outs());
             row.append_text("/").append_u64(c_api::homes());
-            row.append_text("/").append_u64(c_api::far()).append_text("/").append_u64(c_api::weapons());
-            row.append_text("/").append_uint(c_api::equip_faults());
+            row.append_text("/")
+                .append_u64(c_api::far())
+                .append_text("/")
+                .append_u64(suit_state::STATE.weapons.get());
+            row.append_text("/").append_uint(suit_state::STATE.equip_faults.get());
         }
         _ => {
-            row.append_text(" suitkit=").append_u64(c_api::suit_lists());
-            row.append_text("/").append_u64(c_api::suit_launchers());
-            row.append_text("/").append_uint(c_api::suit_faults());
+            row.append_text(" suitkit=").append_u64(suit_state::STATE.lists.get());
+            row.append_text("/").append_u64(suit_state::STATE.launchers.get());
+            row.append_text("/").append_uint(suit_state::STATE.suit_faults.get());
         }
     }
 }
 
 /// The suits started as X4's eject starts them, skipped, why, the last velocity ("%.3f" each, C's snprintf).
 fn launch(row: &mut Row<'_>) {
-    row.append_text(" launch=").append_u64(c_api::launches());
-    row.append_text("/").append_u64(c_api::launch_skips());
-    row.append_text("/").append_ctext(c_api::launch_why()).append_text("/");
-    row.format_f64(c"%.3f", f64::from(c_api::launch_velocity(0)));
-    row.append_text(",").format_f64(c"%.3f", f64::from(c_api::launch_velocity(1)));
-    row.append_text(",").format_f64(c"%.3f", f64::from(c_api::launch_velocity(2)));
+    row.append_text(" launch=").append_u64(suit_state::STATE.launches.get());
+    row.append_text("/").append_u64(suit_state::STATE.launch_skips.get());
+    row.append_text("/").append_ctext(suit_state::STATE.launch_why.get()).append_text("/");
+    row.format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(0)));
+    row.append_text(",").format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(1)));
+    row.append_text(",").format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(2)));
 }
 
 /// The whole row (C's pdeath_status): its length, or 0 when it did not fit or a part answered 0.

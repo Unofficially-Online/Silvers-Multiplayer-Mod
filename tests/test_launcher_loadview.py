@@ -99,6 +99,26 @@ class ThreePlayers(unittest.TestCase):
         self.board.relay_line('NATIVE_GATE STALL slot=1 tick=139 waited_ms=1006')   # a later stall: not the load's
         self.assertEqual(self.rows()[1]['state'], 'ready')
 
+    def test_two_late_players_stay_late_until_each_one_arrives(self):
+        """14 Dec (load99-1): the relay wrote one STALL row for each of two late joiners; the first row alone made the
+        other one 'ready', the second the first, and the head said everyone was loaded for 3 minutes."""
+        self.clock.now += 70
+        self.board.take_master(answer((2, coded('build', 9, 70), {}), (3, coded('build', 9, 70), {})), self.clock.now)
+        self.board.relay_line('NATIVE_GATE STALL slot=2 tick=0 waited_ms=1014 at=x')
+        self.board.relay_line('NATIVE_GATE STALL slot=3 tick=0 waited_ms=1014 at=x')
+        rows = self.rows()
+        self.assertEqual([rows[k]['state'] for k in (1, 2, 3)], ['ready', 'loading', 'loading'])
+        self.assertEqual(rows[2]['label'], loadview.LABELS['build'])
+        self.assertTrue(self.board.view()['head'].startswith('Waiting for Quick, Slow: '), self.board.view()['head'])
+        self.clock.now += 90
+        self.board.take_master(answer((3, coded('build', 99, 160, age=1), {})), self.clock.now)   # still speaks
+        self.board.relay_line('NATIVE_GATE STALL_END slot=2 tick=0 at=x')
+        rows = self.rows()
+        self.assertEqual([rows[k]['state'] for k in (1, 2, 3)], ['ready', 'ready', 'loading'])
+        self.assertTrue(self.board.view()['head'].startswith('Waiting for Slow: '))
+        self.board.relay_line('NATIVE_GATE STALL_END slot=3 tick=0 at=x')
+        self.assertEqual(self.board.view()['head'], 'Everyone is loaded: the game starts in a moment.')
+
     def test_a_silent_launcher_is_marked_with_since_when(self):
         self.board.take_master(answer((2, coded('build', 3, 40), {}), (3, coded('read', 39, 40), {})), self.clock.now)
         self.clock.now += loadview.SILENT_S - 1
@@ -328,7 +348,8 @@ class ProgressWindowZOrderTest(unittest.TestCase):
         with mock.patch.object(progresswin, 'user32', user32), mock.patch.object(progresswin, 'W', mock.MagicMock(HWND=lambda v: v)), \
                 mock.patch.object(progresswin, 'covered', lambda hwnd: next(answers)), \
                 mock.patch.object(app, 'read'), mock.patch.object(app, 'decide', return_value=(True, False, False)), \
-                mock.patch.object(app, 'place', return_value=(0, 0, 900, 300)):
+                mock.patch.object(app, 'place', return_value=(0, 0, 900, 300)), \
+                mock.patch.object(app, 'front', return_value=(None, 'game')):   # X4 in front (loadbar-1: z_action)
             for _ in range(len(covered_answers) + 1):   # the first one shows the window: no question asked
                 app.update()
         return calls
@@ -339,6 +360,302 @@ class ProgressWindowZOrderTest(unittest.TestCase):
         self.assertEqual(topmost, [True, False, False, True, False])
         for after, flags in calls:
             self.assertTrue(flags & progresswin.SWP_NOACTIVATE)
+
+
+ACTIVE = {'kind': 'host', 'state': 'active', 'step': 'preparing', 'step_label': 'Preparing the game', 'fraction': 0.2,
+          'restart': False, 'show': True, 'title': 'Starting your multiplayer game'}
+
+
+class LoadingBarPlaceTest(unittest.TestCase):
+    """The player drags the loading bar anywhere; its place is kept for the next start; a place on a screen that is gone
+    falls back to the default place (loadbar-1, owner 14 Dec). Synthetic screens (documentation values)."""
+
+    ONE = [[0, 0, 1920, 1040]]                              # one 1920 x 1080 screen, taskbar 40 px
+    TWO = [[0, 0, 1920, 1040], [-1920, 0, 0, 1040]]         # a second screen left of it
+
+    def test_on_a_screen_it_stays(self):
+        self.assertEqual(progresswin.fit_position((100, 200), (900, 300), self.ONE), (100, 200))
+        self.assertEqual(progresswin.fit_position((-1500, 300), (900, 300), self.TWO), (-1500, 300))
+        self.assertEqual(progresswin.fit_position((1700, 300), (900, 300), self.ONE), (1700, 300))   # 220 px still on it
+
+    def test_a_screen_gone_or_off_every_screen_is_no_place(self):
+        self.assertIsNone(progresswin.fit_position((-1500, 300), (900, 300), self.ONE))   # the left screen unplugged
+        self.assertIsNone(progresswin.fit_position((1850, 300), (900, 300), self.ONE))    # 70 px: no grip left
+        self.assertIsNone(progresswin.fit_position((100, -20), (900, 300), self.ONE))     # its top above the screen
+        self.assertIsNone(progresswin.fit_position((100, 1020), (900, 300), self.ONE))    # under the taskbar
+        self.assertIsNone(progresswin.fit_position(None, (900, 300), self.ONE))
+        self.assertIsNone(progresswin.fit_position((100, 100), (900, 300), []))
+
+    def test_the_file_keeps_each_mode_and_survives_damage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'sub' / 'progress-window.json'
+            self.assertEqual(progresswin.load_places(path), {})
+            self.assertTrue(progresswin.save_place(path, 'large', (-1500, 300)))
+            self.assertTrue(progresswin.save_place(path, 'compact', (40, 18)))
+            self.assertEqual(progresswin.load_places(path), {'large': (-1500, 300), 'compact': (40, 18)})
+            self.assertEqual(list(path.parent.iterdir()), [path])   # no temporary file left
+            path.write_text('{"large": [1, "x"], "compact": true}', encoding='utf-8')
+            self.assertEqual(progresswin.load_places(path), {})
+            path.write_text('not json', encoding='utf-8')
+            self.assertEqual(progresswin.load_places(path), {})
+            self.assertTrue(progresswin.save_place(path, 'large', (5, 6)))
+            self.assertEqual(progresswin.load_places(path), {'large': (5, 6)})
+        self.assertFalse(progresswin.save_place(None, 'large', (1, 2)))
+
+    def player_place(self, places, areas, lane=1):
+        from unittest import mock
+        app = progresswin.App('unused.json', 0, settings='unused-settings.json')
+        app.places = dict(places)
+        with mock.patch.object(progresswin, 'user32', mock.MagicMock()), \
+                mock.patch.object(progresswin, 'monitor_scale', lambda hmon: 1.0), \
+                mock.patch.object(progresswin, 'work_areas', lambda: areas), \
+                mock.patch.object(app, 'measure', return_value=300):
+            return app, app.player_place(False, {'lane': lane})
+
+    def test_the_window_opens_where_the_player_put_it_unless_that_screen_is_gone(self):
+        app, place = self.player_place({'large': (-1500, 300)}, self.TWO)
+        self.assertEqual(place, (-1500, 300, 900, 300))
+        app, place = self.player_place({'large': (-1500, 300)}, self.TWO, lane=2)   # a second session: 48 px lower
+        self.assertEqual(place, (-1500, 348, 900, 300))
+        app, place = self.player_place({'large': (-1500, 300)}, self.ONE)
+        self.assertIsNone(place)                    # the default place
+        self.assertEqual(app.places, {})            # and from then on
+        app, place = self.player_place({}, self.ONE)
+        self.assertIsNone(place)
+
+    def test_offscreen_tests_keep_no_place(self):
+        app = progresswin.App('unused.json', 0, offscreen=True)
+        self.assertIsNone(app.settings)
+
+
+class LoadingBarDragTest(unittest.TestCase):
+    """A press on the body and a pointer move of more than a few pixels drags the window (no activation, no z change);
+    a press on a control or a button stays a click. user32 mocked."""
+
+    def drive(self, down, moves, snap=ACTIVE):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp) / 'progress-window.json'
+            app = progresswin.App('unused.json', 0, settings=settings)
+            app.hwnd, app.snap, app.scale, app.compact = 7, dict(snap), 1.0, False
+            user32 = mock.MagicMock()
+            user32.GetCapture.return_value = 7
+            with mock.patch.object(progresswin, 'user32', user32):
+                app.press_down(7, down[0] | (down[1] << 16))
+                for x, y in moves:
+                    if app.drag is not None:
+                        app.drag_to(7, (x & 0xFFFF) | ((y & 0xFFFF) << 16))
+                dragged = app.end_drag()
+            return app, user32, dragged, progresswin.load_places(settings)
+
+    def test_a_drag_moves_and_is_kept(self):
+        app, user32, dragged, kept = self.drive((300, 150), [(302, 151), (500, 100)])
+        self.assertTrue(dragged)
+        moves = [c.args for c in user32.SetWindowPos.call_args_list]
+        self.assertEqual(len(moves), 1)               # the 2 px wobble is no move
+        hwnd, after, x, y, _w, _h, flags = moves[0]
+        self.assertEqual((x, y), (200, -50))
+        self.assertEqual(flags, progresswin.SWP_NOACTIVATE | progresswin.SWP_NOSIZE | progresswin.SWP_NOZORDER)
+        self.assertEqual(kept, {'large': (200, -50)})
+        user32.ReleaseCapture.assert_called_once()
+
+    def test_a_press_without_a_move_is_a_click(self):
+        app, user32, dragged, kept = self.drive((300, 150), [(301, 152)])
+        self.assertFalse(dragged)
+        self.assertEqual(kept, {})
+        user32.SetWindowPos.assert_not_called()
+
+    def test_a_press_on_a_control_is_no_drag(self):
+        (bx, by, _bw, _bh), = [box for name, box in progresswin.controls(ACTIVE, progresswin.WIDTH, False)
+                               if name == 'minimize']
+        app, user32, dragged, kept = self.drive((bx + 5, by + 5), [(bx + 200, by + 200)])
+        self.assertFalse(dragged)
+        user32.SetCapture.assert_not_called()
+
+
+class LoadingBarControlsTest(unittest.TestCase):
+    """While a wait runs: only _ (no x that looks like it stops the load); a failure or a word: x and _."""
+
+    def test_controls_by_state(self):
+        running = progresswin.controls(ACTIVE, progresswin.WIDTH, False)
+        self.assertEqual([name for name, _ in running], ['minimize'])
+        self.assertEqual(running[0][1], progresswin.close_box(progresswin.WIDTH, False))   # in the corner
+        failed = progresswin.controls(dict(ACTIVE, state='failed'), progresswin.WIDTH, False)
+        self.assertEqual([name for name, _ in failed], ['close', 'minimize'])
+        self.assertLess(failed[1][1][0] + failed[1][1][2], failed[0][1][0])   # _ left of x, apart
+        self.assertEqual([n for n, _ in progresswin.controls(dict(ACTIVE, state='info'), 1000, True)], ['close', 'minimize'])
+
+    def test_hit_at_a_scale(self):
+        snap = dict(ACTIVE, state='failed')
+        for name, (x, y, w, h) in progresswin.controls(snap, progresswin.WIDTH, False):
+            self.assertEqual(progresswin.hit_control(snap, progresswin.WIDTH, False, (x + w / 2) * 1.5, (y + h / 2) * 1.5, 1.5), name)
+        self.assertIsNone(progresswin.hit_control(snap, progresswin.WIDTH, False, 100, 100, 1.5))
+
+    def test_every_state_still_draws(self):
+        for snap in (ACTIVE, dict(ACTIVE, state='failed', failure={'title': 'x', 'lines': ['y']}), dict(ACTIVE, state='info')):
+            for compact in (False, True):
+                width, height, pixels = progresswin.render(snap, 1.0, compact)
+                self.assertGreater(height, 40)
+
+    def test_taskbar_text(self):
+        self.assertEqual(progresswin.taskbar_title(ACTIVE), 'X4 Online - 20 % - Starting your multiplayer game')
+        self.assertTrue(progresswin.taskbar_title(dict(ACTIVE, state='failed')).startswith('X4 Online - '))
+
+
+class LoadingBarMinimizeTest(unittest.TestCase):
+    """Minimized, the window stays so while the wait only progresses; it comes back by the player's click, and by itself
+    once at each new state that asks for the player: a failure, a word, a step taking too long, the desync restart's
+    notice, a step where the player presses Start."""
+
+    def test_what_asks_for_the_player(self):
+        key = progresswin.attention_key
+        self.assertIsNone(key(ACTIVE))
+        self.assertIsNone(key(dict(ACTIVE, step='players', step_label=progress.KINDS['join']['labels']['players'])))
+        self.assertEqual(key(dict(ACTIVE, step='players', step_label=progress.KINDS['host']['labels']['players'])),
+                         ('press', 'players'))
+        self.assertEqual(key(dict(ACTIVE, stuck=True))[0], 'stuck')
+        self.assertEqual(key(dict(ACTIVE, restart=True, kind='restart_join'))[0], 'restart')
+        self.assertEqual(key(dict(ACTIVE, state='failed', failure={'title': 'A'})), ('failed', 'A'))
+        self.assertEqual(key(dict(ACTIVE, state='info'))[0], 'info')
+        self.assertIsNone(key(dict(ACTIVE, state='done')))
+        self.assertIsNone(key(None))
+
+    def test_progress_never_restores_an_answer_does_once(self):
+        m = progresswin.MinimizeState()
+        m.progress(ACTIVE)
+        m.minimize()
+        for fraction in (0.3, 0.5, 0.7):
+            self.assertFalse(m.progress(dict(ACTIVE, fraction=fraction, step='loading', step_label='Loading the save')))
+            self.assertTrue(m.minimized)
+        failed = dict(ACTIVE, state='failed', failure={'title': 'A'})
+        self.assertTrue(m.progress(failed))
+        self.assertFalse(m.minimized)
+        m.minimize()                                  # the player puts it away again: the same failure leaves it so
+        self.assertFalse(m.progress(failed))
+        self.assertTrue(m.minimized)
+        self.assertTrue(m.progress(dict(failed, failure={'title': 'B'})))   # another one: back
+        self.assertFalse(m.minimized)
+        m.minimize()
+        m.restore()                                   # the player's click
+        self.assertFalse(m.minimized)
+
+    def test_the_restart_notice_and_the_press_state_restore(self):
+        for snap in (dict(ACTIVE, restart=True, kind='restart_host', step='closing'),
+                     dict(ACTIVE, step='players', step_label='Players join, you press Start'),
+                     dict(ACTIVE, stuck=True)):
+            m = progresswin.MinimizeState()
+            m.progress(ACTIVE)
+            m.minimize()
+            self.assertTrue(m.progress(snap))
+            self.assertFalse(m.minimized)
+
+    def updates(self, snaps, minimize_after=1, front='game'):
+        """The window through update() with Windows mocked: (SetWindowPos calls, ShowWindow commands, user32)."""
+        from unittest import mock
+        app = progresswin.App('unused.json', 0, settings='unused-settings.json')
+        app.hwnd = 7
+        user32 = mock.MagicMock()
+        user32.IsIconic.return_value = False
+        user32.GetWindowLongW.return_value = progresswin.WS_EX_TOPMOST | progresswin.WS_EX_TOOLWINDOW
+        state = {'snap': None}
+        with mock.patch.object(progresswin, 'user32', user32), \
+                mock.patch.object(progresswin, 'W', mock.MagicMock(HWND=lambda v: v)), \
+                mock.patch.object(progresswin, 'covered', lambda hwnd: False), \
+                mock.patch.object(progresswin, 'is_above', lambda hwnd, other: True), \
+                mock.patch.object(app, 'read', lambda: setattr(app, 'snap', state['snap'])), \
+                mock.patch.object(app, 'decide', return_value=(True, False, False)), \
+                mock.patch.object(app, 'place', return_value=(0, 0, 900, 300)), \
+                mock.patch.object(app, 'front', return_value=(5, front)):
+            for i, snap in enumerate(snaps):
+                if i == minimize_after:
+                    app.minimize_now()
+                state['snap'] = snap
+                app.update()
+        return app, user32
+
+    def test_a_minimized_window_stays_down_through_progress(self):
+        snaps = [dict(ACTIVE, fraction=f / 10) for f in range(1, 8)]
+        app, user32 = self.updates(snaps)
+        shows = [c.args[1] for c in user32.ShowWindow.call_args_list]
+        self.assertEqual(shows.count(progresswin.SW_SHOWMINNOACTIVE), 1)
+        self.assertNotIn(progresswin.SW_SHOWNOACTIVATE, shows[1:])
+        self.assertEqual(len(user32.SetWindowPos.call_args_list), 1)   # only the first show, before the _
+        self.assertTrue(app.iconic)
+        self.assertEqual(user32.SetWindowTextW.call_args.args[1], progresswin.taskbar_title(snaps[-1]))
+        user32.SetForegroundWindow.assert_not_called()
+        user32.SetActiveWindow.assert_not_called()
+
+    def test_a_failure_brings_it_back_without_the_focus(self):
+        snaps = [ACTIVE, dict(ACTIVE, fraction=0.4), dict(ACTIVE, state='failed', failure={'title': 'A'})]
+        app, user32 = self.updates(snaps, front='other')
+        self.assertFalse(app.iconic)
+        self.assertTrue(app.visible)
+        after, flags = user32.SetWindowPos.call_args.args[1], user32.SetWindowPos.call_args.args[6]
+        self.assertTrue(flags & progresswin.SWP_NOACTIVATE)
+        user32.SetForegroundWindow.assert_not_called()
+        user32.SetActiveWindow.assert_not_called()
+
+
+class LoadingBarZOrderTest(unittest.TestCase):
+    """Over X4 (and the desktop, the launcher, the window that was in front when it appeared), never over a program the
+    player brought to the front; two bars of two sessions never take turns (13 Dec). Pure decisions + a z-order model."""
+
+    def test_what_is_in_front(self):
+        kind = progresswin.front_kind
+        own = {100, 101}
+        self.assertEqual(kind(None, 0, '', '', 0, own, None), 'none')
+        self.assertEqual(kind(9, 4, 'Progman', 'explorer.exe', 0, own, None), 'none')
+        self.assertEqual(kind(9, 4, 'Shell_TrayWnd', 'explorer.exe', 0, own, None), 'none')
+        self.assertEqual(kind(9, 200, 'Chrome_WidgetWin_1', 'chrome.exe', 0, own, 9), 'none')   # in front when it appeared
+        self.assertEqual(kind(9, 300, 'X4', 'x4.exe', 0, own, None), 'game')
+        self.assertEqual(kind(9, 301, 'Whatever', 'other.exe', 301, own, None), 'game')
+        self.assertEqual(kind(9, 101, 'Lobby', 'pythonw.exe', 0, own, None), 'ours')
+        self.assertEqual(kind(9, 200, 'Chrome_WidgetWin_1', 'chrome.exe', 0, own, 8), 'other')
+
+    def test_decisions(self):
+        z = progresswin.z_action
+        self.assertEqual(z(True, True, 'game', False, False), 'top')
+        self.assertEqual(z(False, True, 'game', False, False), 'keep')
+        self.assertEqual(z(False, True, 'game', False, True), 'top')       # a program over it while X4 is in front
+        self.assertEqual(z(False, False, 'game', False, False), 'top')     # the player went back to X4
+        self.assertEqual(z(False, True, 'none', False, False), 'keep')
+        self.assertEqual(z(False, True, 'other', True, False), 'below')    # a browser to the front: behind it
+        self.assertEqual(z(False, False, 'other', False, False), 'keep')   # behind it already
+        self.assertEqual(z(True, True, 'other', False, False), 'below')
+
+    def test_x4_closing_hands_the_front_on(self):
+        self.assertTrue(progresswin.inherits_exempt(5, 'game', False))
+        self.assertFalse(progresswin.inherits_exempt(5, 'game', True))     # X4 still there: the player chose
+        self.assertFalse(progresswin.inherits_exempt(5, 'other', False))
+        self.assertFalse(progresswin.inherits_exempt(None, None, False))
+
+    def model(self, front, updates=20):
+        """Windows top to bottom: two bars (A, B) and the front window F. Raises = changes of the stack by the bars."""
+        stack = [('F', False)]
+        bars = {'A': False, 'B': False}   # shown yet
+        raises = 0
+        for i in range(updates):
+            for bar in ('A', 'B'):
+                names = [n for n, _ in stack]
+                topmost = bar in names and dict(stack)[bar]
+                above = bar in names and names.index(bar) < names.index('F')
+                cover = bar in names and any(n not in ('A', 'B') and t for n, t in stack[:names.index(bar)])
+                action = progresswin.z_action(not bars[bar], topmost, front, above, cover)
+                bars[bar] = True
+                if action == 'keep':
+                    continue
+                raises += 1
+                stack = [(n, t) for n, t in stack if n != bar]
+                if action == 'top':
+                    stack.insert(0, (bar, True))
+                else:
+                    stack.insert([n for n, _ in stack].index('F') + 1, (bar, False))
+        return raises, [n for n, _ in stack]
+
+    def test_two_bars_never_take_turns(self):
+        self.assertEqual(self.model('game'), (2, ['B', 'A', 'F']))     # over X4: each raised once, when shown
+        self.assertEqual(self.model('other'), (2, ['F', 'B', 'A']))    # a browser in front: each behind it once
+        self.assertEqual(self.model('none'), (2, ['B', 'A', 'F']))
 
 
 if __name__ == '__main__':

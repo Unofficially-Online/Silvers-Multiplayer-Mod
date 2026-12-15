@@ -3,6 +3,7 @@ use x4::patch::{self, PAGE_EXECUTE_READ, PAGE_READWRITE};
 use x4::{Address, image};
 
 use super::types::{SITES, STUB_BYTES};
+use super::x4_needs::site;
 use super::{c_api as c, sites_update};
 
 /// Spacing of adjacent jump entries.
@@ -28,7 +29,7 @@ fn fits(base: usize) -> bool {
 /// Reuse the page across arms and restores, probing below the first pop before probing above it.
 pub fn reserve() -> bool {
     if c::stubs.get().is_null() {
-        let anchor = image::address(c::site_rva(0));
+        let anchor = image::address(site(0).rva);
         let page = patch::alloc_near(anchor.as_c(), STUB_BYTES, |at| fits(at as usize));
         c::stubs.set(Address::new(page as usize));
     }
@@ -42,7 +43,7 @@ pub fn write() -> bool {
         return false;
     }
     for i in 0..SITES {
-        let target = c::target(c::site_kind(i));
+        let target = c::target(site(i).kind);
         let at = stub(i);
         at.store_plain(JUMP);
         at.offset(JUMP.len()).store_plain(target);
@@ -56,7 +57,7 @@ pub fn write() -> bool {
 pub fn owned() -> bool {
     (0..SITES).all(|i| {
         let at = stub(i);
-        at.offset(JUMP.len()).read::<Address>().is_some_and(|t| t == c::target(c::site_kind(i)))
+        at.offset(JUMP.len()).read::<Address>().is_some_and(|t| t == c::target(site(i).kind))
             && at.load_plain::<u8>() == JUMP[0]
             && at.offset(1).load_plain::<u8>() == JUMP[1]
     })

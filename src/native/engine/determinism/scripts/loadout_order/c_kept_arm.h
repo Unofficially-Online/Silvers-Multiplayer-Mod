@@ -58,6 +58,7 @@ static int ll_arm(int mode) {
     }
     if (!ll_ring) {
         ll_ring = VirtualAlloc(NULL, sizeof(ll_row_t) * LL_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ll_ring);
     }
     if (!ll_page) {
         ll_page = ll_alloc_page();

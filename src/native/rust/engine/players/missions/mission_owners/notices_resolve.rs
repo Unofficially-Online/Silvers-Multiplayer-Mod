@@ -103,7 +103,8 @@ pub fn notice_slot(cue_at: Address) -> u32 {
     let object = component_value(cue_at, cue::EVENT_OBJECT_KIND, cue::EVENT_OBJECT);
     let param = component_value(cue_at, cue::EVENT_PARAM_KIND, cue::proposed::EVENT_PARAM);
     let scoped = (2..=SLOTS_U32).contains(&scope);
-    if object.is_none() && param.is_none() && !scoped {
+    let deed1 = scope < 2 && STATE.notices_on.get() != 0 && first_player_collection();
+    if object.is_none() && param.is_none() && !deed1 && !scoped {
         return 0;
     }
     if STATE.notices_on.get() == 0 || !notice_script(cue_at) {
@@ -131,6 +132,10 @@ pub fn notice_slot(cue_at: Address) -> u32 {
         k = scope;
         count(&STATE.counts.notice_scoped);
     }
+    if k == 0 && deed1 {
+        k = 1;
+        count(&STATE.counts.notice_deeds1);
+    }
     k
 }
 
@@ -151,5 +156,34 @@ pub fn notice_leave() {
         if depth == 1 {
             STATE.notice_open.set(0);
         }
+    }
+}
+
+/// A forwarded event still belongs to its original player.
+fn first_player_source(p1: Address, event: Address, source: Address, forward: u32) -> bool {
+    !p1.is_null() && !event.is_null() && source == p1 && forward == 0
+}
+
+/// A pickup event sent directly to player one, without an object or an active guest scope.
+fn first_player_collection() -> bool {
+    let event = c_api::current_event();
+    first_player_source(c_api::slot_p1(), event, c_api::current_source(), c_api::forward_slot())
+        && c_api::collect_event(event) != 0
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::{Address, first_player_source};
+
+    /// Exclude guest and relayed events from first-player pickup detection.
+    #[test]
+    fn guest_and_forwarded_events_are_never_first_player_pickups() {
+        let player = Address::new(1);
+        let event = Address::new(2);
+        assert!(first_player_source(player, event, player, 0));
+        assert!(!first_player_source(player, event, player, 3));
+        assert!(!first_player_source(player, event, Address::new(3), 0));
+        assert!(!first_player_source(player, Address::NULL, player, 0));
+        assert!(!first_player_source(Address::NULL, event, Address::NULL, 0));
     }
 }

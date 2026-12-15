@@ -49,7 +49,6 @@ fn fixture_slot_find(agent: Address) -> Option<usize> {
 /// The update decided and run (C's agent_update_body).
 fn update_body(agent: Opaque, commands: Opaque, dt: f32, time: f64, cheap: u8) {
     let at = Address::new(agent.value());
-    c_api::registry_observe(at);
     let original = original();
     let Some(index) = fixture_slot_find(at) else {
         if gate::active() && gate::boot_phase() == 3 && c_api::all_on() != 0 {

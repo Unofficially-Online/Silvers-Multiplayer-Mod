@@ -7,7 +7,7 @@ use x4::c::{Opaque, Volatile, Word, c_char, c_int, c_uint};
 use x4::data::{navigation_controller, random};
 
 use super::state::STATE;
-use super::types::{DOMAIN, KEY_NONE, LOAD_STREAM};
+use super::types::{ATTACH_STREAM, DOMAIN, KEY_NONE, LOAD_STREAM};
 use super::{draw_keyed, lua_export, session_arm, site_check, status_write};
 
 /// X4's Random::FloatRange(word, range) or a test's stand-in (C's erng_draw_fn).
@@ -66,6 +66,11 @@ pub fn swap(ours: bool) -> bool {
     swap_c(x4::c::flag(ours)) != 0
 }
 
+/// Validate the combined refresh and event fields using the same limit as the Lua binding.
+pub fn status_done(out: &mut [u8], n: i32) -> i32 {
+    status_done_c(out.as_mut_ptr().cast::<c_char>(), out.len(), n)
+}
+
 /// The engine events' status fields after the row (determinism/scripts/engine_event.h's eev_status); their
 /// length.
 pub fn engine_event_status(out: &mut [u8]) -> i32 {
@@ -75,6 +80,27 @@ pub fn engine_event_status(out: &mut [u8]) -> i32 {
 /// A status method may answer now (core/gate.c).
 pub fn accept_ui() -> bool {
     accept_ui_c() != 0
+}
+
+/// Arm the optional controller attach call on the listener's page.
+pub fn attach_arm() {
+    STATE.attach_keyed.set(0);
+    attach_arm_c();
+}
+
+/// Both the attach call and trampoline must remain ours when armed.
+pub fn attach_owned() -> bool {
+    attach_owned_c() != 0
+}
+
+/// Verify the surrounding instructions only when we swapped the call.
+pub fn attach_changed() -> bool {
+    STATE.attach_done.get() != 0 && attach_pins_c() == 0
+}
+
+/// Restore the attach call before restoring the listener.
+pub fn attach_restore() {
+    attach_restore_c();
 }
 
 x4::c_api! {
@@ -89,6 +115,10 @@ x4::c_api! {
         erng_unmapped: u64 = STATE.unmapped;
         erng_fallback: u64 = STATE.fallback;
         erng_load: u64 = STATE.load;
+        erng_attach_keyed: u64 = STATE.attach_keyed;
+        erng_attach_installed: c_int = STATE.attach_installed;
+        erng_attach_done: c_int = STATE.attach_done;
+        erng_attach_stage: *const c_char = STATE.attach_stage;
         erng_failures: Volatile<i64> = STATE.failures;
         erng_stage: *const c_char = STATE.stage;
     }
@@ -98,6 +128,11 @@ x4::c_api! {
             draw_keyed::run(draw.expect("draw"), Word::from_c(word), range, Address::new(ship as usize));
         fn erng_draw(word: *mut u64, range: f32, ship: Opaque) -> f32 =
             draw_keyed::draw(Word::from_c(word), range, Address::new(ship.value()));
+        fn erng_attach_run(draw: Option<extern "C" fn(*mut u64, f32) -> f32>, word: *mut u64, range: f32,
+                    ship: *const c_void) -> f32 =
+            draw_keyed::attach_run(draw.expect("draw"), Word::from_c(word), range, Address::new(ship as usize));
+        fn erng_attach_draw(word: *mut u64, range: f32, ship: Opaque) -> f32 =
+            draw_keyed::attach_run(random::function::FLOAT_RANGE.as_c_fn(), Word::from_c(word), range, Address::new(ship.value()));
         fn erng_arm() -> c_int = x4::c::flag(session_arm::arm());
         fn erng_owned() -> c_int = x4::c::flag(site_check::owned());
         fn erng_check() -> c_int = x4::c::flag(site_check::check());
@@ -113,18 +148,25 @@ x4::c_api! {
         fn world_identity_key_c(runtime: u64, klass: &mut c_uint) -> u64 = "world_identity_key(runtime, klass)";
         fn world_identity_installed_c() -> c_int = "world_identity_installed";
         fn pins_c() -> c_int = "erng_pins()";
+        fn attach_arm_c() -> c_int = "erng_attach_arm()";
+        fn attach_owned_c() -> c_int = "erng_attach_owned()";
+        fn attach_pins_c() -> c_int = "erng_attach_pins()";
+        fn attach_restore_c() = "erng_attach_restore()";
         fn site_state_c() -> c_int = "erng_state()";
         fn trampoline_ok_c() -> c_int = "erng_trampoline_ok(erng_page)";
         fn alloc_page_c() -> Address = "erng_alloc_page()";
         fn page_write_c() -> c_int = "erng_page_write()";
         fn swap_c(ours: c_int) -> c_int =
             "ours ? erng_cas(erng_rel(X4P(ERNG_DRAW)), erng_rel(erng_page)) : erng_cas(erng_rel(erng_page), erng_rel(X4P(ERNG_DRAW)))";
+        fn status_done_c(out: *mut c_char, capacity: usize, n: c_int) -> c_int =
+            "srow_done(\"engine_refresh_rng_status\", out, capacity, n)";
         fn eev_status_c(out: Address, capacity: usize) -> c_int = "eev_status((char *)out, capacity)";
         fn accept_ui_c() -> c_int = "accept_ui()";
     }
     constants {
         ERNG_DOMAIN = DOMAIN;
         ERNG_LOAD_STREAM = LOAD_STREAM;
+        ERNG_ATTACH_STREAM = ATTACH_STREAM;
         ERNG_SITE = navigation_controller::site::UPDATE_ENGINE_PARAMETERS_DELAY_DRAW_CALL.rva;
         ERNG_DRAW = random::function::FLOAT_RANGE.rva;
         WORLD_KEY_NONE = KEY_NONE;

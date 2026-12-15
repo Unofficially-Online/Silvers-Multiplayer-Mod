@@ -31,6 +31,9 @@ static unsigned char *erng_page;
 static uint64_t erng_keyed, erng_native, erng_unmapped, erng_fallback, erng_load;
 static volatile LONG64 erng_failures;
 static const char *erng_stage = "idle";
+static int erng_attach_installed, erng_attach_done;
+static const char *erng_attach_stage = "off";
+static uint64_t erng_attach_keyed;
 /* The frame of a keyed draw: an admitted frame (its tick, stream 0) or the snapshot's load (X4's boot event
  * passes: tick 0, ERNG_LOAD_STREAM, counted load=). 0 for any other frame, which keeps the thread's word. */
 static int erng_frame(uint64_t *tick, uint64_t *stream) {
@@ -52,12 +55,8 @@ static int erng_frame(uint64_t *tick, uint64_t *stream) {
 /* ---- Keyed draw (Windows) ---- */
 
 /* The keyed draw (testable with any draw function). */
-static float erng_run(erng_draw_fn draw, uint64_t *word, float range, const void *ship) {
-    uint64_t tick = 0, stream = 0;
-    if (!erng_frame(&tick, &stream)) {
-        ++erng_native;
-        return draw(word, range);
-    }
+static float erng_ship_draw(erng_draw_fn draw, uint64_t *word, float range, const void *ship, uint64_t tick,
+                            uint64_t stream) {
     uint64_t runtime = 0, key = 0;
     unsigned klass = WORLD_KEY_NONE;
     if (ship && read_local((const unsigned char *)ship + 8, &runtime, 8) && runtime) {
@@ -80,8 +79,28 @@ static float erng_run(erng_draw_fn draw, uint64_t *word, float range, const void
     ++erng_keyed;
     return draw(&state, range);
 }
+static float erng_run(erng_draw_fn draw, uint64_t *word, float range, const void *ship) {
+    uint64_t tick = 0, stream = 0;
+    if (!erng_frame(&tick, &stream)) {
+        ++erng_native;
+        return draw(word, range);
+    }
+    return erng_ship_draw(draw, word, range, ship, tick, stream);
+}
 static float erng_draw(uint64_t *word, float range, void *ship) {
     return erng_run((erng_draw_fn)(void *)(X4P(ERNG_DRAW)), word, range, ship);
+}
+
+/* Only the first refresh before load needs a separate stream. */
+static float erng_attach_run(erng_draw_fn draw, uint64_t *word, float range, const void *ship) {
+    ++erng_attach_keyed;
+    if (stats.active && boot_mode && boot_phase < 2) {
+        return erng_ship_draw(draw, word, range, ship, 0, ERNG_ATTACH_STREAM);
+    }
+    return erng_run(draw, word, range, ship);
+}
+static float erng_attach_draw(uint64_t *word, float range, void *ship) {
+    return erng_attach_run((erng_draw_fn)(void *)(X4P(ERNG_DRAW)), word, range, ship);
 }
 
 #include "determinism/random/engine_rng/c_kept.h"
@@ -132,17 +151,22 @@ static int erng_arm(void) {
     erng_done = 1;
     erng_installed = 1;
     erng_stage = "armed";
+    erng_attach_keyed = 0;
+    (void)erng_attach_arm();
     return 1;
 }
 static int erng_owned(void) {
-    return !erng_done || (erng_state() == 1 && erng_trampoline_ok(erng_page));
+    return (!erng_done || (erng_state() == 1 && erng_trampoline_ok(erng_page))) && erng_attach_owned();
 }
 /* Main-thread tick check; any failure stops the gate with reason 136. */
 static int erng_check(void) {
     if (InterlockedCompareExchange64(&erng_failures, 0, 0)) {
         return 0;
     }
-    const char *why = !erng_owned() ? "site_changed" : !erng_pins() ? "block_changed" : NULL;
+    const char *why = !erng_owned()                             ? "site_changed"
+                      : !erng_pins()                            ? "block_changed"
+                      : erng_attach_done && !erng_attach_pins() ? "attach_changed"
+                                                                : NULL;
     if (why) {
         erng_stage = why;
         InterlockedIncrement64(&erng_failures);
@@ -154,6 +178,7 @@ static void erng_restore(void) {
     if (!erng_installed) {
         return;
     }
+    erng_attach_restore();
     if (erng_done && erng_state() == 1 && erng_cas(erng_rel(erng_page), erng_rel(X4P(ERNG_DRAW)))) {
         erng_done = 0;
     }
@@ -178,6 +203,12 @@ static int erng_status(char *out, size_t capacity) {
     status_text(&row, "stage", erng_stage);
     status_i64(&row, "failures", erng_failures);
     status_u64(&row, "load", erng_load);
+    status_key(&row, "attach");
+    status_append_int(&row, erng_attach_installed);
+    status_append_text(&row, "/");
+    status_append_text(&row, erng_attach_stage);
+    status_append_text(&row, "/");
+    status_append_u64(&row, erng_attach_keyed);
     return status_end(&row);
 }
 #else

@@ -11,6 +11,8 @@
  *   mt_stride_arm(n)                Lua gate.pass_stride(n); mt_region_own_arm(): gate.region_pass_start()
  *   mt_join(tick, timeout)          every gate tick (main thread, before FrameTick), else stop 100; also
  *                                   session/join/join_passes.h at a joiner's admission
+ *   mt_join_frame(tick, timeout, loading)  the gate tick's own join (mt_join; X4MP_TRAFFIC_NOWAIT defers)
+ *   mt_late_finish(stopping)        core/gate/frame.h path_release's end: a deferred join collected
  *   mt_check(), mt_owned()          the gate tick's check, else stop 100; mt_restore(): at the stop
  *   mt_try_enter, mt_wait           X4: Zone::Move's TryEnter of the traffic lock; the frame-start wait
  *   mt_pose_release                 X4: the MoveWorker's release at its frame's end, before the kicks
@@ -28,7 +30,9 @@
  *   native_gate_region_pass         'sync' (default) | 'observe': the same for the region pass
  *   native_gate_pass_stride         2 (default; 1 when absent, at most 16): the passes run every Nth frame
  *   native_gate_region_pass_start   default on: the join starts the region pass itself
- *   native_gate_region_pass_start_test   test only: one slot keeps X4's own start */
+ *   native_gate_region_pass_start_test   test only: one slot keeps X4's own start
+ *   X4MP_TRAFFIC_NOWAIT             environment, test switch, default off: 1 = both passes every frame,
+ *                                   the frame join collected at the next path release; 2 = every frame */
 
 /* Parts, in include order (each needs only the ones above it):
  *   determinism/physics/mass_traffic/sites.h         the two shared calls: pins, CAS, page, their hooks
@@ -52,6 +56,22 @@ static int mt_fail(const char *why) {
     mt_stage = why;
     InterlockedIncrement64(&mt_failures);
     return 0;
+}
+/* X4MP_TRAFFIC_NOWAIT, read once when the shared patches go in (mt_install): '1' or '2', else off. */
+static void mt_nowait_prepare(void) {
+    char value[4];
+    mt_nowait = GetEnvironmentVariableA("X4MP_TRAFFIC_NOWAIT", value, sizeof(value)) == 1 &&
+                                (value[0] == '1' || value[0] == '2')
+                        ? (unsigned)(value[0] - '0')
+                        : 0u;
+}
+/* The stride the holds and the region start use: 1 in both nowait modes, else the session's. */
+static unsigned mt_stride_now(void) {
+    return mt_nowait ? 1u : mt_stride;
+}
+/* A deferred join (X4MP_TRAFFIC_NOWAIT=1) not yet collected. */
+static int mt_late_pending(void) {
+    return InterlockedCompareExchange(&mt_late_running, 0, 0) != 0;
 }
 static void mt_pass_reset(mt_pass *p) {
     p->mode = MT_OFF;

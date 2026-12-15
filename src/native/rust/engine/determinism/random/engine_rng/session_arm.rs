@@ -46,5 +46,6 @@ pub fn arm() -> bool {
     STATE.done.set(1);
     STATE.installed.set(1);
     STATE.stage.set(CText::of(c"armed"));
+    c_api::attach_arm();
     true
 }

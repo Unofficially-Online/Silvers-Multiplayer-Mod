@@ -9,7 +9,7 @@ use x4::data::entity_speak_data as speak;
 use super::answer_set::{set, site};
 use super::c_api;
 use super::rows_write::{data_state, entry, row};
-use super::speakers_find::speaker_owner;
+use super::speakers_find::speaker_voice;
 use super::state::STATE;
 use super::subtitles_filter::started_note;
 use super::types::ROW_START;
@@ -43,7 +43,7 @@ pub fn next(data: Opaque) {
     let answer = &STATE.answer;
     let at_data = Address::new(data.value());
     let here = answer.armed.get() != 0 && x4::gate::active() && x4::gate::on_frame_thread();
-    let owner = if here { speaker_owner(at_data) } else { 0 };
+    let owner = if here { speaker_voice(at_data) } else { 0 };
     if owner == 0 {
         if !here {
             x4_next(data);

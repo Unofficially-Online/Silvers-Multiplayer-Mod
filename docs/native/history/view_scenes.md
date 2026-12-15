@@ -166,3 +166,10 @@ What it takes in a game: a script of player k's making something near player 1 w
 
 Not covered: a sector that has A because view point 1 was alone in it, which another view point then enters and view
 point 1 leaves in the same tick. Traffic and highway parameters still answer for two sectors (uncovered= in the status).
+
+## 15 Dec: A's own sector keeps A (X4LS_SCENE_A_KEEP, release 667be88be)
+Player 1 teleported away from a station where player 2 stood. Inside that tick X4 stopped answering A for the
+station's sector and gave B; the table made a lazy scene for it (view point 2 was there), so the latch never pinned A.
+A went with player 1 and the station's floor stayed in A: player 2 fell through the station. While A is not pinned,
+slot 943 now answers A for A's anchor sector when a latched view point is still in it; the latch then pins A there.
+On by default; X4LS_SCENE_A_KEEP=0 restores the old answer. Status akeep:<on>/<answers>. C and Rust alike.

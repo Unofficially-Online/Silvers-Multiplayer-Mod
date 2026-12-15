@@ -2,8 +2,12 @@
 
 static int tp_mode;
 static volatile DWORD tp_thread; /* the thread inside the pass's own 0x82f1e0 call, else 0 */
-/* The same in 'observe' only: the hook thunk skips the slot-16 hook for it. */
-static volatile DWORD tp_hook_thread;
+/* The thunk skips the observe pass thread. In view mode only the pass thread may run the
+ * hook, with 1 meaning no thread between passes. The counters describe render calls in view. */
+static struct {
+    volatile DWORD skip, only;
+    volatile LONG64 calls, held, full;
+} tp_render_state;
 static __declspec(align(16)) unsigned char tp_eyes[VIEW_MAX][0x90];
 static tp_view_t tp_views[VIEW_MAX];
 static volatile LONG64 tp_zones, tp_calls, tp_late[2], tp_early[2], tp_place[2], tp_place_skipped,

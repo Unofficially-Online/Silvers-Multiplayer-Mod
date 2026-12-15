@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: RESV and ZREF: the zones' space reservations and the zone reference table. Included by
  * session/join/join_world.h only. */
 
@@ -17,9 +18,10 @@
 #define JOIN_RESV_BOX 0x30u
 #define JOIN_RESV_EXPIRY 0xa0u
 #define JOIN_RESV_MAX 100000u
+/* in Rust: session/join/join_world/state.rs */
 static int join_resv_on;
 static uint64_t join_resv_written, join_resv_equal, join_resv_missing, join_resv_extra;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/zone_tables.rs */
+/* in Rust: session/join/join_world/zone_tables.rs */
 static int join_resv_zone(unsigned char *o) {
     uintptr_t vt = 0;
     return o && join_read(o, &vt, 8) && vt == (uintptr_t)X4P(JOIN_ZONE_VTABLE);
@@ -197,7 +199,6 @@ static void join_admit_resv(const join_tables *s, const join_tables *mine) {
     }
     join_resv_extra = nodes > matched ? nodes - matched : 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ZREF: the zone reference table ---- */
 
@@ -220,17 +221,18 @@ static void join_admit_resv(const join_tables *s, const join_tables *mine) {
 #define JOIN_ZREF_COUNT 0x28u
 #define JOIN_ZREF_TIME 0x30u
 #define JOIN_ZREF_MAX 1000000u
+/* the C twin's only */
 static int join_u64_cmp(const void *a, const void *b); /* below */
+/* in Rust: session/join/join_world/state.rs */
 static int join_zref_on;
 static uint64_t join_zref_written, join_zref_equal, join_zref_made, join_zref_missing, join_zref_extra,
         join_zref_higher;
 static unsigned char *join_zref_head_test; /* tests: the table's header */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/zone_tables.rs */
+/* in Rust: session/join/join_world/zone_tables.rs */
 static unsigned char *join_zref_head(void) {
     return join_zref_head_test ? join_zref_head_test : X4P(JOIN_ZREF_HEAD);
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_zref_lock_native(int enter) {
     void (*fn)(void *) = NULL;
 #ifdef JW_PLANT_R10_LOCK
@@ -243,11 +245,17 @@ static void join_zref_lock_native(int enter) {
 static void join_zref_add_native(unsigned char *zone) {
     ((void (*)(void *, unsigned char))(void *)(X4P(JOIN_ZREF_ADD)))(zone, 0);
 }
-#endif
 typedef void (*join_zref_lock_fn)(int);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_zref_lock_fn join_zref_lock = join_zref_lock_native; /* tests replace both */
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
 typedef void (*join_zref_add_fn)(unsigned char *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_zref_add_fn join_zref_add = join_zref_add_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/zone_tables.rs */
 /* Each entry in order; visit returns 0 to stop. The entry count, or -1 on a broken walk. The lock is the
  * caller's. */

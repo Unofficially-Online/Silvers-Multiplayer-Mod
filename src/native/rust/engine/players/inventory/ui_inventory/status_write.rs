@@ -12,6 +12,7 @@ pub fn status(row: &mut Row<'_>) {
     row.uint("claims", if STATE.armed.is_set() { CALLS as u32 + 1 } else { 0 });
     row.key("drops").append_i64(count(&counts.drops_captured));
     row.append_text("/").append_i64(count(&counts.drops_refused));
+    row.i64("drop_parts", count(&counts.drop_parts));
     row.i64("scopes", count(&counts.scopes));
     row.i64("recorded", count(&counts.recorded));
     row.i64("lost", count(&counts.lost));

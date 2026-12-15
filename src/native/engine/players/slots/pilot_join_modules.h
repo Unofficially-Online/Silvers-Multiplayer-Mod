@@ -55,7 +55,7 @@ static int pjoin_m5_refuse(const char *why) {
 static unsigned pjoin_m5_armed(void) {
     return (pdeath_armed ? 1u : 0u) | (pfire_armed ? 2u : 0u) | (pfoot_armed ? 4u : 0u) |
            (pfslot_armed ? 8u : 0u) | (uirep_armed ? 16u : 0u) | (hitn_armed ? 32u : 0u) |
-           (prat_on ? 128u : 0u);
+           (prat_on ? 128u : 0u) | (prat_first ? 256u : 0u);
 }
 static void pjoin_m5_pack(pjoin_m5 *m) {
     memset(m, 0, sizeof(*m));

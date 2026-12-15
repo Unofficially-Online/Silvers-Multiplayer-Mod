@@ -388,9 +388,10 @@ static void uif_frame(volatile uint64_t *word) {
         }
         unsigned char *cameras[1], *holomaps[1];
         const int menu = uif_fn.menu_shown() != 0, maps = uif_map_cameras(cameras, holomaps, 1) != 0;
+        const int stalled = !midstep && stall_frame.draw; /* the waiting HUD (presentation/ui/stall_ui.h) */
         if (join_catching_up()) {
             ++uif_skip_join;
-        } else if (!menu && !maps) {
+        } else if (!menu && !maps && !stalled) {
             ++uif_skip_menu;
         } else if (bank > 1) {
             ++uif_skip_state;
@@ -402,16 +403,18 @@ static void uif_frame(volatile uint64_t *word) {
                 if (split) {
                     *word = start;
                 }
-                uif_maps_pass(midstep, bank);
-                /* the UI only with a fullscreen menu (a HUD map never runs it); in a midstep only within the
-                 * step's budget */
+                if (menu || maps) {
+                    uif_maps_pass(midstep, bank);
+                }
+                /* the UI only with a fullscreen menu (a HUD map never runs it) or the waiting HUD (the input
+                 * pass stays masked); in a midstep only within the step's budget */
                 const uint64_t tick_us = gate_tick_hz ? 1000000u / gate_tick_hz : 0;
                 const int fits =
                         !midstep ||
                         uif_ui_fits((uint64_t)InterlockedCompareExchange64(&rmid_busy_us, 0, 0),
                                     rf_slot10_r_us, uif_ui_est_us, tick_us,
                                     (uint64_t)InterlockedCompareExchange64(&rmid_window_mean_us, 0, 0));
-                void *object = menu && fits ? uif_ui_object() : NULL;
+                void *object = (menu || stalled) && fits ? uif_ui_object() : NULL;
                 if (object) {
                     uif_ui_pass(object);
                     if (midstep) {
@@ -421,7 +424,7 @@ static void uif_frame(volatile uint64_t *word) {
                     }
                 } else if (menu && !fits) {
                     ++uif_skip_budget;
-                } else if (menu) {
+                } else if (menu || stalled) {
                     ++uif_skip_ui;
                 }
             } __finally {

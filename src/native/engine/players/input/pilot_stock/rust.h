@@ -123,6 +123,8 @@ volatile int64_t *x4pstk_state_pstk_aim_unfocused(void);
 #define pstk_aim_unfocused (*x4pstk_state_pstk_aim_unfocused())
 volatile int64_t *x4pstk_state_pstk_local_unfocused(void);
 #define pstk_local_unfocused (*x4pstk_state_pstk_local_unfocused())
+volatile int64_t *x4pstk_state_pstk_quiet_kept(void);
+#define pstk_quiet_kept (*x4pstk_state_pstk_quiet_kept())
 uint64_t (*x4pstk_state_pstk_fire_tick(void))[PILOT_SLOTS];
 #define pstk_fire_tick (*x4pstk_state_pstk_fire_tick())
 uint8_t (*x4pstk_state_pstk_fire_on(void))[PILOT_SLOTS];
@@ -187,6 +189,14 @@ static inline int pstk_status(char *out, size_t capacity) {
 uint8_t x4pstk_pstk_hitch_mark(uint64_t now);
 static inline uint8_t pstk_hitch_mark(uint64_t now) {
     return x4pstk_pstk_hitch_mark(now);
+}
+uint32_t x4pstk_pstk_one_way_bits(uint32_t value);
+static inline uint32_t pstk_one_way_bits(uint32_t value) {
+    return x4pstk_pstk_one_way_bits(value);
+}
+int x4pstk_pflook_merge(unsigned id, float value);
+static inline int pflook_merge(unsigned id, float value) {
+    return x4pstk_pflook_merge(id, value);
 }
 int x4pstk_pstk_record_event(unsigned kind, unsigned id, uint32_t value);
 static inline int pstk_record_event(unsigned kind, unsigned id, uint32_t value) {

@@ -4,7 +4,6 @@
  * With the portable wire or the GetUp transport a second stop returns at once: the first owns the restore. */
 static void finish(unsigned reason) {
     leave_tell(reason); /* first: the connection and the active flag are still there */
-    cov_unmark(); /* first: every coverage mark and page back before any other restore changes a page */
     timer_resolution_restore();
     chome_restore();
     sprof_restore(); /* reads only: the sampler ends before anything is restored under it */
@@ -25,10 +24,7 @@ static void finish(unsigned reason) {
         ++portable_wire_epoch;
         InterlockedExchange(&portable_wire_restore_complete, 0);
     }
-    rotation_native_stop();
-    registry_creation_stop(); /* Additive evidence admission closes before native active clears. */
     created_stop(); /* No created identity is recorded once STOP has begun. */
-    creation_rng_stop(); /* Close admission under the same lock as the first RNG write. */
     InterlockedExchange((volatile LONG *)&stats.active, 0);
     rf_restore(); /* render-only frames: the slot table, the pass holds and the dt word before all else */
     rmid_restore(); /* midstep frames: no new one; the main loop's wait site back */
@@ -36,6 +32,7 @@ static void finish(unsigned reason) {
         stats.restored = 0; /* a parked host draws again */
     }
     uif_restore(); /* the UI in the extra frames: nothing new; a pass in progress ends in its __finally */
+    uhf_restore(); /* Restore the scene call and script manager slot. */
     rdisp_restore(); /* display transforms: nothing new; an open slot 10 call restores in its __finally */
     rradar_restore();
     rahead_restore();
@@ -61,41 +58,41 @@ static void finish(unsigned reason) {
     pbomb_uninstall();
     animc_uninstall();
     pcov_uninstall();
-    spr_restore();
     ul_restore();
-    fitw_restore();
     ux_restore();
     udv_restore();
-    spo_restore();
     nrw_restore();
-    wai_restore();
     scw_restore();
     navs_restore();
     pmath_restore();
     xrcp_restore();
+    arng_restore();
     fpenv_restore();
     pdec_restore();
     pbud_restore();
     scf_restore();
     tsig_restore();
     phyc_restore();
+    dring_restore();
     rwalk_restore();
     txf_restore();
+    cache_prefetch_restore();
+    holo_steponly_restore();
+    pose_local_restore();
     wlay_restore();
     ptf_restore();
     bpose_restore();
     nsolv_restore();
     osolv_restore();
-    sw_restore();
     ll_restore();
     oc_restore();
     po_restore();
     ma_restore();
-    br_restore();
     eco_restore();
-    motion_order_restore();
-    st_restore();
-    fr_restore();
+    lstr_restore();
+    lkey_restore();
+    slotw_restore();
+    nlh_step_restore(); /* the preview hold: X4's Linear step back in its vtable entry */
     ptrace_restore();
     sorder_restore();
     cplay_restore();
@@ -103,18 +100,15 @@ static void finish(unsigned reason) {
     noct_restore();
     nmesh_restore(); /* opens the builds first: a build waiting in a stub runs as natively */
     ReleaseSRWLockExclusive(&portable_wire_lock);
-    rotation_native_restore();
     hitn_restore(); /* the call site goes back before the claims' slot ships are released */
     pfire_restore(); /* triggers still ours are cleared */
     patk_restore(); /* the attacked-event decision back to X4's */
     fnot_restore(); /* the faction notices' questions and posts back to X4's */
+    uipev_restore();
     pilot_restore();
     world_wait_restore();
     ai_wait_restore(); /* after world_wait_restore: the entry is shared */
-    creation_restore();
     spawn_rng_restore(); /* the Generate entry word; the creation trace never owns it at the same time */
-    registry_origin_close();
-    registry_md_restore();
     world_identity_restore();
     script_rng_restore();
     md_timed_restore();
@@ -124,8 +118,6 @@ static void finish(unsigned reason) {
     region_rng_restore();
     gdl_restore(); /* the U::Sector slot */
     interrupt_restore();
-    contact_restore();
-    damage_restore();
     gravidar_restore();
     gpost_restore();
     gwide_restore();
@@ -137,7 +129,6 @@ static void finish(unsigned reason) {
     join_sref_restore();
     join_ids_restore();
     attention_restore();
-    mass_restore();
     death_restore();
     spl_restore();
     mfs_restore(); /* its sites first: its owner hook sits in md media's action */
@@ -160,8 +151,11 @@ static void finish(unsigned reason) {
     mspec_restore();
     hown_restore();
     fpcb_restore();
+    fpcs_restore();
+    tlook_restore();
     ffig_restore();
     laud_restore();
+    slang_restore();
     hzc_restore(); /* before the timer whose wrapper calls it */
     seta_restore(); /* its sites, and a speed it wrote back to normal */
     pt_restore();
@@ -194,6 +188,13 @@ static void finish(unsigned reason) {
             installed = 0;
         }
     }
+    if (!minimize_restore()) {
+        stats.restored = 0;
+    }
+    if (!sl_setup_stop()) {
+        stats.restored = 0;
+    }
+    sl_rebuild_after_stop();
     path_det_restore();
     if (path_det_budget_applied) {
         stats.restored = 0;
@@ -271,16 +272,13 @@ static void finish(unsigned reason) {
     if (view_installed) {
         stats.restored = 0;
     }
-    if (st_installed || st_chain_installed) {
+    if (nlh_step_installed) {
         stats.restored = 0;
     }
     if (ptf_installed) {
         stats.restored = 0;
     }
     if (bpose_installed || osolv_installed || nsolv_installed) {
-        stats.restored = 0;
-    }
-    if (fr_installed) {
         stats.restored = 0;
     }
     if (rmid_installed) {
@@ -340,9 +338,6 @@ static void finish(unsigned reason) {
     if (pcov_installed) {
         stats.restored = 0;
     }
-    if (spr_installed) {
-        stats.restored = 0;
-    }
     if (ul_installed) {
         stats.restored = 0;
     }
@@ -358,9 +353,6 @@ static void finish(unsigned reason) {
     if (pdec_installed) {
         stats.restored = 0;
     }
-    if (sw_installed) {
-        stats.restored = 0;
-    }
     if (ll_installed) {
         stats.restored = 0;
     }
@@ -373,19 +365,13 @@ static void finish(unsigned reason) {
     if (ma_installed) {
         stats.restored = 0;
     }
-    if (br_installed) {
-        stats.restored = 0;
-    }
     if (eco_installed) {
         stats.restored = 0;
     }
-    if (motion_order_installed) {
+    if (slotw.installed) {
         stats.restored = 0;
     }
     if (ptrace_installed || sorder_installed || noct_installed || nmesh_installed || cplay_installed) {
-        stats.restored = 0;
-    }
-    if (registry_md_owned && !registry_md_restored) {
         stats.restored = 0;
     }
     if (pilot_armed && !pilot_restored) {
@@ -429,12 +415,6 @@ static void finish(unsigned reason) {
     }
     if (speech_time_armed && npc_deadline_installed) {
         stats.restored = 0; /* interrupt_restore owns the shared deadline word */
-    }
-    if (creation_owned || creation_restore_failures || creation_rng_active || creation_rng_restore_failures) {
-        stats.restored = 0;
-    }
-    if (!rotation_native_restored()) {
-        stats.restored = 0;
     }
     restore_dt();
     if (!portable_wire_draining) {

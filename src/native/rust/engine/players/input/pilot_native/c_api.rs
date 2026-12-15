@@ -274,6 +274,15 @@ impl Controls {
         ))
     }
 
+    /// Withdraw any requests left by the other seats, unless the check must first retake the share.
+    pub fn withdraw_at_take(&self, present: bool) -> bool {
+        let Some(count) = Address::new(self.counter as usize).read::<u32>() else { return false };
+        if count != 0 {
+            controls_withdraw(self.refresh, self.contexts, flag(present));
+        }
+        true
+    }
+
     /// pilot_controls_release(refresh, counter, present): controls back to X4.
     pub fn release(&self, present: bool) {
         controls_release(self.refresh, self.counter, flag(present));
@@ -411,6 +420,9 @@ x4::c_api! {
             flag(pieces_verify::check(at(controller), controls(None, counter.cast_mut(), contexts,
                 core::ptr::null(), None)));
         fn pnat_ui_hold() -> c_int = flag(pieces_verify::ui_hold());
+        fn pnat_start_controls(tick: u64, take: u64, present: c_int, refresh: Option<extern "C" fn(c_char)>,
+            counter: *mut u32, contexts: *const u8, flight: *const u8) -> c_int =
+            flag(pass_apply::start_controls(tick, take, is(present), controls(refresh, counter, contexts, flight, None)));
         fn pnat_pass(tick: u64, controller: *mut u8, refresh: Option<extern "C" fn(c_char)>, counter: *mut u32,
             contexts: *const u8, flight: *const u8, authority: Option<extern "C" fn(*mut void) -> u8>) -> c_int =
             flag(pass_apply::pass(tick, at(controller), controls(refresh, counter, contexts, flight, authority)));
@@ -588,8 +600,14 @@ x4::c_api! {
         fn slot_dead(k: c_uint) -> c_int = "pilot_slots[k].dead != 0";
         fn slot_player(k: c_uint) -> c_uint = "pilot_slots[k].player";
         fn slot_object(k: c_uint) -> Address = "pilot_slots[k].object";
+        // A shipless start (Queen's Herald, Stranded, Boso): slot 1's saved ID is the late-hull placeholder of slot 1
+        // (milestone.late_hull(1)), which no save object holds, so it never resolves before the player takes a ship.
+        fn slot_shipless(k: c_uint) -> c_int = "k == 0 && pilot_slots[0].saved == 0x7f4c415445000001ull && !pilot_slots[0].object";
+        fn first_lost() = "(void)(pdeath_slots[0].lost = 1)";
         fn controls_owned() -> c_int = "pilot_controls_owned";
         fn controls_ui_hold() -> c_int = "pilot_controls_ui_hold()";
+        fn controls_withdraw(refresh: Option<extern "C" fn(c_char)>, contexts: *const u8, present: c_int) =
+            "pilot_controls_withdraw(refresh, contexts, present)";
         fn controls_take(refresh: Option<extern "C" fn(c_char)>, counter: *mut u32, contexts: *const u8,
             present: c_int) -> c_int = "pilot_controls_take(refresh, counter, contexts, present)";
         fn controls_check(refresh: Option<extern "C" fn(c_char)>, counter: *mut u32, contexts: *const u8,
@@ -600,6 +618,7 @@ x4::c_api! {
             "pilot_controls_release(refresh, counter, present)";
         fn input_times_apply(c: u64) = "itime_apply(c)";
         fn thread_time_c(now: *mut f64) -> c_int = "pnat_fn.time(now)";
+        fn head_frame() = "hown_frame()";
         fn death_armed() -> c_int = "pdeath_armed";
         fn death_pass(tick: u64, controller: Address) -> c_int = "pdeath_pass(tick, controller)";
         fn death_why() -> CText = "pdeath_why";
@@ -642,7 +661,6 @@ x4::c_api! {
         fn area_jobs_restore() = "areaj_restore()";
         fn swarm_seed_restore() = "swseed_restore()";
         fn zone_pending_restore() = "zpend_restore()";
-        fn anark_watch_restore() = "ankw_restore()";
         fn anim_listeners_restore() = "animl_restore()";
         fn undock_screen_restore() = "udscr_restore()";
         fn faction_present_restore() = "fpres_restore()";
@@ -761,7 +779,6 @@ x4::c_api! {
         fn count_space_off() = "(void)InterlockedIncrement64(&pnat_space_off)";
         fn pilot_armed() -> c_int = "pilot_armed";
         fn pilot_suppress() -> c_uint = "pilot_suppress";
-        fn device_armed() -> c_int = "pilot_device_armed";
         fn has_refresh_c() -> c_int = "pnat_fn.refresh != NULL";
         fn has_handoff_c() -> c_int = "pstk_fn.handoff != NULL";
         fn source_is_wire_c() -> c_int = "pilot_source == PILOT_SOURCE_WIRE";

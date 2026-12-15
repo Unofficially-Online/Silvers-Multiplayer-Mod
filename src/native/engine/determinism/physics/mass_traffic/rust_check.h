@@ -26,6 +26,11 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(mt_quit_wait), unsigned l
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_quiet), int (uint64_t tick)), "c_api.rs function mt_quiet: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_quiet_at), int (uint64_t tick, uint64_t now)), "c_api.rs function mt_quiet_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_join), int (uint64_t tick, unsigned timeout)), "c_api.rs function mt_join: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mt_nowait_prepare), void (void)), "c_api.rs function mt_nowait_prepare: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mt_stride_now), unsigned (void)), "c_api.rs function mt_stride_now: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mt_late_pending), int (void)), "c_api.rs function mt_late_pending: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mt_late_finish), void (int stopping)), "c_api.rs function mt_late_finish: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mt_join_frame), int (uint64_t tick, unsigned timeout, uint8_t loading)), "c_api.rs function mt_join_frame: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_stride_arm), int (unsigned n)), "c_api.rs function mt_stride_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_install_patches), int (void)), "c_api.rs function mt_install_patches: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mt_quit_install), int (void)), "c_api.rs function mt_quit_install: not the C prototype");

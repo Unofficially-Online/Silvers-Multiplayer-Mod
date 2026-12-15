@@ -104,12 +104,18 @@ pub struct State {
     pub functions: Functions,
     /// Armed (the UI thread at arming; read by pilot_native, pilot_stock, ui_compslot).
     pub armed: Cell<i32>,
+    /// native_gate_teleport_room_entry, set at the arming.
+    pub room_entry: Cell<i32>,
     /// U::Player's teleport entry points at ours.
     pub installed: Cell<i32>,
     /// Pins checked: 0 not yet, 1 matched, -1 failed (C tests reset it).
     pub pins_checked: Cell<i32>,
     /// The slot whose player X4 took (the status row).
     pub failed_slot: Cell<u32>,
+    /// Guest who requested the local ship menu, zero when none.
+    pub picker_slot: Cell<u32>,
+    /// Session tick of the local request.
+    pub picker_tick: Cell<u64>,
     /// "off", "armed", "live", "released", "failed", "entry_left" or "left" (the status row).
     pub stage: Cell<CText>,
     /// The first failure's reason, "-" none.
@@ -136,9 +142,12 @@ pub static STATE: State = State {
         notice: Cell::new(None),
     },
     armed: Cell::new(0),
+    room_entry: Cell::new(0),
     installed: Cell::new(0),
     pins_checked: Cell::new(0),
     failed_slot: Cell::new(0),
+    picker_slot: Cell::new(0),
+    picker_tick: Cell::new(0),
     stage: Cell::new(CText::of(c"off")),
     why: Cell::new(CText::of(c"-")),
     digest: Cell::new(DIGEST_DOMAIN),

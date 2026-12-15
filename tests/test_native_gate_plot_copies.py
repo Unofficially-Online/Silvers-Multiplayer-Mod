@@ -730,10 +730,18 @@ class StoryCopyTests(unittest.TestCase):
             self.assertIn(copies.Step('Ch2_2_Approach_TraderWreck_Ref', 'ApproachTarget', False, False, True), steps)
             self.assertEqual(left, [])
             watch = cadet.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']")
-            self.assertIn('Ch2_2_Approach_TraderWreck_Ref.state == cuestate.complete and (not @Ch2_2_Approach_TraderWreck_Ref'
-                          '.$ApproachObject.exists or (@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject != player.entity and '
-                          '@global.$X4LAN_Players.indexof.{@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject}))',
-                          [c.get('value') for c in watch.find('conditions/check_any')])
+            moved = ('Ch2_2_Approach_TraderWreck_Ref.state == cuestate.complete and (not @Ch2_2_Approach_TraderWreck_Ref'
+                     '.$ApproachObject.exists or (@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject != player.entity and '
+                     '@global.$X4LAN_Players.indexof.{@Ch2_2_Approach_TraderWreck_Ref.$ApproachObject}))')
+            # A pending join owns the repair even if another object wakes the periodic watch.
+            periodic = f'not Start.$X4LAN_JoinPending? and ({moved})'
+            for checks in (watch.find('conditions/check_any'), watch.findall('actions/do_if')):
+                values_seen = [c.get('value') for c in checks]
+                self.assertIn(periodic, values_seen)
+                self.assertNotIn(moved, values_seen)
+            join = cadet.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.JOIN_WATCH_CUE}']")
+            ready = join.find(f"cues/cue[@name='{copies.JOIN_READY_CUE}']")
+            self.assertIn(moved, [c.get('value') for c in ready.findall('actions/do_if/do_if')])
             self.assertIsNotNone(plot.find(f"cues/cue[@name='Start']/cues/cue[@name='{copies.WATCH_CUE}']"))
             # what the copies hold of objects they did not make, and that nothing looks after, is the known list: a new
             # one (a game update, a change of the copies) fails here until it is looked at; no copy reads another
@@ -962,6 +970,7 @@ class StepWatchTests(unittest.TestCase):
                         # the player's object made new, or another player's (a frame before the slot's take ran as
                         # player 1's): the slot's current one at once (a step waiting for an event on it begins again,
                         # the stock scripts' set_value + reset_cue)
+                        moved = f'not Start.$X4LAN_JoinPending? and ({moved})'
                         self.assertIn(moved, wakes)
                         self.assertNotIn(gone, wakes)
                         [act] = [a for a in actions if a.get('value') == moved]
@@ -994,6 +1003,25 @@ class StepWatchTests(unittest.TestCase):
                     [drop] = [a for a in actions if a.get('value') == back]
                     self.assertEqual([(a.tag, a.attrib) for a in drop], [('remove_value', {'name': count})])
                 self.assertEqual(len(actions), sum(1 if s.player else 2 for s in STEPS))
+                self.assertNotIn('X4LAN_PlotJoin', ET.tostring(watch, encoding='unicode'))
+                event = start.find("cues/cue[@name='X4LAN_JoinPlayerWatch']")
+                self.assertEqual(event.attrib, {'name': 'X4LAN_JoinPlayerWatch', 'instantiate': 'true'})
+                [trigger] = event.find('conditions')
+                self.assertEqual(trigger.tag, 'event_object_signalled')
+                self.assertEqual(trigger.attrib, {'object': 'player.galaxy', 'param': "'x4lan_join_plot_watch'"})
+                arm = event.find('actions/do_if')
+                self.assertEqual(arm.get('value'), f'@event.param2.{{{k}}} == player.entity')
+                self.assertEqual(arm.find('set_value').attrib, {'name': 'Start.$X4LAN_JoinPending', 'exact': 'this'})
+                [child] = event.find('cues')
+                self.assertEqual(child.attrib, {'name': 'X4LAN_JoinPlayerReady', 'checkinterval': '0.1s'})
+                self.assertEqual(child.find('conditions/check_value').get('value'),
+                                 f'not (@Start.$X4LAN_JoinPending == parent) or ({guard.get("value")})')
+                guarded = child.find('actions/do_if')
+                self.assertEqual(guarded.get('value'), '@Start.$X4LAN_JoinPending == parent')
+                self.assertEqual(guarded[0].get('name'), 'Start.$X4LAN_JoinPending')
+                self.assertEqual(guarded[0].tag, 'remove_value')
+                self.assertEqual(len(guarded.findall('do_if')), sum(s.player for s in STEPS))
+                self.assertNotIn('X4LAN_Lost_', ET.tostring(event, encoding='unicode'))
                 # the steps themselves as the stock script has them; the copy's own wreck, its own name
                 ref = start.find(".//cue[@name='Ch2_2_Approach_TraderWreck_Ref']")
                 self.assertEqual([p.get('name') for p in ref], ['ApproachTarget', 'ApproachDistance', 'SuccessSignalCue', 'FailureSignalCue'])
@@ -1044,7 +1072,31 @@ class StepWatchTests(unittest.TestCase):
             copies.watched(old, other)
         with self.assertRaises(copies.PlotError):
             copies.watched(old, Path(self.dir.name) / 'none')
-        for bad in (4, 'yes', True, 0, 1.0):
+        third = made_before(new, self.root, 3)
+        self.assertNotIn('X4LAN_PlotJoin', copies.generate([third], self.root)[third['target']])
+        self.assertEqual(copies.watched(third, self.root), new)
+        fourth = made_before(new, self.root, 4)
+        before = copies.generate([fourth], self.root)[fourth['target']]
+        self.assertIn('global.$X4LAN_PlotJoin? and @Start.$X4LAN_PlotChecked != global.$X4LAN_PlotJoin', before)
+        self.assertNotIn('X4LAN_JoinPlayerWatch', before)
+        self.assertEqual(copies.watched(fourth, self.root), new)
+        fifth = made_before(new, self.root, 5)
+        before = copies.generate([fifth], self.root)[fifth['target']]
+        event = ET.fromstring(before).find(".//cue[@name='X4LAN_JoinPlayerWatch']")
+        self.assertEqual(event.find('conditions/event_ui_triggered').get('control'), "'JoinPlotWatch'")
+        self.assertEqual(event.find('actions/do_if').get('value'),
+                         'player.entity.exists and @event.param3.{3} == player.entity')
+        self.assertNotIn('x4lan_join_plot_watch', before)
+        self.assertEqual(copies.watched(fifth, self.root), new)
+        sixth = made_before(new, self.root, 6)
+        before = copies.generate([sixth], self.root)[sixth['target']]
+        event = ET.fromstring(before).find(".//cue[@name='X4LAN_JoinPlayerWatch']")
+        self.assertEqual(event.find('conditions/event_object_signalled').get('object'), 'player.galaxy')
+        self.assertEqual(event.find('actions/do_if').get('value'),
+                         'player.entity.exists and @event.param2.{3} == player.entity')
+        self.assertNotIn('X4LAN_JoinPending', before)
+        self.assertEqual(copies.watched(sixth, self.root), new)
+        for bad in (8, 'yes', True, 0, 1.0):
             with self.subTest(watch=bad), self.assertRaises(copies.PlotError):
                 copies.check_entry(dict(new, watch=bad))
 
@@ -1053,6 +1105,12 @@ class StepWatchTests(unittest.TestCase):
             'md.GS_Terran1.Ch2_3_Fight', 'md.GS_Terran1.X4LAN_StepWatch'))
         with self.assertRaisesRegex(copies.PlotError, 'has a cue X4LAN_StepWatch of its own'):
             copies.story_entries(CADET, T1, 2, root)
+        collision = steps_data(Path(self.dir.name) / 'pulse', GS_STEPS.replace('Ch2_3_Fight', copies.JOIN_WATCH_CUE))
+        with self.assertRaisesRegex(copies.PlotError, 'has a cue X4LAN_JoinPlayerWatch of its own'):
+            copies.story_entries(CADET, T1, 2, collision)
+        child = steps_data(Path(self.dir.name) / 'ready', GS_STEPS.replace('Ch2_3_Fight', copies.JOIN_READY_CUE))
+        with self.assertRaisesRegex(copies.PlotError, 'has a cue X4LAN_JoinPlayerReady of its own'):
+            copies.story_entries(CADET, T1, 2, child)
 
 
 # Own text: what a script can hold of objects (held_objects).
@@ -1200,6 +1258,37 @@ class RelistenTests(unittest.TestCase):
         root = LISTENS.replace('<event_cue_signalled cue="md.Setup.Start"/>', '<event_object_changed_sector object="player.entity"/>')
         tree = ET.fromstring(root.encode())
         self.assertEqual(copies.listen_cues(tree, tree.find('cues/cue'))[1][0], ('Start', 'root'))
+
+    def test_a_join_wakes_the_listener_watch_without_forcing_a_reset(self):
+        event = copies.join_player_watch([], 2, 'Story_P2', 'Start', [copies.LISTEN('Leave', 1)])
+        self.assertEqual(len(event.find('conditions')), 1)
+        [repair] = event.findall('cues/cue/actions/do_if/do_if')
+        self.assertEqual(repair.get('value'), '@Start.$X4LAN_Listening != player.entity')
+        self.assertEqual(repair.find('do_if').get('value'), 'Leave.state == cuestate.waiting')
+        periodic = copies.step_watch([], 2, 'Story_P2', 7, 'Start', [copies.LISTEN('Leave', 1)])
+        claim = 'not Start.$X4LAN_JoinPending? and (@Start.$X4LAN_Listening != player.entity)'
+        self.assertEqual(periodic.find('conditions/check_any/check_value').get('value'), claim)
+        self.assertEqual(periodic.find('actions/do_if').get('value'), claim)
+        self.assertIsNone(copies.join_player_watch([s for s in STEPS if not s.player], 2, 'Story_P2', 'Start', []))
+        # The previous form keeps its epoch in the periodic watch for old recipes.
+        watch = copies.step_watch([], 2, 'Story_P2', 4, 'Start', [copies.LISTEN('Leave', 1)])
+        conditions = watch.find('conditions')
+        self.assertIn('X4LAN_Players.{2} == player.entity', conditions[0].get('value'))
+        due, stale = [c.get('value') for c in conditions.find('check_any')]
+        check, repair = watch.find('actions')
+        self.assertEqual(check.get('value'), due)
+        self.assertEqual([a.tag for a in check], ['set_value'])
+        self.assertEqual(repair.get('value'), stale)
+        self.assertEqual(stale, '@Start.$X4LAN_Listening != player.entity')
+        self.assertEqual(repair.find('do_if').get('value'), 'Leave.state == cuestate.waiting')
+        chart = ET.parse(DEV / 'native_gate_join_shipyards.xml')
+        pulse = chart.find("./cues/cue[@name='JoinPlotWatch']")
+        self.assertEqual(pulse.find('conditions/event_ui_triggered').get('control'), "'JoinPlotWatch'")
+        self.assertEqual(pulse.find('actions/set_value').get('name'), check[0].get('exact'))
+        [signal] = pulse.findall('actions/signal_objects')
+        trigger = event.find('conditions/event_object_signalled')
+        self.assertEqual(signal.attrib, dict(trigger.attrib, param2='event.param3'))
+        self.assertEqual(event.find('actions/do_if').get('value'), '@event.param2.{2} == player.entity')
 
     def test_the_watch_re_arms_the_waiting_ones_once_per_player_object(self):
         for k in (2, 3, 8):

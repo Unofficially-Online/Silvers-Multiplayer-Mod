@@ -314,6 +314,8 @@ def main(argv=None):
     ns.add_argument('--mode', choices=('coop', 'factions'), default='coop')
     ns.add_argument('--seta', choices=('all', 'majority', 'host', 'off'),
                     help="SETA by vote, the session's rule (build_play_overlay.py --seta; default all)")
+    ns.add_argument('--relations', choices=('allied', 'neutral', 'hostile'),
+                    help="factions: the relation between the players' companies (build_play_overlay.py --relations; default allied)")
     ns.add_argument('--start', action='append', default=[], metavar='K=GAMESTART',
                     help="slot K's own start (x4ls starts: player-start=yes); every other slot starts in the session start's "
                          'own ship beside slot 1 (its ship, place and kit)')
@@ -486,7 +488,8 @@ def main(argv=None):
             piloted=tuple(int(k) for k in args.piloted.split(',') if k.strip()),
             hulls={k: tuple(v.split('@', 1)) for k, v in slots(args.hull, '--hull').items()},
             sets=args.set, game=args.game, lanes=args.lanes, timeout=args.timeout, steam_fix=args.steam_fix,
-            display=args.display, focus=not args.no_focus, fixture_ships=args.fixture_ships, seta=args.seta or ''))
+            display=args.display, focus=not args.no_focus, fixture_ships=args.fixture_ships, seta=args.seta or '',
+            relations=args.relations or ''))
         print(json.dumps(result, indent=2))
         return 0
     if args.command == 'snapshot':

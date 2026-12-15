@@ -220,7 +220,7 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
         dropdowns = drawn.of_type('dropdown')
-        start, company, seta, visibility, players, drop_in = dropdowns
+        start, company, relations, seta, visibility, players, drop_in = dropdowns
         self.assertEqual([o.text for o in fake.lua_list(seta.options)],
                          ['SETA: all players vote', 'SETA: a majority votes', 'SETA: the host decides', 'SETA off'])
         self.assertEqual(g.props_of(seta.properties).startOption, 'all')
@@ -250,6 +250,18 @@ class Views(unittest.TestCase):
         seta.handlers.onDropDownConfirmed(None, 'all')              # the default: no field
         drawn.press('Host the game')
         self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
+        self.assertEqual([o.text for o in fake.lua_list(relations.options)],
+                         ['Companies friendly', 'Companies neutral', 'Companies hostile'])
+        self.assertEqual(g.props_of(relations.properties).startOption, 'friendly')
+        relations.handlers.onDropDownConfirmed(None, 'hostile')     # own companies' relations: the host's choice
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own|relations=hostile')
+        relations.handlers.onDropDownConfirmed(None, 'war')         # not a rule: kept as it was
+        company.handlers.onDropDownConfirmed(None, 'shared')        # one company: no relations field
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade')
+        company.handlers.onDropDownConfirmed(None, 'own')
+        relations.handlers.onDropDownConfirmed(None, 'friendly')    # the default: no field
         self.assertTrue(g.X4LAN_LOBBY.redraw_next)                   # the counts are drawn again at the next frame
         summary = [t for t in drawn.texts() if t.startswith('Up to')]
         self.assertEqual(summary, ['Up to 8 players: 5 load together, 3 more join while the game runs.'])
@@ -265,7 +277,7 @@ class Views(unittest.TestCase):
         lua, g = self.start(extra=MODULES)
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
-        start, company, seta, visibility, players, drop_in = drawn.of_type('dropdown')
+        start, company, relations, seta, visibility, players, drop_in = drawn.of_type('dropdown')
         props = g.props_of(drop_in.properties)
         self.assertEqual((bool(props.active), props.startOption, props.mouseOverText), (False, '0', 'Drop-in joins are turned off in this version while we fix them'))
         self.assertEqual([o.id for o in fake.lua_list(players.options)], [str(k) for k in range(2, 9)])
@@ -294,7 +306,7 @@ class Views(unittest.TestCase):
         self.assertNotIn('not drawn', texts)
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')
-        drawn.of_type('dropdown')[2].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here; Company, SETA)
+        drawn.of_type('dropdown')[3].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here; Company, Relations, SETA)
         drawn.of_type('editbox')[1].handlers.onTextChanged(None, 'Saturday')
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')

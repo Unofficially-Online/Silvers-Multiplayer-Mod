@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the capture worker pool and join_capture_world. Included by
  * session/join/join_world.h only. */
 
@@ -13,12 +14,15 @@
  * all are back. */
 #define JCW_POOL_MAX 8u
 #define JCW_CHAIN 2u
+/* in Rust: session/join/join_world/capture/pool.rs (TASKS) */
 typedef struct {
     const char *name;
     void (*f[JCW_CHAIN])(join_tables *);
 } jcw_task;
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static double jcw_now;
 static uint32_t jcw_bullet_cap;
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/capture/pool.rs and c_api.rs */
 static void jcw_bullets(join_tables *t) {
     jcw_bullet_cap = 0;
@@ -70,6 +74,7 @@ static const jcw_task jcw_tasks[] = {
         {"spwn", {join_capture_spwn}},
         {"pend", {join_capture_pend}},
         {"viewp", {join_capture_viewp}},
+        {"viewm", {join_capture_viewm}},
         {"shoot", {join_capture_shoot}},
         {"spec", {join_capture_spec}},
         {"navc", {join_capture_navc}},
@@ -81,6 +86,7 @@ static const jcw_task jcw_tasks[] = {
         {"bayf", {join_capture_bayf}},
 };
 #define JCW_TASKS (sizeof(jcw_tasks) / sizeof(jcw_tasks[0]))
+/* in Rust: session/join/join_world/state.rs */
 /* native_gate_join_capture_threads: the most worker threads, at most half the processors; 0: all on the main
  * thread */
 static unsigned jcw_pool_want = JCW_POOL_MAX;
@@ -89,7 +95,7 @@ static HANDLE jcw_go[JCW_POOL_MAX], jcw_done;
 static volatile LONG jcw_next, jcw_out;
 static join_tables *jcw_t;
 static uint64_t jcw_task_us[JCW_TASKS];
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/capture/pool.rs */
+/* in Rust: session/join/join_world/capture/pool.rs */
 static void jcw_drain(void) {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);

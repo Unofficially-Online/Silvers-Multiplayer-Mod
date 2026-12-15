@@ -47,10 +47,24 @@ pub fn push(code: u32, data: &[u8]) -> bool {
         Some(c"too_long")
     } else if !live() {
         Some(c"not_live")
-    } else if STATE.queue_count.get() as usize >= QUEUE {
-        Some(c"queue_full")
     } else {
         None
+    };
+    // a selection's order held for its batch (presentation/ui/menus/ui_bulk)
+    let why = match why {
+        None => match c_api::bulk_hold_push(code, data) {
+            held if held > 0 => {
+                STATE.captured.fetch_add(1, Ordering::SeqCst);
+                return true;
+            }
+            held if held < 0 => Some(c"bulk_full"),
+            _ => None,
+        },
+        refused => refused,
+    };
+    let why = match why {
+        None if STATE.queue_count.get() as usize >= QUEUE => Some(c"queue_full"),
+        other => other,
     };
     if let Some(why) = why {
         refusals_note::note(refusals_note::op_name(code), x4::CText::of(why));
@@ -80,12 +94,15 @@ mod queue_tests {
     /// The old limit must neither wrap early nor overwrite the first unsent event.
     #[test]
     fn span_full_selection() {
-        let mut seen = [false; 2048];
+        assert_eq!(QUEUE, 8192);
+        let mut seen = [false; QUEUE];
+        let head = u32::try_from(QUEUE - 31).expect("the ring head fits its storage");
         for i in 0..seen.len() {
-            let index = queue_index(2017, i);
+            let index = queue_index(head, i);
             assert!(!seen[index]);
             seen[index] = true;
         }
-        assert_eq!(queue_index(2017, seen.len()), 2017);
+        assert_eq!(queue_index(head, 2048), 2017);
+        assert_eq!(queue_index(head, seen.len()), QUEUE - 31);
     }
 }

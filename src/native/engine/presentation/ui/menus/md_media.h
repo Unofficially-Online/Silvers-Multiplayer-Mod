@@ -19,7 +19,7 @@
  * presentation/ui/menus/md_media/md_media_lua.h).
  *   mdv_arm()                   gate.md_media(1): the probe, before the first tick; again after a UI reload
  *   mdv_frame()                 gate.md_media_frame(): once per step in the probe's frame, every client
- *   mdv_answer(seq)             gate.md_media_answer(seq): the apply of a captured answer, every client
+ *   mdv_answer_as(seq, slot)    gate.md_media_answer(seq, slot) on every client
  *   mdv_question()              gate.md_media_question(): the bots, the newest question here
  *   mdv_interaction_seq(id)     players/missions/ui_missions.h: the capture of a player's answer
  *   mdv_status(out, capacity)   gate.md_media_status(): the MD_MEDIA_STATUS row

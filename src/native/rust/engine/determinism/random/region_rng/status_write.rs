@@ -50,6 +50,7 @@ pub fn status_write(row: &mut Row<'_>) {
     row.i64("walks", counts.walks.load(Ordering::SeqCst));
     row.i64("memo_hits", counts.memo_hits.load(Ordering::SeqCst));
     row.i64("failures", counts.failures.load(Ordering::SeqCst));
+    super::changed_fields::status(row);
 }
 
 /// The rows written so far when row `index` is one of them, else None: no row, and the out buffer untouched.

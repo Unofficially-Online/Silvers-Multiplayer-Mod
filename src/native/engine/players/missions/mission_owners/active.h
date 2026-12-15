@@ -145,7 +145,25 @@ static int mpp_active_own(unsigned k, uint64_t id) {
  * the next mission of its list the active one, whoever's it is: such a change is refused, and the slot
  * keeps what it had while that is still a mission, else none. A mission nobody owns is anybody's. */
 static unsigned (*mpp_mission_owner_test)(uint64_t id);
-static volatile LONG64 mpp_active_refused, mpp_active_repaired;
+static struct {
+    unsigned actor;
+    int (*course_test)(uint64_t);
+    uint64_t step;
+    volatile LONG64 refused, repaired, courses, new_kept, new_refused, new_given, noted, removed;
+    mpp_gone_rec gone[MPP_GONE_KEEP];
+} mpp_changes;
+#define mpp_active_refused mpp_changes.refused
+#define mpp_active_repaired mpp_changes.repaired
+#define mpp_active_courses mpp_changes.courses
+#define mpp_course_test mpp_changes.course_test
+#define mpp_actor_slot mpp_changes.actor
+#define mpp_actor_step mpp_changes.step
+#define mpp_new_kept mpp_changes.new_kept
+#define mpp_new_refused mpp_changes.new_refused
+#define mpp_new_given mpp_changes.new_given
+#define mpp_actor_noted mpp_changes.noted
+#define mpp_gone_seen mpp_changes.removed
+#define mpp_gone_recs mpp_changes.gone
 /* The slot owning the mission with this ID, 0 nobody (tests may answer). */
 static unsigned mpp_mission_owner(uint64_t id) {
     if (!id) {
@@ -160,14 +178,82 @@ static int mpp_active_foreign(unsigned k, uint64_t id) {
     const unsigned owner = mpp_mission_owner(id);
     return owner != 0 && owner != k;
 }
-/* What slot k keeps when its frame or scope left `now` as the active mission after it had `was`. */
+/* A saved course belongs to one display. An unclaimed Guidance cue identifies it. */
+static int mpp_is_course(uint64_t id) {
+    if (!id) {
+        return 0;
+    }
+    if (mpp_course_test) {
+        return mpp_course_test(id);
+    }
+    const unsigned char *cue = uimis_cue(id);
+    return cue && !mpp_slot_of(cue) && mpp_cue_of_module(cue, "Guidance");
+}
+
+/* A new course can displace a live mission on the display only. Keep the old mission in simulation. */
 static uint64_t mpp_active_keep(unsigned char *m, unsigned k, uint64_t was, uint64_t now) {
-    if (now == was || !mpp_active_foreign(k, now)) {
+    if (now == was) {
+        return now;
+    }
+    if (mpp_is_course(now)) {
+        InterlockedIncrement64(&mpp_active_courses);
+        return was && mpp_mission_present(m, was) && !mpp_active_foreign(k, was) && !mpp_is_course(was) ? was
+                                                                                                        : 0;
+    }
+    if (!mpp_active_foreign(k, now)) {
         return now;
     }
     InterlockedIncrement64(&mpp_active_refused);
     return was && mpp_mission_present(m, was) && !mpp_active_foreign(k, was) ? was : 0;
 }
+
+/* An unscoped plot frame can make an unowned mission active on behalf of the last research actor. */
+static int mpp_actor_note(unsigned k, const char *kind) {
+    if (!kind || !k || k > PILOT_SLOTS || (strcmp(kind, "research") && strcmp(kind, "research_cancel"))) {
+        return 0;
+    }
+    mpp_actor_slot = k;
+    mpp_actor_step = stats.issued;
+    InterlockedIncrement64(&mpp_actor_noted);
+    return 1;
+}
+
+static unsigned mpp_actor_take(void) {
+    const unsigned slot = mpp_actor_slot;
+    mpp_actor_slot = 0;
+    return stats.issued >= mpp_actor_step && stats.issued - mpp_actor_step <= MPP_ACTOR_WINDOW ? slot : 0;
+}
+
+static uint64_t mpp_a1_keep(unsigned char *m, uint64_t was, uint64_t now) {
+    if (now == was || !now || mpp_is_course(now) || mpp_mission_owner(now)) {
+        return mpp_active_keep(m, 1, was, now);
+    }
+    const unsigned actor = mpp_actor_take();
+    const int valid =
+            was && mpp_mission_present(m, was) && !mpp_active_foreign(1, was) && !mpp_is_course(was);
+    if (actor == 1 || (!actor && !valid)) {
+        InterlockedIncrement64(actor ? &mpp_new_given : &mpp_new_kept);
+        return now;
+    }
+    if (actor) {
+        mpp_active[actor] = now;
+        mpp_course[actor] = 0;
+        InterlockedIncrement64(&mpp_new_given);
+    }
+    InterlockedIncrement64(&mpp_new_refused);
+    return valid ? was : 0;
+}
+
+/* Status only. Record the last two frames that removed an active mission from the manager. */
+static void mpp_gone_note(uint64_t id) {
+    mpp_gone_rec *r = &mpp_gone_recs[(uint64_t)mpp_gone_seen % MPP_GONE_KEEP];
+    const script_rng_frame *frame = script_rng_current;
+    r->tick = stats.issued;
+    r->id = id;
+    snprintf(r->frame, sizeof(r->frame), "%s", frame && frame->id.name[0] ? frame->id.name : "-");
+    InterlockedIncrement64(&mpp_gone_seen);
+}
+
 /* What slot s's player sees as its active mission on this client: its course while that is valid (kept
  * over the simulation's mission of now, and still a mission), else the simulation's. */
 static uint64_t mpp_display(unsigned char *m, unsigned s) {
@@ -277,6 +363,14 @@ static unsigned mpp_a1_enter(int md) {
     if (!mpp_a1_known) {
         mpp_active[1] = mpp_a1_left = now;
         mpp_a1_known = 1;
+        if (mpp_is_course(now)) {
+            mpp_active[1] = 0;
+            InterlockedIncrement64(&mpp_active_courses);
+            if (mpp_local_slot() == 1) {
+                mpp_course[1] = now;
+                mpp_course_base[1] = 0;
+            }
+        }
     } else if (now != mpp_a1_left) {
         mpp_active[1] = mpp_active_keep(m, 1, mpp_active[1], now);
         InterlockedIncrement64(&mpp_a1_outside);
@@ -311,7 +405,10 @@ static void mpp_a1_leave(void) {
         if (mpp_a1_guidance) {
             mpp_course_keep(m, local, now);
         } else {
-            mpp_active[1] = mpp_active_keep(m, 1, mpp_active[1], now);
+            if (!now && mpp_a1_put && !mpp_mission_present(m, mpp_a1_put)) {
+                mpp_gone_note(mpp_a1_put);
+            }
+            mpp_active[1] = mpp_a1_keep(m, mpp_active[1], now);
             InterlockedIncrement64(&mpp_a1_moved);
         }
     }

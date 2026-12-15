@@ -106,6 +106,42 @@
 #include "players/slots/pilot_slots/controller_end.h"
 #include "players/slots/pilot_slots/hooks_state.h"
 #include "players/slots/pilot_slots/lifecycle_state.h"
+/* After teardown, put back the seated player's own fields without reading the old parent.
+ * Release our reference. Another holder can keep the player alive. */
+static int pslot_drop_player(pslot_slot *s) {
+    unsigned char *p = s->player;
+    if (!p) {
+        return 0;
+    }
+    if (s->seated) {
+        *(unsigned char *volatile *)(p + 0x70) = NULL;
+        memcpy(p + 0x308, s->saved_vector, sizeof(s->saved_vector));
+        s->seated = 0;
+        s->released = 1;
+    }
+    s->player = NULL;
+    s->controller = NULL;
+    s->ship = NULL;
+    s->room = NULL;
+    s->walk_room = NULL;
+    s->aboard = NULL;
+    if (InterlockedDecrement((volatile LONG *)(p + 0x40)) != 0) {
+        return 0;
+    }
+    if (InterlockedCompareExchange((volatile LONG *)(p + 0x44), 3, 2) != 2) {
+        return 0;
+    }
+    void **vtable = *(void ***)(p + 0x38);
+    ((void (*)(void *))vtable[0])(p + 0x38);
+    return 1;
+}
+static int pslot_drop_players(void) {
+    int n = 0;
+    for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
+        n += pslot_drop_player(&pslots[k]);
+    }
+    return n;
+}
 #include "players/slots/pilot_slots/status.h"
 #else
 #include "players/slots/pilot_slots/rust.h"

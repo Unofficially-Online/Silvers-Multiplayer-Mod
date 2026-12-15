@@ -22,7 +22,7 @@ impl Controls {
     }
 
     /// First claim an outstanding request so that refresh will withdraw it.
-    fn withdraw(&self) {
+    pub(super) fn withdraw(&self) {
         self.contexts.store_plain(1u8);
         self.refresh();
     }

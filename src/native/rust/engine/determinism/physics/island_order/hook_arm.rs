@@ -109,13 +109,3 @@ pub fn arm() -> bool {
     }
     install(true)
 }
-
-/// gate.constraint_diag(): the CONSTRAINT trace through the stub (installed here when it is off) (C's
-/// iorder_trace_arm).
-pub fn trace_arm() -> bool {
-    if !STATE.installed.is_set() && !install(false) {
-        return false;
-    }
-    c_api::trace_start();
-    true
-}

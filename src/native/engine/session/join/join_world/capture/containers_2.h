@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: DKEY, DRON, REFP, SPWN and BNDS: dock door keys, drone modes, price hundredths, spawn
  * origins, station bounds. Included by session/join/join_world.h only. */
 
@@ -12,17 +13,16 @@
  * row (dkey=). */
 #define JOIN_DKEY_REMOVE 0x42de30u
 #define JOIN_DKEY_MAX 64u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_dkey_removed, join_dkey_equal, join_dkey_lacking, join_dkey_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_dkey_remove_native(unsigned char *container, uint64_t key) {
     unsigned char fake[16];
     memset(fake, 0, sizeof(fake));
     memcpy(fake + 8, &key, 8);
     ((void (*)(void *, void *))(void *)(X4P(JOIN_DKEY_REMOVE)))(container, fake);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static void (*join_dkey_remove)(unsigned char *, uint64_t) = join_dkey_remove_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD
 /* The keys (runtime IDs) of a container's door map in order: their count, -1 when the tree does not read as
  * one. */
 static int join_dkey_keys(const unsigned char *o, uint64_t *keys, unsigned cap) {
@@ -155,7 +155,6 @@ static void join_admit_dkey(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif
 
 /* ---- DRON: the pending and user drone modes ---- */
 
@@ -165,9 +164,9 @@ static void join_admit_dkey(const join_tables *s, const join_tables *mine) {
  * records every container whose pending or user modes are not its current ones. With native_gate_join_dron (a
  * join default) the joiner writes them there. Counted in the JOIN status row (dron=). */
 #define JOIN_DRON_MODES 0x688u
+/* in Rust: session/join/join_world/state.rs */
 static int join_dron_on;
 static uint64_t join_dron_written, join_dron_equal, join_dron_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_dron_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_dron_rec *)a)->portable, y = ((const join_dron_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -234,7 +233,6 @@ static void join_admit_dron(const join_tables *s, const join_tables *mine) {
         ++join_dron_written;
     }
 }
-#endif
 
 /* ---- REFP: the price lists' hundredths ---- */
 
@@ -245,9 +243,9 @@ static void join_admit_dron(const join_tables *s, const join_tables *mine) {
 #define JOIN_REFP_OVERRIDE 0x798u
 #define JOIN_REFP_REFERENCE 0x808u
 #define JOIN_REFP_MAX 1024u
+/* in Rust: session/join/join_world/state.rs */
 static int join_refp_on;
 static uint64_t join_refp_written, join_refp_equal, join_refp_apart, join_refp_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 /* A container's price list: 1 with *base and *n, 0 unreadable. */
 static int join_refp_list(unsigned char *o, uint32_t which, unsigned char **base, uint64_t *n) {
     unsigned char *v = o + (which ? JOIN_REFP_REFERENCE : JOIN_REFP_OVERRIDE);
@@ -372,7 +370,6 @@ static void join_admit_refp(const join_tables *s, const join_tables *mine) {
         ++join_refp_written;
     }
 }
-#endif
 
 /* ---- SPWN: where a field-spawned object came from ---- */
 
@@ -389,10 +386,10 @@ static void join_admit_refp(const join_tables *s, const join_tables *mine) {
 #define JOIN_SPWN_FIELD 1u
 #define JOIN_SPWN_AREA 2u
 #define JOIN_SPWN_MAX 4096u
+/* in Rust: session/join/join_world/state.rs */
 static uintptr_t join_spwn_vt, join_spwn_area_vt; /* tests: synthetic vtables (0: the image's classes) */
 static int join_spwn_on;
 static uint64_t join_spwn_written, join_spwn_equal, join_spwn_apart, join_spwn_missing;
-#ifndef X4MP_RUST_JOIN_WORLD
 /* A resource area by its runtime ID, looked up as OnWarpEvent does: join_object's lookup finds components
  * only, not areas. */
 static unsigned char *join_spwn_lookup(uint64_t runtime) {
@@ -541,10 +538,10 @@ static void join_admit_spwn(const join_tables *s, const join_tables *mine) {
         ++join_spwn_written;
     }
 }
-#endif
 
 /* ---- BNDS: the stations' bounding structs ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* A station's size and an obstacle volume come from bounding structs the session grew module by module and
  * the joiner's load rebuilt in one pass, an ulp or more apart. The capture takes the five structs and the six
  * floats after them of every station. With native_gate_join_bnds (a join default) the admission writes the
@@ -554,8 +551,8 @@ static uint64_t join_bnds_written, join_bnds_equal, join_bnds_missing;
 #define JOIN_BNDS_GETTER 0x7eb460u /* the station's size getter, vtable +0x14b0 */
 #define JOIN_BNDS_BYTES 0x24u /* centre, extents, radius */
 #define JOIN_BNDS_TAIL 0xd50u /* six floats */
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs bounds_offset */
 static const unsigned join_bnds_at[JOIN_BNDS_STRUCTS] = {0xc90u, 0xcc0u, 0xcf0u, 0xc60u, 0xd20u};
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_bnds_type(unsigned char *o) {
     uintptr_t vt = 0, fn = 0;
     return o && join_read(o, &vt, 8) && vt && join_read((void *)(vt + 0x14b0u), &fn, 8) &&

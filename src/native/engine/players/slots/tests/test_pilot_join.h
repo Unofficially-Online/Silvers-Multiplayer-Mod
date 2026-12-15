@@ -454,3 +454,89 @@ static void test_pilot_join_modules(void) {
     pjoin_resume_why = "-";
     printf("pilot join: R5, the modules' state at T round-trips (UI sections and hit claims after T, order aliases, deaths, consumed keys), refusals named PASS\n");
 }
+
+/* Three rebuilt objects, two with a session key and one whose key initially has no ATTN row. */
+static _Alignas(16) unsigned char test_pkat_objects[3][0x300];
+static void *test_pkat_find(void *map, uint64_t runtime, unsigned mode) {
+    (void)map;
+    (void)mode;
+    for (unsigned i = 0; i < 3; i++) {
+        if (*(uint64_t *)(test_pkat_objects[i] + 8) == runtime) {
+            return test_pkat_objects[i];
+        }
+    }
+    return NULL;
+}
+static void test_pkat_levels(void) {
+    assert(pjoin_parse_players("v1/m2|2:10-13,20-21,21-21;"
+                               "10:8000010000000001:1,11:8000010000000002:1,"
+                               "12:8000010000000004:1,20:0:0"));
+    memset(pjoin_pk_attn_count, 0, sizeof(pjoin_pk_attn_count));
+    pjoin_pk_attn_on = 0;
+    pjoin_attn_rebuilt(2);
+    assert(*(uint32_t *)(test_pkat_objects[0] + JOIN_ATTENTION) == 1);
+    assert(!pjoin_pk_attn_count[0] && !pjoin_pk_attn_count[2]);
+    pjoin_pk_attn_on = 1;
+    pjoin_attn_rebuilt(2);
+    assert(*(uint32_t *)(test_pkat_objects[0] + JOIN_ATTENTION) == 11);
+    assert(*(uint32_t *)(test_pkat_objects[1] + JOIN_ATTENTION) == 11);
+    assert(*(uint32_t *)(test_pkat_objects[0] + JOIN_ATTN_VIEW) == 11);
+    assert(*(uint32_t *)(test_pkat_objects[0] + JOIN_ATTN_VIEW + JOIN_ATTN_VIEW_STRIDE) == 11);
+    assert(*(uint32_t *)(test_pkat_objects[2] + JOIN_ATTENTION) == 1);
+    assert(pjoin_pk_attn_count[0] == 2 && !pjoin_pk_attn_count[1] && pjoin_pk_attn_count[2] == 1);
+    pjoin_attn_rebuilt(2);
+    assert(pjoin_pk_attn_count[0] == 2 && pjoin_pk_attn_count[1] == 2);
+    assert(pjoin_parse_players("v1/m2|2:12-13,20-20,20-20;"
+                               "12:8000010000000003:1"));
+    pjoin_attn_rebuilt(2);
+    assert(*(uint32_t *)(test_pkat_objects[2] + JOIN_ATTENTION) == 9);
+    assert(*(uint64_t *)(test_pkat_objects[2] + JOIN_ATTENTION_DUE) == 77);
+    char text[240];
+    assert(pjoin_status_text(text, sizeof(text)) > 0 && strstr(text, " pkat=1:3:2:2"));
+    *(uint64_t *)(test_pkat_objects[2] + JOIN_ATTENTION_DUE) = 0;
+    pjoin_attn_rebuilt(2);
+    assert(*(uint64_t *)(test_pkat_objects[2] + JOIN_ATTENTION_DUE) == 77 && pjoin_pk_attn_count[1] == 3);
+    join_rx.based = 0;
+    memset(pjoin_pk_attn_count, 0, sizeof(pjoin_pk_attn_count));
+    pjoin_attn_rebuilt(2);
+    assert(!pjoin_pk_attn_count[0] && !pjoin_pk_attn_count[1] && !pjoin_pk_attn_count[2]);
+}
+static void test_pilot_join_attn(void) {
+    const join_find_fn saved_find = join_world_find;
+    void *saved_map = join_world_map;
+    const int saved_based = join_rx.based;
+    join_attn_rec *saved_attn = join_rx.t.attn;
+    const uint32_t saved_nattn = join_rx.t.nattn;
+    const uint64_t tick = CREATED_BIT | (UINT64_C(1) << CREATED_TICK_SHIFT);
+    join_attn_rec session[] = {{tick | 1, 0, 11, 0}, {tick | 2, 0, 11, 0}, {tick | 3, 77, 9, JOIN_ATTN_DUE}};
+    const int saved_on = pjoin_pk_attn_on;
+    const unsigned saved_mask = pjoin_rx_mask, saved_slots = pjoin_rx_slots;
+    const char *saved_why = pjoin_resume_why;
+    static pjoin_slot_rx saved_rx[PILOT_SLOTS + 1];
+    uint64_t counts[3];
+    memcpy(saved_rx, pjoin_rx, sizeof(saved_rx));
+    memcpy(counts, pjoin_pk_attn_count, sizeof(counts));
+    memset(test_pkat_objects, 0, sizeof(test_pkat_objects));
+    for (unsigned i = 0; i < 3; i++) {
+        *(uint64_t *)(test_pkat_objects[i] + 8) = 0x10u + i;
+        *(uint32_t *)(test_pkat_objects[i] + JOIN_ATTENTION) = 1;
+    }
+    join_world_find = test_pkat_find;
+    join_world_map = test_pkat_objects;
+    join_rx.based = 1;
+    join_rx.t.attn = session;
+    join_rx.t.nattn = 3;
+    test_pkat_levels();
+    join_world_find = saved_find;
+    join_world_map = saved_map;
+    join_rx.based = saved_based;
+    join_rx.t.attn = saved_attn;
+    join_rx.t.nattn = saved_nattn;
+    memcpy(pjoin_rx, saved_rx, sizeof(saved_rx));
+    pjoin_rx_mask = saved_mask;
+    pjoin_rx_slots = saved_slots;
+    pjoin_resume_why = saved_why;
+    pjoin_pk_attn_on = saved_on;
+    memcpy(pjoin_pk_attn_count, counts, sizeof(counts));
+    printf("pilot join: rebuilt objects inherit session attention and due times (PKAT) PASS\n");
+}

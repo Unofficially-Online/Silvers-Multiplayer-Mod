@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the NPC, bay, listener and region constants and the listener key the captures share.
  * Included by session/join/join_world.h only. */
 
@@ -13,8 +14,9 @@
  * 2 AICallStackContext, 3 a component, 0 vtable RVA). */
 #define JOIN_LSTN_AI_VT 0x2c6a270u /* AI::AIScriptContext */
 #define JOIN_LSTN_STACK_VT 0x2c690b8u /* AI::AICallStackContext */
+/* the C twin's only */
 static join_engine join_lstn_engine(void); /* session/join/join.h: join_engine_get */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/listener_key.rs */
+/* in Rust: session/join/join_world/listener_key.rs */
 static unsigned join_lstn_key(const join_engine *e, unsigned char *l, uint64_t *owner, uint64_t *script) {
     uintptr_t vt = 0;
     uint64_t runtime = 0;
@@ -50,6 +52,6 @@ static unsigned join_lstn_key(const join_engine *e, unsigned char *l, uint64_t *
     *owner = vt >= (uintptr_t)image && X4R(vt) < JOIN_FLIGHT_IMAGE ? (uint64_t)(X4R(vt)) : 0u;
     return 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* A region's vtable (FOBJ). */
 #define JOIN_RGN_VTABLE 0x2b2ad60u
+#endif

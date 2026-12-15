@@ -3,15 +3,16 @@
 //! neighbours: the gate's session state, the wire (lookahead, protocol 5), the synced passes, the midstep.
 use core::ffi::{c_char, c_int, c_long, c_uint};
 
-use x4::CText;
 use x4::c::*;
 use x4::data::{frame, frame_tick, timer_base, vbi_table};
+use x4::{Address, CText};
 
 use super::frame_render::PACE_SPIN_US;
 use super::state::REPLY_BYTES as GATE_PERMIT_MAX;
 use super::state::SLOTS as RF_SLOTS;
 use super::state::{REPLY_BYTES, SLOTS, STATE};
 use super::table_mask::RENDER_SLOT;
+use super::thread_time;
 use super::types::*;
 use super::{
     clock_read, failure_note, frame_render, gap_close, interval_compute, lua_export, pacing_set, passes_hold,
@@ -179,6 +180,10 @@ x4::c_api! {
         rf_why: CText = STATE.why;
         rf_pins_checked: c_int = STATE.pins_checked;
         rf_pass_live: u64 = STATE.pass_live;
+        rf_tls_last: f64 = STATE.tls_last;
+        rf_tls_set: c_int = STATE.tls_set;
+        rf_tls_steps: u64 = STATE.tls_steps;
+        rf_tls_fixed: u64 = STATE.tls_fixed;
     }
     functions {
         fn rf_plan(input: *const PlanIn, at: *mut i64, late: *mut c_int) -> c_int = plan_c(input, at, late);
@@ -204,6 +209,10 @@ x4::c_api! {
         fn rf_restore() = gap_close::restore();
         fn rf_path_release(semaphore: Opaque, count: c_long, previous: *mut c_long) -> c_int =
             path_release_c(semaphore, count, previous);
+        fn rf_tls_previous(now: f64, previous: f64, last: f64, set: c_int) -> f64 =
+            thread_time::previous(now, previous, last, set != 0);
+        fn rf_tls_step_at(tls: Address) = thread_time::step_at(tls);
+        fn rf_tls_step() = thread_time::step();
         fn rf_worker_end() = worker_track::worker_end();
         fn rf_slot10_done(ticks: i64) = worker_track::slot10_done(ticks);
         fn rf_render(original: Option<extern "C" fn(Opaque, u8)>, frame: Opaque, loading: u8, late: c_int,
@@ -287,6 +296,10 @@ x4::c_api! {
         fn mark_pass() =
             "swatch_mark(SWATCH_PASS, (unsigned char)InterlockedCompareExchange(&swatch_loading, 0, 0))";
         fn step_watch_wait() = "swatch_wait()";
+        fn stall_before_render(now: u64, elapsed: u64, missing: c_int) =
+            "stall_before_render(now, elapsed, missing)";
+        fn stall_end_gap() = "stall_end_gap()";
+        fn stall_unlisten() = "stall_unlisten()";
         fn step_watch_waited() = "swatch_waited()";
         fn join_catching_up() -> c_int = "join_catching_up()";
         fn adapt_quiet_check() -> c_uint = "adapt_quiet_check()";

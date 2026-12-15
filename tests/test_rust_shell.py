@@ -3,6 +3,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,6 +60,298 @@ class EntryTests(unittest.TestCase):
             rust_shell.parse_entry(api, 'opaque', 'type pslot_slot', 'c_api.rs')
 
 
+
+class CDefineTests(unittest.TestCase):
+    """slots-34's ask (pilot_death T3): a constant C neighbours read by name stays a C #define once the C is gone."""
+
+    def api(self, folder, files):
+        for name, text in files.items():
+            (folder / name).write_text(text, encoding='utf-8')
+        return rust_shell.Api('m/x', folder / 'c_api.rs')
+
+    def test_the_marker_is_read_and_the_constant_still_compared(self):
+        api = rust_shell.Api('m/x', Path('c_api.rs'))
+        rust_shell.parse_entry(api, 'constants', '#[c_define] PVEHK_EVENT_ROOM = ROOM', 'c_api.rs')
+        rust_shell.parse_entry(api, 'constants', '#[c_define = "(X4_A_B + 2u)"] PDEATH_LAG = LAG', 'c_api.rs')
+        rust_shell.parse_entry(api, 'constants', 'ACEN_LEVELS = LEVELS', 'c_api.rs')
+        self.assertEqual(api.constants, ['PVEHK_EVENT_ROOM', 'PDEATH_LAG', 'ACEN_LEVELS'])
+        self.assertEqual(api.defines, [('PVEHK_EVENT_ROOM', None, 'ROOM'), ('PDEATH_LAG', '(X4_A_B + 2u)', 'LAG')])
+
+    def test_numbers_facts_consts_and_uses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            api = self.api(Path(tmp), {
+                'types.rs': 'use x4::data::nav_octree_cache::proposed::LOOKUP_ASK_BYTE;\n'
+                            'pub const ROOM: u32 = 0x6c;\n/// lag\npub(crate) const LAG: f32 = 1_5.0;\n'
+                            'const STEPS: usize = (ROOM as usize) * 2;\nconst BOTH: u32 = ROOM | 1 << 4;\n',
+                'c_api.rs': 'x4::c_api! {}\n'})
+            value = rust_shell.c_define_value
+            self.assertEqual(value(api, 'ROOM'), '0x6cu')
+            self.assertEqual(value(api, 'LAG'), '15.0f')
+            self.assertEqual(value(api, '1_000u64'), '1000ull')
+            self.assertEqual(value(api, '0b101'), '0x5u')
+            self.assertEqual(value(api, 'BOTH'), '(0x6cu | 1u << 4u)')
+            self.assertEqual(value(api, '!types::ROOM'), '(~ 0x6cu)')
+            self.assertEqual(value(api, 'LOOKUP_ASK_BYTE'), 'X4_NAV_OCTREE_CACHE_LOOKUP_ASK_BYTE')
+            self.assertEqual(value(api, 'x4::data::nav_octree_cache::proposed::LOOKUP_ASK_BYTE'),
+                             'X4_NAV_OCTREE_CACHE_LOOKUP_ASK_BYTE')
+            self.assertIsNone(value(api, 'STEPS'))          # a cast: the entry names its C text
+            self.assertIsNone(value(api, 'x4::data::no_such::THING'))
+            self.assertIsNone(value(api, 'MISSING'))
+
+    def test_integers_keep_the_signedness_and_width_of_their_rust_type(self):
+        """main 15:52 (tail-nav-3): NOCT_JOIN_MS = 10000u became 10000: C arithmetic on it turned signed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            api = self.api(Path(tmp), {
+                'types.rs': 'const JOIN_MS: u32 = 10_000;\nconst WIDE: u64 = 0x10 << 40;\nconst SIZE: usize = 64;\n'
+                            'const LATE: i64 = -5;\nconst SMALL: i32 = 7;\nconst BYTE: u8 = 0b11;\n'
+                            'const HALF: f64 = 0.5;\nconst MIXED: u32 = JOIN_MS + 1;\n',
+                'c_api.rs': 'x4::c_api! {}\n'})
+            value = rust_shell.c_define_value
+            self.assertEqual(value(api, 'JOIN_MS'), '10000u')
+            self.assertEqual(value(api, 'WIDE'), '(0x10ull << 40ull)')
+            self.assertEqual(value(api, 'SIZE'), '64ull')
+            self.assertEqual(value(api, 'LATE'), '(- 5ll)')
+            self.assertEqual(value(api, 'SMALL'), '7')
+            self.assertEqual(value(api, 'BYTE'), '0x3u')
+            self.assertEqual(value(api, 'HALF'), '0.5')
+            self.assertEqual(value(api, 'MIXED'), '(10000u + 1u)')
+            self.assertEqual(value(api, '7i64'), '7ll')
+            self.assertEqual(value(api, '0x7fi32'), '0x7f')
+
+    def test_a_module_path_reads_the_const_of_that_inline_module(self):
+        """port-rest-10: family::QUEUE read the module's top QUEUE (2048ull), family::CONVERSATION op's (0x49u)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            api = self.api(Path(tmp), {
+                'types.rs': 'pub const QUEUE: usize = 2048;\npub mod op {\n    pub const TALK: u32 = 0x49;\n}\n'
+                            'pub mod family {\n    /// a doc brace { is not code\n'
+                            '    pub const QUEUE: u32 = 128;\n    pub const TALK: u32 = 16384;\n}\n',
+                'c_api.rs': 'x4::c_api! {}\n'})
+            value = rust_shell.c_define_value
+            self.assertEqual(value(api, 'family::QUEUE'), '128u')
+            self.assertEqual(value(api, 'family::TALK'), '16384u')
+            self.assertEqual(value(api, 'op::TALK'), '0x49u')
+            self.assertEqual(value(api, 'QUEUE'), '2048ull')
+            self.assertIsNone(value(api, 'family::MISSING'))
+
+    def test_the_shell_defines_each_name_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            api = self.api(Path(tmp), {'types.rs': 'pub const ROOM: u32 = 108;\n', 'c_api.rs': ''})
+            api.prefix = 'x4x'
+            rust_shell.parse_entry(api, 'constants', '#[c_define] PVEHK_EVENT_ROOM = ROOM', 'c_api.rs')
+            rust_shell.parse_entry(api, 'constants', '#[c_define = "(1u << 3)"] PX_BIT = BIT', 'c_api.rs')
+            with mock.patch.object(rust_shell, 'ROOT', Path(tmp)):
+                text = rust_shell.shell(api, {})
+            self.assertIn('#ifndef PVEHK_EVENT_ROOM\n#define PVEHK_EVENT_ROOM 108u\n#endif\n', text)
+            self.assertIn('#define PX_BIT (1u << 3)\n', text)
+            rust_shell.parse_entry(api, 'constants', '#[c_define] PX_CAST = ROOM as u8', 'c_api.rs')
+            with mock.patch.object(rust_shell, 'ROOT', Path(tmp)), self.assertRaises(SystemExit):
+                rust_shell.shell(api, {})
+
+class GeneratedViewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.source = self.root / 'c_api.rs'
+        root = mock.patch.object(rust_shell, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def parse(self, entries, types=''):
+        (self.root / 'types.rs').write_text(types, encoding='utf-8')
+        self.source.write_text('x4::c_api! { module "m/views" prefix test;\n' + entries + '\n}', encoding='utf-8')
+        return rust_shell.parse_api('m/views', self.source)
+
+    def shell(self, api):
+        return rust_shell.shell(api, rust_shell.record_names(api))
+
+    def test_strings_are_compared_by_content_with_no_integer_cast(self):
+        api = self.parse(r"""
+            constants { #[c_define] SIZE = 4u32; }
+            strings {
+                #[c_define] NAME = c"two  spaces; { /* literal */ // \"quote\"";
+                #[c_define] HASH = hashes::PIN;
+                #[c_define = "\"ff00\""] BYTES = table::VALUE;
+                CHECK_ONLY = c"";
+            }
+            layouts { type item = Item { field: field }; }
+        """, r"""pub const PIN: &'static core::ffi::CStr = c"0123456789abcdef";""")
+        text = self.shell(api)
+        self.assertIn(r'#define NAME "two  spaces; { /* literal */ // \"quote\""', text)
+        self.assertIn('#define HASH "0123456789abcdef"', text)
+        self.assertIn('#define BYTES "ff00"', text)
+        self.assertNotIn('#define CHECK_ONLY', text)
+        checks = rust_shell.checks([api])
+        self.assertIn('test_const_SIZE() != X4_RUST_CONST_BITS(SIZE)', checks)
+        for name in ('NAME', 'HASH', 'BYTES', 'CHECK_ONLY'):
+            self.assertIn(f'const char *test_string_{name}(void);', checks)
+            self.assertIn(f'__builtin_strcmp(test_string_{name}(), {name})', checks)
+            self.assertNotIn(f'X4_RUST_CONST_BITS({name})', checks)
+        self.assertIn('offsetof(item, field)', checks)
+
+    def test_strings_refuse_unknown_or_nonliteral_text(self):
+        for entry in ('#[c_define] NAME = IMPORTED', '#[c_define = "123"] NAME = VALUE',
+                      r'#[c_define = "\"a\\0b\""] NAME = VALUE'):
+            with self.subTest(entry=entry), self.assertRaisesRegex(SystemExit, 'quoted C string'):
+                self.parse('strings { ' + entry + '; }')
+
+    def test_two_slots_share_one_typedef_and_each_keeps_its_own_storage(self):
+        api = self.parse("""
+            state {
+                #[c_typedef = "probe_fn"] original: Option<hooks::Probe> = STATE.a;
+                #[c_typedef = "probe_fn"] fake: Option<Probe> = STATE.b;
+            }
+        """, 'pub type Probe = unsafe extern "C" fn(\n p: *mut c_void, n: u32,\n) -> *const u8;')
+        text = self.shell(api)
+        self.assertEqual(text.count('typedef const uint8_t *(*probe_fn)(void *, uint32_t);'), 1)
+        for name in ('original', 'fake'):
+            self.assertIn(f'probe_fn *test_state_{name}(void);', text)
+            self.assertIn(f'#define {name} (*test_state_{name}())', text)
+            self.assertIn(f'__typeof__({name}), const uint8_t *(*)(void *, uint32_t)',
+                          rust_shell.check(api, {}))
+
+    def test_a_hub_slot_names_its_typedef_and_is_declared_with_it(self):
+        api = self.parse("""
+            hubs {
+                #[c_typedef = "clear_fn"] route_clear: Option<Clear> = state::ROUTE_CLEAR;
+                plain_ids: [u64; 4] = state::PLAIN_IDS;
+            }
+        """, 'pub type Clear = extern "C" fn(vector: *mut c_void);')
+        text = self.shell(api)
+        self.assertEqual(text.count('typedef void (*clear_fn)(void *);'), 1)
+        self.assertIn('extern _Alignas(16) clear_fn route_clear;', text)
+        self.assertIn('extern _Alignas(16) uint64_t plain_ids[4];', text)
+        self.assertLess(text.index('typedef void (*clear_fn)(void *);'), text.index('clear_fn route_clear;'))
+        with self.assertRaises(SystemExit):
+            self.parse('hubs { #[c_typedef = "clear_fn"] ids: [u64; 4] = state::IDS; }')
+
+    def test_layout_field_names_and_forward_declarations(self):
+        api = self.parse("""
+            layouts {
+                #[c_typedef] type event = Event { type: r#type, name: label, on_done: visit };
+                #[c_typedef] type next = Next { tick: tick };
+            }
+        """, """
+            pub const ROOM: usize = 8;
+            pub type Visit = extern "C" fn(*mut Next);
+            #[repr(C)]
+            #[derive(Copy, Clone)]
+            pub(crate) struct Event {
+                pub r#type: u32, pub(crate) label: [c_char; ROOM], visit: Option<Visit>,
+            }
+            #[repr(C)]
+            struct Next { tick: u64 }
+        """)
+        text = self.shell(api)
+        self.assertLess(text.index('typedef struct next next;'), text.index('struct event {'))
+        self.assertIn('struct event {\n    uint32_t type;\n    char name[8ull];\n    void (*on_done)(next *);\n};', text)
+        self.assertIn('offsetof(event, on_done)', rust_shell.checks([api]))
+
+    def test_a_split_layout_is_checked_only_when_its_module_builds_from_rust(self):
+        api = self.parse("""
+            layouts { type split = Split { tick: tick }; type plain = Plain { tick: tick }; }
+        """, """
+            #[repr(C)]
+            struct Split { tick: u64 }
+            #[repr(C)]
+            struct Plain { tick: u64 }
+        """)
+        with mock.patch.object(rust_shell, 'C_SPLIT_LAYOUTS', {'split'}):
+            text = rust_shell.checks([api])
+        start, end = text.index('#ifdef X4MP_RUST_VIEWS\n'), text.index('#endif', text.index('#ifdef X4MP_RUST_VIEWS'))
+        self.assertIn('offsetof(split, tick)', text[start:end])
+        self.assertIn('sizeof(split)', text[start:end])
+        self.assertNotIn('plain', text[start:end])
+        self.assertIn('offsetof(plain, tick)', text)
+
+    def test_a_callback_field_takes_its_c_view(self):
+        record = """
+            type Make = extern "C" fn(Address, *mut Address, u8) -> Address;
+            #[repr(C)]
+            struct Kit { make: Option<Make>, free: Option<extern "C" fn(*mut u8, usize)>, tag: Address }
+        """
+        api = self.parse("""
+            layouts {
+                #[c_typedef] type kit = Kit {
+                    make: make as Option<extern "C" fn(Opaque, *mut Opaque, c_uchar) -> Opaque>,
+                    free: free as Option<extern "C" fn(Opaque, uintptr_t)>, tag: tag as *const u32
+                };
+            }
+        """, record)
+        self.assertIn('struct kit {\n    void *(*make)(void *, void **, unsigned char);\n'
+                      '    void (*free)(void *, uintptr_t);\n    const uint32_t *tag;\n};', self.shell(api))
+        for fields in ('make: make as Option<extern "C" fn(Opaque, *mut Opaque) -> Opaque>, free: free, tag: tag',
+                       'make: make as Option<extern "C" fn(Opaque, *mut Opaque, u32) -> Opaque>, free: free, tag: tag',
+                       'make: make as Opaque, free: free, tag: tag',
+                       'make: make, free: free, tag: tag as Option<extern "C" fn(Opaque)>'):
+            with self.subTest(fields=fields), self.assertRaisesRegex(SystemExit, 'C view'):
+                self.shell(self.parse('layouts { #[c_typedef] type kit = Kit { ' + fields + ' }; }', record))
+
+    def test_an_address_field_takes_its_c_view(self):
+        record = """
+            #[repr(C)]
+            struct Set { slot: usize, pose: usize, parent: usize, node: usize, n: u32 }
+        """
+        api = self.parse("""
+            layouts {
+                #[c_typedef] type set = Set { slot: slot as *mut uintptr_t, pose: pose as *const c_uchar,
+                                              parent: parent as Address, node: node as x4::c::uintptr_t, n: n };
+            }
+        """, record)
+        self.assertIn('struct set {\n    uintptr_t *slot;\n    const unsigned char *pose;\n    unsigned char *parent;\n'
+                      '    uintptr_t node;\n    uint32_t n;\n};', self.shell(api))
+        self.assertIn('offsetof(set, pose)', rust_shell.checks([api]))
+        with self.assertRaises(SystemExit):   # a view only in a record the shell defines
+            self.parse('layouts { type set = Set { slot: slot as *mut uintptr_t }; }', record)
+        for fields in ('slot: slot, pose: pose, parent: parent, node: node, n: n as *mut u32',
+                       'slot: slot as u64, pose: pose, parent: parent, node: node, n: n'):
+            with self.subTest(fields=fields), self.assertRaisesRegex(SystemExit, 'C view'):
+                self.shell(self.parse('layouts { #[c_typedef] type set = Set { ' + fields + ' }; }', record))
+
+    def test_a_callback_field_names_its_typedef(self):
+        record = """
+            pub type Make = unsafe extern "C" fn(at: Opaque, size: usize) -> Opaque;
+            #[repr(C)]
+            struct Calls { make: Option<Make>, drop: Option<extern "C" fn(Opaque)>, plain: Option<Make>, pinned: c_int }
+        """
+        api = self.parse("""
+            state { #[c_typedef = "drop_fn"] spare: Option<extern "C" fn(Opaque)> = STATE.spare; }
+            layouts {
+                #[c_typedef] type calls = Calls {
+                    #[c_typedef = "make_fn"] make: make, #[c_typedef = "drop_fn"] drop: drop, plain: plain, pinned: pinned
+                };
+            }
+        """, record)
+        text = self.shell(api)
+        self.assertIn('typedef struct calls calls;\ntypedef void (*drop_fn)(void *);\n'
+                      'typedef void *(*make_fn)(void *, size_t);\nstruct calls {\n    make_fn make;\n'
+                      '    drop_fn drop;\n    void *(*plain)(void *, size_t);\n    int pinned;\n};', text)
+        self.assertIn('offsetof(calls, drop)', rust_shell.checks([api]))
+        with self.assertRaises(SystemExit):   # only in a record the shell defines
+            self.parse('layouts { type calls = Calls { #[c_typedef = "make_fn"] make: make }; }', record)
+        for fields in ('make: make, drop: drop, plain: plain, #[c_typedef = "pin_fn"] pinned: pinned',
+                       '#[c_typedef = "make_fn"] make: make, #[c_typedef = "make_fn"] drop: drop, plain: plain, '
+                       'pinned: pinned'):
+            with self.subTest(fields=fields), self.assertRaisesRegex(SystemExit, 'typedef'):
+                self.shell(self.parse('layouts { #[c_typedef] type calls = Calls { ' + fields + ' }; }', record))
+
+    def test_unsupported_layouts_and_conflicting_callbacks_fail_closed(self):
+        for record in ('struct Row { id: u32 }', '#[repr(C, packed)] struct Row { id: u32 }',
+                       '#[repr(C)] struct Row { count: u8, id: u32 }',
+                       '#[repr(C)] struct Row { #[cfg(test)] id: u32 }'):
+            with self.subTest(record=record), self.assertRaises(SystemExit):
+                self.shell(self.parse('layouts { #[c_typedef] type row = Row { id: id }; }', record))
+        with self.assertRaisesRegex(SystemExit, 'conflicting typedef'):
+            self.shell(self.parse("""
+                state {
+                    #[c_typedef = "probe_fn"] a: Option<extern "C" fn()> = STATE.a;
+                    #[c_typedef = "probe_fn"] b: Option<extern "C" fn(u32)> = STATE.b;
+                }
+            """))
+        with self.assertRaises(SystemExit):
+            self.parse('state { #[c_typedef = "probe_fn"] a: u64 = STATE.a; }')
+
+
 class DeclareTests(unittest.TestCase):
     structs = {'Staged': 'hit_staged', 'SectorCount': 'struct acen_sector'}
 
@@ -68,6 +361,9 @@ class DeclareTests(unittest.TestCase):
 
     def test_getter_of_an_array(self):
         self.assertEqual(rust_shell.declare('*mut [u64; 12]', 'get(void)', {}), 'uint64_t (*get(void))[12]')
+
+    def test_unsigned_path_word(self):
+        self.assertEqual(rust_shell.declare('u128', 'word', {}), 'unsigned __int128 word')
 
     def test_function_pointer(self):
         self.assertEqual(rust_shell.declare('Option<extern "C" fn(u64, c_int) -> u32>', 'cb', {}),
@@ -233,7 +529,7 @@ class SectionTests(WrapTests):
         rust_shell.parse_entry(api, 'c_includes', '"d/h/sites.h"', 'c_api.rs')
         rust_shell.parse_entry(api, 'c_includes', '"d/cameras.h"', 'c_api.rs')
         shell = rust_shell.shell(api, {})
-        self.assertIn('extern volatile uint64_t actor_ids[64];', shell)
+        self.assertIn('extern _Alignas(16) volatile uint64_t actor_ids[64];', shell)
         self.assertIn('int x4h_h_attention(void *object);\n#define h_attention x4h_h_attention\n', shell)
         self.assertNotIn('static inline int h_attention', shell)
         self.assertIn('static inline int h_arm(int on) {', shell)
@@ -243,6 +539,58 @@ class SectionTests(WrapTests):
         self.assertIn('__typeof__(actor_ids), volatile uint64_t[64])', check)
         self.assertIn('_Generic(&(actor_ids), volatile uint64_t (*)[64]: 1, default: 0) == 1', check)
         self.assertIn('__typeof__(h_attention), int (void *object))', check)
+
+    def test_linked_addresses_match_selected_hub_declarations(self):
+        api = self.api()
+        for entry in ('parked: [usize; 3] = PARKED', 'text: [u8; 33] = TEXT', 'count: u32 = COUNT'):
+            rust_shell.parse_entry(api, 'hubs', entry, 'c_api.rs')
+        shell = rust_shell.shell(api, {})
+        self.assertIn('extern _Alignas(16) size_t parked[3];', shell)
+        self.assertIn('extern _Alignas(16) uint8_t text[33];', shell)
+        self.assertIn('extern _Alignas(16) uint32_t count;', shell)
+        checks = rust_shell.checks([api])
+        self.assertIn('volatile uintptr_t linked = address;', checks)
+        self.assertIn('x4_rust_check_hub((uintptr_t)&(v), __alignof__(v), #v)', checks)
+        self.assertIn('#ifdef X4MP_RUST_H\n    X4_RUST_CHECK_HUB(parked);\n    X4_RUST_CHECK_HUB(text);\n'
+                      '    X4_RUST_CHECK_HUB(count);\n#endif', checks)
+
+    def test_return_address_entries_take_up_to_ten_arguments_before_ret(self):
+        self.write('d/h.h', '/* H. */\n')
+        api = self.api()
+        nine = ', '.join(f'a{i}: u64' for i in range(1, 10))
+        rust_shell.parse_entry(api, 'functions', f'#[return_address] fn h_fade(x: f64, {nine}, ret: Address) -> Opaque '
+                               '= fade(x, ret)', 'c_api.rs')
+        shell = rust_shell.shell(api, {})
+        c_nine = ', '.join(f'uint64_t a{i}' for i in range(1, 10))
+        self.assertIn(f'void *x4h_h_fade(double x, {c_nine});\n#define h_fade x4h_h_fade\n', shell)
+        eleven = ', '.join(f'a{i}: u64' for i in range(1, 12))
+        with self.assertRaises(SystemExit):
+            rust_shell.parse_entry(self.api(), 'functions', f'#[return_address] fn h_far({eleven}, ret: Address) = '
+                                   'far(ret)', 'c_api.rs')
+
+    def test_early_defines_go_to_the_early_header_under_the_module_switch(self):
+        api = self.api()
+        rust_shell.parse_entry(api, 'constants', '#[c_define_early] H_BIT = 4', 'c_api.rs')
+        rust_shell.parse_entry(api, 'constants', '#[c_define] H_LATE = 5', 'c_api.rs')
+        early = rust_shell.early(api)
+        self.assertIn('#define X4_RUST_EARLY_H_H\n#ifdef X4MP_RUST_H\n#ifndef H_BIT\n#define H_BIT 4\n#endif\n#endif\n',
+                      early)
+        self.assertNotIn('H_LATE', early)
+        with self.assertRaises(SystemExit):
+            rust_shell.parse_entry(self.api(), 'strings', '#[c_define_early] H_TEXT = c"x"', 'c_api.rs')
+
+    def test_an_early_function_declares_its_wrapper_in_the_early_header(self):
+        self.write('d/h.h', '/* H. */\n')
+        api = self.api()
+        api.structs = {}
+        rust_shell.parse_entry(api, 'functions', '#[early] fn h_at(tick: u64, out: *mut u32) -> c_int = at(tick, out)',
+                               'c_api.rs')
+        rust_shell.parse_entry(api, 'functions', 'fn h_late(on: c_int) = late(on)', 'c_api.rs')
+        early = rust_shell.early(api)
+        self.assertIn('#ifdef X4MP_RUST_H\nstatic inline int h_at(uint64_t tick, uint32_t *out);\n#endif\n', early)
+        self.assertNotIn('h_late', early)
+        self.assertNotIn('h_at', api.hooks)
+        self.assertIn('static inline int h_at(uint64_t tick, uint32_t *out) {', rust_shell.shell(api, {}))
 
     def test_a_hook_marker_only_on_functions(self):
         with self.assertRaises(SystemExit):
@@ -342,8 +690,8 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(rust_shell.type_name('Needs<VIEW_NEEDS>', {}), 'const x4_function *const[VIEW_NEEDS]')
 
     def test_float_constants_compare_bits(self):
-        api = rust_shell.Api.__new__(rust_shell.Api)
-        api.module, api.prefix, api.constants, api.layouts = 'a/b', 'x4ab', ['AB_MOUSE'], []
+        api = rust_shell.Api('a/b', ROOT / 'src/native/rust/engine/a/b/c_api.rs')
+        api.prefix, api.constants = 'x4ab', ['AB_MOUSE']
         text = rust_shell.checks([api])
         self.assertIn('x4ab_const_AB_MOUSE() != X4_RUST_CONST_BITS(AB_MOUSE)', text)
         self.assertIn('_Generic((v), double: x4_rust_const_f64, float: x4_rust_const_f32', text)
@@ -497,6 +845,25 @@ class GeneratedFilesTests(unittest.TestCase):
 
 
 class BuildFlagTests(unittest.TestCase):
+    def test_complete_selection_only_for_the_gate_dll(self):
+        spec = importlib.util.spec_from_file_location('gate_builder', ROOT / 'tools/dev/build_native_gate.py')
+        builder = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, 'path', sys.path.copy()):
+            spec.loader.exec_module(builder)
+        self.assertEqual(builder.gate_dll_flags([], []), [])
+        with tempfile.TemporaryDirectory() as tmp:
+            builder.RUST = Path(tmp)
+            (builder.RUST / 'modules.txt').write_text('core/gate c\ndiagnostics/mem_count rust\n')
+            for include, exclude, complete in [
+                ('', '', False), ('', 'mem_count', False), ('gate', '', True),
+                ('gate', 'mem_count', False), ('mem_count,core/gate', 'gate', False),
+            ]:
+                with self.subTest(include=include, exclude=exclude):
+                    args = mock.Mock(rust_modules=include, c_modules=exclude)
+                    selection = builder.rust_modules(args)
+                    flags = ['-DX4MP_ALL_RUST_DLL'] if complete else []
+                    self.assertEqual(builder.gate_dll_flags(*selection), flags)
+
     def test_shell_check_compiles_to_a_scratch_object(self):
         # zig cc answers -fsyntax-only with FileNotFound and warns about an unused -c: an -O0 object it deletes.
         text = (ROOT / 'tools/dev/build_native_gate.py').read_text(encoding='utf-8')

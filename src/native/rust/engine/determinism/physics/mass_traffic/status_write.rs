@@ -3,6 +3,7 @@ use x4::data::{camera, universe};
 use x4::{Address, Row, image, mem};
 
 use super::c_api::{self, PassRef};
+use super::join_apply;
 use super::types::{FRAMES, OBSERVE, SYNC};
 
 /// Read the camera's complete local pose before the mode and hash the unchanged bytes in order.
@@ -116,7 +117,7 @@ pub fn traffic(row: &mut Row<'_>) -> i32 {
     if !common(row, c_api::traffic()) {
         return 0;
     }
-    row.uint("stride", c_api::STRIDE.get());
+    row.uint("stride", join_apply::stride_now());
     row.u64("stride_skips", c_api::SKIPS.get());
     row.u64("teardown_gives", c_api::GIVES.get());
     row.int("quit_site", c_api::QUIT_DONE.get());
@@ -125,6 +126,14 @@ pub fn traffic(row: &mut Row<'_>) -> i32 {
     row.key("player_gone").append_ctext(c_api::gone_stage());
     row.append_text("/").append_i64(c_api::gone_passed());
     row.append_text("/").append_i64(c_api::gone_skipped());
+    // X4MP_TRAFFIC_NOWAIT only: the row is unchanged without it
+    if c_api::NOWAIT.get() != 0 {
+        row.uint("nowait", c_api::NOWAIT.get());
+        row.key("late").append_u64(c_api::LATE_DEFERS.get());
+        row.append_text("/").append_u64(c_api::LATE_JOINS.get());
+        row.append_text("/").append_u64(c_api::LATE_BAD.get());
+        row.int("pending", i32::from(join_apply::late_pending()));
+    }
     row.end()
 }
 

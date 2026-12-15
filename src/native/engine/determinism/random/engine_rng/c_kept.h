@@ -97,3 +97,5 @@ static int erng_page_write(void) {
     return 1;
 }
 #endif
+
+#include "x4/random/engine_attach.h"

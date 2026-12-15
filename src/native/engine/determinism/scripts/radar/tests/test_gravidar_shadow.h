@@ -68,22 +68,24 @@ static int test_gsh_sees(const unsigned char *got, void *vt, uint64_t id, double
     return 1;
 }
 #define TEST_GSH_STRESS_UNITS 12u
-static test_gsh_unit_t test_gsh_stress[TEST_GSH_STRESS_UNITS];
-static double test_gsh_expect_time[TEST_GSH_STRESS_UNITS];
-static uint64_t test_gsh_expect_first[TEST_GSH_STRESS_UNITS];
-static volatile LONG test_gsh_stop, test_gsh_bad, test_gsh_reads;
-static void *test_gsh_stress_vt;
+static struct {
+    test_gsh_unit_t stress[TEST_GSH_STRESS_UNITS];
+    double expect_time[TEST_GSH_STRESS_UNITS];
+    uint64_t expect_first[TEST_GSH_STRESS_UNITS];
+    volatile LONG stop, bad, reads;
+    void *stress_vt;
+} test_gsh_fixture;
 static DWORD WINAPI test_gsh_reader(void *arg) {
     unsigned k = (unsigned)(uintptr_t)arg;
-    while (!InterlockedCompareExchange(&test_gsh_stop, 0, 0)) {
+    while (!InterlockedCompareExchange(&test_gsh_fixture.stop, 0, 0)) {
         k = (k * 1103515245u + 12345u);
         const unsigned u = (k >> 8) % TEST_GSH_STRESS_UNITS;
         const unsigned char *got = gshadow_lookup(NULL, u + 1);
-        if (!got || !test_gsh_sees(got, test_gsh_stress_vt, u + 1, test_gsh_expect_time[u], 3,
-                                   test_gsh_expect_first[u])) {
-            InterlockedIncrement(&test_gsh_bad);
+        if (!got || !test_gsh_sees(got, test_gsh_fixture.stress_vt, u + 1, test_gsh_fixture.expect_time[u], 3,
+                                   test_gsh_fixture.expect_first[u])) {
+            InterlockedIncrement(&test_gsh_fixture.bad);
         }
-        InterlockedIncrement(&test_gsh_reads);
+        InterlockedIncrement(&test_gsh_fixture.reads);
     }
     return 0;
 }
@@ -91,8 +93,9 @@ static DWORD WINAPI test_gsh_writer(void *arg) {
     const unsigned window = (unsigned)(uintptr_t)arg;
     for (unsigned pass = 0; pass < 4; pass++) {
         for (unsigned u = 0; u < TEST_GSH_STRESS_UNITS; u++) {
-            const double time = test_gsh_expect_time[u] + 1.0 + pass;
-            test_gsh_write(&test_gsh_stress[u], time, 3, 1000u * (window + 1) + 100u * pass + 10u * u);
+            const double time = test_gsh_fixture.expect_time[u] + 1.0 + pass;
+            test_gsh_write(&test_gsh_fixture.stress[u], time, 3,
+                           1000u * (window + 1) + 100u * pass + 10u * u);
             SwitchToThread();
             if (u == TEST_GSH_STRESS_UNITS - 1) {
                 Sleep(1);
@@ -311,17 +314,17 @@ static void test_gravidar_shadow(void) {
         VirtualFree(page, 0, MEM_RELEASE);
     }
     /* Readers beside a writer, window after window: every read is the unit as at the window's opening. */
-    test_gsh_stress_vt = vt;
+    test_gsh_fixture.stress_vt = vt;
     memset(test_gsh_tree, 0, sizeof(test_gsh_tree));
     for (unsigned u = 0; u < TEST_GSH_STRESS_UNITS; u++) {
-        test_gsh_unit(&test_gsh_stress[u], vt, u + 1, 1.0 + u, 3, 10u * u);
-        test_gsh_tree[u + 1] = &test_gsh_stress[u];
-        test_gsh_expect_time[u] = 1.0 + u;
-        test_gsh_expect_first[u] = 10u * u;
+        test_gsh_unit(&test_gsh_fixture.stress[u], vt, u + 1, 1.0 + u, 3, 10u * u);
+        test_gsh_tree[u + 1] = &test_gsh_fixture.stress[u];
+        test_gsh_fixture.expect_time[u] = 1.0 + u;
+        test_gsh_fixture.expect_first[u] = 10u * u;
     }
     for (unsigned window = 0; window < 40; window++) {
         gshadow_window_open();
-        test_gsh_stop = 0;
+        test_gsh_fixture.stop = 0;
         HANDLE readers[4], writer;
         for (unsigned r = 0; r < 4; r++) {
             readers[r] =
@@ -332,7 +335,7 @@ static void test_gravidar_shadow(void) {
         assert(writer);
         assert(WaitForSingleObject(writer, 120000) == WAIT_OBJECT_0);
         CloseHandle(writer);
-        InterlockedExchange(&test_gsh_stop, 1);
+        InterlockedExchange(&test_gsh_fixture.stop, 1);
         for (unsigned r = 0; r < 4; r++) {
             assert(WaitForSingleObject(readers[r], 120000) == WAIT_OBJECT_0);
             CloseHandle(readers[r]);
@@ -340,14 +343,14 @@ static void test_gravidar_shadow(void) {
         gshadow_window_close();
         for (unsigned u = 0; u < TEST_GSH_STRESS_UNITS; u++) {
             double t;
-            memcpy(&t, test_gsh_stress[u].b + 0xa8, 8);
-            test_gsh_expect_time[u] = t;
-            test_gsh_expect_first[u] = test_gsh_stress[u].ids[0];
+            memcpy(&t, test_gsh_fixture.stress[u].b + 0xa8, 8);
+            test_gsh_fixture.expect_time[u] = t;
+            test_gsh_fixture.expect_first[u] = test_gsh_fixture.stress[u].ids[0];
         }
     }
-    assert(!test_gsh_bad && test_gsh_reads > 1000);
+    assert(!test_gsh_fixture.bad && test_gsh_fixture.reads > 1000);
     for (unsigned u = 0; u < TEST_GSH_STRESS_UNITS; u++) {
-        DeleteCriticalSection((CRITICAL_SECTION *)(test_gsh_stress[u].b + 0x18));
+        DeleteCriticalSection((CRITICAL_SECTION *)(test_gsh_fixture.stress[u].b + 0x18));
     }
     test_gsh_unit_t *const units[] = {&a, &b, &c, &d, &e};
     for (unsigned i = 0; i < sizeof(units) / sizeof(*units); i++) {
@@ -365,7 +368,7 @@ static void test_gravidar_shadow(void) {
     gshadow_verifies = gshadow_verified = gshadow_missed = gshadow_missed_id = gshadow_verify_us =
             gshadow_verify_gone = 0;
     gshadow_marking = 0;
-    printf("gravidar shadow copies/pins/stubs/stress tests PASS (%ld reads)\n", (long)test_gsh_reads);
+    printf("gravidar shadow copies/pins/stubs/stress tests PASS (%ld reads)\n", (long)test_gsh_fixture.reads);
 }
 /* The image: what the copies stand on, the pins, the patches and their restore. */
 static void test_gravidar_shadow_native_image(const char *path) {

@@ -35,6 +35,22 @@ int x4rfoot_rfoot_arm(int mode, int started);
 static inline int rfoot_arm(int mode, int started) {
     return x4rfoot_rfoot_arm(mode, started);
 }
+int x4rfoot_rfoot_pivot_arm(int on, int started);
+static inline int rfoot_pivot_arm(int on, int started) {
+    return x4rfoot_rfoot_pivot_arm(on, started);
+}
+double x4rfoot_rfoot_pivot_time(double scene, double shift, int *held);
+static inline double rfoot_pivot_time(double scene, double shift, int *held) {
+    return x4rfoot_rfoot_pivot_time(scene, shift, held);
+}
+double x4rfoot_rfoot_face(rdisp_xf *pose, double heading);
+static inline double rfoot_face(rdisp_xf *pose, double heading) {
+    return x4rfoot_rfoot_face(pose, heading);
+}
+double x4rfoot_rfoot_follow_place(const rfoot_item *item, double at, int on, rdisp_xf *pose, double *turn);
+static inline double rfoot_follow_place(const rfoot_item *item, double at, int on, rdisp_xf *pose, double *turn) {
+    return x4rfoot_rfoot_follow_place(item, at, on, pose, turn);
+}
 int x4rfoot_rfoot_rows_arm(int started);
 static inline int rfoot_rows_arm(int started) {
     return x4rfoot_rfoot_rows_arm(started);

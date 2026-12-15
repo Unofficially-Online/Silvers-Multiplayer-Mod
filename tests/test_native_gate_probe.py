@@ -16,6 +16,39 @@ STOP_FIELDS = ('state.completed=state.issued;state.restored=1;state.wait_game_de
 
 
 class SnapshotProbeTests(unittest.TestCase):
+    def join_probe(self, extra=''):
+        self.lua.execute(MUX)
+        self.lua.execute("""
+          X4LAN_CONFIG.native_gate_clients=3
+          X4LAN_CONFIG.native_gate_join=true
+          local gate=package.loadlib('gate')()
+          gate.join_arm=true;gate.join_result=true;gate.join_load=true;gate.join_handover=true;gate.join_lua=true
+          gate.join_avdc=function(value) avdc=value;return 1 end
+          gate.join_avdc_at=function(t) avdc_at=t;return t end
+          X4LAN_JOIN_CORE={client=function(j)
+            save_at=j.save_at
+            return {sample=function() return '' end,apply=function() end}
+          end}
+        """+extra)
+        self.lua.execute(SOURCE)
+
+    def test_join_avdc_arms_a_non_saver_even_with_the_switch_off(self):
+        for value in ('nil', 'true', 'false'):
+            with self.subTest(value=value):
+                self.setUp()
+                self.join_probe('X4LAN_CONFIG.native_gate_join_avdc='+value)
+                self.assertEqual(self.lua.globals().avdc, 0 if value=='false' else None)
+                self.lua.execute('save_at(3,1000,2)')  # slot one is outside the saver mask
+                self.assertEqual(self.lua.globals().avdc_at, 1000)
+
+    def test_join_avdc_refusals(self):
+        with self.assertRaisesRegex(LuaError, 'join avdc refused'):
+            self.join_probe('X4LAN_CONFIG.native_gate_join_avdc=false;gate.join_avdc=nil')
+        self.setUp()
+        self.join_probe('gate.join_avdc_at=function() return -1 end')
+        self.lua.execute('save_at(3,1000,2)')
+        self.assertIn('[X4LAN] NATIVE_GATE JOIN_AVDC refused T=1000', list(self.lua.globals().logs.values()))
+
     def test_world_hash_schema_selects_only_the_explicit_export(self):
         for version in (1,2):
             self.setUp()
@@ -179,6 +212,61 @@ class SnapshotProbeTests(unittest.TestCase):
                 self.lua.execute(SOURCE);self.lua.execute('update()')
                 self.assertEqual(self.lua.globals().state.active,0)
             self.assertEqual(self.lua.globals().legacy_calls,0);self.assertEqual(self.lua.globals().reports,0)
+
+    def test_cutscene_keep_is_opt_in_before_load_and_refusal_does_not_cancel_load(self):
+        for setting, result, expected in (('nil', 1, 0), ('false', 1, 0), ('true', 1, 1), ('true', 0, 1)):
+            with self.subTest(setting=setting, result=result):
+                self.setUp()
+                self.lua.execute('X4LAN_CONFIG.native_gate_cutscene_keep=' + setting)
+                self.lua.globals().keep_result = result
+                self.lua.execute('''
+                  local gate=package.loadlib('gate')()
+                  keep_calls=0
+                  gate.cutscene_keep=function()
+                    assert(state.boot_phase==0 and loads==0)
+                    keep_calls=keep_calls+1
+                    return keep_result
+                  end
+                  gate.cutscene_keep_status=function() return 'cutscene_keep='..keep_result end
+                ''')
+                self.lua.execute(SOURCE)
+                self.lua.execute('update();update();update()')
+                self.assertEqual(self.lua.globals().keep_calls, expected)
+                self.assertEqual(self.lua.globals().loads, 1)
+                lines = list(self.lua.globals().logs.values())
+                self.assertEqual(any('CUTSCENE_KEEP_ARMED' in line for line in lines), bool(expected and result))
+                self.assertEqual(any('ERROR cutscene_keep' in line for line in lines), not result)
+
+    def test_ui_half_limits_only_a_requested_map_rate(self):
+        for requested, expected in ((None, None), (False, None), (1, 1), (20, 20), (120, 120)):
+            with self.subTest(requested=requested):
+                self.setUp()
+                self.lua.globals().X4LAN_CONFIG.native_gate_ui_half = requested
+                self.lua.execute('''
+                    local gate=package.loadlib('gate')()
+                    gate.ui_half=function(hz) map_hz=hz;return 1 end
+                    gate.ui_half_status=function() return 'hz='..map_hz..' installed=1' end
+                ''')
+                self.lua.execute(SOURCE)
+                self.lua.execute('update();update();update()')
+                self.assertEqual(self.lua.globals().loads, 1)
+                self.assertEqual(self.lua.globals().map_hz, expected)
+                if expected:
+                    self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false')
+                    self.lua.execute(SOURCE)
+                    self.lua.execute('update()')
+                    self.assertTrue(any(f'UI_HALF tick=1 hz={expected} installed=1' in line
+                                        for line in self.lua.globals().logs.values()))
+
+    def test_ui_half_refuses_a_missing_hook_or_invalid_rate_before_loading(self):
+        for requested in (True, 0, 121, 1.5, 20):
+            with self.subTest(requested=requested):
+                self.setUp()
+                self.lua.globals().X4LAN_CONFIG.native_gate_ui_half = requested
+                self.lua.execute(SOURCE)
+                self.lua.execute('update();update();update()')
+                self.assertEqual(self.lua.globals().loads, 0)
+                self.assertTrue(any('ui_half' in line for line in self.lua.globals().logs.values()))
 
     def test_path_determinism_arms_before_loading_and_logs_every_admitted_tick(self):
         self.lua.execute('''
@@ -685,6 +773,80 @@ class SnapshotProbeTests(unittest.TestCase):
         self.lua.execute(SOURCE)
         for tick in ticks:self.lua.execute(f'state.issued={tick};update()')
         return list(self.lua.globals().logs.values())
+
+    def select_nav_gate_copy(self, first_has_stores, next_has_stores):
+        """Select an unused second gate at the start menu, with independent store providers."""
+        self.lua.execute("""
+          local first_has_stores,next_has_stores=...
+          package.config=string.char(92)
+          X4LAN_CONFIG.native_gate_again=1
+          X4LAN_CONFIG.native_gate_nav_stores='batched'
+          require('ffi').C.GetGameStartName=function() return 'startmenu' end
+          local first=package.loadlib('gate')()
+          local stores=function() return 1 end
+          local copy=setmetatable({spent=function() return 0 end},{__index=first})
+          first.spent=function() return 1 end
+          first.nav_stores=first_has_stores and stores or nil
+          copy.nav_stores=next_has_stores and stores or false
+          copies=0
+          images=0
+          copy.image_take=function() images=images+1;return 1 end
+          copy.image_status=function() return 'test' end
+          package.loadlib=function(path)
+            if path:find('x4lan_gate_64_2.dll',1,true) then
+              copies=copies+1
+              return function() return copy end
+            end
+            return function() return first end
+          end
+        """, first_has_stores, next_has_stores)
+
+    def test_missing_nav_stores_on_selected_copy_stops_before_image_capture(self):
+        self.select_nav_gate_copy(True, False)
+        with self.assertRaisesRegex(LuaError,'native_gate_nav_stores needs a Windows gate with nav_stores'):
+            self.lua.execute(SOURCE)
+        self.assertEqual(self.lua.globals().copies,1)
+        self.assertEqual(self.lua.globals().images,0)
+        self.assertEqual(self.lua.globals().loads,0)
+
+    def test_nav_stores_on_selected_copy_allows_image_capture(self):
+        self.select_nav_gate_copy(False, True)
+        self.lua.execute(SOURCE)
+        self.assertEqual(self.lua.globals().copies,1)
+        self.assertEqual(self.lua.globals().images,1)
+
+    def test_windows_retired_boot_options_require_providers_on_the_active_copy(self):
+        options = (
+            ('mass_diag', 'mass'), ('damage_diag', 'damage'), ('contact_diag', 'contact'),
+            ('registry_md_trace', 'registry_md'), ('construction_test', 'ship_bind'),
+            ('registry_creation_schema', 'registry_creation_config'),
+            ('creation_trace_schema', 'creation_trace_config'), ('creation_rng_schema', 'creation_rng_config'),
+            ('nav_store_owner', 'nav_stores'), ('nav_stores', 'nav_stores'),
+        )
+        for option, method in options:
+            with self.subTest(option=option):
+                self.setUp()
+                self.lua.execute("""
+                  local key,name=...
+                  package.config=string.char(92)
+                  X4LAN_CONFIG[key]=true
+                  package.loadlib('gate')()[name]=nil
+                """, 'native_gate_' + option, method)
+                message = 'native_gate_' + option + ' needs a Windows gate with ' + method
+                with self.assertRaisesRegex(LuaError, message):
+                    self.lua.execute(SOURCE)
+                self.assertEqual(self.lua.globals().loads, 0)
+                self.assertEqual(self.lua.globals().boots, 0)
+
+    def test_missing_device_sampler_refuses_a_requested_device_before_load(self):
+        self.lua.execute(self.PILOT_SANDBOX+"""
+          X4LAN_CONFIG.native_gate_pilot_device='kbm'
+          package.loadlib('gate')().pilot_device=nil
+        """)
+        self.lua.execute(SOURCE)
+        self.lua.execute('update()')
+        self.assertTrue(any('needs the device sampler' in line for line in self.lua.globals().logs.values()))
+        self.assertEqual(self.lua.globals().loads,0)
 
     def test_pilot_device_arms_this_clients_entry_with_pad_and_invert_mask(self):
         for slot,expected in (('p1','kbm:0:0'),('p2','xinput:1:5')):
@@ -2652,6 +2814,23 @@ class SnapshotProbeTests(unittest.TestCase):
         # the loop reaches a diagnostic gate's larger table too (RID_CALLERS 16384) and ends at the last row
         self.assertRegex(SOURCE.replace(chr(13),''),r'for i=0,16383 do[^\n]*\n    local row=gate\.runtime_ids_caller_row\(i\)\n    if not row then break end')
 
+    def test_id_maps_arm_right_before_the_load(self):
+        """native_gate_id_maps (determinism/creation/id_maps.h): gate.id_maps() right before load_requested (after the join's package);
+        an IDMAPS_ARMED row; refused (no load) with a value other than true or when the gate refuses."""
+        idm=("gate.id_maps=function() order[#order+1]='id_maps';return 1 end;"
+             "gate.id_maps_status=function() return 'installed=1 armed=1' end;")
+        ids=("X4LAN_CONFIG.native_gate_world_identities=true;X4LAN_CONFIG.native_gate_created_identities=true;"
+             "X4LAN_CONFIG.native_gate_runtime_ids=true;")
+        lines=self._runtime_ids_probe(idm+ids+"X4LAN_CONFIG.native_gate_id_maps=true")
+        self.assertIn('ORDER runtime_ids 65536 id_maps load_requested',lines)
+        self.assertIn('IDMAPS_ARMED installed=1 armed=1',lines)
+        self.assertIn('ORDER runtime_ids 65536 load_requested',self._runtime_ids_probe(idm+ids))
+        for config in (idm+ids+"X4LAN_CONFIG.native_gate_id_maps=1",ids+"X4LAN_CONFIG.native_gate_id_maps=true",
+                       idm.replace("return 1 end;","return 0 end;")+ids+"X4LAN_CONFIG.native_gate_id_maps=true"):
+            lines=self._runtime_ids_probe(config)
+            self.assertIn('id maps refused',lines,config)
+            self.assertNotIn('load_requested',lines,config)
+
     def test_tempzone_local_arms_after_the_local_lists_and_before_the_load(self):
         """native_gate_tempzone_local (determinism/navigation/tempzone_local.h): gate.tempzone_local(1) after runtime_ids_local, before the
         load; refused (no load) without the local lists, with a value other than true, or when the gate refuses."""
@@ -2755,6 +2934,7 @@ class SnapshotProbeTests(unittest.TestCase):
           gate.region_camera=function(m) groups[#groups+1]=m;return 1 end
           gate.region_camera_frame=function() return 1 end
           gate.region_camera_status=function() return 'mode=view view_scenes=1' end
+          gate.view_scenes_arrival=function(on) arrival_mode=on;return 1 end
         """
         base="X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_region_pass='sync';"
         self.lua.execute(base+"X4LAN_CONFIG.native_gate_view_scenes=true"+setup)
@@ -2768,6 +2948,7 @@ class SnapshotProbeTests(unittest.TestCase):
         self.assertTrue(any('VIEW_SCENES_ARMED mode=true' in line for line in lines),lines[-8:])
         groups=list(self.lua.globals().groups.values())
         self.assertLess(groups.index('scenes'),groups.index('view_scenes'))
+        self.assertEqual(self.lua.globals().arrival_mode,0)
 
     def test_field_fill_arms_after_the_fields_group(self):
         setup = """
@@ -2961,6 +3142,46 @@ class SnapshotProbeTests(unittest.TestCase):
             self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
             self.assertTrue(any('TRAFFIC_VIEWS_ARMED mode='+mode in line for line in self.lua.globals().logs.values()))
             self.assertEqual(list(self.lua.globals().groups.values()),expected)
+
+    def test_traffic_keep_arms_after_the_traffic_rows_and_rows_its_status(self):
+        setup = """
+          local gate=package.loadlib('gate')();groups={};keeps={}
+          gate.view_points=function() return 1 end
+          gate.view_points_frame=function() return 1 end
+          gate.view_points_status=function() return 'mode=players' end
+          gate.region_pass=function() return 1 end
+          gate.region_pass_status=function() return 'mode=sync' end
+          gate.region_camera=function(m) groups[#groups+1]=m;return 1 end
+          gate.region_camera_frame=function() return 1 end
+          gate.region_camera_status=function() return 'mode=view groups=traffic_rows' end
+          gate.traffic_keep=function(m) keeps[#keeps+1]=m;return keep_answer or 1 end
+          gate.traffic_keep_status=function() return 'mode=on calls=9 far=3 kept=2 removed=1 by=0/2/0/0/0/0/0/0 unread=0 installed=1' end
+        """
+        base="X4LAN_CONFIG.native_gate_view_points='players';X4LAN_CONFIG.native_gate_region_pass='sync';"
+        for mode,expected in (('true',[2]),("'observe'",[1])):
+            self.setUp()
+            self.lua.execute(base+"X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=%s" % mode+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            lines=list(self.lua.globals().logs.values())
+            self.assertTrue(any('TRAFFIC_KEEP_ARMED mode=' in line and ' kept=2 ' in line for line in lines),lines[-8:])
+            self.assertEqual(list(self.lua.globals().keeps.values()),expected)
+            self.assertEqual(list(self.lua.globals().groups.values()),['traffic_views','traffic_rows','traffic_pass_view'])   # after the pass
+            self.lua.execute('state.boot_phase=3;state.issued=1;is_menu=false;update()')
+            self.assertTrue(any('TRAFFIC_KEEP tick=1 mode=on calls=9' in line for line in self.lua.globals().logs.values()))
+        # refused: a gate without it, a gate that says no, a wrong value, or no traffic pass to keep for: the session stops at the boot
+        for config in ("X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=true;keep_answer=0",
+                       "X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep='all'",
+                       "X4LAN_CONFIG.native_gate_traffic_views='block';X4LAN_CONFIG.native_gate_traffic_keep=true"):
+            self.setUp()
+            self.lua.execute(base+config+setup)
+            self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+            self.assertEqual(self.lua.globals().loads,0,config)
+            self.assertTrue(any('traffic keep refused' in line for line in self.lua.globals().logs.values()),config)
+        self.setUp()
+        self.lua.execute(base+"X4LAN_CONFIG.native_gate_traffic_views='view';X4LAN_CONFIG.native_gate_traffic_keep=false"+setup)
+        self.lua.execute(SOURCE);self.lua.execute('update();update();update()')
+        self.assertEqual(list(self.lua.globals().keeps.values()),[])
+        self.assertFalse(any('TRAFFIC_KEEP' in line for line in self.lua.globals().logs.values()))
 
     def test_sound_rng_arms_with_view_points_and_a_pass_join(self):
         setup = """
@@ -5671,6 +5892,55 @@ class SnapshotProbeTests(unittest.TestCase):
         # Mock a skipped presentation. The retained step still has exactly one report.
         self.lua.execute('state.issued=2;keep()')
         self.assertEqual(self.lua.globals().reports,2)
+
+    def test_finished_copy_releases_at_the_menu_before_the_new_copy_takes_its_image(self):
+        # Disposable Lua gate copies only. The native release test covers the thread and image guards.
+        for option, menu, spent, expected in (
+            ('nil', True, 0, 'unhook,values,release,reset,take'),
+            ('false', True, 0, 'unhook,values,reset,take'),
+            ('true', False, 2, 'take'),
+            ('nil', False, 1, 'take'),  # UI reload after the chosen copy took its image at the menu
+        ):
+            with self.subTest(option=option, menu=menu, spent=spent):
+                self.setUp()
+                self.lua.globals().is_menu = menu
+                self.lua.globals().copy_state = spent
+                self.lua.execute('X4LAN_CONFIG.native_gate_again_release=' + option)
+                self.lua.execute('''
+                  X4LAN_CONFIG.native_gate_again=1
+                  require('ffi').C.GetGameStartName=function() return is_menu and 'startmenu' or 'game' end
+                  local next_gate=package.loadlib('gate')()
+                  local events={}
+                  local function record(name)
+                    events[#events+1]=name
+                    sequence=table.concat(events,',')
+                  end
+                  local finished={
+                    spent=function() return 1 end,
+                    unhook=function() record('unhook');return 0 end,
+                    again_values=function() record('values');return 'ok' end,
+                    release=function() record('release');return 'release=1' end}
+                  next_gate.spent=function() return copy_state end
+                  next_gate.again_clock_reset=function() record('reset');return 0 end
+                  next_gate.arm_early=function(path,limit)
+                    arm_path=path
+                    arm_limit=limit
+                    return offered_second
+                  end
+                  next_gate.image_take=function() record('take');return 1 end
+                  next_gate.image_status=function() return 'image=taken' end
+                  package.loadlib=function(path)
+                    return function() return path:find('_2.dll',1,true) and next_gate or finished end
+                  end
+                ''')
+                self.lua.execute(SOURCE)
+                self.assertEqual(self.lua.globals().sequence, expected)
+                self.assertEqual(self.lua.globals().X4LAN_AGAIN_COPY, 2)
+                self.assertTrue(self.lua.eval('X4LAN_AGAIN_ARM_AT()==math.huge'))
+                self.assertTrue(self.lua.globals().arm_path.endswith('/x4lan-arm-again.txt'))
+                self.assertEqual(self.lua.globals().arm_limit, 4000000000)
+                self.lua.globals().offered_second = 1234
+                self.assertEqual(self.lua.eval('X4LAN_AGAIN_ARM_AT()'), 1234)
 
     def test_ui_reload_reports_first_admitted_frame_and_loads_only_once(self):
         self.lua.execute(SOURCE)

@@ -43,6 +43,18 @@ pub fn write_status(row: &mut Row<'_>) -> i32 {
     row.append_uint(RECORDS as u32);
     row.i64("table_full", STATE.full.load(Ordering::SeqCst));
     row.i64("no_highway", STATE.no_highway.load(Ordering::SeqCst));
+    row.key("camera_local");
+    row.append_i64(STATE.camera_local.load(Ordering::SeqCst));
+    row.append_text("/");
+    row.append_hex_u64(u64::from(STATE.local_mask.load(Ordering::SeqCst) as u32));
+    row.key("last_local");
+    row.append_int(STATE.last_local_site.load(Ordering::SeqCst));
+    for id in &STATE.last_local_ids {
+        row.append_text(":");
+        row.append_hex_u64(id.get());
+    }
+    row.append_text("@");
+    row.append_i64(STATE.last_local_tick.load(Ordering::SeqCst));
     row.ctext("why", why());
     row.ctext("check", check_why());
     row.end()

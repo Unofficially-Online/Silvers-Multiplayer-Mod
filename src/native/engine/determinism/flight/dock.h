@@ -10,7 +10,7 @@
  *   dock_state_pins()                       session/world_hash.h at census setup, core/gate.c lua_dock_actor:
  *                                           X4's three evaluator functions unchanged
  *   dock_controller_state(c, object, out)   every census capture (session/world_hash.h),
- *                                           diagnostics/watches/motion_watch.h, core/gate.c lua_dock_actor */
+ *                                           core/gate.c lua_dock_actor */
 
 /* Switches: none.
  * Status: none. The text is a census field: DOCKCTL_1 (377 characters) or UNDOCKCTL_1 (233).

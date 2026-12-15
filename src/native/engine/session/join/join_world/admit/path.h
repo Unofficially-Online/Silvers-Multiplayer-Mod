@@ -1,8 +1,9 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: REGION and PATH on the joiner. Included by session/join/join_world.h only. */
 
 /* ---- REGION ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/created_paths.rs */
+/* in Rust: session/join/join_world/admit/created_paths.rs */
 /* REGION into the joiner: each region field's last and due times as the session's. */
 static int join_admit_region(const join_tables *s, const join_tables *mine) {
     unsigned rows = 0;
@@ -38,10 +39,10 @@ static int join_admit_region(const join_tables *s, const join_tables *mine) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- PATH ---- */
 
+/* in Rust: native_calls.rs */
 /* One wake of the idle pathing thread with the skip flag set: it takes the game time of T into its clock,
  * runs no pass and clears the flag. 0 with why. Tests replace it. */
 static int join_path_prime_native(unsigned char *manager, char *why, size_t cap) {
@@ -84,8 +85,11 @@ typedef struct {
     uintptr_t node;
     uint32_t order;
     uint8_t used;
+#ifdef X4_RUST_BRIDGE
+    uint8_t pad[3]; /* the Rust record's tail bytes, named for its layout check only (calloc clears them) */
+#endif
 } join_path_node;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/created_paths.rs */
+/* in Rust: session/join/join_world/admit/created_paths.rs */
 static int join_path_node_cmp(const void *a, const void *b) {
     const join_path_node *x = a, *y = b;
     if (x->key != y->key) {
@@ -114,10 +118,10 @@ static void join_path_unlink(uintptr_t node) {
     *(uintptr_t *)(prev + 8) = next;
     *(uintptr_t *)next = prev;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The joiner's extra Agents' nodes (report mode) go to a ring of the gate's own: no pass assigns or updates
  * them, and RemoveAgent finds them on neither list and frees the Agent without its node. */
 static uintptr_t join_path_parked[3];
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/created_paths.rs */
 static void join_path_append(uintptr_t sentinel, uintptr_t node);
 static void join_path_park(uintptr_t node) {
@@ -338,31 +342,5 @@ static int join_admit_path(const join_tables *s, int strict) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 #undef JOIN_PATH_EMPTY_RING
-
-#ifdef X4_RUST_BRIDGE
-/* A failed read can leave the count or flag indeterminate. Keep just those diagnostics with the C locals.
- * Rust receives either complete fields or the original check string, never a partially filled record. */
-static int join_path_read_vector(unsigned char *manager, unsigned v, const join_path_rec *r, uintptr_t *begin,
-                                 uint32_t *count, char *check) {
-    uint32_t n;
-    if (!join_path_vector(manager, v, begin, &n)) {
-        snprintf(check, 160, "batches,vector=%u,joiner=%u,session=%u", v, n, r->batch);
-        return 0;
-    }
-    *count = n;
-    return 1;
-}
-static int join_path_read_batch(uintptr_t at, unsigned v, uint32_t b, const join_path_rec *r,
-                                join_path_batch *out, char *check) {
-    join_path_batch batch;
-    if (!join_path_batch_read(at, &batch)) {
-        snprintf(check, 160, "batch,vector=%u,batch=%u,flag=%u/%u,count=%llu", v, b, batch.flag, r->flags,
-                 (unsigned long long)batch.count);
-        return 0;
-    }
-    *out = batch;
-    return 1;
-}
-#endif
+#endif /* X4MP_RUST_JOIN_WORLD */

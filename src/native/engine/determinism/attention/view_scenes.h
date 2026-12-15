@@ -23,6 +23,8 @@
  *   vsc_step(scene, time)        called by X4 through a stub: UniverseFrameUpdate's step of B
  *   vsc_fpc_frame_stub_bytes     rc_jump_stub_bytes, at install
  *   vsc_fpc_rescene(fpc)         players/on_foot/pilot_foot_slots.h, before each walking update
+ *   vsc_arrival_note(slot, room) players/slots/pilot_teleport (apply.h, board.h): a slot's teleport arrival
+ *   vsc_fpc_rescene_at(fpc, room)    players/slots/pilot_teleport/apply.h: before a walking slot's room entry
  *   vsc_install, vsc_remove      rc_install_group, rc_remove_patches
  *   vsc_owned, vsc_slots_native  rc_owned, rc_arm
  *   vsc_ask_text(out, size)      lua_mpp_notice_rows (mission_owners_lua.h): the VIEW_SCENE_ASK rows
@@ -31,7 +33,8 @@
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_view_scenes         true (default; needs native_gate_physics_scenes 'viewpoints')
- *   native_gate_view_scenes_anchor  'latch' (default): A anchored at view point 1 on the latch; 'native'
+ *   native_gate_view_scenes_anchor  'latch' (default): shared anchors for A and the table; 'native'
+ *   native_gate_teleport_arrival_scene  a teleport's arrival: its sector's table scene at once
  * Stop reason 165, the region camera's, through rc_fail. */
 
 /* Parts, in determinism/attention/view_scenes/, in include order (each needs only the ones above it):
@@ -62,13 +65,23 @@ static uint64_t vsc_steps, vsc_moves, vsc_rebases, vsc_assigns, vsc_releases, vs
 static vsc_entry_t vsc_a;
 static uint64_t vsc_pins, vsc_unpins, vsc_lazy, vsc_keeps, vsc_anchor_skips;
 static uint64_t vsc_scoped_home, vsc_scoped_other; /* X4's answers in a slot's scope put right */
-/* native_gate_view_scenes_anchor: 1 'latch' (A on the latch), 0 'native' (X4's camera call). */
+/* native_gate_view_scenes_anchor: 1 'latch' (all managed scenes), 0 'native' (X4's camera call). */
 static int vsc_anchor_latch = 1;
 static uint64_t vsc_anchor_camera, vsc_anchor_home;
+static uint64_t vsc_table_camera, vsc_table_camera_tick;
+/* native_gate_teleport_arrival_scene: a teleport's arrival (the room, the slot's view index) until the next
+ * latch (walk.h vsc_arrival_note); arrivals noted / scenes made for one. */
+static int vsc_arrival_on = 1;
+static void *vsc_arrival_room;
+static unsigned vsc_arrival_view;
+static uint64_t vsc_arrivals, vsc_arrival_made;
 /* 'latch': A pinned at the latch, at slot 943's question; A moved at it. */
 static uint64_t vsc_pins_latch, vsc_pins_ask, vsc_anchor_ask;
 /* Table scenes made at X4's B / no-scene answer for a sector the table did not hold yet. */
 static uint64_t vsc_lazy_b, vsc_lazy_none;
+/* X4LS_SCENE_A_KEEP (on by default, =0 off; answer.h vsc_a_keeps_sector): A's own sector keeps A; answers. */
+static int vsc_a_keep_on = 1;
+static uint64_t vsc_a_keeps;
 static volatile LONG64 vsc_fpc_moved, vsc_fpc_inner, vsc_fpc_none; /* vsc_fpc_rescene */
 /* Which entry served each view point's sector at the last latch (-1 none), and whose view point that was. */
 static int vsc_view_entry[VIEW_MAX];

@@ -41,9 +41,10 @@ use super::standin_answers_get::SceneAnswer;
 use super::standins_locate::{MANAGERS, PAIRS, SHADOWS};
 pub use super::standins_locate::{k_cameras, k_manager, k_shadow};
 use super::state::{
-    ActivateFn, BoundsFn, CollectFn, EffectFn, GetOffsetFn, GtrFn, HwSetFn, LaneCameraFn, PoseAtFn,
-    ProbeDistanceFn, ProbeOffsetFn, ProbeVectorFn, ProbeWalkFn, RandFn, RsimAncestorFn, RsimDistanceFn,
-    RsimPositionFn, SHAPE_KEY_TABLE, STATE, XsDistanceFn, XsExternalFn, XsTargetFn, ZoneTestFn,
+    ActivateFn, BoundsFn, CollectFn, EffectFn, GetOffsetFn, GtrFn, HwSetFn, LaneCameraFn, PARTS, PICK_RING,
+    PoseAtFn, ProbeDistanceFn, ProbeOffsetFn, ProbeVectorFn, ProbeWalkFn, RC_CALLS, RC_JUMPS, RC_PICK_ROWS,
+    RC_PROBE_SITES, RC_SITES, RandFn, RsimAncestorFn, RsimDistanceFn, RsimPositionFn, SHAPE_KEY_TABLE, STATE,
+    XsDistanceFn, XsExternalFn, XsTargetFn, ZoneTestFn,
 };
 use super::status;
 use super::stores::cell_generations_filter::Generation;
@@ -53,6 +54,7 @@ use super::stores::{
     cell_generations_filter, field_stores_find, record_returns_resolve, region_readers_apply,
     store_calls_apply, store_cells_count, store_passes_apply,
 };
+use super::traffic_keep;
 use super::types;
 use super::types::{
     BANK, CAMERA_IN_MANAGER, CAMERA_IN_UNIVERSE, CAMERA_SIZE, CAMERAS, EFFECT_CAMERA_CALL, EFFECT_ROWS,
@@ -65,13 +67,13 @@ use super::types::{
     slot,
 };
 use super::views::{effect_views_resolve, field_fill_apply, field_views_filter};
-use super::x4_needs::{CALL_SITES, FIELD_ADDRESSES, GROUP_NAMES, JUMP_SITES, LOADS, PINS};
+use super::x4_needs::{CALL_SITES, FIELD_ADDRESSES, GROUP_NAMES, JUMP_SITES, LOADS, PINS, traffic_once};
 use super::{
-    ancestors_find, controllable_resolve, effect_camera_resolve, effect_rows_log, mining_near_resolve,
-    object_standin_resolve, passes_check, pick_rows_log, policy_thunks_write, poses_latch,
-    region_ancestors_resolve, region_position_get, slots_locate, stand_ins_resolve, standin_answers_get,
-    standin_camera_write, traffic_activation_log, traffic_camera_resolve, transform_compute, transform_get,
-    world_watch, zone_tests_filter,
+    ancestors_find, controllable_resolve, effect_camera_resolve, effect_rows_log, load_traffic,
+    mining_near_resolve, object_standin_resolve, passes_check, pick_rows_log, policy_thunks_write,
+    poses_latch, region_ancestors_resolve, region_position_get, slots_locate, stand_ins_resolve,
+    standin_answers_get, standin_camera_write, traffic_activation_log, traffic_camera_resolve,
+    transform_compute, transform_get, world_watch, zone_tests_filter,
 };
 
 /// The aligned keys' table length by its C name (an array length).
@@ -278,7 +280,7 @@ pub fn release_page(page: Address) {
 
 /// Copy the test table before crossing any other call boundary.
 pub fn test_fill_calls() -> Option<FillCalls> {
-    x4::c::refer(fill_test()).copied()
+    x4::c::refer(STATE.fill_test.get()).copied()
 }
 
 /// Borrow the shared stub page for byte comparisons.
@@ -392,6 +394,8 @@ pub fn stub_target(i: u32) -> Address {
         66 => Address::new(c_functions::rc_fs_return as *const () as usize),
         67 => Address::new(rc_ev_entry as *const () as usize),
         types::SCAN_CALL => entry_fsc_density(),
+        69 => entry_tk_distance(),
+        70 => entry_tp_render(),
         _ => Address::NULL,
     }
 }
@@ -404,12 +408,72 @@ x4::c_api! {
         rc_k_shadow: [c_uint; VIEW_MAX] = SHADOWS;
         rc_k_cameras: [c_uint; VIEW_MAX] = PAIRS;
         rc_sites: [LoadSite; 26] = LOADS;
-        rc_calls: [CallSite; 69] = CALL_SITES;
+        rc_calls: [CallSite; 71] = CALL_SITES;
         rc_jumps: [JumpSite; 10] = JUMP_SITES;
-        rc_pins: [Pin; 161] = PINS;
+        rc_pins: [Pin; 163] = PINS;
         rc_group_names: [*const c_char; 26] = GROUP_NAMES;
         rc_gone: Volatile<c_long> = STATE.gone;
         rc_universe: Volatile<*mut c_void> = STATE.universe;
+        rc_mode: c_int = PARTS.mode;
+        rc_installed: c_int = PARTS.installed;
+        rc_lt_prepared: c_int = PARTS.lt_prepared;
+        rc_lt_patched: c_int = PARTS.lt_patched;
+        rc_lt_patches: u64 = PARTS.lt_patches;
+        rc_lt_restores: u64 = PARTS.lt_restores;
+        rc_lt_failures: u64 = PARTS.lt_failures;
+        rc_lt_calls: u64 = PARTS.lt_calls;
+        rc_lt_why: c_int = PARTS.lt_why;
+        rc_restored: c_int = PARTS.restored;
+        rc_patched: c_int = PARTS.patched;
+        rc_armed_groups: c_uint = PARTS.armed_groups;
+        rc_installed_groups: c_uint = PARTS.installed_groups;
+        rc_page: Address = PARTS.page;
+        rc_stubs: Address = PARTS.stubs;
+        rc_site_done: [u8; RC_SITES] = PARTS.site_done;
+        rc_call_done: [u8; RC_CALLS] = PARTS.call_done;
+        rc_jump_done: [u8; RC_JUMPS] = PARTS.jump_done;
+        rc_stop: c_uint = PARTS.stop;
+        rc_next: c_uint = PARTS.next;
+        rc_vp2_zone: Volatile<*mut c_void> = PARTS.vp2_zone;
+        rc_vp2_sector: Volatile<*mut c_void> = PARTS.vp2_sector;
+        rc_vp2_id: u64 = PARTS.vp2_id;
+        rc_vp2_updates: u64 = PARTS.vp2_updates;
+        rc_uncovered_ticks: u64 = PARTS.uncovered_ticks;
+        rc_uncovered_now: c_uint = PARTS.uncovered_now;
+        rc_view_zone: Volatile<*mut c_void> = PARTS.view_zone;
+        rc_view_sector: Volatile<*mut c_void> = PARTS.view_sector;
+        rc_view_sector58: Volatile<*mut c_void> = PARTS.view_sector58;
+        rc_vp2_cluster: Volatile<*mut c_void> = PARTS.vp2_cluster;
+        rc_policy: c_int = PARTS.policy;
+        rc_picks: Volatile<i64> = PARTS.picks;
+        rc_picks_two: Volatile<i64> = PARTS.picks_two;
+        rc_hw_others_set: Volatile<i64> = PARTS.hw_others_set;
+        rc_hw_others_asked: Volatile<i64> = PARTS.hw_others_asked;
+        rc_site_picks: [Volatile<i64>; RC_SITES] = PARTS.site_picks;
+        rc_pick_ring: [PickRow; RC_PICK_ROWS] = PICK_RING;
+        rc_pick_rows: Volatile<i64> = PARTS.pick_rows;
+        rc_pick_rows_ticks: c_uint = PARTS.pick_rows_ticks;
+        rc_pick_rows_from: u64 = PARTS.pick_rows_from;
+        rc_updates: u64 = PARTS.updates;
+        rc_native_frames: u64 = PARTS.native_frames;
+        rc_viewpoint_id: u64 = PARTS.viewpoint_id;
+        rc_viewpoint_key: u64 = PARTS.viewpoint_key;
+        rc_tick: u64 = PARTS.tick;
+        rc_effect_own: f32 = PARTS.effect_own;
+        rc_effect_held: c_int = PARTS.effect_held;
+        rc_early_tick: u64 = PARTS.early_tick;
+        rc_early_waits: u64 = PARTS.early_waits;
+        rc_join_installs: u64 = PARTS.join_installs;
+        rc_join_not_parked: u64 = PARTS.join_not_parked;
+        rc_join_busy: u64 = PARTS.join_busy;
+        rc_install_tick: u64 = PARTS.install_tick;
+        rc_install_waits: u64 = PARTS.install_waits;
+        rc_stub_calls: [Volatile<i64>; RC_CALLS] = PARTS.stub_calls;
+        rc_context_skipped: Volatile<i64> = PARTS.context_skipped;
+        #[c_typedef = "rc_context_fn"]
+        rc_context_native: Option<extern "C" fn(*mut c_void, *mut c_void, *mut c_void)> = PARTS.context_native;
+        rc_failures: Volatile<i64> = PARTS.failures;
+        rc_stage: CText = PARTS.stage;
         rc_gone_asks: Volatile<i64> = STATE.gone_asks;
         rc_gone_offs: Volatile<i64> = STATE.gone_offs;
         rc_standins_max: c_uint = STATE.standins_max;
@@ -436,6 +500,7 @@ x4::c_api! {
         rc_vp_sector: [Volatile<*mut c_void>; VIEW_MAX] = STATE.vp_sector;
         rc_effect_ring: [EffectRow; RC_EFFECT_ROW_RING] = STATE.effect_ring;
         rc_effect_rows: Volatile<i64> = STATE.effect_rows;
+        #[c_typedef = "rc_gtr_fn"]
         rc_gtr_native: Option<extern "C" fn(Opaque, *mut f32, f64, Opaque, u8)> = STATE.gtr_native;
         rc_identity: [f32; 16] = STATE.identity;
         rc_poses: [PoseCopy; 2] = STATE.poses;
@@ -462,7 +527,6 @@ x4::c_api! {
         rc_shape_points: [Volatile<*mut c_void>; VIEW_MAX] = STATE.shape_points;
         rc_shape_sectors: [Volatile<*mut c_void>; VIEW_MAX] = STATE.shape_sectors;
         rc_shape_clusters: [Volatile<*mut c_void>; VIEW_MAX] = STATE.shape_clusters;
-        rc_shape_own: Volatile<c_long> = STATE.shape_own;
         rc_shape_count: Volatile<c_long> = STATE.shape_count;
         rc_shape_keys: [Volatile<i64>; RC_SHAPE_KEYS] = SHAPE_KEY_TABLE;
         rc_shape_aligned: Volatile<i64> = STATE.shape_aligned;
@@ -488,6 +552,7 @@ x4::c_api! {
         rc_vpl_target: Option<extern "C" fn(c_uint) -> u64> = STATE.vpl_target;
         rc_vpl_external: Option<extern "C" fn(c_uint) -> c_int> = STATE.vpl_external;
         rc_vpl_ship: Option<extern "C" fn(c_uint) -> Opaque> = STATE.vpl_ship;
+        rc_probe_counts: [[Volatile<i64>; 3]; RC_PROBE_SITES] = STATE.probe_counts;
         rc_probe_crystal_far: Volatile<i64> = STATE.probe_crystal_far;
         rc_probe_distance_native: Option<extern "C" fn(Opaque, Opaque) -> f32> = STATE.probe_distance_native;
         rc_probe_walk_native: Option<extern "C" fn(Opaque, *mut Opaque) -> *mut Opaque> = STATE.probe_walk_native;
@@ -500,6 +565,7 @@ x4::c_api! {
         rc_hw_offset_native: Option<extern "C" fn(Opaque, *mut f32, f64, Opaque) -> Opaque> = STATE.hw_offset_native;
         rc_hw_set_native: Option<extern "C" fn(Opaque, f32)> = STATE.hw_set_native;
         rc_hw_now_test: *const f64 = STATE.hw_now_test;
+        rc_fill_test: *const FillCalls = STATE.fill_test;
         rc_fill_view: c_int = STATE.fill_view;
         rc_fill_frames: Volatile<i64> = STATE.fill_frames;
         rc_fill_cells: Volatile<i64> = STATE.fill_cells;
@@ -549,7 +615,14 @@ x4::c_api! {
         rc_fs_insert_test: Option<extern "C" fn(Opaque, Opaque, Opaque)> = STATE.fs_insert_test;
     }
     functions {
+        fn tk_squared(x: f32, y: f32, z: f32) -> f32 = traffic_keep::squared(x, y, z);
+        fn tk_near(best: f32, near2: f32) -> c_int = x4::c::flag(traffic_keep::near(best, near2));
+        fn tk_answer(native: f32, best: f32, enabled: c_int) -> f32 =
+            traffic_keep::answer(native, best, enabled != 0);
         fn rc_passes_idle() -> c_int = flag(passes_check::passes_idle());
+        fn rc_lt_prepare() = load_traffic::prepare();
+        fn rc_lt_begin() = load_traffic::begin();
+        fn rc_lt_finish() -> c_int = flag(load_traffic::finish());
         fn rc_manager_camera() -> *mut Volatile<*mut c_void> = slot_c(slots_locate::manager_camera());
         fn rc_shadow_player() -> *mut Volatile<*mut c_void> = slot_c(slots_locate::shadow_player());
         fn rc_shadow_camera() -> *mut Volatile<*mut c_void> = slot_c(slots_locate::shadow_camera());
@@ -878,9 +951,10 @@ x4::c_api! {
         fn entry_vsc_anchor_call() -> Address = "(unsigned char *)(void *)vsc_anchor_call";
         fn entry_tq_arrive() -> Address = "(unsigned char *)(void *)tq_arrive";
         fn entry_fsc_density() -> Address = "(unsigned char *)(void *)fsc_density";
+        fn entry_tk_distance() -> Address = "(unsigned char *)(void *)tk_distance";
+        fn entry_tp_render() -> Address = "(unsigned char *)(void *)tp_render";
+        fn set_hook_only(thread: c_ulong) = "tp_render_state.only = thread";
         fn count_failure() = "InterlockedIncrement64(&rc_failures)";
-        fn set_held_distance(value: f32) = "rc_effect_own = value";
-        fn set_effect_held(value: c_int) = "rc_effect_held = value";
         fn exchange_effect(at: Address, value: i32) = "InterlockedExchange((volatile LONG *)at, value)";
         fn restore_highway_c(rva: c_uint, copy: *mut u8, size: c_uint) = "hwp_original_view(rva, copy, size)";
         fn view_cas_bytes(at: c_uint, expected: *const u8, value: *const u8, n: c_uint) -> c_int =
@@ -917,6 +991,7 @@ x4::c_api! {
         fn set_uncovered(value: c_uint) = "rc_uncovered_now = value";
         fn reset_traffic_rows() = "tq_reset()";
         fn reset_traffic_pass() = "tp_reset()";
+        fn reset_traffic_keep() = "tk_reset()";
         fn reset_field_scan() = "fsc_reset()";
         fn reset_quiet_cells() = "qc_reset()";
         fn arm_scenes() = "vsc_armed = 1";
@@ -940,13 +1015,8 @@ x4::c_api! {
         fn set_tick(tick: u64) = "rc_tick = tick";
         fn count_update() = "++rc_updates";
         fn worker_parked() -> c_int = "mt_worker_parked()";
-        fn count_early_wait() = "++rc_early_waits";
-        fn set_early_tick(tick: u64) = "rc_early_tick = tick";
         fn set_install_tick(tick: u64) = "rc_install_tick = tick";
         fn count_install_wait() -> u64 = "++rc_install_waits";
-        fn count_not_parked() = "++rc_join_not_parked";
-        fn count_join_busy() = "++rc_join_busy";
-        fn count_join_install() = "++rc_join_installs";
         fn patched() -> c_int = "rc_patched";
         fn site_done(i: c_uint) -> u8 = "rc_site_done[i]";
         fn call_done(i: c_uint) -> u8 = "rc_call_done[i]";
@@ -998,10 +1068,13 @@ x4::c_api! {
         fn context_skipped_count() = "InterlockedIncrement64(&rc_context_skipped)";
         fn context_test() -> Address = "(unsigned char *)(void *)rc_context_native";
         fn seated_ship(k: c_uint) -> Address = "pslots[k].seated ? (unsigned char *)pslots[k].ship : NULL";
+        fn lift_latch(now: f64) = "pflift_shape_latch(now)";
+        fn lift_match(owner: Address, runtime: u64) -> c_int = "pflift_shape_count && pflift_shape_match(owner, runtime)";
+        fn lift_forced_add() = "(void)InterlockedIncrement64(&pflift_forced)";
+        fn lift_native_add() = "(void)InterlockedIncrement64(&pflift_native)";
+        fn lift_future_add() = "(void)InterlockedIncrement64(&pflift_future)";
         fn view_latched() -> c_uint = "view_latched";
         fn issued_tick() -> u64 = "stats.issued";
-        fn hybrid_view_index() -> c_int = "hyb_view_index";
-        fn hybrid_inside(frame: Address) -> c_uint = "hyb_inside(frame)";
         fn mining_dist2(f: &[f32; 16], v: &[f32; 16], pos: Address) -> f32 =
             "rc_mining_dist2(*f, *v, (const float *)pos)";
         fn mining_is_near(best: f32) -> c_int = "rc_mining_is_near(best)";
@@ -1024,7 +1097,6 @@ x4::c_api! {
         fn probe_count(site: c_uint, class: c_uint) = "InterlockedIncrement64(&rc_probe_counts[site][class])";
         fn view_point_object(i: c_uint) -> Address = "(unsigned char *)x4_component_pointer(view_points[i])";
         fn view_id(i: c_uint) -> u64 = "view_ids[i]";
-        fn fill_test() -> *const FillCalls = "rc_fill_test";
         fn readers_enter() = "ppar_readers_enter()";
         fn readers_leave() = "ppar_readers_leave()";
         fn readers_lock_owned() -> c_int = "((CRITICAL_SECTION *)(X4P(PPAR_READERS_LOCK)))->OwningThread != NULL";
@@ -1054,9 +1126,6 @@ x4::c_api! {
         fn stub_calls(i: c_uint) -> u64 = "(uint64_t)rc_stub_calls[i]";
         fn install_tick() -> u64 = "rc_install_tick";
         fn install_waits() -> u64 = "rc_install_waits";
-        fn join_installs() -> u64 = "rc_join_installs";
-        fn join_not_parked() -> u64 = "rc_join_not_parked";
-        fn join_busy() -> u64 = "rc_join_busy";
         fn context_skipped() -> u64 = "(uint64_t)rc_context_skipped";
         fn picks() -> u64 = "(uint64_t)rc_picks";
         fn picks_two() -> u64 = "(uint64_t)rc_picks_two";
@@ -1066,204 +1135,209 @@ x4::c_api! {
         fn uncovered_ticks() -> u64 = "rc_uncovered_ticks";
         fn uncovered() -> c_uint = "rc_uncovered_now";
         fn stop_reason() -> c_uint = "rc_stop";
-        fn early_tick() -> u64 = "rc_early_tick";
-        fn early_waits() -> u64 = "rc_early_waits";
-        fn effect_held() -> c_int = "rc_effect_held";
-        fn held_distance() -> f32 = "rc_effect_own";
     }
     constants {
+        #[c_define = "(X4_RVA_MASS_TRAFFIC_SWITCH_ON_PASS + 0x31au)"] RC_LT_SITE = traffic_once::SITE;
         QC_CHECK = lua_export::CHECK;
         QC_SKIP = lua_export::SKIP;
         FSC_CHECK = lua_export::CHECK;
         FSC_SKIP = lua_export::SKIP;
         TP_OBSERVE = lua_export::OBSERVE;
         TP_VIEW = lua_export::VIEW;
-        RCF_MANAGER = FIELD_ADDRESSES.at(0).rva;
-        RCF_RADII = FIELD_ADDRESSES.at(1).rva;
-        RCF_VIEW_INDEX = FIELD_ADDRESSES.at(2).rva;
-        RCF_VIEW_INDEX_ALT = FIELD_ADDRESSES.at(3).rva;
-        RCF_RSIM_SECTOR_SITE = FIELD_ADDRESSES.at(5).rva;
-        RCF_RSIM_CLUSTER_SITE = FIELD_ADDRESSES.at(7).rva;
-        RCF_CACHED_CLUSTER = FIELD_ADDRESSES.at(8).rva;
-        RCF_RSIM_POSITION_SITE = FIELD_ADDRESSES.at(9).rva;
-        RCF_EFFECT_DISTANCE_SITE = FIELD_ADDRESSES.at(13).rva;
-        RCF_QUIET_BOUNDS = FIELD_ADDRESSES.at(18).rva;
-        RCF_QUIET_TRANSFORM = FIELD_ADDRESSES.at(19).rva;
-        RCF_QUIET_LIST_LOCK = FIELD_ADDRESSES.at(20).rva;
-        RCF_ZONE_SECTOR_SITE = FIELD_ADDRESSES.at(22).rva;
-        RCF_ZONE_SECTOR_WALK = FIELD_ADDRESSES.at(23).rva;
-        RCF_ZONE_SECTOR_FOUND = FIELD_ADDRESSES.at(24).rva;
-        RCF_ZONE_SECTOR_NONE = FIELD_ADDRESSES.at(25).rva;
-        RCF_ZONE_SECTOR_UNTESTED = FIELD_ADDRESSES.at(26).rva;
-        RCF_ZONE_REMOVED_SITE = FIELD_ADDRESSES.at(28).rva;
-        RCF_ZONE_REMOVED_KEEP = FIELD_ADDRESSES.at(29).rva;
-        RCF_ZONE_REMOVED_SKIP = FIELD_ADDRESSES.at(30).rva;
-        RCF_VECTOR_INSERT = FIELD_ADDRESSES.at(32).rva;
-        RCF_FV_OFFSET_SITE = FIELD_ADDRESSES.at(34).rva;
-        RCF_CAMERA_OFFSET = FIELD_ADDRESSES.at(35).rva;
-        RCF_FV_GTR_SITE = FIELD_ADDRESSES.at(36).rva;
-        RCF_FV_FACTOR = FIELD_ADDRESSES.at(38).rva;
-        RCF_FS_RUN_BLOCK = FIELD_ADDRESSES.at(39).rva;
-        RCF_FS_RUN_SITE = FIELD_ADDRESSES.at(40).rva;
-        RCF_FS_REMOVED_SITE = FIELD_ADDRESSES.at(41).rva;
-        RCF_FS_GENERATE_SITE = FIELD_ADDRESSES.at(43).rva;
-        RCF_FS_EXCLUDE_SITE = FIELD_ADDRESSES.at(45).rva;
-        RCF_FS_RETURN_SITE = FIELD_ADDRESSES.at(48).rva;
-        RCF_FIELD_REMOVE_OBJECT = FIELD_ADDRESSES.at(49).rva;
-        RCF_SCAN_LOOP = FIELD_ADDRESSES.at(55).rva;
-        RCF_SCAN_SITE = FIELD_ADDRESSES.at(56).rva;
-        RCF_SCAN_TAIL = FIELD_ADDRESSES.at(57).rva;
-        RCF_SCAN_FIELD_LOAD = FIELD_ADDRESSES.at(58).rva;
-        RCF_REGION_DENSITY = FIELD_ADDRESSES.at(59).rva;
-        RCF_FALLOFF_CONTAINS = FIELD_ADDRESSES.at(60).rva;
-        RCF_TUBE_CONTAINS = FIELD_ADDRESSES.at(61).rva;
-        RCF_GROUP_TEST = FIELD_ADDRESSES.at(62).rva;
-        RCF_SHAPE_CONTAINS = FIELD_ADDRESSES.at(63).rva;
-        RCF_CAPSULE_TEST = FIELD_ADDRESSES.at(64).rva;
-        RCF_SPHERE_TEST = FIELD_ADDRESSES.at(65).rva;
-        RCF_BOX_TEST = FIELD_ADDRESSES.at(66).rva;
-        RCF_FIELD_OFFSET_OWN = FIELD_ADDRESSES.at(68).rva;
-        RCF_FIELD_OFFSET_NONE = FIELD_ADDRESSES.at(69).rva;
-        RCF_FIELD_OFFSET_FOG = FIELD_ADDRESSES.at(70).rva;
-        RCF_FIELD_OFFSET_CLOUD = FIELD_ADDRESSES.at(71).rva;
-        RCF_FIELD_TRUE = FIELD_ADDRESSES.at(72).rva;
-        RCF_FIELD_FALSE = FIELD_ADDRESSES.at(73).rva;
-        RC_OFF = 0_i32;
-        RC_EFFECT_TIME = x4::data::effect_object::proposed::CREATE_FRAME_TIME;
-        RC_VIEW_INDEX = component::global::VIEW_CACHE_INDEX.rva;
-        RC_VIEW_INDEX_ALT = component::global::VIEW_CACHE_LATEST_INDEX.rva;
-        RC_FILL_MANAGER = x4::data::region_manager::global::INSTANCE.rva;
-        RC_FILL_RADII = x4::data::region::global::RADIUS_ROWS.rva;
-        RC_FV_FACTOR = x4::data::field::global::KEEP_RADIUS_FACTOR.rva;
-        RC_THUNK_SITES = types::THUNK_SITES;
-        RC_SCAN_CALL = types::SCAN_CALL;
-        RC_VIEW_STEP_CALL = types::VIEW_STEP_CALL;
-        RC_VIEW_ANCHOR_CALL = types::VIEW_ANCHOR_CALL;
-        RC_PICK_ROWS = types::PICK_ROWS;
-        RC_GET_OFFSET = x4::data::camera::proposed::function::GET_OFFSET_97A300.rva;
-        RC_EFFECT_POSROT = x4::data::pos_rot::proposed::global::IDENTITY_POSROT_ROWS.rva;
-        RC_FS_ENTRY = x4::data::region_entry::proposed::SIZE;
-        RC_PAGE_SIZE = types::PAGE_SIZE;
-        RC_STUB_SIZE = types::STUB_SIZE;
-        RC_CUTSCENE = x4::data::cutscene_manager::global::INSTANCE.rva;
-        RC_SETTINGS = x4::data::settings::global::INSTANCE.rva;
-        RC_UNIVERSE = x4::data::universe::global::INSTANCE.rva;
-        RC_SETTINGS_SHADOW = types::SETTINGS_SHADOW;
-        RC_THUNKS = types::THUNKS;
-        RC_JUMP_STUBS = types::JUMP_STUBS;
-        RC_PINS = types::PIN_COUNT;
+        #[c_define] RCF_MANAGER = x4::data::region_manager::global::INSTANCE.rva;
+        #[c_define] RCF_RADII = x4::data::region::global::RADIUS_ROWS.rva;
+        #[c_define] RCF_VIEW_INDEX = x4::data::component::global::VIEW_CACHE_INDEX.rva;
+        #[c_define] RCF_VIEW_INDEX_ALT = x4::data::component::global::VIEW_CACHE_LATEST_INDEX.rva;
+        #[c_define] RCF_RSIM_SECTOR_SITE = x4::data::region_manager::proposed::site::RUN_PASS_CACHED_SECTOR_SITE.rva;
+        #[c_define] RCF_RSIM_CLUSTER_SITE = x4::data::region_manager::proposed::site::RUN_PASS_CACHED_CLUSTER_SITE.rva;
+        #[c_define] RCF_CACHED_CLUSTER = x4::data::component::proposed::function::GET_CACHED_CLUSTER.rva;
+        #[c_define] RCF_RSIM_POSITION_SITE = x4::data::region_manager::proposed::site::RUN_PASS_CACHED_POSITION_SITE.rva;
+        #[c_define] RCF_EFFECT_DISTANCE_SITE = x4::data::effect_field::proposed::site::MOVE_DISTANCE_SITE.rva;
+        #[c_define] RCF_QUIET_BOUNDS = x4::data::region::proposed::pin::GET_BOUNDS.rva;
+        #[c_define] RCF_QUIET_TRANSFORM = x4::data::component::proposed::function::GET_WORLD_TRANSFORM.rva;
+        #[c_define] RCF_QUIET_LIST_LOCK = x4::data::region::global::FIELD_LISTS_LOCK.rva;
+        #[c_define] RCF_ZONE_SECTOR_SITE = x4::data::region::proposed::site::GENERATE_ENTRY_ZONE_SECTOR_SITE.rva;
+        #[c_define] RCF_ZONE_SECTOR_WALK = x4::data::region::proposed::GENERATE_ENTRY_ZONE_SECTOR_WALK;
+        #[c_define] RCF_ZONE_SECTOR_FOUND = x4::data::region::proposed::GENERATE_ENTRY_ZONE_SECTOR_FOUND;
+        #[c_define] RCF_ZONE_SECTOR_NONE = x4::data::region::proposed::GENERATE_ENTRY_ZONE_SECTOR_NONE;
+        #[c_define] RCF_ZONE_SECTOR_UNTESTED = x4::data::region::proposed::GENERATE_ENTRY_ZONE_SECTOR_UNTESTED;
+        #[c_define] RCF_ZONE_REMOVED_SITE = x4::data::region::proposed::site::GENERATE_ENTRY_ZONE_REMOVED_SITE.rva;
+        #[c_define] RCF_ZONE_REMOVED_KEEP = x4::data::region::proposed::GENERATE_ENTRY_ZONE_REMOVED_KEEP;
+        #[c_define] RCF_ZONE_REMOVED_SKIP = x4::data::region::proposed::pin::GENERATE_ENTRY_ZONE_REMOVED_SKIP.rva;
+        #[c_define] RCF_VECTOR_INSERT = x4::data::std::proposed::function::VECTOR_INSERT.rva;
+        #[c_define] RCF_FV_OFFSET_SITE = x4::data::field::proposed::site::MOVE_CAMERA_OFFSET_SITE.rva;
+        #[c_define] RCF_CAMERA_OFFSET = x4::data::camera::proposed::function::GET_OFFSET_97A300.rva;
+        #[c_define] RCF_FV_GTR_SITE = x4::data::field::site::MOVE_TRANSFORM_SITE.rva;
+        #[c_define] RCF_FV_FACTOR = x4::data::field::global::KEEP_RADIUS_FACTOR.rva;
+        #[c_define] RCF_FS_RUN_BLOCK = x4::data::region_manager::proposed::RUN_PASS_BLOCK;
+        #[c_define] RCF_FS_RUN_SITE = x4::data::region_manager::proposed::site::RUN_PASS_CALL_SITE.rva;
+        #[c_define] RCF_FS_REMOVED_SITE = x4::data::region_manager::proposed::site::RUN_REMOVED_FIELDS_SITE.rva;
+        #[c_define] RCF_FS_GENERATE_SITE = x4::data::region_manager::proposed::site::RUN_PASS_GENERATE_SITE.rva;
+        #[c_define] RCF_FS_EXCLUDE_SITE = x4::data::region::proposed::site::GENERATE_ENTRY_EXCLUDE_SITE.rva;
+        #[c_define] RCF_FS_RETURN_SITE = x4::data::field::proposed::site::REMOVE_OBJECT_RETURN_RECORD_SITE.rva;
+        #[c_define] RCF_FIELD_REMOVE_OBJECT = x4::data::field::proposed::function::REMOVE_OBJECT_EDC9A0.rva;
+        #[c_define] RCF_SCAN_LOOP = x4::data::region::proposed::pin::GENERATE_ENTRY_SCAN_LOOP_BLOCK.rva;
+        #[c_define] RCF_SCAN_SITE = x4::data::region::proposed::site::GENERATE_ENTRY_DENSITY_SITE.rva;
+        #[c_define] RCF_SCAN_TAIL = x4::data::region::proposed::pin::GENERATE_ENTRY_SCAN_TAIL_BLOCK.rva;
+        #[c_define] RCF_SCAN_FIELD_LOAD = x4::data::region::proposed::pin::GENERATE_ENTRY_SCAN_FIELD_LOAD_BLOCK.rva;
+        #[c_define] RCF_REGION_DENSITY = x4::data::region::proposed::function::GET_DENSITY.rva;
+        #[c_define] RCF_FALLOFF_CONTAINS = x4::data::boundary::proposed::function::FALLOFF_CONTAINS_96E910.rva;
+        #[c_define] RCF_TUBE_CONTAINS = x4::data::spline_tube_boundary::proposed::function::CONTAINS.rva;
+        #[c_define] RCF_GROUP_TEST = x4::data::boundary_list::proposed::function::POINT_INCLUDED_NOT_EXCLUDED_96E800.rva;
+        #[c_define] RCF_SHAPE_CONTAINS = x4::data::boundary::proposed::pin::CONTAINS.rva;
+        #[c_define] RCF_CAPSULE_TEST = x4::data::cylinder_boundary::proposed::pin::CAPSULE_SHAPE_TEST.rva;
+        #[c_define] RCF_SPHERE_TEST = x4::data::sphere_boundary::proposed::pin::SHAPE_TEST.rva;
+        #[c_define] RCF_BOX_TEST = x4::data::box_boundary::proposed::function::SHAPE_TEST.rva;
+        #[c_define] RCF_FIELD_OFFSET_OWN = x4::data::field::proposed::pin::RESOURCE_OBJECT_FIELD_GET_OFFSET.rva;
+        #[c_define] RCF_FIELD_OFFSET_NONE = x4::data::field::proposed::pin::GET_OFFSET.rva;
+        #[c_define] RCF_FIELD_OFFSET_FOG = x4::data::field::proposed::pin::VOLUMETRIC_FOG_FIELD_GET_OFFSET.rva;
+        #[c_define] RCF_FIELD_OFFSET_CLOUD = x4::data::field::proposed::pin::VOLUMETRIC_CLOUD_FIELD_GET_OFFSET.rva;
+        #[c_define = "X4_RVA_STUB_RETURN_TRUE"] RCF_FIELD_TRUE = x4::data::stub::rva::RETURN_TRUE;
+        #[c_define] RCF_FIELD_FALSE = x4::data::lib::proposed::pin::RETURN_FALSE.rva;
+        #[c_define] RC_OFF = 0_i32;
+        #[c_define = "X4_OFF_EFFECT_OBJECT_CREATE_FRAME_TIME"] RC_EFFECT_TIME = x4::data::effect_object::proposed::CREATE_FRAME_TIME;
+        #[c_define = "RCF_VIEW_INDEX"] RC_VIEW_INDEX = component::global::VIEW_CACHE_INDEX.rva;
+        #[c_define = "RCF_VIEW_INDEX_ALT"] RC_VIEW_INDEX_ALT = component::global::VIEW_CACHE_LATEST_INDEX.rva;
+        #[c_define] RC_FILL_MANAGER = x4::data::region_manager::global::INSTANCE.rva;
+        #[c_define] RC_FILL_RADII = x4::data::region::global::RADIUS_ROWS.rva;
+        #[c_define] RC_FV_FACTOR = x4::data::field::global::KEEP_RADIUS_FACTOR.rva;
+        #[c_define] RC_THUNK_SITES = types::THUNK_SITES;
+        #[c_define] RC_SCAN_CALL = types::SCAN_CALL;
+        #[c_define] RC_VIEW_STEP_CALL = types::VIEW_STEP_CALL;
+        #[c_define] RC_VIEW_ANCHOR_CALL = types::VIEW_ANCHOR_CALL;
+        #[c_define] RC_PICK_ROWS = types::PICK_ROWS;
+        #[c_define] RC_GET_OFFSET = x4::data::camera::proposed::function::GET_OFFSET_97A300.rva;
+        #[c_define] RC_EFFECT_POSROT = x4::data::pos_rot::proposed::global::IDENTITY_POSROT_ROWS.rva;
+        #[c_define] RC_FS_ENTRY = x4::data::region_entry::proposed::SIZE;
+        #[c_define] RC_PAGE_SIZE = types::PAGE_SIZE;
+        #[c_define] RC_STUB_SIZE = types::STUB_SIZE;
+        #[c_define] RC_CUTSCENE = x4::data::cutscene_manager::global::INSTANCE.rva;
+        #[c_define] RC_SETTINGS = x4::data::settings::global::INSTANCE.rva;
+        #[c_define] RC_UNIVERSE = x4::data::universe::global::INSTANCE.rva;
+        #[c_define] RC_SETTINGS_SHADOW = types::SETTINGS_SHADOW;
+        #[c_define] RC_THUNKS = types::THUNKS;
+        #[c_define] RC_JUMP_STUBS = types::JUMP_STUBS;
+        #[c_define] RC_PINS = types::PIN_COUNT;
         VIEW_MAX = VIEW_MAX;
-        RC_MANAGER = MANAGER;
-        RC_MANAGER2 = MANAGER2;
-        RC_SHADOW = SHADOW;
-        RC_SHADOW2 = types::SHADOW2;
-        RC_CAMERAS2 = types::CAMERAS2;
-        RC_CALLS = types::CALLS;
-        RC_JUMPS = types::JUMPS;
-        RC_PROBE = row_group::PROBE;
-        RC_STOP_REASON = types::stop::GENERAL;
-        RC_MINING_STOP = types::stop::MINING;
-        RC_XS_STOP = types::stop::XS;
-        RC_PROBE_STOP = types::stop::PROBE;
-        RC_HIGHWAY_ROWS_STOP = types::stop::HIGHWAY_ROWS;
-        RC_FIELDS = group::FIELDS;
-        RC_HIGHWAY = group::HIGHWAY;
-        RC_SCENES = group::SCENES;
-        RC_POLICY = group::POLICY;
-        RC_SHAPE_REFRESH = group::SHAPE_REFRESH;
-        RC_SOUND = group::SOUND;
-        RC_VIEW_SCENES = group::VIEW_SCENES;
-        RC_TRAFFIC_PASS = group::TRAFFIC_PASS;
-        RC_FIELD_STORES = group::FIELD_STORES;
-        RC_REGION_SIM = group::REGION_SIM;
-        RC_EFFECT_VIEWS = group::EFFECT_VIEWS;
-        RC_INSTALL_WAITS = types::INSTALL_WAITS;
-        RC_REGION = group::REGION;
-        RC_TRAFFIC = group::TRAFFIC;
-        RC_CONTEXT = group::CONTEXT;
-        RC_VIEW = types::VIEW_MODE;
-        RC_EFFECT_DISTANCE = types::EFFECT_DISTANCE;
-        RC_EFFECT_ATTEMPTS = x4::data::effect_object::global::CREATE_ATTEMPTS.rva;
-        RC_EFFECT_CULLS = x4::data::effect_object::global::CREATE_CULLS.rva;
-        RC_EFFECTS = group::EFFECTS;
-        RC_FIELD_FILL = group::FIELD_FILL;
-        RC_TRAFFIC_ROWS = group::TRAFFIC_ROWS;
-        RC_GROUPS = group::COUNT;
-        RC_BANK = BANK;
-        RC_CAMERA_SIZE = CAMERA_SIZE;
-        RC_OBJ_R12 = object::R12;
-        RC_OBJ_R12_TRAFFIC = object::R12_TRAFFIC;
-        RC_OBJ_NONE = object::NONE;
-        RC_OBJ_RDI = object::RDI;
-        RC_EFFECT_ROWS = group::EFFECT_ROWS;
-        RC_HIGHWAY_SPEED = group::HIGHWAY_SPEED;
-        RC_TRAFFIC_VIEWS = group::TRAFFIC_VIEWS;
-        RC_FIELD_SCAN = group::FIELD_SCAN;
-        RC_QUIET_CELLS = group::QUIET_CELLS;
-        RC_SLOT_MANAGER = slot::MANAGER;
-        RC_SLOT_MANAGER2 = slot::MANAGER2;
-        RC_SLOT_SETTINGS = slot::SETTINGS;
-        RC_SLOT_UNIVERSE = slot::UNIVERSE;
-        RC_SITES = SITES;
-        RC_THUNK_SIZE = THUNK_SIZE;
-        RC_ZONE_TEST_CALL = call::ZONE_TEST;
-        RC_LANE_CAMERA_CALL = call::LANE_CAMERA;
-        RC_ACTIVATE_CALL = call::ACTIVATE;
-        RC_COLLECT_CALL = call::COLLECT;
-        RC_CAMERAS = CAMERAS;
-        RC_EFFECT_ROW_RING = EFFECT_ROWS;
-        RC_EFFECT_CAMERA_CALL = EFFECT_CAMERA_CALL;
-        RC_CONTEXT_CALL = standin_answers_get::CONTEXT_CALL;
+        #[c_define] RC_MANAGER = MANAGER;
+        #[c_define] RC_MANAGER2 = MANAGER2;
+        #[c_define] RC_SHADOW = SHADOW;
+        #[c_define] RC_SHADOW2 = types::SHADOW2;
+        #[c_define] RC_CAMERAS2 = types::CAMERAS2;
+        #[c_define] RC_CALLS = types::CALLS;
+        #[c_define] RC_JUMPS = types::JUMPS;
+        #[c_define] RC_PROBE = row_group::PROBE;
+        #[c_define] RC_STOP_REASON = types::stop::GENERAL;
+        #[c_define = "166u"] RC_MINING_STOP = types::stop::MINING;
+        #[c_define = "167u"] RC_XS_STOP = types::stop::XS;
+        #[c_define = "168u"] RC_PROBE_STOP = types::stop::PROBE;
+        #[c_define = "169u"] RC_HIGHWAY_ROWS_STOP = types::stop::HIGHWAY_ROWS;
+        #[c_define] RC_FIELDS = group::FIELDS;
+        #[c_define] RC_HIGHWAY = group::HIGHWAY;
+        #[c_define] RC_SCENES = group::SCENES;
+        #[c_define] RC_POLICY = group::POLICY;
+        #[c_define] RC_SHAPE_REFRESH = group::SHAPE_REFRESH;
+        #[c_define] RC_SOUND = group::SOUND;
+        #[c_define] RC_VIEW_SCENES = group::VIEW_SCENES;
+        #[c_define] RC_TRAFFIC_PASS = group::TRAFFIC_PASS;
+        #[c_define] RC_FIELD_STORES = group::FIELD_STORES;
+        #[c_define] RC_REGION_SIM = group::REGION_SIM;
+        #[c_define] RC_EFFECT_VIEWS = group::EFFECT_VIEWS;
+        #[c_define] RC_INSTALL_WAITS = types::INSTALL_WAITS;
+        #[c_define] RC_REGION = group::REGION;
+        #[c_define] RC_TRAFFIC = group::TRAFFIC;
+        #[c_define] RC_CONTEXT = group::CONTEXT;
+        #[c_define] RC_VIEW = types::VIEW_MODE;
+        #[c_define] RC_EFFECT_DISTANCE = types::EFFECT_DISTANCE;
+        #[c_define] RC_EFFECT_ATTEMPTS = x4::data::effect_object::global::CREATE_ATTEMPTS.rva;
+        #[c_define] RC_EFFECT_CULLS = x4::data::effect_object::global::CREATE_CULLS.rva;
+        #[c_define] RC_EFFECTS = group::EFFECTS;
+        #[c_define] RC_FIELD_FILL = group::FIELD_FILL;
+        #[c_define] RC_TRAFFIC_ROWS = group::TRAFFIC_ROWS;
+        #[c_define] RC_GROUPS = group::COUNT;
+        #[c_define] RC_BANK = BANK;
+        #[c_define] RC_CAMERA_SIZE = CAMERA_SIZE;
+        #[c_define] RC_OBJ_R12 = object::R12;
+        #[c_define] RC_OBJ_R12_TRAFFIC = object::R12_TRAFFIC;
+        #[c_define] RC_OBJ_NONE = object::NONE;
+        #[c_define] RC_OBJ_RDI = object::RDI;
+        #[c_define = "4"] RC_EFFECT_ROWS = group::EFFECT_ROWS;
+        #[c_define] RC_HIGHWAY_SPEED = group::HIGHWAY_SPEED;
+        #[c_define] RC_TRAFFIC_VIEWS = group::TRAFFIC_VIEWS;
+        #[c_define] RC_FIELD_SCAN = group::FIELD_SCAN;
+        #[c_define] RC_QUIET_CELLS = group::QUIET_CELLS;
+        #[c_define = "0"] RC_SLOT_MANAGER = slot::MANAGER;
+        #[c_define = "2"] RC_SLOT_MANAGER2 = slot::MANAGER2;
+        #[c_define] RC_SLOT_SETTINGS = slot::SETTINGS;
+        #[c_define] RC_SLOT_UNIVERSE = slot::UNIVERSE;
+        #[c_define] RC_SITES = SITES;
+        #[c_define] RC_THUNK_SIZE = THUNK_SIZE;
+        #[c_define] RC_ZONE_TEST_CALL = call::ZONE_TEST;
+        #[c_define] RC_LANE_CAMERA_CALL = call::LANE_CAMERA;
+        #[c_define] RC_ACTIVATE_CALL = call::ACTIVATE;
+        #[c_define] RC_COLLECT_CALL = call::COLLECT;
+        #[c_define] RC_CAMERAS = CAMERAS;
+        #[c_define] RC_EFFECT_ROW_RING = EFFECT_ROWS;
+        #[c_define] RC_EFFECT_CAMERA_CALL = EFFECT_CAMERA_CALL;
+        #[c_define] RC_CONTEXT_CALL = standin_answers_get::CONTEXT_CALL;
         PILOT_SLOTS = PILOT_LAST_SLOT;
-        RC_POSE_DEPTH = POSE_DEPTH;
-        RC_RSIM_SECTOR_CALL = RSIM_SECTOR_CALL;
-        RC_RSIM_CLUSTER_CALL = RSIM_CLUSTER_CALL;
-        RC_RSIM_POSITION_CALL = RSIM_POSITION_CALL;
-        RC_RSIM_EFFECT_CALL = RSIM_EFFECT_CALL;
+        #[c_define] RC_POSE_DEPTH = POSE_DEPTH;
+        #[c_define] RC_RSIM_SECTOR_CALL = RSIM_SECTOR_CALL;
+        #[c_define] RC_RSIM_CLUSTER_CALL = RSIM_CLUSTER_CALL;
+        #[c_define] RC_RSIM_POSITION_CALL = RSIM_POSITION_CALL;
+        #[c_define] RC_RSIM_EFFECT_CALL = RSIM_EFFECT_CALL;
         WORLD_KEY_NONE = WORLD_KEY_NONE;
-        RC_SHAPE_UPDATE_CALL = SHAPE_UPDATE_CALL;
-        RC_SHAPE_INTERVAL_CALL = SHAPE_INTERVAL_CALL;
-        RC_SOUND_CALL = SOUND_CALL;
-        RC_SHAPE_KEYS = SHAPE_KEYS;
-        RC_SHAPE_RNG_DOMAIN = SHAPE_RNG_DOMAIN;
-        RC_XS_TARGET_CALL = XS_TARGET_CALL;
-        RC_XS_EXTERNAL_CALL = XS_EXTERNAL_CALL;
-        RC_XS_DISTANCE_CALL = XS_DISTANCE_CALL;
-        RC_PROBE_CALL = PROBE_CALL;
-        RC_PROBE_SITES = PROBE_SITES;
-        RC_HWROW_CALL = HWROW_CALL;
-        RC_HWROW_RING = HWROW_RING;
-        RC_HIGHWAY_ROWS = row_group::HIGHWAY_ROWS;
-        RC_MINING = row_group::MINING;
-        RC_XS = row_group::XS;
-        RC_FILL_AREA_CALL = FILL_AREA_CALL;
-        RC_FILL_REFRESH_CALL = FILL_REFRESH_CALL;
-        RC_FILL_AREA_DOMAIN = FILL_AREA_DOMAIN;
-        RC_FILL_DOMAIN = FILL_DOMAIN;
-        RC_FILL_ENTRIES = FILL_ENTRIES;
-        RC_FV_OFFSET_CALL = FV_OFFSET_CALL;
-        RC_FV_GTR_CALL = FV_GTR_CALL;
-        RC_FV_FAR = FV_FAR;
-        RC_FS_CELLS = FS_CELLS;
-        RC_FS_RUN_CALL = FS_RUN_CALL;
-        RC_FS_REMOVED_CALL = FS_REMOVED_CALL;
-        RC_FS_GENERATE_CALL = FS_GENERATE_CALL;
-        RC_FS_EXCLUDE_CALL = FS_EXCLUDE_CALL;
-        RC_FS_RETURN_CALL = FS_RETURN_CALL;
-        RC_FS_STORE_BYTES = FS_STORE_BYTES;
+        #[c_define] RC_SHAPE_UPDATE_CALL = SHAPE_UPDATE_CALL;
+        #[c_define] RC_SHAPE_INTERVAL_CALL = SHAPE_INTERVAL_CALL;
+        #[c_define] RC_SOUND_CALL = SOUND_CALL;
+        #[c_define] RC_SHAPE_KEYS = SHAPE_KEYS;
+        #[c_define] RC_SHAPE_RNG_DOMAIN = SHAPE_RNG_DOMAIN;
+        #[c_define] RC_XS_TARGET_CALL = XS_TARGET_CALL;
+        #[c_define] RC_XS_EXTERNAL_CALL = XS_EXTERNAL_CALL;
+        #[c_define] RC_XS_DISTANCE_CALL = XS_DISTANCE_CALL;
+        #[c_define] RC_PROBE_CALL = PROBE_CALL;
+        #[c_define] RC_PROBE_SITES = PROBE_SITES;
+        #[c_define] RC_HWROW_CALL = HWROW_CALL;
+        #[c_define] RC_HWROW_RING = HWROW_RING;
+        #[c_define] RC_HIGHWAY_ROWS = row_group::HIGHWAY_ROWS;
+        #[c_define] RC_MINING = row_group::MINING;
+        #[c_define] RC_XS = row_group::XS;
+        #[c_define] RC_FILL_AREA_CALL = FILL_AREA_CALL;
+        #[c_define] RC_FILL_REFRESH_CALL = FILL_REFRESH_CALL;
+        #[c_define] RC_FILL_AREA_DOMAIN = FILL_AREA_DOMAIN;
+        #[c_define] RC_FILL_DOMAIN = FILL_DOMAIN;
+        #[c_define] RC_FILL_ENTRIES = FILL_ENTRIES;
+        #[c_define] RC_FV_OFFSET_CALL = FV_OFFSET_CALL;
+        #[c_define] RC_FV_GTR_CALL = FV_GTR_CALL;
+        #[c_define] RC_FV_FAR = FV_FAR;
+        #[c_define] RC_FS_CELLS = FS_CELLS;
+        #[c_define] RC_FS_RUN_CALL = FS_RUN_CALL;
+        #[c_define] RC_FS_REMOVED_CALL = FS_REMOVED_CALL;
+        #[c_define] RC_FS_GENERATE_CALL = FS_GENERATE_CALL;
+        #[c_define] RC_FS_EXCLUDE_CALL = FS_EXCLUDE_CALL;
+        #[c_define] RC_FS_RETURN_CALL = FS_RETURN_CALL;
+        #[c_define] RC_FS_STORE_BYTES = FS_STORE_BYTES;
     }
     layouts {
-        type rc_field_address_t = FieldAddress { name: name, rva: rva, what: what };
-        type rc_site_t = LoadSite { rva: rva, prefix: prefix, slot: slot, group: group, object: object };
-        type rc_call_t = CallSite { rva: rva, target: target, group: group, move: moves };
-        type rc_jump_t = JumpSite { rva: rva, resume: resume, original: original, group: group };
-        type rc_pin_t = Pin { rva: rva, size: size, group: group, sha: sha };
-        type rc_effect_row_t = EffectRow { tick: tick, key: key, time: time, now: now, word: word, delay: delay, deferred: deferred, klass: klass, unreadable: unreadable };
-        type rc_pose_entry = PoseEntry { object: object, id: id, n: n, chain: chain, m: m };
-        type rc_pose_copy = PoseCopy { time: time, tick: tick, count: count, e: e };
-        type rc_fill_calls_t = FillCalls { position: position, emplace: emplace, node: node, construct: construct, release: release, refresh: refresh, area: area };
-        type rc_pick_row_t = PickRow { tick: tick, key: key, runtime: runtime, site: site, a: a, b: b, pend: pend, two: two, mover: mover, has_pos: has_pos, has_ab: has_ab, pos: pos };
-        type rc_fs_cell_t = FsCell { holder: holder, level: level, x: x, y: y, z: z, owner: owner };
+        #[c_typedef] type rc_field_address_t = FieldAddress { name: name, rva: rva, what: what };
+        #[c_typedef] type rc_site_t = LoadSite {
+            rva: rva, prefix: prefix, slot: slot, group: group, object: object, pad: pad
+        };
+        #[c_typedef] type rc_call_t = CallSite { rva: rva, target: target, group: group, move: moves, pad: pad };
+        #[c_typedef] type rc_jump_t = JumpSite { rva: rva, resume: resume, original: original, group: group };
+        #[c_typedef] type rc_pin_t = Pin { rva: rva, size: size, group: group, pad: pad, sha: sha };
+        #[c_typedef] type rc_effect_row_t = EffectRow {
+            tick: tick, key: key, time: time, now: now, word: word, delay: delay, deferred: deferred,
+            klass: klass, unreadable: unreadable
+        };
+        #[c_typedef] type rc_pose_entry = PoseEntry { object: object, id: id, n: n, chain: chain, m: m };
+        #[c_typedef] type rc_pose_copy = PoseCopy { time: time, tick: tick, count: count, e: e };
+        #[c_typedef] type rc_fill_calls_t = FillCalls { position: position, emplace: emplace, node: node, construct: construct, release: release, refresh: refresh, area: area };
+        #[c_typedef] type rc_pick_row_t = PickRow {
+            tick: tick, key: key, runtime: runtime, site: site, a: a, b: b, pend: pend, two: two,
+            mover: mover, has_pos: has_pos, has_ab: has_ab, pos: pos
+        };
+        #[c_typedef] type rc_fs_cell_t = FsCell { holder: holder, level: level, x: x, y: y, z: z, owner: owner };
     }
 }
 

@@ -13,7 +13,8 @@ use x4::{Address, CText, image};
 
 use super::state::STATE;
 use super::types::{
-    CARRY_STUB, CarryFn, DispatchFn, LAST_SLOT, MATRIX_FLOATS, Matrix, WAIT_TICKS, WAITS, Wait,
+    CARRY_STUB, CarryFn, DOOR_TICKS, DispatchFn, Door, LAST_SLOT, MATRIX_FLOATS, Matrix, WAIT_TICKS, WAITS,
+    Wait,
 };
 use super::{event_dispatch, lua_export, place_compute, transport_install, travel_note};
 
@@ -120,6 +121,16 @@ fn place_at(entity: *const f32, from: *const f32, to: *const f32, out: *mut f32)
     slice_mut(out, MATRIX_FLOATS).copy_from_slice(&placed);
 }
 
+/// pftr_note for C: the noted record (the press writes its locked doors into it), NULL when nothing is noted.
+fn note_at(slot: c_uint, to: u64) -> *mut Wait {
+    travel_note::note(slot, to).map_or(ptr::null_mut(), |wait| ptr::from_ref(wait).cast_mut())
+}
+
+/// pftr_door_held for C: a locked booth's trigger sees nobody nearby until its carry.
+fn door_held_at(component: *const void, trigger: *const void) -> c_int {
+    flag(travel_note::door_held(Address::new(component as usize), Address::new(trigger as usize)))
+}
+
 /// pftr_identity on C's array: the identity PosRot.
 fn identity_at(m: *mut f32) {
     slice_mut(m, MATRIX_FLOATS).copy_from_slice(&Matrix::identity().m);
@@ -141,7 +152,8 @@ x4::c_api! {
         #[hook] fn pftr_carry(container_at: *mut void, out: *mut void, from: *mut void, from_connection: *mut void,
             to: *mut void, to_connection: *mut void, entity: *mut void, time: f64) =
             carry_hook(container_at, out, from, from_connection, to, to_connection, entity, time);
-        fn pftr_note(slot: c_uint, to: u64) = travel_note::note(slot, to);
+        fn pftr_note(slot: c_uint, to: u64) -> *mut Wait = note_at(slot, to);
+        fn pftr_door_held(component: *const void, trigger: *const void) -> c_int = door_held_at(component, trigger);
         fn pftr_take(to: u64) -> c_uint = travel_note::take(to);
         fn pftr_place(entity: *const f32, from: *const f32, to: *const f32, out: *mut f32) =
             place_at(entity, from, to, out);
@@ -162,7 +174,20 @@ x4::c_api! {
         fn count_carried() = "(void)InterlockedIncrement64(&pftr_carried)";
         fn count_skipped() = "(void)InterlockedIncrement64(&pftr_skipped)";
         fn count_idle() = "(void)InterlockedIncrement64(&pftr_idle)";
+        fn snap_carry(k: c_uint, from: Address, source: Address, to: Address, target: Address) =
+            "pftr_snap(PFTR_SNAP_CARRY, k, from, source, to, target)";
+        fn snap_carried(k: c_uint, from: Address, source: Address, to: Address, target: Address) =
+            "pftr_snap(PFTR_SNAP_CARRIED, k, from, source, to, target)";
         fn counters_clear() = "(void)(pftr_notes = pftr_carried = pftr_skipped = pftr_idle = 0)";
+        // the booth doors held closed during a carry (pilot_foot_body's c_shared.h; X4LS_BOOTH_DOORS)
+        fn doors_on() -> c_int = "pftr_doors_on";
+        fn door_until() -> u64 = "pftr_door_until";
+        // a second player's departure door that only it has: its uncounted close finished at the carry
+        // (ui_compslot/c_kept_booth.h)
+        fn departure_rest(player: Address, component: Address, connection: Address) =
+            "uics_departure_rest(player, component, connection)";
+        fn doors_arm(on: c_int) =
+            "(void)(pftr_doors_on = on, pftr_door_until = 0, pftr_door_hits = pftr_door_closing = 0)";
         fn site_install() -> c_int =
             "pres_site_install(PFTR_CARRY_SITE, PFTR_CARRY, PFTR_CARRY_STUB, (void *)pftr_carry, pftr_site_patched)";
         fn site_uninstall() -> c_int = "pres_site_uninstall(PFTR_CARRY_SITE, PFTR_CARRY, pftr_site_patched)";
@@ -211,8 +236,10 @@ x4::c_api! {
         PFTR_RELATIVE_SIZE = component::proposed::pin::TRANSFORM_RELATIVE_TO_WHOLE.size;
         PFTR_WAITS = WAITS;
         PFTR_WAIT_TICKS = WAIT_TICKS;
+        PFTR_DOOR_TICKS = DOOR_TICKS;
     }
     layouts {
-        type pftr_wait = Wait { slot: slot, to: to, tick: tick };
+        type pftr_door = Door { component: component, connection: connection };
+        type pftr_wait = Wait { slot: slot, to: to, tick: tick, doors: doors };
     }
 }

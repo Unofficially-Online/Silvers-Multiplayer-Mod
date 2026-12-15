@@ -6,12 +6,15 @@ use super::c_api;
 use super::status_write::write_status;
 use super::windows_arm::arm;
 
-/// The status method's buffer (C's `char out[320]`).
-const OUT: usize = 320;
+/// The status method's buffer (C's `char out[640]`).
+const OUT: usize = 640;
 
 /// gate.exact_reciprocal(): 1 armed, 0 refused.
 pub fn exact_reciprocal(lua: &mut Lua) -> i32 {
     let armed = arm();
+    if armed {
+        c_api::area_arm();
+    }
     lua.push_flag(armed);
     1
 }
@@ -22,12 +25,19 @@ pub fn exact_reciprocal_status(lua: &mut Lua) -> i32 {
     let n = if c_api::accept_ui() != 0 {
         let mut row = Row::begin(&mut out);
         write_status(&mut row);
-        row.end()
+        let length = row.end() as usize;
+        if length == 0 {
+            0
+        } else {
+            let tail = &mut out[length..];
+            let extra = c_api::area_status(tail.as_mut_ptr(), tail.len());
+            if extra > 0 { length + extra as usize } else { 0 }
+        }
     } else {
         0
     };
     if n != 0 {
-        lua.push_text(&out[..n as usize]);
+        lua.push_text(&out[..n]);
     } else {
         lua.push_nil();
     }

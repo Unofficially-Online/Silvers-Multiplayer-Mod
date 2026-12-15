@@ -14,16 +14,18 @@
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern unsigned gate_tick_hz;
-extern unsigned gate_tick_base;
-extern int gate_tick_pace;
-extern double gate_step_speed;
-extern LARGE_INTEGER gate_sim_started;
-extern uint64_t gate_sim_us;
-extern gate_pace_state gate_pace;
-extern uint64_t gate_pace_us;
-extern uint64_t gate_pace_sum_us;
-extern int64_t gate_pace_inputs_at;
+extern _Alignas(16) unsigned gate_tick_hz;
+extern _Alignas(16) unsigned gate_tick_base;
+extern _Alignas(16) int gate_tick_pace;
+extern _Alignas(16) double gate_step_speed;
+extern _Alignas(16) LARGE_INTEGER gate_sim_started;
+extern _Alignas(16) uint64_t gate_sim_us;
+extern _Alignas(16) gate_pace_state gate_pace;
+extern _Alignas(16) uint64_t gate_pace_debt_from;
+extern _Alignas(16) uint64_t gate_pace_debt_to;
+extern _Alignas(16) uint64_t gate_pace_us;
+extern _Alignas(16) uint64_t gate_pace_sum_us;
+extern _Alignas(16) int64_t gate_pace_inputs_at;
 
 /* ---- Functions ---- */
 
@@ -50,6 +52,10 @@ static inline void gate_sim_begin(void) {
 void x4tick_gate_sim_end(void);
 static inline void gate_sim_end(void) {
     x4tick_gate_sim_end();
+}
+void x4tick_gate_pace_debt_note(uint64_t tick);
+static inline void gate_pace_debt_note(uint64_t tick) {
+    x4tick_gate_pace_debt_note(tick);
 }
 int x4tick_gate_pace_slip(gate_pace_state *p, int64_t inputs_at, int64_t freq, unsigned hz);
 static inline int gate_pace_slip(gate_pace_state *p, int64_t inputs_at, int64_t freq, unsigned hz) {

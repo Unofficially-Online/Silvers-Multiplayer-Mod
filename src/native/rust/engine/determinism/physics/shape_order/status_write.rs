@@ -90,4 +90,5 @@ fn write_tail(row: &mut Row<'_>) {
     row.u64("repeat_loads", files.repeat_loads.get());
     row.u64("held", files.held.get());
     row.u64("held_full", files.held_full.get());
+    row.u64("direct", c.direct.get());
 }

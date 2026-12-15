@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Portable Windows exporter, part: frame protocol, local guard, identity and inverse records. */
 
 #include "core/net/portable_state.h"

@@ -11,7 +11,12 @@ the census records beside it (x4lan-census-<k>.txt). What it reads, all written 
   BODY_CLOCK_ROW   the station people's animation answers (native_gate_desync_record: the 150 steps before the split).
   census records   the objects of the first census whose roots differ (tools/dev/census_record_diff.py).
   DESYNC_RENDER  the PC's frame rate and whether its window was in front when it heard of the split.
-It prints, in order: the first step whose digest differs and the parts that differ there; for a 'rid' part the allocations
+  MOTION_STEP / MOTION_HASHES / MOTION_SHIP   the motion part's rows (diagnostics/motion_digest.h, native_gate_motion_digest):
+                 each ship's row hash per step near the players (every row for the steps around the split) and its raw
+                 motion words around the split.
+It prints, in order: the first step whose digest differs and the parts that differ there; for a 'motion' part the ship
+that parted first (its class, key, space and field) and whether one PC is that ship's state some steps ahead (a timing
+split: the other PC reaches the same state later); for a 'rid' part the allocations
 one PC made and the other did not (or made a step later), and whether the other PC did the same work some steps later
 (then rid is only the first per-step witness of a state the digest does not hash, e.g. a ship's motion); the people whose animation plays or body-clock answers part
 first; the first census's differing objects with their class; each PC's frame rate and focus; and a 'likely cause' line.
@@ -33,6 +38,26 @@ BODY = re.compile(r'BODY_CLOCK_ROW index=\d+ tick=(\d+) id=([0-9a-f]{16}) ask=(\
 RENDER = re.compile(r'DESYNC_RENDER first=(\d+) .*?fps=(\d+) eff_fps=(\d+) .*?focused=(\d+)')
 FIRST = re.compile(r'(?:SYNCVIEW_OUT|DESYNC_RECORD) first=(\d+)')
 KNOWN_CLASSES = {'02b38a48': 'U::NPC'}   # the census type of a station person (session/join/join_world.h)
+MOTION_STEP = re.compile(r'MOTION_STEP tick=(\d+) hash=([0-9a-f]+) near=(\d+) slice=(\d+) spaces=(\d+) rows=(\d+)(?: scope=(\w+))?')
+MOTION_HASHES = re.compile(r'MOTION_HASHES tick=(\d+) i=\d+((?: [0-9a-f]+:[0-9a-f]+:[0-9a-f]{16}:[0-9a-f]+)*)')
+MOTION_SHIP = re.compile(r'MOTION_SHIP tick=(\d+) key=([0-9a-f]{16}) space=([0-9a-f]{16}) type=([0-9a-f]+) ctl=([0-9a-f]+) '
+                         r'flags=([0-9a-f]+) count=(\d+) hash=([0-9a-f]{16}) w=([0-9a-f]{144})(?: aux=([0-9a-f]{16}))?')
+# diagnostics/motion_digest.h's ship classes (9.00 vtable RVAs) and the controller kinds whose words it reads
+SHIP_CLASSES = {0x2b7d738: 'ship XS', 0x2b7feb8: 'ship S', 0x2b82440: 'ship M', 0x2b9bff8: 'ship L', 0x2b99a88: 'ship XL'}
+NAV_CONTROLLER, DOCK_CONTROLLERS = 0x2c51158, (0x2c3fdc0, 0x2c3e568)
+MOTION_DOCKED = 64   # a ship in a docking bay of a near space: its space is the bay, aux its platform
+MOTION_NEAR, MOTION_FIELDS = 1, (('position', 0, 3), ('rotation', 3, 12), ('velocity', 12, 15), ('angular velocity', 15, 18))
+
+
+MOTION_STEP = re.compile(r'MOTION_STEP tick=(\d+) hash=([0-9a-f]+) near=(\d+) slice=(\d+) spaces=(\d+) rows=(\d+)(?: scope=(\w+))?')
+MOTION_HASHES = re.compile(r'MOTION_HASHES tick=(\d+) i=\d+((?: [0-9a-f]+:[0-9a-f]+:[0-9a-f]{16}:[0-9a-f]+)*)')
+MOTION_SHIP = re.compile(r'MOTION_SHIP tick=(\d+) key=([0-9a-f]{16}) space=([0-9a-f]{16}) type=([0-9a-f]+) ctl=([0-9a-f]+) '
+                         r'flags=([0-9a-f]+) count=(\d+) hash=([0-9a-f]{16}) w=([0-9a-f]{144})(?: aux=([0-9a-f]{16}))?')
+# diagnostics/motion_digest.h's ship classes (9.00 vtable RVAs) and the controller kinds whose words it reads
+SHIP_CLASSES = {0x2b7d738: 'ship XS', 0x2b7feb8: 'ship S', 0x2b82440: 'ship M', 0x2b9bff8: 'ship L', 0x2b99a88: 'ship XL'}
+NAV_CONTROLLER, DOCK_CONTROLLERS = 0x2c51158, (0x2c3fdc0, 0x2c3e568)
+MOTION_DOCKED = 64   # a ship in a docking bay of a near space: its space is the bay, aux its platform
+MOTION_NEAR, MOTION_FIELDS = 1, (('position', 0, 3), ('rotation', 3, 12), ('velocity', 12, 15), ('angular velocity', 15, 18))
 
 
 def log_of(folder):
@@ -50,7 +75,8 @@ def log_of(folder):
 
 def read(folder):
     """The rows this tool reads from one PC's log."""
-    out = {'parts': {}, 'rid': {}, 'callers': {}, 'plays': defaultdict(list), 'body': defaultdict(list), 'render': None, 'first': None}
+    out = {'parts': {}, 'rid': {}, 'callers': {}, 'plays': defaultdict(list), 'body': defaultdict(list), 'render': None, 'first': None,
+           'motion': {}, 'motion_raw': {}}
     with open(log_of(folder), encoding='utf-8', errors='replace') as lines:
         for line in lines:
             if 'DIGEST_PARTS' in line:
@@ -79,6 +105,8 @@ def read(folder):
                 if m:
                     # the motion key's top byte is this process's own (an asset handle's): left out
                     out['body'][m.group(2)].append((int(m.group(1)), m.group(3), m.group(4)[2:], m.group(5), m.group(6)))
+            elif 'MOTION_' in line:
+                read_motion(out, line)
             elif 'DESYNC_RENDER' in line:
                 m = RENDER.search(line)
                 if m:
@@ -88,6 +116,137 @@ def read(folder):
                 if m:
                     out['first'] = int(m.group(1))
     return out
+
+
+def read_motion(out, line):
+    """One motion row into out['motion'] (tick -> {'scope', 'rows': {ship: (space, hash, flags)}}) or out['motion_raw']
+    ((tick, key) -> its fields). A marker row (no key: a capped or gone space) is keyed ('space', its space)."""
+    m = MOTION_STEP.search(line)
+    if m:
+        step = out['motion'].setdefault(int(m.group(1)), {'rows': {}})
+        step.update(scope=m.group(7) or 'all', hash=m.group(2), near=int(m.group(3)), slice=int(m.group(4)))
+        return
+    m = MOTION_HASHES.search(line)
+    if m:
+        rows = out['motion'].setdefault(int(m.group(1)), {'rows': {}, 'scope': 'all'})['rows']
+        for item in m.group(2).split():
+            key, space, h, flags = item.split(':')
+            key, space = int(key, 16), int(space, 16)
+            rows[key if key else ('space', space)] = (space, h, int(flags, 16))
+        return
+    m = MOTION_SHIP.search(line)
+    if m:
+        w = bytes.fromhex(m.group(9))
+        out['motion_raw'][(int(m.group(1)), int(m.group(2), 16))] = {
+            'space': int(m.group(3), 16), 'type': int(m.group(4), 16), 'ctl': int(m.group(5), 16), 'flags': int(m.group(6), 16),
+            'words': [int(m.group(9)[8 * i:8 * i + 8], 16) for i in range(18)], 'hash': m.group(8), 'raw': w,
+            'aux': m.group(10)}
+
+
+def motion_rows(pc, t, near_only):
+    step = pc['motion'].get(t)
+    if not step:
+        return None
+    return {k: v for k, v in step['rows'].items() if not near_only or v[2] & MOTION_NEAR}
+
+
+def motion_first(a, b, after=0):
+    """(step, [ships that differ]) of the first step from `after` whose motion rows differ on the two PCs (the near rows
+    only when either PC wrote those alone), or None."""
+    for t in sorted(t for t in set(a['motion']) & set(b['motion']) if t >= after):
+        near_only = a['motion'][t].get('scope') != 'all' or b['motion'][t].get('scope') != 'all'
+        ra, rb = motion_rows(a, t, near_only), motion_rows(b, t, near_only)
+        ships = sorted((k for k in set(ra) | set(rb) if (ra.get(k) or (0, None))[1] != (rb.get(k) or (0, None))[1]), key=str)
+        if ships:
+            return t, ships
+    return None
+
+
+def motion_ahead(x, y, key, t, most=60):
+    """d when PC x's state of `key` at step t is PC y's at t+d (and stays d apart on the next steps both logs hold), else None."""
+    hx = (x['motion'].get(t, {}).get('rows', {}).get(key) or (0, None))[1]
+    if not hx:
+        return None
+    for d in range(1, most + 1):
+        if (y['motion'].get(t + d, {}).get('rows', {}).get(key) or (0, None))[1] != hx:
+            continue
+        checks = [(t + i, t + i + d) for i in range(1, 4)]
+        later = [((x['motion'].get(i, {}).get('rows', {}).get(key) or (0, None))[1],
+                  (y['motion'].get(j, {}).get('rows', {}).get(key) or (0, None))[1]) for i, j in checks]
+        if all(p == q for p, q in later if p and q):
+            return d
+    return None
+
+
+def motion_floats(words):
+    import struct
+    return [struct.unpack('<f', w.to_bytes(4, 'little'))[0] for w in words]
+
+
+def motion_ship(a, b, t, key):
+    """The lines that name one differing ship of step t: class, space, field, values and who is ahead."""
+    ra = (a['motion'].get(t, {}).get('rows', {})).get(key)
+    rb = (b['motion'].get(t, {}).get('rows', {})).get(key)
+    if isinstance(key, tuple):
+        return [f'  space {key[1]:x}: its marker row (too many children or ships, or gone) differs'], None
+    raw_a, raw_b = a['motion_raw'].get((t, key)), b['motion_raw'].get((t, key))
+    raw = raw_a or raw_b
+    cls = SHIP_CLASSES.get(raw['type'], 'class %x' % raw['type']) if raw else 'ship'
+    space = (ra or rb)[0]
+    docked = bool(((ra or rb)[2] if (ra or rb) else 0) & MOTION_DOCKED)
+    head = f'  {cls} {key:016x} ' + (f'docked in bay {space:x}' if docked else f'in space {space:x}')
+    if not ra or not rb:
+        return [head + f': in the rows of PC {1 if ra else 2} only'], (cls, key, space, None, None, 'presence')
+    field = None
+    detail = ''
+    if raw_a and raw_b:
+        if raw_a['ctl'] != raw_b['ctl']:
+            field = 'controller (%x on PC 1, %x on PC 2)' % (raw_a['ctl'], raw_b['ctl'])
+        elif raw_a['ctl'] in DOCK_CONTROLLERS:
+            field = 'dock controller state' + (" and its bay's platform" if raw_a.get('aux') != raw_b.get('aux') else '')
+        else:
+            names = [n for n, i, j in MOTION_FIELDS if raw_a['words'][i:j] != raw_b['words'][i:j]]
+            if raw_a.get('aux') != raw_b.get('aux'):
+                names.append("its bay's platform")
+            field = ', '.join(names) or 'flags or class'
+            pa, pb = motion_floats(raw_a['words'][0:3]), motion_floats(raw_b['words'][0:3])
+            dist = sum((p - q) ** 2 for p, q in zip(pa, pb)) ** 0.5
+            fmt = lambda v: '(' + ', '.join('%.6g' % f for f in v) + ')'
+            detail = (f'; position PC 1 {fmt(pa)} PC 2 {fmt(pb)}, {dist:.6g} m apart; velocity PC 1 '
+                      f'{fmt(motion_floats(raw_a["words"][12:15]))} PC 2 {fmt(motion_floats(raw_b["words"][12:15]))}')
+    ahead = motion_ahead(a, b, key, t)
+    late, early = (2, 1) if ahead else (1, 2)
+    if not ahead:
+        ahead = motion_ahead(b, a, key, t)
+    text = head + f': {field or "its row"} differs' + detail
+    if ahead:
+        text += f'; ahead by {ahead} step{"s" if ahead > 1 else ""} on PC {early} (PC {late} reaches the same state {ahead} step{"s" if ahead > 1 else ""} later)'
+    return [text], (cls, key, space, ahead, early if ahead else None, field)
+
+
+def motion_story(a, b, tick, around):
+    """The motion part's lines and its cause (or None)."""
+    first = motion_first(a, b, tick - around)
+    if not first:
+        return ['motion rows: none that differ (the PCs wrote no MOTION_HASHES rows of these steps)'], None
+    t, ships = first
+    out = [f'motion: first step with a differing ship: {t}; {len(ships)} ship(s) or space(s) differ:']
+    named = None
+    for key in ships[:6]:
+        lines, info = motion_ship(a, b, t, key)
+        out += lines
+        named = named or info
+    if not named:
+        return out, None
+    cls, key, space, ahead, early, field = named
+    if ahead:
+        cause = (f'{cls} {key:016x} (space {space:x}) is {ahead} step(s) ahead on PC {early} from step {t}: the same motion, '
+                 'started earlier on one PC (its orders, undock or pilot ran sooner): a timing split; look at per-PC state at '
+                 'that step (frame pacing, focus) and at what starts that ship')
+    else:
+        cause = (f'{cls} {key:016x} (space {space:x}) parted in {field or "its motion"} at step {t} and is not the other PC\'s '
+                 'state some steps later: its motion itself differs (an input to its flight)')
+    return out, cause
 
 
 def first_parts(a, b):
@@ -221,7 +380,10 @@ def census_story(folder_a, folder_b, x4=None):
                 names.update(census_record_diff.class_names(x4, {r[2] for r in rows}))
             except Exception:   # noqa: BLE001 - a name is a help, not needed
                 pass
-        return tick, [(saved, side, names.get(kind, kind), parent, domains) for saved, side, kind, parent, domains in rows]
+        # record 2 (12 Dec): a differing raw health value is named with the domains (hull=A|B)
+        return tick, [(saved, side, names.get(kind, kind), parent,
+                       domains + [f'{field}={p}|{q}' for field, (p, q) in ((raw[0] if raw else None) or {}).items()])
+                      for saved, side, kind, parent, domains, *raw in rows]
     return None
 
 
@@ -238,6 +400,12 @@ def explain(folder_a, folder_b, x4=None, around=40):
         if later:
             tick, which = later
             out.append(f'first step whose parts differ: {tick}; parts: {", ".join(which)}')
+        motion_cause = None
+        if 'motion' in which:
+            story, motion_cause = motion_story(a, b, tick, around)
+            out += story
+            if motion_cause:
+                causes.append(motion_cause)
         if 'rid' in which:
             story = rid_story(a, b, tick, around)
             out += ['shared runtime IDs:'] + (story or ['  (no RUNTIME_IDS_ROW rows: native_gate_runtime_ids_rows was off)'])
@@ -256,10 +424,13 @@ def explain(folder_a, folder_b, x4=None, around=40):
                 if equal_again:
                     out.append(f'  rid part equal again at step {equal_again}')
                 if shifts and not missing:
+                    has_motion = any('motion' in p for p, _ in list(a['parts'].values()) + list(b['parts'].values()))
+                    unseen = ('the motion part was equal: not the motion of a ship near the players or in that step\'s slice; '
+                              if has_motion else 'the per-step digest hashed no motion (the world only at its census steps); ')
                     causes.append(f'the same shared work ran on both PCs, on PC {late} {max(shifts)} step(s) later: what these '
-                                  'scripts waited on (a ship\'s motion or dock, a person) parted earlier and unseen; the per-step '
-                                  'digest hashes no motion (the world only at its census steps), so rid is the first witness, not '
-                                  'the cause: look at the first census that differs and at per-PC state (frame pacing, focus)')
+                                  'scripts waited on (a ship\'s motion or dock, a person) parted earlier and unseen; ' + unseen +
+                                  'rid is the first witness, not the cause: look at the first census that differs and at per-PC '
+                                  'state (frame pacing, focus)')
         center = tick
     else:
         out.append('no step with digest parts on both PCs (native_gate_desync_record off, or the logs end before the split)')
@@ -281,7 +452,7 @@ def explain(folder_a, folder_b, x4=None, around=40):
             out.append(f'  {t} {npc} motion {m}: PC 1 {x}, PC 2 {y}')
         t, npc, m, x, y = sources[0]
         causes.insert(0, f"person {npc}'s animation (motion {m}) was answered by X4's own camera-dependent control on PC "
-                         f"{1 if x == 'X4' else 2} from step {t} (a play the body clock did not note, determinism/random/move_rng.h): "
+                         f"{1 if x == 'X4' else 2} from step {t} (a play the body clock did not note, lockstep_move_rng.h): "
                          "its end, and the person's next path step, fell a step apart")
     census = census_story(folder_a, folder_b, x4)
     if census:

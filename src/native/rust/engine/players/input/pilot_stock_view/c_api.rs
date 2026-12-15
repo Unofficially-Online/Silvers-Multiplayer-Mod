@@ -13,7 +13,7 @@ use x4::hook::Code;
 use x4::mem::Plain;
 
 use super::sample_replay::{external_view, of, replay, sample, slot_count, soft_target};
-use super::sites_install::{add_unwinds, install, intact, swap, trampoline_at, uninstall};
+use super::sites_install::{add_unwinds, alloc_page, install, intact, swap, trampoline_at, uninstall};
 use super::status_write::status;
 use super::trampoline_bytes::{ABSOLUTE_JUMP, MOV_RAX, absolute_jump, mov_rax, trampoline};
 use super::types::{
@@ -194,6 +194,7 @@ fn mov_rax_c(p: *mut u8, value: *const c_void) -> c_uint {
 x4::c_api! {
     module "players/input/pilot_stock_view" prefix x4pview;
     functions {
+        fn pview_alloc_page() -> *mut u8 = alloc_page();
         fn pview_install() -> c_int = flag(install());
         fn pview_intact() -> c_int = flag(intact());
         fn pview_uninstall() -> c_int = flag(uninstall());

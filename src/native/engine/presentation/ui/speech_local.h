@@ -1,7 +1,8 @@
 /* Speech local: a spoken line is heard on the client of the player it is about, and nowhere else.
  * X4 speaks for one player, so every client played player 1's comm chatter and a joiner replayed the past.
  * Each client mutes a line's voice during a joiner's catch-up, away from player 1's sector, and for a line
- * another player owns (mission, conversation, target readout); subtitles and line cuts follow the owner.
+ * another player owns (mission or conversation). Subtitles and line cuts follow the owner.
+ * Target name readouts are off in sessions because local mouse steering can change the speech queue.
  * Turn on: native_gate_speech_local (on in every session; needs native_gate_speak_timer; its stop 139).
  * Limits: only the voice and its subtitle differ per client; lines and timers stay simulation state.
  * History: docs/native/history/speech_local.md */

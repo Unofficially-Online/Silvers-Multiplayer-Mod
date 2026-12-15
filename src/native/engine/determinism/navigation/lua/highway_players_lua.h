@@ -13,8 +13,10 @@ static int lua_highway_players(lua_State *L) {
 }
 /* gate.highway_players_status(): the HIGHWAY_PLAYERS row, or nil. */
 static int lua_highway_players_status(lua_State *L) {
-    char out[512];
-    int n = accept_ui() ? hwp_status(out, sizeof(out)) : 0;
+    char out[1024];
+    out[0] = 0;
+    int n = srow_done("highway_players_status", out, sizeof(out),
+                      accept_ui() ? hwp_status(out, sizeof(out)) : 0);
     if (n) {
         p_lua_pushlstring(L, out, (size_t)n);
     } else {

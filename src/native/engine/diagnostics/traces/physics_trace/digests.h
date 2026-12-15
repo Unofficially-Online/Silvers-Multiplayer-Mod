@@ -70,8 +70,6 @@ static uint64_t ptrace_flags_hash(const ptrace_body *b, unsigned scene) {
 /* The body's top-level compound: its child order is the SubShapeID that Jolt sorts contacts by
  * (determinism/physics/shape_order.h). Digest: per child in index order its class, sub-type, position and
  * rotation; a leaf gives its class and 0 children. */
-#define PTRACE_CHILDREN 1024u
-static unsigned char ptrace_children_buffer[PTRACE_CHILDREN * 0x28u];
 static int ptrace_shape(const unsigned char *body, ptrace_body *b) {
     unsigned char *shape = NULL, head[0x28];
     b->children = 0;

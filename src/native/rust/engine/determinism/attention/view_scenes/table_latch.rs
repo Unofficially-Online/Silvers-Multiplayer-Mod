@@ -76,9 +76,30 @@ fn sector_held(sector: Address) -> bool {
     STATE.entries.iter().any(|entry| entry.sector.get() == sector)
 }
 
+/// A suit can lose its parent a frame before the ship takes its place. Only an unpinned
+/// home scene may supply the missing sector during that gap.
+fn use_anchor(home: Address, latch: bool, scene: Address, pinned: Address) -> bool {
+    home.is_null() && latch && !scene.is_null() && pinned.is_null()
+}
+
+/// Resolve the sector held by the home scene while its walking owner is between parents.
+pub fn home_sector(home: Address) -> Address {
+    let a = &STATE.a;
+    let scene = a.scene.get();
+    if !use_anchor(home, STATE.anchor_latch.is_set(), scene, a.sector.get()) {
+        return home;
+    }
+    match scene.offset(physics_scene::proposed::ANCHOR).read::<Address>() {
+        Some(zone) => c_api::ancestor(zone, SECTOR),
+        None => Address::NULL,
+    }
+}
+
 /// The table for this frame, from the latched view points; `home` is view point 1's sector, A's
 /// (C's vsc_latch_home).
 pub fn table_latch(tick: u64, home: Address) {
+    let home = home_sector(home);
+    STATE.arrival_room.set(Address::NULL); // the arrival is the latched view point's from here (arrival_note)
     let mut points = [Address::NULL; VIEW_POINTS_MAX];
     let mut sectors = [Address::NULL; VIEW_POINTS_MAX];
     let mut own = [Address::NULL; VIEW_POINTS_MAX];
@@ -226,4 +247,22 @@ pub fn frame_latch(tick: u64) -> bool {
     latch(tick);
     anchors_set::anchors_set();
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Use a held zone only in the gap between the suit and its replacement ship.
+    #[test]
+    fn only_an_unpinned_scene_can_bridge_a_missing_home() {
+        let none = Address::NULL;
+        let scene = Address::new(8);
+        let sector = Address::new(16);
+        assert!(use_anchor(none, true, scene, none));
+        assert!(!use_anchor(sector, true, scene, none));
+        assert!(!use_anchor(none, true, scene, sector));
+        assert!(!use_anchor(none, true, none, none));
+        assert!(!use_anchor(none, false, scene, none));
+    }
 }

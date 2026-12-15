@@ -20,6 +20,24 @@
  * A malformed batch or a record that fails at the apply stops the replay: UIREP_STOP_REASON. */
 
 /* ---- Arming ---- */
+/* gate.ui_build_long(on): long transfers (native_gate_ui_build_long, a session default), before
+ * gate.ui_build, the same on every client. 1, or 0 once armed with the other value. The probe arms twice in
+ * one X4 (the load reloads the UI and runs it again; gate.ui_build answers the second arming as a rerun): the
+ * same value again is 1. */
+static int lua_ui_build_long(lua_State *L) {
+    double on = p_lua_tonumber(L, 1);
+    int ok = accept_ui() && (on == 0 || on == 1) && (!uibuild_armed || uibuild_stream.enabled == (on == 1));
+#ifdef X4MP_RUST_UI_CONSTRUCT
+    if (on == 1) {
+        ok = 0;
+    }
+#endif
+    if (ok) {
+        uibuild_stream.enabled = on == 1;
+    }
+    p_lua_pushnumber(L, ok);
+    return 1;
+}
 
 /* gate.ui_build(factions[, faction_ids]): 1, or 0 and why.
  * factions 1 is factions mode: slots 2+ only build stations, in the trade family's faction scope.
@@ -74,12 +92,13 @@ static int lua_ui_build_flush(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && uibuild_armed ? uibuild_flush("lua") : 0);
     return 1;
 }
-/* gate.ui_build_part(slot, hex): one part at its apply, every client.
+/* gate.ui_build_part(slot, hex, tick): one part at its apply, every client.
  * 1 the batch is whole, 0 more to come, nil and why when dropped as torn. A malformed batch stops. */
 static int lua_ui_build_part(lua_State *L) {
-    double slot = p_lua_tonumber(L, 1);
+    double slot = p_lua_tonumber(L, 1), tick = p_lua_tonumber(L, 3);
     size_t length = 0;
     const char *text = p_lua_tolstring(L, 2, &length);
+    uibuild_stream.part_tick = isfinite(tick) && tick >= 0 ? (uint64_t)tick : 0;
     unsigned char data[UIREP_EVENT_MAX];
     unsigned n = 0;
     const char *why = NULL;
@@ -88,6 +107,11 @@ static int lua_ui_build_part(lua_State *L) {
         slot <= PILOT_SLOTS && text && pstk_unhex(text, length, data, sizeof(data), &n)) {
         r = uibuild_part((unsigned)slot, data, n, &why);
     }
+    if (r == 1) {
+        p_lua_pushnumber(L, r);
+        p_lua_pushnumber(L, uibuild_rx_slot[(unsigned)slot - 1].seq);
+        return 2;
+    }   /* whole: and its sequence */
     if (r >= 0) {
         p_lua_pushnumber(L, r);
         return 1;
@@ -169,7 +193,7 @@ static int lua_ui_build_plan(lua_State *L) {
     const char *why = "arguments";
     uint64_t runtime = 0;
     int ok = 0;
-    if (accept_ui() && station && spec && length && length < 21 && slen && slen < 2048) {
+    if (accept_ui() && station && spec && length && length < 21 && slen && slen < UICONS_SPEC_MAX) {
         ok = 1;
         for (size_t i = 0; i < length; i++) {
             if (station[i] < '0' || station[i] > '9') {
@@ -266,6 +290,37 @@ static int lua_ui_build_refusals(lua_State *L) {
         p_lua_pushnil(L);
     }
     return 1;
+}
+static int lua_ui_build_sweep(lua_State *L) {
+    double tick = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && uibuild_armed && isfinite(tick) && tick >= 0
+                                ? uibuild_sweep((uint64_t)tick)
+                                : 0);
+    return 1;
+}
+/* Report the part count and sequence of a new batch once. */
+static int lua_ui_build_sent(lua_State *L) {
+    if (!accept_ui() || !uibuild_armed || !uibuild_stream.sent_new) {
+        p_lua_pushnil(L);
+        return 1;
+    }
+    uibuild_stream.sent_new = 0;
+    p_lua_pushnumber(L, uibuild_stream.sent_parts);
+    p_lua_pushnumber(L, uibuild_stream.sent_seq);
+    return 2;
+}
+/* Report progress for the selected slot while parts are arriving. */
+static int lua_ui_build_transfer(lua_State *L) {
+    double slot = p_lua_tonumber(L, 1);
+    unsigned next = 0, count = 0;
+    if (!accept_ui() || !uibuild_armed || !isfinite(slot) || floor(slot) != slot || slot < 1 ||
+        slot > PILOT_SLOTS || !uibuild_transfer((unsigned)slot, &next, &count)) {
+        p_lua_pushnil(L);
+        return 1;
+    }
+    p_lua_pushnumber(L, next);
+    p_lua_pushnumber(L, count);
+    return 2;
 }
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "presentation/ui/menus/ui_build/rust_check.h"

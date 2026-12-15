@@ -13,9 +13,9 @@ pub fn engine_refresh_rng(lua: &mut Lua) -> i32 {
 }
 
 /// gate.engine_refresh_rng_status(): the ENGINE_REFRESH_RNG row, then the engine events' fields
-/// (determinism/scripts/engine_event.h), or nil (C's 512-byte buffer).
+/// (determinism/scripts/engine_event.h), or nil (C's 1024-byte buffer).
 pub fn engine_refresh_rng_status(lua: &mut Lua) -> i32 {
-    let mut out = [0u8; 512];
+    let mut out = [0u8; 1024];
     let mut n = 0;
     if c_api::accept_ui() {
         let mut row = Row::begin(&mut out);
@@ -25,6 +25,7 @@ pub fn engine_refresh_rng_status(lua: &mut Lua) -> i32 {
     if n > 0 {
         n += c_api::engine_event_status(&mut out[n as usize..]);
     }
+    let n = c_api::status_done(&mut out, n);
     if n != 0 {
         lua.push_text(&out[..n as usize]);
     } else {

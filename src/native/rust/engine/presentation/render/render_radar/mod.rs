@@ -1,6 +1,7 @@
 //! Turn the HUD radar with the drawn ship while the engine is drawing, then restore its original view.
 //! Matching the camera's rotation model is required even when the pilot's prediction is active.
 mod banks_apply;
+mod bars;
 mod c_api;
 mod cameras_read;
 mod changes_compute;

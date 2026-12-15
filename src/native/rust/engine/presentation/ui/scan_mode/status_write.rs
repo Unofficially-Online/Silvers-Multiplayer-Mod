@@ -62,4 +62,5 @@ pub fn status(row: &mut Row) {
         row.append_u64(count);
     }
     row.ctext("scan_why", STATE.scan_why.get());
+    super::hud_apply::status(row);
 }

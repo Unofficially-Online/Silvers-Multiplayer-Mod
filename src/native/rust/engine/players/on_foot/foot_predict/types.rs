@@ -480,6 +480,42 @@ impl Pending {
     pub const ZERO: Self = Self { at: 0, guarded: 0, em: 0.0, eh: 0.0, am: 0.0, ah: 0.0 };
 }
 
+/// Turns remaining in this walking eye. Only the camera frame consumes a picture.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Spread {
+    /// Number of frames displayed in the current interval.
+    pub pictures: u32,
+    /// Frames to use for the newest turn.
+    pub expected: u32,
+    /// Completed intervals, with long delays capped.
+    pub recent: [u32; 4],
+    /// Index of the next interval in the ring.
+    pub at: u32,
+    /// Yaw and pitch still withheld from the displayed camera.
+    pub left: [f64; 2],
+    /// Slices left for each axis.
+    pub parts: [u32; 2],
+    /// The current interval contains a turn or a remainder.
+    pub active: c_int,
+    /// The previous interval had a turn, so an earlier eye clock must not rewind it.
+    pub was_active: c_int,
+}
+
+impl Spread {
+    /// Start a new walking path with no pending turn or frame history.
+    pub const ZERO: Self = Self {
+        pictures: 0,
+        expected: 0,
+        recent: [0; 4],
+        at: 0,
+        left: [0.0; 2],
+        parts: [0; 2],
+        active: 0,
+        was_active: 0,
+    };
+}
+
 /// One slot's walk, model and display (fpred_slot), C's field order.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -638,6 +674,8 @@ pub struct Slot {
     pub path_up: [f64; 3],
     /// The vertical speed at the path's step.
     pub path_v_un: f64,
+    /// The local render remainder, separate from the simulation path and correction.
+    pub spread: Spread,
 }
 
 impl Slot {
@@ -720,5 +758,6 @@ impl Slot {
         path_w: [0.0; 3],
         path_up: [0.0; 3],
         path_v_un: 0.0,
+        spread: Spread::ZERO,
     };
 }

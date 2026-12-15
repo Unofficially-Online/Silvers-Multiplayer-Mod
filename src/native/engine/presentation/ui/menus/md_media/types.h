@@ -93,6 +93,21 @@ typedef struct {
     unsigned char *note, *desc;
     double end;
     int id, cutscene;
-    unsigned owner, seq;
-    unsigned char used;
+    unsigned owner, show, seq;
+    /* Listeners for this question were registered in this scope, independent of who sees it. */
+    unsigned char used, answered, scope;
 } mdv_t;
+
+/* Tests can substitute just the slot boundary. The raise and its duplicate guard stay live. */
+static struct {
+    int (*enter)(unsigned);
+    int (*leave)(unsigned);
+} mdv_scope_test;
+#define mdv_scope_enter_test mdv_scope_test.enter
+#define mdv_scope_leave_test mdv_scope_test.leave
+static int mdv_scope_enter(unsigned slot) {
+    return (mdv_scope_enter_test ? mdv_scope_enter_test : mpp_call_enter)(slot);
+}
+static void mdv_scope_leave(unsigned slot) {
+    (void)(mdv_scope_leave_test ? mdv_scope_leave_test : mpp_call_leave)(slot);
+}

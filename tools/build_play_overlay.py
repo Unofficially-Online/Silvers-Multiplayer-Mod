@@ -160,6 +160,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.
                                'native_gate_path_parallel=false',
                                'native_gate_path_keyed=false',    # in path_parallel's pass; of the simulation
+                               'native_gate_dock_path_group=false',  # in path_parallel's pass; of the simulation
                                # The Gravidar pass beside the pathing pass ('shadow') moves where its events reach the queue: the
                                # Linux gate (no twin) runs it where the serial pass does, so the Windows side must too.
                                'native_gate_gravidar_overlap=false',
@@ -174,6 +175,15 @@ def save_dlcs(snapshot):
         sys.path.insert(0, str(ROOT / 'src'))
     from lockstep.launcher import game
     return game.save_dlcs(snapshot)
+
+
+def game_mods():
+    """The game's mod list (lockstep.launcher.mods: the mods the launcher that runs this hosts or joins, X4LS_GAME_MODS),
+    [] without: a recipe of a game without mods has no 'mods' key, as before."""
+    if str(ROOT / 'src') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'src'))
+    from lockstep.launcher import mods
+    return mods.active_record()
 
 
 def sha256(path):
@@ -219,7 +229,10 @@ def read_recipe(overlay):
           all(isinstance(s, str) for s in data['set']) and isinstance(data.get('open'), list) and
           all(type(k) is int and 2 <= k <= data['players'] for k in data['open']) and data.get('join_mode') in ('report', 'strict')
           and isinstance(data.get('lua_block'), str) and isinstance(data.get('full_logs'), bool) and
-          isinstance(data.get('gate_dll_sha'), str) and data.get('seta', 'all') in SETA_RULES)
+          isinstance(data.get('gate_dll_sha'), str) and data.get('seta', 'all') in SETA_RULES and
+          (data.get('relations') is None or (data['mode'] == 'factions' and data['relations'] in RELATION_RULES)) and
+          (data.get('companies') is None or (data['mode'] == 'factions' and
+                                             companies_rule(data['companies'], data['players']) == data['companies'])))
     if not ok:
         raise SystemExit(f'{path}: not a play recipe')
     return data
@@ -258,6 +271,44 @@ def seta_rule(rule, mixed_platform, sets):
     return rule
 
 
+RELATION_RULES = ('allied', 'neutral', 'hostile')   # --relations: between the players' companies (factions mode)
+RELATIONS_DEFAULT = 'allied'   # split companies D1 (15 Dec): the companies are friendly to each other unless the host chose
+RELATIONS_OLD = 'neutral'      # what a factions recipe without the field was built with (before 15 Dec): kept on rebuilds
+
+
+def relations_rule(relations, mode):
+    """--relations as the session's rule: in factions mode the host's choice, allied by default; coop has one company
+    and takes none."""
+    if mode != 'factions':
+        if relations is not None:
+            raise SystemExit('--relations: factions mode only (coop has one company)')
+        return None
+    if relations is None:
+        return RELATIONS_DEFAULT
+    if relations not in RELATION_RULES:
+        raise SystemExit(f"--relations: one of {', '.join(RELATION_RULES)}")
+    return relations
+
+
+def companies_rule(text, players):
+    """--companies K=J[,K=J...] (factions mode): slot K plays in the company of the earlier slot J (a group of players in
+    one company); the canonical text (sorted by K), '' for every slot its own company."""
+    joins = {}
+    for item in filter(None, (text or '').split(',')):
+        m = re.fullmatch(r'(\d+)=(\d+)', item)
+        if not m or not 1 <= int(m[2]) < int(m[1]) <= players or int(m[1]) in joins:
+            raise SystemExit(f'--companies: {item!r} is not K=J with 1 <= J < K <= {players}, each K once')
+        joins[int(m[1])] = int(m[2])
+    return ','.join(f'{k}={joins[k]}' for k in sorted(joins))
+
+
+def recipe_relations(recipe):
+    """The --relations arguments that rebuild a recipe's overlay: its own rule, an older factions recipe's neutral."""
+    if recipe.get('mode') != 'factions':
+        return []
+    return ['--relations', recipe.get('relations') or RELATIONS_OLD]
+
+
 def seta_set(rule):
     """The config line of a rule (None: none; 'all' is the default and needs none)."""
     if rule in (None, 'all'):
@@ -290,6 +341,9 @@ def joiner_command(recipe, snapshot, gate_dll, out, package, package_sha, sessio
         cmd.append('--mixed-platform')
     if recipe.get('seta'):
         cmd += ['--seta', recipe['seta']]   # the session's SETA rule (an older recipe: its sets or the default)
+    cmd += recipe_relations(recipe)   # the companies' relations (factions; an older recipe: neutral)
+    if recipe.get('companies'):
+        cmd += ['--companies', recipe['companies']]   # the groups of players in one company
     if session:
         cmd += ['--session', str(session)]
     for item in recipe['set']:
@@ -335,7 +389,7 @@ def bind_session_joiner(base, session_data):
     if (not isinstance(fixture, list) or (not fixture) != none or not all(isinstance(s, str) and hexid.fullmatch(s) for s in fixture)
             or not isinstance(ship, str) or not hexid.fullmatch(ship)):
         raise SystemExit('--session: session.json names no fixture and player ship')
-    watch = fixture + ([ship] if ship not in fixture else [])
+    watch = fixture + ([ship] if ship not in fixture and not session_data.get('shipless') else [])   # shipless: a placeholder
     lines = ['X4LAN_CONFIG.native_gate_snapshot_fixture = ' + ('{' + ','.join(repr(s) for s in fixture) + '}' if fixture else 'false'),
              'X4LAN_CONFIG.native_gate_world_hash_watch = {' + ','.join(repr(s) for s in watch) + '}']
     if not fixture:   # the defaults table makes the false above absent: this key tells the probe
@@ -428,6 +482,12 @@ def main(argv=None):
     p.add_argument('--seta', choices=SETA_RULES,
                    help="SETA by vote, the host's rule: all players (default), a majority, the host alone (slot 1), or off "
                         '(default off with --mixed-platform); every client and joiner gets it from the recipe')
+    p.add_argument('--relations', choices=RELATION_RULES,
+                   help="factions mode: the relation between every two players' companies (default allied: friendly); "
+                        'every client and joiner gets it from the recipe')
+    p.add_argument('--companies', default='',
+                   help="factions mode: K=J[,K=J...]: slot K plays in the company of the earlier slot J (a group of "
+                        'players in one company; default every player its own); every client and joiner gets it from the recipe')
     p.add_argument('--mixed-platform', action='store_true',
                    help='a session with Windows and Linux PCs: the strict float recomputes of Option B on every client '
                         '(native_gate_fp_redirect, _solver, _drones); give it to every PC of the session')
@@ -466,6 +526,10 @@ def main(argv=None):
     join_base, sets = [], list(args.set)
     rule = seta_rule(args.seta, args.mixed_platform, sets)
     sets += seta_set(rule)
+    relations = relations_rule(args.relations, args.mode)
+    if args.companies and args.mode != 'factions':
+        raise SystemExit('--companies: factions mode only (coop is one company)')
+    companies = companies_rule(args.companies, args.players)
     # every client's plan holds every canonical op (a fixture) at the same tick with the same arguments, or nothing is
     # built (tools/dev/native_gate_ui_replay_plans.py)
     sys.path.insert(0, str(DEV))
@@ -515,6 +579,10 @@ def main(argv=None):
     cmd = [DEV / 'native_gate_players.py', 'overlay', '--base', base, '--out', out, '--gate-dll', args.gate_dll.resolve(),
            '--probe', DEV / 'native_gate_probe.lua', '--players', str(args.players), '--mode', args.mode, '--source', 'stock',
            '--defaults-only', '--set', f'native_gate_pilot_window={{{WINDOW_START},{end}}}']   # --defaults-only takes no --window
+    if relations:
+        cmd += ['--relations', relations]
+    for item in filter(None, companies.split(',')):
+        cmd += ['--company', item]
     if args.ships:
         if args.open or args.session:
             raise SystemExit('--ships: not with --open (a joiner rebuilds the overlay from the recipe) or --session (its '
@@ -557,11 +625,18 @@ def main(argv=None):
               'save_every': save_ticks / (60 * TICK_HZ)}
     if rule:
         recipe['seta'] = rule
+    if relations:
+        recipe['relations'] = relations
+    if companies:
+        recipe['companies'] = companies
     if args.ships:
         recipe['ships'] = args.ships
     dlcs = save_dlcs(args.snapshot)
     if dlcs is not None:   # the official DLCs the session's world was made with: an early hot joiner's view (session.join)
         recipe['dlcs'] = dlcs
+    used_mods = game_mods()
+    if used_mods:   # the game's mods (every player runs exactly these; a joiner compares them before X4 starts)
+        recipe['mods'] = used_mods
     (out / RECIPE).write_text(json.dumps(recipe, indent=1, sort_keys=True) + NL, encoding='utf-8')
     sys.path.insert(0, str(DEV))
     import native_gate_scenarios

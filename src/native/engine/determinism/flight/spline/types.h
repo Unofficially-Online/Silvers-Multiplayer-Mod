@@ -1,5 +1,5 @@
 /* Spline flight, part: the records, numbers and X4 facts (determinism/flight/spline.h); the C module and
- * the Rust shell include it, motion_watch and the tests use its records by name. */
+ * the Rust shell include it, and the tests use its records by name. */
 
 #define SPLINE_ENTRY X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_VTABLE_UPDATE
 #define SPLINE_UPDATE X4_RVA_SPLINE_FLIGHT_CONTROL_MODEL_UPDATE
@@ -23,15 +23,3 @@ typedef struct {
     uint32_t status, flags;
     unsigned char *front;
 } spline_front_t;
-
-/* The motion watch's request rows for watched ships (its hooks are defined in
- * diagnostics/watches/motion_watch.h): begin matches the model's agent, seen reads the front request the
- * update will see (after any join), end reads what the update left. */
-typedef struct {
-    unsigned slot;
-    uint32_t count_in, status, flags, points, result, ordinal;
-    unsigned char cheap, waited;
-} spline_watch_t;
-static int motion_spline_begin(void *model, unsigned char cheap, spline_watch_t *w);
-static void motion_spline_seen(void *model, spline_watch_t *w);
-static void motion_spline_end(void *model, spline_watch_t *w);

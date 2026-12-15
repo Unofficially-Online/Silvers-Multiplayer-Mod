@@ -11,23 +11,29 @@
  * entry's first instruction and goes on into X4's function. The hook predicts from the original's own test
  * whether a call would refresh. The hold returns at once for such a call inside one of this client's own
  * phases, as the original does when the controller is current; the walk then refreshes it at the step's time.
- * The hook also carries two diagnostics: the watch and the store counts
- * (diagnostics/watches/nav_refresh_watch.h, which includes this file). */
+ * The preview hold: the Linear flight model's step consumes a pending move and stamps its start with the time
+ * its caller supplies, so a local preview of it would take the move's start before the pathing pass. Its
+ * vtable entry holds nlh_step, which keeps such a call on the UI thread (a local phase or an extra frame) from
+ * running at all; every other call runs X4's step. */
 
 /* Entry points (callers in core/gate.c unless named).
- * The gate.* methods are in diagnostics/watches/lua/nav_refresh_watch_lua.h.
  *   nlh_arm()                   lua_nav_local_hold: the probe, before the first admitted step
- *   nrw_install()               nlh_arm, and the diagnostics' arming: the hook, once
+ *   nlh_step_arm(enabled)       lua_nav_local_hold after nlh_arm: the preview hold (X4LS_PREVIEW_HOLD)
+ *   nlh_step(model, ...)        called by X4 through the Linear model's vtable entry
+ *   nlh_step_owned()            nrw_owned: the entry still holds nlh_step while installed
+ *   nlh_step_restore()          finish(), at the stop: X4's step back in the entry
+ *   nrw_install()               nlh_arm: the hook, once
  *   nrw_hook(controller, ...)   called by X4 through the patched entry, on any thread
  *   nrw_walk_refresh()          determinism/navigation/path_determinism.h and path_stamp.h: the walk
  *   nrw_overlaps, nrw_unpatch_copy   the gate's pin and copy helpers: X4's own bytes under the patch
- *   nrw_check()                 every gate tick while installed: rows flushed, site still ours, else stop 198
+ *   nrw_check()                 every gate tick while installed: site still ours, else stop 198
  *   nrw_owned()                 the gate's ownership list
  *   nrw_restore()               finish(), at the stop: the hold ends, X4's bytes back
  *   nlh_status, nlh_take_rows   the Lua status and row functions */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_nav_local_hold   on in every session: this client's own view never refreshes
+ *   X4LS_PREVIEW_HOLD            environment, read at arming: the preview hold on unless exactly "0"
  *   Stop reason: NRW_STOP_REASON, the entry or our page changed.
  *   Status: nlh_status (NAV_LOCAL_HOLD); rows: nlh_take_rows. */
 
@@ -50,15 +56,12 @@ static unsigned nlh_pairs;
 static char nlh_text[NLH_ROWS * 640u];
 static size_t nlh_text_used; /* the rows the probe logs (gate.nav_local_hold_rows) */
 static const char *nlh_stage = "idle";
-/* The passengers' switches and counts, read by the hook. The watch's window is armed (the hook may be
- * installed for the hold alone); its window and owner filter; the watch's counters; the store counts' and
- * the store owner's switches. diagnostics/watches/nav_refresh_watch.h arms them. */
-static volatile LONG nrw_watching;
-static uint64_t nrw_from, nrw_to, nrw_owner_only;
-static volatile LONG64 nrw_calls_ui, nrw_calls_other, nrw_refresh_ui, nrw_refresh_other, nrw_lost, nrw_rows,
-        nrw_dropped, nrw_failures;
-static volatile LONG nst_counting, nst_owner_on;
+static volatile LONG64 nrw_failures;
 static const char *nrw_stage = "idle";
+/* The preview hold (UI thread): X4's step the entry held, installed, the calls held and the tick of the last. */
+static nlh_step_fn nlh_step_native;
+static int nlh_step_installed;
+static uint64_t nlh_steps_held, nlh_step_tick;
 #include "determinism/navigation/nav_local_hold/c_kept_head.h"
 
 /* ---- The original's test, read before it runs ---- */
@@ -83,9 +86,9 @@ static void nrw_read_before(const unsigned char *nav, uint32_t sel, int have_now
     b->refresh = have_now && now > b->stamp && sel != b->cursor;
 }
 
-/* ---- Row text (the hold's rows and the watch's) ---- */
+/* ---- Row text (the hold's rows) ---- */
 
-/* One row. kind: NAV_REFRESH (the watch's) or NAV_LOCAL_HOLD (the hold's); held: the hold kept the call from
+/* One row. kind: NAV_LOCAL_HOLD (the hold's); held: the hold kept the call from
  * running (won is then 0); scope: the hold's phase name (NULL none). */
 static int nrw_row_kind(char *out, size_t capacity, const char *kind, uint64_t tick, int ui, uintptr_t caller,
                         const nrw_before *b, int won, int held, const char *scope, const char *frames) {
@@ -121,10 +124,6 @@ static int nrw_row_kind(char *out, size_t capacity, const char *kind, uint64_t t
     status_append_text(&row, frames);
     status_append_text(&row, "\r\n");
     return status_end(&row);
-}
-static int nrw_row(char *out, size_t capacity, uint64_t tick, int ui, uintptr_t caller, const nrw_before *b,
-                   int won, const char *frames) {
-    return nrw_row_kind(out, capacity, "NAV_REFRESH", tick, ui, caller, b, won, 0, NULL, frames);
 }
 /* The calling stack's frames in the image, as image offsets (the owner filter's rows). */
 static void nrw_frames(char *out, size_t capacity) {
@@ -165,7 +164,7 @@ static unsigned nlh_scope(void) {
 }
 /* 1: the hold keeps this call in a local phase (scope) from running, since the original would refresh.
  * Counted. A new (owner, caller) pair keeps a NAV_LOCAL_HOLD row with the stack for the probe (the first
- * NLH_ROWS). A watch window over the tick writes its NAV_REFRESH row with held=1 to the watch's sink. */
+ * NLH_ROWS). */
 static int nlh_hold(const unsigned char *nav, unsigned scope, uint32_t sel, int have_now, double now,
                     uint64_t tick, uintptr_t caller, nrw_before *b) {
     if (!scope || scope > NLH_VIEW) {
@@ -208,19 +207,6 @@ static int nlh_hold(const unsigned char *nav, unsigned scope, uint32_t sel, int 
             nlh_text[nlh_text_used++] = '\n';
         }
     }
-    if (nrw_watching && nrw_to && tick >= nrw_from && tick <= nrw_to &&
-        (!nrw_owner_only || b->owner == nrw_owner_only)) {
-        if (nrw_owner_only && !frames[0]) {
-            nrw_frames(frames, sizeof(frames));
-        }
-        const int n = nrw_row_kind(row, sizeof(row), "NAV_REFRESH", tick, 1, caller, b, 0, 1,
-                                   nlh_scope_names[scope], frames);
-        if (n) {
-            nrw_append(row, n);
-        } else {
-            InterlockedIncrement64(&nrw_dropped);
-        }
-    }
     return 1;
 }
 
@@ -228,13 +214,9 @@ static int nlh_hold(const unsigned char *nav, unsigned scope, uint32_t sel, int 
 
 /* ---- The walk's direct call ---- */
 
-/* The path determinism walk's refresh (native_gate_path_det_fast): X4's original through the trampoline when
- * the hook would run the walk's calls unchanged. That is: the hook installed for the hold alone, no watch
- * window (which records every call), and the walk's thread in none of the hold's phases (read at the walk's
- * start and end). The store counter and owner skip the walk's own calls already. NULL: call the entry, as
- * before. */
+/* Walk calls outside hold phases bypass the hook through the original trampoline. */
 static void *nrw_walk_refresh(void) {
-    if (!nrw_installed || !nrw_page || nrw_watching) {
+    if (!nrw_installed || !nrw_page) {
         return NULL;
     }
     if (nlh_on && nlh_scope() != NLH_NONE) {
@@ -244,6 +226,56 @@ static void *nrw_walk_refresh(void) {
 }
 
 #include "determinism/navigation/nav_local_hold/c_kept_page.h"
+
+/* ---- The preview hold: the Linear step ---- */
+
+/* The Linear step consumes a pending move and stamps its start with the time supplied by its caller. A local
+ * preview must leave the whole update to the pathing pass, including the previous time and the write bank:
+ * substituting a time alone would step it twice. The UI thread also runs simulation code; only its local
+ * phases and extra frames count here, never replayed damage, another thread, loading or a stopped gate. */
+static void nlh_step(void *model, const void *pose, float dt, double time) {
+    if (GetCurrentThreadId() == ui_thread && nlh_on && stats.active && boot_phase == 3 && stats.issued &&
+        !hitn_apply_depth && (InterlockedCompareExchange(&rf_frame_open, 0, 0) || nlh_scope() != NLH_NONE)) {
+        ++nlh_steps_held;
+        nlh_step_tick = stats.issued;
+        return;
+    }
+    nlh_step_native(model, pose, dt, time);
+}
+/* Not installed, or the entry holds nlh_step. */
+static int nlh_step_owned(void) {
+    return !nlh_step_installed || *(void *volatile *)(X4P(NLH_STEP_SLOT)) == (void *)nlh_step;
+}
+/* lua_nav_local_hold after nlh_arm: the entry swapped to nlh_step when enabled; again: whether it is still
+ * ours. 0: the entry or X4's step is not the pinned one, or the swap failed. */
+static int nlh_step_arm(int enabled) {
+    if (nlh_step_installed) {
+        return nlh_step_owned();
+    }
+    if (!enabled) {
+        return 1;
+    }
+    static unsigned char body[NLH_STEP_SIZE];
+    void *entry = X4P(NLH_STEP);
+    if (*(void *volatile *)(X4P(NLH_STEP_SLOT)) != entry || !read_local(entry, body, NLH_STEP_SIZE) ||
+        !hash_ok(body, NLH_STEP_SIZE, NLH_STEP_SHA)) {
+        return 0;
+    }
+    nlh_step_native = (nlh_step_fn)entry;
+    nlh_steps_held = nlh_step_tick = 0;
+    if (!script_rng_slot_swap(NLH_STEP_SLOT, entry, (void *)nlh_step)) {
+        return 0;
+    }
+    nlh_step_installed = 1;
+    return 1;
+}
+/* At the stop: X4's step back while the entry holds nlh_step; a foreign value stays. */
+static void nlh_step_restore(void) {
+    if (nlh_step_installed &&
+        script_rng_slot_swap(NLH_STEP_SLOT, (void *)nlh_step, (void *)nlh_step_native)) {
+        nlh_step_installed = 0;
+    }
+}
 
 /* ---- Arming the hold, its rows and status ---- */
 
@@ -298,6 +330,9 @@ static int nlh_status(char *out, size_t capacity) {
     status_u64(&row, "render", nlh_scopes[3]);
     status_u64(&row, "view", nlh_scopes[4]);
     status_uint(&row, "pairs", nlh_pairs);
+    status_int(&row, "preview_step", nlh_step_installed);
+    status_u64(&row, "blocked", nlh_steps_held);
+    status_u64(&row, "at", nlh_step_tick);
     return status_end(&row);
 }
 

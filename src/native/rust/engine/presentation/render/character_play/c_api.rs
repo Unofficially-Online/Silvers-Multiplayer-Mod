@@ -30,6 +30,8 @@ pub struct Loader {
     pub done: Option<Handle>,
     /// Bounds used by the C entry lookup to validate the key.
     pub limits: Address,
+    /// Shape ordering's direct collision request; character loads always queue and only copy it.
+    pub direct: Option<extern "C" fn(Opaque, *const u32)>,
 }
 
 /// Pass a local key copy to the queue, leaving the key for the residency recheck intact.
@@ -459,7 +461,7 @@ x4::c_api! {
     }
     layouts {
         type sorder_loader = Loader { queue: queue, manager: manager, lock: lock,
-                                          done: done, limits: limits };
+                                          done: done, limits: limits, direct: direct };
         type cplay_args = Args { a: words };
         type cplay_row = PlayRow {
             tick: tick, character: character, motion: motion, caller: caller, seed: seed, exit: exit,

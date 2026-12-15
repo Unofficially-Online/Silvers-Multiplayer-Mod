@@ -6,6 +6,7 @@ use core::sync::atomic::AtomicI64;
 use x4::{CText, Cell};
 
 use super::c_api::ActionFn;
+use super::signals::Pending;
 use super::types::ACTIONS;
 
 /// The module's state.
@@ -31,8 +32,12 @@ pub struct State {
     pub menu_kept: AtomicI64,
     /// open_menu's conversation cancelled here, the menu shown on its owner's client.
     pub menu_cancelled: AtomicI64,
+    /// Menus held back outside the conversation owner's client.
+    pub menu_talk_held: AtomicI64,
     /// Help of a frame nobody owns held on this client.
     pub help_held: AtomicI64,
+    /// Short-lived presentation targets for delayed script signals.
+    pub signals: Pending,
     /// The menu state's site answers "no full-screen menu".
     pub menu_state_armed: Cell<c_int>,
     /// Why arming the menu state or its restore failed ("-" when it did not).
@@ -51,7 +56,9 @@ pub static STATE: State = State {
     skips: [const { AtomicI64::new(0) }; ACTIONS],
     menu_kept: AtomicI64::new(0),
     menu_cancelled: AtomicI64::new(0),
+    menu_talk_held: AtomicI64::new(0),
     help_held: AtomicI64::new(0),
+    signals: Pending::new(),
     menu_state_armed: Cell::new(0),
     menu_state_why: Cell::new(CText::of(c"-")),
 };

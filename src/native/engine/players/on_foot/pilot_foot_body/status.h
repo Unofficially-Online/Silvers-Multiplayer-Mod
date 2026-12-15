@@ -2,6 +2,9 @@
 
 /* ---- Status ---- */
 
+static int pftr_booth_status(char *out,
+                             size_t capacity); /* presentation/ui/menus/ui_compslot/c_kept_booth.h */
+
 /* pfbody_status's fields bodies= to drive= */
 static void pfbody_status_bodies(status_row *row) {
     status_text(row, "bodies", pfbody_stage);
@@ -115,5 +118,19 @@ static int pfbody_status(char *out, size_t capacity) {
     status_append_int(&row, pfppl_cell);
     status_append_text(&row, "/");
     status_append_i64(&row, pfppl_changes);
-    return status_end(&row);
+    status_key(&row, "door_locks");
+    status_append_int(&row, pflock_installed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, pflock_updates);
+    status_append_text(&row, "/");
+    status_append_i64(&row, pflock_changed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, pflock_faults);
+    const int n = status_end(&row);
+    if (n <= 0 || (size_t)n >= capacity) {
+        return n;
+    }
+    /* The booth snapshots (presentation/ui/menus/ui_compslot/c_kept_booth.h). */
+    const int booth = pftr_booth_status(out + n, capacity - (size_t)n);
+    return booth ? n + booth : n;
 }

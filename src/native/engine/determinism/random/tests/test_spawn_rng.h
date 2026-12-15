@@ -155,9 +155,6 @@ static void test_spawn_rng(void) {
     ui_thread = GetCurrentThreadId() + 1;
     assert(!spawn_rng_arm(SPAWN_RNG_KEY));
     ui_thread = GetCurrentThreadId();
-    creation_started = 1;
-    assert(!spawn_rng_arm(SPAWN_RNG_KEY));
-    creation_started = 0;
     thunk = NULL;
     assert(!spawn_rng_arm(SPAWN_RNG_KEY));
     thunk = prior_thunk;
@@ -184,10 +181,6 @@ static void test_spawn_rng(void) {
     spawn_rng_restore();
     assert(spawn_rng_restored && !spawn_rng_installed && !memcmp(X4P(SPAWN_RNG_ENTRY), entry, 8) &&
            spawn_rng_owned() && !spawn_rng_active);
-    /* The creation trace refuses while the spawn option owns the entry. */
-    spawn_rng_installed = 1;
-    assert(!creation_configure_using(CREATION_MANIFEST, sizeof(CREATION_MANIFEST) - 1, creation_swap));
-    spawn_rng_installed = 0;
     memcpy(X4P(SPAWN_RNG_ENTRY), saved, 8);
     spawn_rng_armed = spawn_rng_restored = 0;
     spawn_rng_original_word = spawn_rng_patched_word = 0;

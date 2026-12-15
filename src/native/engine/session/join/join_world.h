@@ -38,6 +38,10 @@
  *   native_gate_join_shoot_far       on with joinable slots (tools/build_play_overlay.py)
  *   native_gate_join_npca            off: NPC activations (NPCA)
  *   native_gate_join_agcb_nav        off: navigation ships' Agent command blocks too (AGCB)
+ *   native_gate_join_forced_ref      off: ROUTE carries the forced navigation reference (flight_2.h)
+ *   native_gate_join_fence_ticks     off: ANIT restores a verified first fence tick alone (admit/anit.h)
+ *   native_gate_join_storage_ticks   off: ANIT restores a mapped ship storage or retrieval tick (admit/anit.h)
+ *   native_gate_join_dock_queues     diagnostic, off: waiting docking requests and their bays (dock_trace.h)
  *   native_gate_join_pend            off: pending view flags (tried and dropped)
  *   native_gate_join_attn_states     off: the native attention change for every settled state apart
  *   native_gate_join_viewf_write     diagnostic, off: the joiner writes the session's view flags
@@ -83,6 +87,8 @@
  *   agent.h              the T+1 probe; AGTT, AGCB, PBNK, PEND, ARES: the Agent's other state
  *   pathing.h            the PATH and REGION savers (version 4); the FLIGHT capture's scratch
  *   solver.h             SOLVER, PCSV and BULLET (version 10)
+ *   approach.h           a docking ship's first waypoint, steering point and published poses (both builds;
+ *                        included by avoidance.h for its JOIN_AVDC_FRAME rows)
  *   radar.h              GRAV, GRAVC, GRAVS and the GRAVP capture (versions 11, 12)
  *   poses.h              the settled pose restore and the cached parent keep after T+1, T+2; GRAVP's shape
  *   radar_units.h        the radar units, GRAVN, GRAVQ (version 12)
@@ -109,6 +115,7 @@
  *   capture/bodies_agents.h     BODY (join_body.h), BUPD, LDC; the PBNK, AGCB, ARES, AGTT admissions
  *   capture/walk.h              the capture's timing and the object walk
  *   capture/pool.h              the capture worker pool and join_capture_world
+ *   dock_trace.h                the waiting docks diagnostic (both builds)
  * The joiner's admission (admit/):
  *   admit/hwcf.h                the joiner's ID lookup, HWCF, the sampled admission rows
  *   admit/nav.h                 join_poke and NAV (version 3)

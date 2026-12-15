@@ -203,6 +203,7 @@ fn empty_sections() -> CSections {
         navmesh: ptr::null(),
         save: ptr::null(),
         mapview: ptr::null(),
+        ids: ptr::null(),
         pilot_len: 0,
         hits_len: 0,
         orders_len: 0,
@@ -216,7 +217,7 @@ fn empty_sections() -> CSections {
         navmesh_len: 0,
         save_len: 0,
         mapview_len: 0,
-        pad_after_lengths: [0; 4],
+        ids_len: 0,
     }
 }
 

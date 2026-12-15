@@ -22,17 +22,23 @@ import native_tree as T  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 E = ROOT / 'src/native/engine'
 SKIP = {'presentation/ui/replay/ui_exports.h', 'x4/unwind.h', 'x4/thunk_unwind.h', 'x4/builds.h', 'x4/build_table.h',
-        'x4/builds_linux.h'}
+        'x4/builds_linux.h',
+        'x4/builds/builds/c_shared.h',   # x4/builds.h's part with the macros themselves (X4P, X4R)
+        # native image tests outside a tests/ folder (tests/test_id_maps.h, tests/test_ui_lazy.h include them)
+        'x4/id_maps/test_maps.h', 'x4/ui_lazy/test_display.h'}
 # Pointers that hold the image (or a test's stand-in) everywhere they appear.
 IMAGE_ALIASES = ['pnat_base', 'pcov_base', 'cr_base', 'mfs_base', 'mdv_base', 'vcam_base', 'vev_base', 'image_base', 'x4_base']
 ALIASES = ['image'] + IMAGE_ALIASES
 # Operands that stay the running build's RVAs: the pin table is keyed by them (hash_ok), the coverage check reads the
 # running file's sections, job_rng's slot index is a heap offset, the userdata view's export table entries are the loader's.
 KEEP = {'core/gate.c': ('(const unsigned char*)data', 'address'), 'determinism/random/job_rng.h': ('s',),
-        'session/userdata.h': ('stub',)}   # an export table entry holds the loader's RVA of our jump
+        'core/gate/pins.h': ('(const unsigned char*)data',),   # gate.c's pin check, now its own part
+        'session/userdata.h': ('stub',),   # an export table entry holds the loader's RVA of our jump
+        'session/userdata/exports.h': ('stub',)}   # (the same entry, in userdata's exports part)
 # Forward uses that stay: the image's own extent in hash_ok, the coverage check's .text from the running image's section
 # table (cov_in_text), the macro itself.
-KEEP_FORWARD = {'core/gate.c': ('x4_builds[x4_build].image_size', 'sec[i].VirtualAddress')}
+KEEP_FORWARD = {'core/gate.c': ('x4_builds[x4_build].image_size', 'sec[i].VirtualAddress'),
+                'core/gate/pins.h': ('x4_builds[x4_build].image_size',)}
 
 
 def kept(term, keep):

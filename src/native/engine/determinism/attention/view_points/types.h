@@ -33,6 +33,7 @@ typedef x4_set_attention_fn view_set_attention_fn;
 #ifndef VIEW_ROW_CHAIN
 #define VIEW_ROW_CHAIN 4u
 #endif
+#define VIEW_ROW_PROBES 1024u /* one diagnostic lookup must not scan a nearly full table */
 #define VIEW_ROW_SEEN 262144u /* objects remembered with their last level */
 typedef struct {
     uint64_t tick, key;
@@ -100,8 +101,8 @@ typedef struct {
     unsigned count;
     unsigned source; /* 1 slots, 2 player object, 3 occupied ship */
     unsigned suits; /* dead slots' spacesuits among the points */
+    unsigned followed; /* players in a container in a different zone */
     unsigned nobody; /* the slots nobody is at (bit k-1 = slot k) */
-    int own_index; /* hybrid sectors: this PC's own owned point, -1 none */
     x4_component zones[VIEW_MAX];
     uint64_t zone_ids[VIEW_MAX];
     x4_component left[VIEW_MAX]; /* the zone a point left for another sector, or none */
@@ -125,6 +126,8 @@ struct view_points_latched {
     unsigned previous_count;              /* entries of previous */
     unsigned source;                      /* 0 none, 1 slots, 2 player object, 3 occupied ship */
     unsigned suits;                       /* dead slots' spacesuits in the set (view_dead_suit) */
+    unsigned followed;
+    uint64_t follow_latches;
     uint64_t previous_ids[VIEW_MAX];      /* runtime IDs of previous */
 };
 /* Phantom players' ships at the last latch (view_points.h). Written by the latch under view_lock. */

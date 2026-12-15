@@ -2230,7 +2230,7 @@ field ai_program_nodes_begin  0x0  status=proposed  -- first node pointer; end a
 field ai_program_nodes_end  0x8  status=proposed  -- end of the node pointer array
 
 class ptr_transform_vector
-function emplace_reallocate  0x85b760  pin=0  status=audited  -- grow and insert into a vector of {pointer, 4x4 matrix} elements (shared; pinned)
+function emplace_reallocate  0x85b760  pin=0x295  status=audited  -- grow and insert into a vector of {pointer, 4x4 matrix} elements (shared; pinned)
 
 class quit_module_action
 rva execute  0xef38d0  status=proposed  -- Exit to main menu (slot 1 of U::QuitModuleAction): sets the module state to 2

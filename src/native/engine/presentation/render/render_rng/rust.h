@@ -54,7 +54,7 @@ const char **x4rrng_state_render_rng_stage(void);
 
 /* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
 
-extern volatile long render_rng_in_slot;
+extern _Alignas(16) volatile long render_rng_in_slot;
 
 /* ---- Functions ---- */
 

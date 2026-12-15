@@ -84,19 +84,6 @@ static void rfoot_anims(unsigned char *npc, rfoot_person_row *r) {
         ++r->anims;
     }
 }
-/* A slot's walking player's FirstPersonController (slot 1: X4's player's movement controller), NULL when it
- * has none. */
-static unsigned char *rfoot_player_fpc(unsigned slot) {
-    unsigned char *fpc = NULL;
-    void *vt = NULL;
-    if (slot != 1) {
-        return pfslot_walking_fpc(slot);
-    }
-    return pslot_p1 && sample_read(pslot_p1 + RFOOT_MOVEMENT, &fpc, 8) && fpc && sample_read(fpc, &vt, 8) &&
-                           vt == (void *)(X4P(RFOOT_FPC_VTABLE))
-                   ? fpc
-                   : NULL;
-}
 /* A slot's player's own place in its room: its FirstPersonController's pose. */
 static int rfoot_player_place(unsigned slot, float pose[16]) {
     unsigned char *fpc = rfoot_player_fpc(slot);
@@ -194,4 +181,84 @@ static int rfoot_own_landing(void) {
  * this step (players/on_foot/foot_predict.h: a jump's or a fall's vertical is not walked along the floor). */
 static int rfoot_own_air(void) {
     return rfoot_own_ground == 0 ? 1 : rfoot_own_ground == 1 ? 0 : -1;
+}
+
+/* Undo the published rest transform so the moving platform carries the visible figure. */
+static void rfoot_ride(unsigned slot, unsigned char *parent, unsigned bank, float there[16]) {
+    unsigned char *player = rfoot_ride_player(slot), *frame = NULL;
+    double now = 0;
+    rdisp_xf node, node_inv, real, local, was;
+    float m[16];
+    if (!player || !parent || !rfoot_ride_time(&now)) {
+        return;
+    }
+    if (!sample_read(rdisp_vc(parent, bank), &frame, 8) || !frame || frame == parent || frame == rdisp_zone) {
+        return;
+    }
+    if (!rfoot_in_zone(parent, bank, frame, &node) || !rdisp_inverse(&node, &node_inv)) {
+        return;
+    }
+    if (!rfoot_ride_sample(player, now, frame, m)) {
+        return;
+    }
+    rdisp_xf_from(m, &real);
+    rfoot_ride_local(&real, &node_inv, &local);
+    rdisp_xf_from(there, &was);
+    const double off = hypot(hypot(local.t[0] - was.t[0], local.t[1] - was.t[1]), local.t[2] - was.t[2]);
+    if (off <= 0.02) {
+        return;
+    }
+    if (off > RFOOT_PART_FAR) {
+        ++rfoot_part_far;
+        return;
+    }
+    rdisp_xf_to(&local, there);
+    ++rfoot_part_fixed;
+    if (off > rfoot_part_max) {
+        rfoot_part_max = off;
+    }
+}
+
+/* Turn around the parent's up axis. Keep scale, tilt and handedness. */
+static double rfoot_face(rdisp_xf *d, double heading) {
+    const double fx = d->r[6], fz = d->r[8];
+    if (!(hypot(fx, fz) > 1e-6) || !isfinite(heading)) {
+        return 0.0;
+    }
+    const double turn = rfoot_wrap(heading - atan2(fx, fz)), c = cos(turn), sn = sin(turn);
+    for (unsigned i = 0; i < 3; i++) {
+        const double x = d->r[3 * i], z = d->r[3 * i + 2];
+        d->r[3 * i] = x * c + z * sn;
+        d->r[3 * i + 2] = -x * sn + z * c;
+    }
+    return fabs(turn);
+}
+/* Draw one step behind the eye clock, clamped to the two known samples. */
+static double rfoot_pivot_time(double s_time, double shift, int *held) {
+    double t = s_time + shift - 1.0;
+    *held = 0;
+    if (!(t >= -1.0)) {
+        t = -1.0;
+        *held = 1;
+    }       /* a NaN too */
+    else if (t > 0.0) {
+        t = 0.0;
+        *held = 1;
+    }
+    return t;
+}
+/* Use the player's position and view heading. With pivot off keep the NPC offset and rotation. */
+static double rfoot_follow_place(const rfoot_item *it, double at, int pivot, rdisp_xf *d, double *turn) {
+    double t = it->place_motion ? at : 0.0;
+    if (pivot && !(t >= -1.0)) {
+        t = -1.0;
+    }
+    if (pivot && t > 0.0) {
+        t = 0.0;
+    }
+    const double heading = it->place[2] + t * it->place_d[2], back = pivot ? 0.0 : RFOOT_BACK;
+    d->t[0] = it->place[0] + t * it->place_d[0] - back * sin(heading);
+    d->t[2] = it->place[1] + t * it->place_d[1] - back * cos(heading);
+    *turn = pivot ? rfoot_face(d, heading) : 0.0;
+    return t;
 }

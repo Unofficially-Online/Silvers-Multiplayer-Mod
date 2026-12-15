@@ -32,6 +32,7 @@ x4::c_api! {
         fn first() -> u32 = "x4_unmapped_first";
         fn reverse() -> c_long = "x4_unmapped_back";
         fn reverse_first() -> u32 = "x4_unmapped_back_first";
+        fn foreign_status(out: *mut c_char, capacity: usize) -> c_int = "foreign_status(out, capacity)";
         fn digest_c(data: *const u8, length: usize, out: *mut c_char) -> c_int =
             "digest_hex(data, length, out)";
         fn accept_ui() -> c_int = "accept_ui()";

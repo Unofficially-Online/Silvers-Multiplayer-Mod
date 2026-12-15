@@ -8,9 +8,11 @@ use x4::c::*;
 use x4::state::CText;
 use x4::{Address, Row};
 
+use super::sites_find;
 use super::state::STATE;
 use super::types::{
-    CALLERS, CHAIN, Caller, MODE_BLOCK, MODE_KEY, MODE_OBSERVE, MODE_OFF, TARGET_BUILD, TARGET_CARGO, TARGETS,
+    CALLERS, CHAIN, Caller, MODE_BLOCK, MODE_KEY, MODE_OBSERVE, MODE_OFF, Observation, RING, TARGET_BUILD,
+    TARGET_CARGO, TARGETS,
 };
 use super::{
     hooks_restore, hooks_verify, lua_export, queries_resolve, status_write, updates_arm, window_set,
@@ -21,8 +23,8 @@ const UL_TARGETS: usize = TARGETS;
 /// C's UL_CALLERS by its C name (an array length).
 const UL_CALLERS: usize = CALLERS;
 
-/// The stack walk tests put in place of ul_stack_from_lua (C's `int (*)(uint32_t *chain)`).
-pub type FromLuaFn = extern "C" fn(*mut u32) -> c_int;
+/// Tests may substitute the walk and report a display frame anywhere below the Lua runtime.
+pub type FromLuaFn = extern "C" fn(*mut u32, *mut c_int) -> c_int;
 /// The TLS word's source tests put in place of actor_all_tls_rng (C's `uint64_t *(*)(void)`).
 pub type TlsWordFn = extern "C" fn() -> *mut u64;
 
@@ -31,10 +33,11 @@ fn container_c(container: Address) -> *const c_void {
     container.value() as *const c_void
 }
 
-/// Who asks: 1 when the Lua runtime is on the stack; the image frames below it go to `chain` (the tests'
-/// substitute or the kept C stack walk).
-pub fn from_lua(chain: &mut [u32; CHAIN]) -> bool {
-    from_lua_c(chain.as_mut_ptr()) != 0
+/// Whether the walk reached Lua and whether any earlier frame requested a presentation update.
+pub fn from_lua(chain: &mut [u32; CHAIN]) -> (bool, bool) {
+    let mut display = 0;
+    let lua = from_lua_c(chain.as_mut_ptr(), &mut display);
+    (lua != 0, display != 0)
 }
 
 /// One UI_LAZY_ROW into the ring (the kept C ul_record).
@@ -113,9 +116,14 @@ pub fn status_done(name: CText, out: &mut [u8], answer: c_int) -> c_int {
     status_done_c(name, out.as_mut_ptr().cast::<c_char>(), out.len(), answer)
 }
 
-/// UI_LAZY_ROW `index` as text in `out` (the kept C ul_row); 0 when there is none.
+/// Read a slot of the ring that the native producer fills.
+pub fn observation(index: u64) -> &'static Observation {
+    refer(ring_entry((index % RING as u64) as usize)).expect("UI ring present")
+}
+
+/// Render one published observation for the Lua probe.
 pub fn row_text(index: u64, out: &mut [u8]) -> c_int {
-    row_text_c(index, out.as_mut_ptr().cast::<c_char>(), out.len())
+    status_write::observation(index, || Row::begin(out))
 }
 
 /// ul_ui_query's C form: the five kept detours ask it for every call.
@@ -148,14 +156,20 @@ x4::c_api! {
         ul_lua_base: usize = STATE.lua_base;
         ul_lua_end: usize = STATE.lua_end;
         ul_stage: CText = STATE.stage;
-        ul_from_lua_fn: Option<extern "C" fn(*mut u32) -> c_int> = STATE.from_lua_fn;
+        ul_from_lua_fn: Option<extern "C" fn(*mut u32, *mut c_int) -> c_int> = STATE.from_lua_fn;
         ul_callers: [Caller; UL_CALLERS] = STATE.callers;
         ul_callers_full: u64 = STATE.callers_full;
         ul_display_blocked: u64 = STATE.display_blocked;
         ul_display_passed: u64 = STATE.display_passed;
+        ul_display_target: [u64; UL_TARGETS] = STATE.display_target;
     }
     functions {
+        fn ul_row(index: u64, out: *mut c_char, cap: usize) -> c_int =
+            status_write::observation(index, || Row::begin_c(out, cap));
         fn ul_window(from: u64, to: u64) -> c_int = flag(window_set::set_window(from, to));
+        fn ul_units_cached(container: *const c_void) -> u64 =
+            queries_resolve::units_cached(Address::new(container as usize));
+        fn ul_display_rva(rva: u32) -> c_int = flag(sites_find::display(rva));
         fn ul_ui_query(target: c_uint, container: *const c_void, a1: u64, a2: u64) -> c_int =
             ui_query(target, container, a1, a2);
         fn ul_callers_text(out: *mut c_char, cap: usize) -> c_int =
@@ -181,12 +195,11 @@ x4::c_api! {
         fn identities_installed() -> c_int = "(int)world_identity_installed";
         fn replaying() -> c_long = "InterlockedCompareExchange(&uirep_replaying, 0, 0)";
         fn accept_ui() -> c_int = "accept_ui()";
-        fn from_lua_c(chain: *mut u32) -> c_int = "(ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(chain)";
+        fn from_lua_c(chain: *mut u32, display: &mut c_int) -> c_int =
+            "(ul_from_lua_fn ? ul_from_lua_fn : ul_stack_from_lua)(chain, display)";
         fn record_c(target: c_uint, container: *const c_void, chain: *const u32, blocked: c_int, lua: c_int, a1: u64,
                     a2: u64, state: u64) = "ul_record(target, container, chain, blocked, lua, a1, a2, state)";
         fn state_of_c(target: c_uint, container: *const c_void) -> u64 = "ul_state_of(target, container)";
-        fn display_site(s: c_uint) -> u32 = "ul_display_sites[s]";
-        fn display_site_count() -> c_uint = "(unsigned)(sizeof(ul_display_sites) / sizeof(*ul_display_sites))";
         fn target_state(i: c_uint) -> c_int = "ul_state(i)";
         fn code_ok_c(i: c_uint) -> c_int = "ul_code_ok(i)";
         fn lua_module_c() -> c_int = "ul_lua_module()";
@@ -204,11 +217,14 @@ x4::c_api! {
         fn rows() -> i64 = "(int64_t)ul_rows";
         fn status_done_c(name: CText, out: *mut c_char, capacity: usize, answer: c_int) -> c_int =
             "srow_done(name, out, capacity, answer)";
-        fn row_text_c(index: u64, out: *mut c_char, cap: usize) -> c_int = "ul_row(index, out, cap)";
+        fn published_rows() -> i64 = "InterlockedCompareExchange64(&ul_rows, 0, 0)";
+        fn ring_entry(slot: usize) -> *const Observation = "&ul_ring[slot]";
+        fn target_text(index: usize) -> CText = "ul_targets[index].name";
     }
     constants {
         UL_TARGETS = UL_TARGETS;
         UL_CHAIN = CHAIN;
+        UL_RING = RING;
         UL_CALLERS = UL_CALLERS;
         UL_OFF = MODE_OFF;
         UL_OBSERVE = MODE_OBSERVE;
@@ -218,6 +234,10 @@ x4::c_api! {
         UL_BUILD = TARGET_BUILD;
     }
     layouts {
+        type ul_row_t = Observation {
+            ready: ready, tick: tick, key: key, a1: a1, a2: a2, state: state, chain: chain,
+            target: target, klass: klass, blocked: blocked, lua: lua, other: other
+        };
         type ul_caller_t = Caller { c0: c0, c1: c1, count: count, target: target, used: used };
     }
     c_includes {
@@ -227,6 +247,5 @@ x4::c_api! {
         "presentation/ui/replay/ui_lazy/detours.h";
         "presentation/ui/replay/ui_lazy/c_kept_code.h";
         "presentation/ui/replay/ui_lazy/c_kept_module.h";
-        "presentation/ui/replay/ui_lazy/c_kept_row.h";
     }
 }

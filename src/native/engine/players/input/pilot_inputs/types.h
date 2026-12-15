@@ -26,10 +26,14 @@
 
 /* ---- Types ---- */
 
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: the shell defines these records from the Rust layouts */
 typedef struct {
     unsigned char mode, buttons;
     uint16_t capture16;
     int16_t q[7]; /* Q15: x y z pitch yaw roll, then throttle */
+#ifdef X4_RUST_BRIDGE /* the generated layout checks read the padding by its Rust name; the C-only build keeps C's */
+    unsigned char pad[6];
+#endif
     uint64_t target;
 } pilot_record;
 typedef struct {
@@ -55,15 +59,25 @@ typedef struct {
     unsigned used;
     unsigned char bytes[PILOT_RECORD_BYTES];
 } pilot_local;
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: the shell's typedef (c_api.rs pdeath_find) */
 typedef void *(*pilot_find_fn)(void *, uint64_t, unsigned);
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* only the C module calls these */
 typedef void (*pilot_controls_fn)(void);
+#endif
+/* C users: this module and players/input/pilot_native/pass.h */
+#if !defined(X4MP_RUST_PILOT_INPUTS) || !defined(X4MP_RUST_PILOT_NATIVE)
 /* X4's refresh (controller present): re-evaluate the PlayerController's input contexts. */
 typedef void (*pilot_refresh_fn)(char);
 /* X4's authority predicate: 1 = the pathing Agent, not the PlayerController, moves the ship. */
 typedef unsigned char (*pilot_authority_fn)(void *);
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* only the C module calls these */
 /* X4's capture functions: a processed channel, assist, boost, travel, the PlayerController. */
 typedef float (*pilot_value_fn)(void *, unsigned);
 typedef unsigned char (*pilot_flag_fn)(void);
 typedef unsigned char (*pilot_boost_fn)(void *, double);
 typedef unsigned char (*pilot_travel_fn)(void *);
 typedef void *(*pilot_controller_fn)(void *);
+#endif

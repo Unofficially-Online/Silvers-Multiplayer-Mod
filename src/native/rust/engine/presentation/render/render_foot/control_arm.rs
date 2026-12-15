@@ -1,7 +1,7 @@
 //! Bind figure names, select the diagnostic mode and gate the first sample.
 use x4::{CText, os, thread};
 
-use super::types::{CYCLE, CYCLE_TICKS, FOLLOW, MOVE, OBSERVE, OFF, SLOTS};
+use super::types::{CARRY, CYCLE, CYCLE_TICKS, FOLLOW, MOVE, OBSERVE, OFF, SLOTS};
 use super::{c_api, pins_verify};
 
 /// Only exact mode strings enable the layer.
@@ -10,6 +10,7 @@ pub fn parse(text: &[u8]) -> i32 {
         b"move" => MOVE,
         b"observe" => OBSERVE,
         b"follow" => FOLLOW,
+        b"carry" => CARRY,
         b"cycle" => CYCLE,
         _ => OFF,
     }
@@ -21,6 +22,7 @@ pub fn name(mode: i32) -> CText {
         MOVE => c"move",
         OBSERVE => c"observe",
         FOLLOW => c"follow",
+        CARRY => c"carry",
         CYCLE => c"cycle",
         _ => c"off",
     })
@@ -56,7 +58,7 @@ pub fn fail(why: CText) -> bool {
 
 /// Arm without touching the image. Only the existing mode can be confirmed after start.
 pub fn arm(mode: i32, started: bool) -> bool {
-    if !matches!(mode, MOVE | FOLLOW | OBSERVE | CYCLE) {
+    if !matches!(mode, MOVE | FOLLOW | CARRY | OBSERVE | CYCLE) {
         return false;
     }
     if started {
@@ -71,6 +73,7 @@ pub fn arm(mode: i32, started: bool) -> bool {
     c_api::set_mode(mode);
     c_api::set_armed(1);
     c_api::set_pending(1);
+    c_api::set_pivot(0);
     c_api::set_restored(1);
     c_api::set_stage(CText::of(c"pending"));
     c_api::set_why(CText::of(c"-"));

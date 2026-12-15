@@ -5,6 +5,7 @@
 #ifndef X4MP_RUST_JOIN /* in Rust: rust.h includes it */
 #include "session/join/join/types.h"
 #endif
+#include "session/join/join_recycle.h"
 #include "session/join/join/state.h"
 #include "session/join/join/keys.h"
 #include "session/join/join/capture.h"

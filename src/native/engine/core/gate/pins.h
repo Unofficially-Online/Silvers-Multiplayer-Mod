@@ -1,10 +1,10 @@
 /* Gate, part: pins: X4's original bytes for every module's pin (hash_ok, the kept passes), gate.sha256's
  * digest (digest_hex). */
+#ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (pins_check) */
 /* While a module's code patch is in place, reads through hash_ok, read_local and sample_read see X4's
  * original bytes, so other modules' pins keep passing in either arming order. Defined after the modules. */
 static int fp_patch_overlaps(const void *source, size_t bytes);
 static void fp_patch_view(const void *source, void *copy, size_t bytes);
-#ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (pins_check) */
 static unsigned hash_kept_slot(const void *data, ULONG length) {
     const uint64_t x = ((uint64_t)(uintptr_t)data ^ ((uint64_t)length << 48)) * 0x9e3779b97f4a7c15ULL;
     return (unsigned)(x >> 52) & (HASH_KEPT_SLOTS - 1u);

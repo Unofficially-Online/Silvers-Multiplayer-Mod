@@ -9,6 +9,7 @@ use x4::lockstep::seed;
 use x4::math::sqrtf;
 use x4::{Address, Ordering};
 
+use super::super::c_api;
 use super::super::c_api::{
     WORLD_KEY_NONE, call_float_state, call_native_bounds, call_target, class_test, fail, issued_tick,
     stub_count, world_key,
@@ -58,19 +59,26 @@ pub fn shape_sector(start: Address) -> Address {
     Address::NULL
 }
 
-/// The world identity key of an object (its runtime ID at +8 by a plain load), 0 without one.
-fn object_key(owner: Address) -> u64 {
-    let runtime = owner.offset(component::RUNTIME_ID.offset).load_plain::<u64>();
+/// The world identity key of the captured runtime ID, zero without one.
+fn object_key(runtime: u64) -> u64 {
     let mut class = WORLD_KEY_NONE;
     if runtime != 0 { world_key(runtime, &mut class) } else { 0 }
 }
 
+/// Preserve a force already requested by the engine, even outside a lift ride.
+fn refresh(force: u8, riding: bool) -> u8 {
+    if riding && force == 0 { 1 } else { force }
+}
+
 /// Body_UpdateShape's refresh call (stub 18): the first call per body record of an object key after the install
 /// sets the due time to the thread's game time (a refresh at once); then X4's call.
-pub fn update(holder: Address, owner: Address, force: u8) -> i8 {
+pub fn update(holder: Address, owner: Address, mut force: u8) -> i8 {
     stub_count(SHAPE_UPDATE_CALL);
-    if !holder.is_null() && !owner.is_null() && STATE.shape_count.load(Ordering::SeqCst) >= 0 {
-        let key = object_key(owner);
+    let live = !holder.is_null() && !owner.is_null();
+    let count = if live { STATE.shape_count.load(Ordering::SeqCst) } else { -1 };
+    if count >= 0 {
+        let runtime = owner.offset(component::RUNTIME_ID.offset).load_plain::<u64>();
+        let key = object_key(runtime);
         if key == 0 {
             STATE.shape_unmapped.fetch_add(1, Ordering::SeqCst);
         } else {
@@ -83,6 +91,18 @@ pub fn update(holder: Address, owner: Address, force: u8) -> i8 {
                 STATE.shape_aligned.fetch_add(1, Ordering::SeqCst);
             }
         }
+        let riding = count > 0 && c_api::lift_match(owner, runtime) != 0;
+        if riding {
+            if force != 0 {
+                c_api::lift_native_add();
+            } else {
+                if holder.offset(shape_holder::proposed::DUE_TIME).load_plain::<f64>() > thread_time() {
+                    c_api::lift_future_add();
+                }
+                c_api::lift_forced_add();
+            }
+        }
+        force = refresh(force, riding);
     }
     let native: ShapeUpdateFn = STATE
         .shape_update_native
@@ -136,7 +156,7 @@ pub fn interval(holder: Address, owner: Address) -> f32 {
         v = MIN_INTERVAL; // C's maxss: 0.5 also for NaN
     }
     // Its own word: no frame-level draw, no due time depending on what drew before it. Without a key: the tick's.
-    let key = object_key(owner);
+    let key = object_key(owner.offset(component::RUNTIME_ID.offset).load_plain::<u64>());
     if key == 0 {
         STATE.shape_unkeyed.fetch_add(1, Ordering::SeqCst);
     }
@@ -182,4 +202,19 @@ fn shape_size(holder: Address) -> f32 {
 /// An address handed to X4 as a pointer.
 fn opaque(at: Address) -> Opaque {
     Opaque::of_value(at.value())
+}
+
+/// A rider needs a refresh every step. Other owners keep the native flag.
+#[cfg(test)]
+mod tests {
+    use super::refresh;
+
+    /// Preserve even a noncanonical nonzero force without rewriting it to one.
+    #[test]
+    fn lift_refresh() {
+        assert_eq!(refresh(0, false), 0);
+        assert_eq!(refresh(0, true), 1);
+        assert_eq!(refresh(3, false), 3);
+        assert_eq!(refresh(3, true), 3);
+    }
 }

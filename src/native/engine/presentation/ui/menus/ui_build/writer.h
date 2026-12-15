@@ -85,11 +85,16 @@ static void uibuild_string(uibuild_writer *w, const char *s, int nullable) {
     for (unsigned i = 0; i < w->strings; i++) {
         const char *known = w->pool + w->string_at[i];
         if (strlen(known) == length && !memcmp(known, text, length)) {
-            uibuild_u8(w, i);
+            if (i < UIBUILD_STR_WIDE) {
+                uibuild_u8(w, i);
+            } else {
+                uibuild_u8(w, UIBUILD_STR_WIDE);
+                uibuild_u16(w, i);
+            }   /* long only (the limit) */
             return;
         }
     }
-    if (w->strings >= UIBUILD_STRINGS_MAX || w->pool_length + length + 1 > UIBUILD_BATCH_MAX) {
+    if (w->strings >= uibuild_strings_limit() || w->pool_length + length + 1 > uibuild_batch_limit()) {
         w->why = "strings";
         return;
     }

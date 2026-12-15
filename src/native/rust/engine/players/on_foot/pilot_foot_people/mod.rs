@@ -4,6 +4,7 @@
 //! same on every PC). Part of native_gate_pilot_foot_bodies. History: docs/native/history/pilot_foot_people.md
 mod c_api;
 mod cell_set;
+mod look_read;
 mod people_install;
 mod state;
 mod stub_write;

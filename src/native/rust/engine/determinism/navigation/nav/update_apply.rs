@@ -28,7 +28,6 @@ fn failure_count() {
 /// The hook: X4's upkeep of the controller `object` at game time `time` (C's nav_move).
 pub fn move_apply(object: Opaque, time: f64) {
     let controller = Address::new(object.value());
-    c_api::registry_observe_owner(controller, navigation_controller::OWNER);
     let original = x4_update();
     let actor = if in_frame() { actor_find(controller) } else { 0 };
     let mut cadence = CadenceSample::default();
@@ -65,7 +64,6 @@ pub fn move_apply(object: Opaque, time: f64) {
     execute(original, sample, actor, rng, object, time);
     c_api::cadence_leave(controller, &cadence, 0, actor);
     c_api::snapshot_nav_observe(actor);
-    c_api::registry_nav_observe(actor);
 }
 
 /// X4's update of fixture ship `actor` on its keyed word, its first refresh made due, the deadlines and words

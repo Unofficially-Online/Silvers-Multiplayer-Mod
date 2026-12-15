@@ -113,7 +113,9 @@ pub fn status(out: &mut [u8]) -> c_int {
         .append_text("/")
         .append_i64(c_api::cursor_own())
         .append_text(" held=")
-        .append_i64(STATE.held_back.load(Ordering::Relaxed));
+        .append_i64(STATE.held_back.load(Ordering::Relaxed))
+        .append_text(" quiet_kept=")
+        .append_i64(STATE.quiet_kept.load(Ordering::Relaxed));
     if !row.fits() {
         return 0;
     }
@@ -140,6 +142,10 @@ pub fn status(out: &mut [u8]) -> c_int {
     }
     if c_api::teleport_armed() && !add_part(&mut row, c_api::teleport_status) {
         return 0;
+    }
+    if c_api::foot_body_armed() {
+        row.write_part(c_api::ground_status);
+        row.write_part(c_api::door_status);
     }
     row.length()
 }

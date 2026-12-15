@@ -13,6 +13,152 @@ static DWORD WINAPI test_pmath_spin(LPVOID unused) {
 #include "determinism/float/tests/test_portable_math_bits.c"
 #undef PM_BITS_EMBEDDED
 #endif
+#ifdef X4MP_RUST_PORTABLE_MATH
+/* Feed both the raw library and the replacement the same MXCSR, including on a warm hit. */
+static void test_pmath_cache_value(uint32_t bits, unsigned csr) {
+    float x;
+    memcpy(&x, &bits, sizeof(x));
+    for (unsigned op = 0; op < 4; ++op) {
+        float expected[4] = {0}, got[4] = {0};
+        _mm_setcsr(csr);
+        if (op == 0) {
+            expected[0] = x4pm_sinf(x);
+        }
+        if (op == 1) {
+            expected[0] = x4pm_cosf(x);
+        }
+        if (op == 2) {
+            _mm_storeu_ps(expected, pmath_sincosf_one(x));
+        }
+        if (op == 3) {
+            _mm_storeu_ps(expected, pmath_sincosf_two(x, -2.0f));
+        }
+        unsigned after = _mm_getcsr();
+        for (unsigned k = 0; k < 3; ++k) {
+            _mm_setcsr(k ? after : csr);
+            if (op == 0) {
+                got[0] = x4pmath_cached_sin(x);
+            }
+            if (op == 1) {
+                got[0] = x4pmath_cached_cos(x);
+            }
+            if (op == 2) {
+                _mm_storeu_ps(got, pmath_cached_one(x));
+            }
+            if (op == 3) {
+                _mm_storeu_ps(got, pmath_cached_two(x, -2.0f));
+            }
+            assert(_mm_getcsr() == after && !memcmp(expected, got, sizeof(got)));
+        }
+    }
+}
+
+/* Opt in for an optimized test build only. Verify mode calls the reference exactly once per entry,
+ * checks each proposed shortcut and returns the reference itself for all rejected inputs. */
+#ifdef X4MP_PM_EXHAUSTIVE
+static DWORD WINAPI test_pmath_domain(LPVOID arg) {
+    unsigned lane;
+    memcpy(&lane, arg, sizeof(lane));
+    for (uint64_t raw = lane; raw <= UINT32_MAX; raw += 4) {
+        uint32_t bits = (uint32_t)raw;
+        float x;
+        memcpy(&x, &bits, sizeof(x));
+        _mm_setcsr(_MM_MASK_MASK);
+        x4pmath_cached_sin(x);
+        _mm_setcsr(_MM_MASK_MASK);
+        x4pmath_cached_cos(x);
+        _mm_setcsr(_MM_MASK_MASK);
+        x4pmath_cached_pair(x);
+    }
+    return 0;
+}
+static void test_pmath_exhaustive(void) {
+    char row[512];
+    HANDLE workers[4];
+    unsigned lane[4] = {0, 1, 2, 3};
+    for (unsigned i = 0; i < 4; i++) {
+        workers[i] = CreateThread(NULL, 0, test_pmath_domain, lane + i, 0, NULL);
+        assert(workers[i]);
+    }
+    assert(WaitForMultipleObjects(4, workers, TRUE, INFINITE) == WAIT_OBJECT_0);
+    for (unsigned i = 0; i < 4; i++) {
+        CloseHandle(workers[i]);
+    }
+    assert(pmath_status(row, sizeof(row)) > 0);
+    printf("portable math exhaustive 2^32 inputs: %s\n", row);
+    fflush(stdout);
+    assert(strstr(row, "trig_calls=12884901888 ") && strstr(row, "pm_fast=2 "));
+    assert(strstr(row, "trig_mismatch=0") && !strstr(row, "trig_hits=0"));
+}
+#endif
+
+static void test_pmath_cache(void) {
+    static const uint32_t edge[] = {0,
+                                    1u << 31,
+                                    1,
+                                    (1u << 31) | ((1u << 23) - 1),
+                                    1u << 23, /* signed zeros, subnormals */
+                                    1061752795,
+                                    1070141403,
+                                    3226013659u,
+                                    (255u << 23) - 1, /* pi/4, pi/2, -pi, max */
+                                    255u << 23,
+                                    511u << 23,
+                                    (255u << 23) | (1u << 22) | 66,
+                                    (511u << 23) | 291,
+                                    UINT32_MAX,
+                                    UINT32_MAX / 255,
+                                    0};
+    const unsigned before = _mm_getcsr();
+    const unsigned standard = _MM_MASK_MASK;
+    const unsigned nonstandard = standard | _MM_ROUND_TOWARD_ZERO | _MM_FLUSH_ZERO_ON;
+    char row[512];
+    uint64_t hits = 0;
+    for (unsigned trial = 4; trial; --trial) {
+        unsigned mode = trial % 2 ? 1 : 2;
+        const char *name = trial > 2 ? "X4MP_PM_FAST" : "X4MP_TRIG_CACHE";
+        assert(SetEnvironmentVariableA(name, mode == 2 ? "2" : "1"));
+        assert(pmath_write_page() && pmath_page_ok());
+#ifdef X4MP_PM_EXHAUSTIVE
+        if (trial == 4) {
+            test_pmath_exhaustive();
+        }
+#endif
+        unsigned replaced = 0;
+        for (unsigned i = 0; i < PMATH_COUNT; i++) {
+            uintptr_t target;
+            memcpy(&target, pmath_page + i * PMATH_STUB + 6, sizeof(target));
+            assert(target == pmath_trig_target(i, 1));
+            replaced += target != (uintptr_t)pmath_sites[i].target;
+        }
+        assert(replaced == 4);
+        for (unsigned k = 0; k < sizeof(edge) / sizeof(*edge); ++k) {
+            test_pmath_cache_value(edge[k], standard);
+            test_pmath_cache_value(edge[k], nonstandard);
+            test_pmath_cache_value(edge[k], standard);
+        }
+        uint32_t x = 47;
+        for (unsigned k = 0; k < 4096; ++k) {
+            x = 1664525u * x + 1013904223u;
+            test_pmath_cache_value(x, k & 1 ? standard | _MM_EXCEPT_INEXACT : standard);
+        }
+        _mm_setcsr(before);
+        assert(pmath_status(row, sizeof(row)) > 0 && strstr(row, "trig_mismatch=0"));
+        const char *metric = strstr(row, "trig_hits=");
+        assert(metric);
+        uint64_t total = strtoull(metric + strlen("trig_hits="), NULL, 10);
+        assert(total > hits);
+        hits = total;
+        assert(mode == 2 ? strstr(row, "trig_saved=0") != NULL : !strstr(row, "trig_saved=0"));
+        assert(strstr(row, trial > 2 ? "trig=0 " : "pm_fast=0 "));
+        assert(SetEnvironmentVariableA(name, "0"));
+    }
+    assert(pmath_write_page() && pmath_page_ok());
+    assert(pmath_status(row, sizeof(row)) > 0 && !strstr(row, "trig="));
+    printf("portable math kernel and cache exact results and MXCSR PASS\n");
+}
+#endif
+
 static void test_portable_math(void) {
 #ifdef X4MP_RUST_PORTABLE_MATH
     test_portable_math_bits();
@@ -120,6 +266,9 @@ static void test_portable_math(void) {
     x4pm_sincos(3.0, &ds, &dc);
     _mm_storeu_pd(dl, pmath_sincos_one(3.0));
     assert(dl[0] == ds && dl[1] == dc);
+#ifdef X4MP_RUST_PORTABLE_MATH
+    test_pmath_cache();
+#endif
     for (unsigned i = 0; i < PMATH_COUNT; i++) {
         memset(X4P(pmath_sites[i].rva), 0, 5);
     }

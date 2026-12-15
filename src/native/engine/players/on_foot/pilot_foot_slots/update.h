@@ -42,6 +42,11 @@ static void pfslot_update_walkers(void) {
 static void pfslot_update(void *fpc) {
     if (pslot_frame_thread() && !pstk_scope_slot) {
         vsc_fpc_rescene(fpc); /* X4's own FPC: its character in its zone's scene */
+        /* A standing load has no replayed input before the window. Keep local context ownership. */
+        if (stats.issued < pilot_start) {
+            pfslot_bank_start(X4B(pnat_base, PFOOT_ACTIVE)[0]);
+            InterlockedIncrement64(&pfslot_early);
+        }
     }
     pfslot_fn.update(fpc);
     InterlockedIncrement64(&pfslot_hook_calls);

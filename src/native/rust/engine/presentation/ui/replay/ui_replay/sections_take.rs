@@ -17,6 +17,8 @@ fn drop_head() {
 /// (an empty queue, this slot absent at `tick`, or no room).
 pub fn take(tick: u64, out: &mut [u8]) -> u32 {
     let budget = out.len();
+    // a hold nobody closed goes out as it is (presentation/ui/menus/ui_bulk)
+    c_api::bulk_take_check(tick);
     if STATE.queue_count.get() == 0 {
         return 0;
     }

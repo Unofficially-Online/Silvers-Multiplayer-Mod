@@ -6,6 +6,38 @@ use x4::Cell;
 pub const TARGETS: usize = 5;
 /// Image return addresses kept per call (UL_CHAIN).
 pub const CHAIN: usize = 6;
+/// The number of observations that fit in the shared ring.
+pub const RING: usize = 16_384;
+
+/// The writer publishes the index after populating the other fields.
+#[repr(C)]
+pub struct Observation {
+    /// Published ring index, read with an interlocked operation.
+    pub ready: x4::AtomicI64,
+    /// Tick of this query.
+    pub tick: Cell<u64>,
+    /// Portable container key.
+    pub key: Cell<u64>,
+    /// First argument word.
+    pub a1: Cell<u64>,
+    /// Second argument word.
+    pub a2: Cell<u64>,
+    /// State at the start of the query.
+    pub state: Cell<u64>,
+    /// Image-relative return addresses, innermost first.
+    pub chain: Cell<[u32; CHAIN]>,
+    /// Index into the lazy update target list.
+    pub target: Cell<u8>,
+    /// Saved, created or unclassified container.
+    pub klass: Cell<u8>,
+    /// Whether the update was suppressed.
+    pub blocked: Cell<u8>,
+    /// Whether the query originated in the UI.
+    pub lua: Cell<u8>,
+    /// Whether the query ran on another thread.
+    pub other: Cell<u8>,
+}
+
 /// Entries of the callers table, a power of two (UL_CALLERS).
 pub const CALLERS: usize = 1024;
 /// The longest row window in ticks (ul_window).

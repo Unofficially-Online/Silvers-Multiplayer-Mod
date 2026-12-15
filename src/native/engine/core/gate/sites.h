@@ -13,9 +13,7 @@ static int swap_word(uint64_t expected, uint64_t value) {
     FlushInstructionCache(GetCurrentProcess(), X4P(WORD_RVA), 8);
     return actual == expected;
 }
-#endif
-/* The pathing release's 16 bytes: C in both builds (an unsigned __int128 crosses no Rust shell; its callers
- * finish and start_gate are C). */
+/* The pathing release's 16 bytes. */
 static int swap_path(unsigned __int128 expected, unsigned __int128 value) {
     DWORD old, ignored;
     if (!VirtualProtect(X4P(0xef4610), 16, PAGE_EXECUTE_READWRITE, &old)) {
@@ -27,7 +25,6 @@ static int swap_path(unsigned __int128 expected, unsigned __int128 value) {
     FlushInstructionCache(GetCurrentProcess(), X4P(0xef4610), 16);
     return actual == expected;
 }
-#ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (sites_swap) */
 static int swap_dt_branch(unsigned short expected, unsigned short value) {
     DWORD old, ignored;
     if (!VirtualProtect(X4P(0xfa3302), 2, PAGE_EXECUTE_READWRITE, &old)) {

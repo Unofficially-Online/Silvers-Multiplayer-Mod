@@ -15,6 +15,26 @@
 
 /* ---- Functions ---- */
 
+int x4rradar_rrbars_mode_of(const char *text, size_t length);
+static inline int rrbars_mode_of(const char *text, size_t length) {
+    return x4rradar_rrbars_mode_of(text, length);
+}
+int x4rradar_rrbars_arm(int mode, int started);
+static inline int rrbars_arm(int mode, int started) {
+    return x4rradar_rrbars_arm(mode, started);
+}
+int x4rradar_rrbars_check(void);
+static inline int rrbars_check(void) {
+    return x4rradar_rrbars_check();
+}
+void x4rradar_rrbars_restore(void);
+static inline void rrbars_restore(void) {
+    x4rradar_rrbars_restore();
+}
+void x4rradar_rrbars_adjust(uint8_t *camera, float *out, uint8_t *holomap, long mode);
+static inline void rrbars_adjust(uint8_t *camera, float *out, uint8_t *holomap, long mode) {
+    x4rradar_rrbars_adjust(camera, out, holomap, mode);
+}
 int x4rradar_rradar_mode_of(const char *text, size_t length);
 static inline int rradar_mode_of(const char *text, size_t length) {
     return x4rradar_rradar_mode_of(text, length);

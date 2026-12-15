@@ -2,7 +2,7 @@
 use core::ffi::CStr;
 
 use x4::Address;
-use x4::c::c_ulong;
+use x4::c::{c_char, c_int, c_uint, c_ulong};
 
 /// Slots of the kept-pass table (a power of two).
 pub const HASH_KEPT_SLOTS: usize = 4096;
@@ -33,11 +33,73 @@ pub struct HashKept {
     /// The pin's length in bytes.
     pub length: u32,
     /// The expected SHA-256 in hex and its 0.
-    pub expected: [u8; 65],
+    pub expected: [c_char; 65],
     /// C's padding to the record's 8-byte alignment.
     pub pad: [u8; 3],
 }
 x4::plain_struct!(HashKept { data, bytes, length, expected, pad });
+
+impl HashKept {
+    /// An empty slot (C's zero-initialized table).
+    pub const ZERO: Self =
+        Self { data: Address::NULL, bytes: Address::NULL, length: 0, expected: [0; 65], pad: [0; 3] };
+}
+
+/// The heavy checks' turn indices (C's CHECK_TURN_* in core/gate.c; check_turn(k) in the import texts).
+pub mod turn {
+    use x4::c::c_int;
+
+    /// The turn of the sector inits' owned-sites check (SINIT_OWNED_DUE).
+    pub const SINIT: c_int = 0;
+    /// The turn of tz_check (its module's code check).
+    pub const TZ: c_int = 1;
+    /// The turn of view_check (its module's code check).
+    pub const VIEW: c_int = 2;
+    /// The turn of mt_check (its module's code check).
+    pub const MT: c_int = 3;
+    /// The turn of rc_check (its module's code check).
+    pub const RC: c_int = 4;
+    /// The turn of xrcp_check (its module's code check).
+    pub const XRCP: c_int = 5;
+    /// The turn of oc_check (its module's code check).
+    pub const OC: c_int = 6;
+    /// The turn of the find-order check (sorder_check).
+    pub const SORDER: c_int = 7;
+    /// The turn of noct_check (its module's code check).
+    pub const NOCT: c_int = 8;
+    /// The turn of nmesh_check (its module's code check).
+    pub const NMESH: c_int = 9;
+    /// The number of turns the checks are spread over (a test's bound).
+    pub const COUNT: c_int = 10;
+}
+
+/// An access violation (Windows' EXCEPTION_ACCESS_VIOLATION): a guarded read's fault.
+pub const EXCEPTION_ACCESS_VIOLATION: u32 = 0xc000_0005;
+/// A guard page touched (Windows' EXCEPTION_GUARD_PAGE): a guarded read's fault.
+pub const EXCEPTION_GUARD_PAGE: u32 = 0x8000_0001;
+
+/// gate.release's record (C's released_session): a finished copy's buffers are let go once; a repeated call
+/// reports what that release freed.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ReleasedSession {
+    /// 1 once the buffers were let go.
+    pub done: c_int,
+    /// C's padding before the 8-byte field.
+    pub pad: [u8; 4],
+    /// The bytes the release freed.
+    pub bytes: i64,
+    /// The buffers the release freed.
+    pub buffers: c_uint,
+    /// C's padding to the record's 8-byte alignment.
+    pub tail: [u8; 4],
+}
+x4::plain_struct!(ReleasedSession { done, pad, bytes, buffers, tail });
+
+impl ReleasedSession {
+    /// Nothing released yet (C's zero-initialized record).
+    pub const ZERO: Self = Self { done: 0, pad: [0; 4], bytes: 0, buffers: 0, tail: [0; 4] };
+}
 
 /// The 9.00 RVA of the frame call's 8-byte word (C's WORD_RVA; swap_word).
 pub const WORD_RVA: u32 = 0x12ae9d0;
@@ -111,18 +173,8 @@ pub const KEY_ALT_DOWN: i64 = 1 << 29;
 pub const READ_LOCAL_FAST_MAX: usize = 4096;
 /// The 9.00 image's span the original-byte view takes when the image has no section headers (a test's).
 pub const FP_VIEW_IMAGE_SPAN: u32 = 0x6fa9000;
-/// The most pages function coverage opens at once (C's COV_PAGES in core/gate/state.h).
-pub const COV_PAGES: u32 = 2048;
-/// The most functions function coverage lists (C's COV_MAX in diagnostics/census/coverage.h).
-pub const COV_MAX: u32 = 8192;
-/// Windows' PAGE_EXECUTE_READWRITE: a marked page while the window lasts.
-pub const PAGE_EXECUTE_READWRITE: c_ulong = 0x40;
 /// GetModuleHandleExW's flag: the module is found by an address inside it.
 pub const MODULE_FROM_ADDRESS: c_ulong = 4;
-/// GetModuleHandleExW's flag: the module's reference count is left alone.
-pub const MODULE_UNCHANGED_REFCOUNT: c_ulong = 2;
-/// Windows' FILE_ATTRIBUTE_NORMAL: X4.exe opened for reading as C opens it.
-pub const FILE_ATTRIBUTE_NORMAL: c_ulong = 0x80;
 /// GetModuleHandleExW's flag: the module stays loaded until the process ends.
 pub const MODULE_PIN: c_ulong = 1;
 /// The 9.00 RVA of the frame call (C's CALL_RVA: the thunk page lies within its rel32 reach).
@@ -208,3 +260,21 @@ x4::plain_struct!(GateStats {
     restored,
     slot
 });
+
+impl GateStats {
+    /// The counters before the start (C's zero-initialized stats).
+    pub const ZERO: Self = Self {
+        issued: 0,
+        completed: 0,
+        waits: 0,
+        report_tick: 0,
+        game: 0.0,
+        real: 0.0,
+        wait_game_delta: 0.0,
+        max_dt_error: 0.0,
+        active: 0,
+        reason: 0,
+        restored: 0,
+        slot: 0,
+    };
+}

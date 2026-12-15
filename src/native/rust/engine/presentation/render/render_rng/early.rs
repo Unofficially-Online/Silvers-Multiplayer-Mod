@@ -1,0 +1,242 @@
+//! Experimental solo overlap. Run GameRender once against the preceding bank before the
+//! simulation swaps it. Only a joined call can replace the ordinary slot on the frame thread.
+//! The engine can still access live state. In particular this is not a snapshot of animations,
+//! visibility or Lua. Never enter the display layers which edit shared poses on a helper.
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use x4::c::{Opaque, Word};
+use x4::data::{component, thread_state, vbi_table};
+use x4::{Address, CText, Cell, Row, gate, guard, image, os, tls};
+
+use super::state::STATE;
+use super::types::Mode;
+use super::{c_api, entry_install, renders_set};
+
+/// The engine context to install and restore on the worker.
+#[derive(Clone, Copy)]
+struct Context {
+    /// X4's game time.
+    time: u64,
+    /// Its previous frame's time.
+    previous: u64,
+    /// The render RNG word.
+    word: u64,
+    /// The view selector (1: the frame thread's view).
+    view: u32,
+}
+
+impl Context {
+    /// The frame thread's (or a helper's) context words from its X4 thread block.
+    fn read(block: Address) -> Self {
+        Self {
+            time: block.offset(thread_state::GAME_TIME).load_plain(),
+            previous: block.offset(thread_state::PREVIOUS_TIME).load_plain(),
+            word: block.offset(thread_state::RNG_STATE).load_plain(),
+            view: block.offset(thread_state::VIEW_SELECTOR).load_plain(),
+        }
+    }
+
+    /// These words into the thread block `block`.
+    fn install(self, block: Address) {
+        block.offset(thread_state::GAME_TIME).store_plain(self.time);
+        block.offset(thread_state::PREVIOUS_TIME).store_plain(self.previous);
+        block.offset(thread_state::VIEW_SELECTOR).store_plain(self.view);
+        block.offset(thread_state::RNG_STATE).store_plain(self.word);
+    }
+}
+
+/// Only the pinned slot instance may be passed to the original Move.
+#[derive(Clone, Copy)]
+pub(crate) struct Call {
+    /// The gate tick it is for.
+    tick: u64,
+    /// The frame thread's ID.
+    owner: u32,
+    /// The pinned slot instance.
+    object: Opaque,
+    /// The view bank it draws.
+    bank: u32,
+    /// The frame thread's context words.
+    context: Context,
+}
+
+/// The helper never writes the frame thread's RNG or accounting.
+#[derive(Clone, Copy)]
+pub(crate) struct Done {
+    /// The call it answers.
+    call: Call,
+    /// Drawn inside the display scopes; the HUD boxes still owed on the frame thread.
+    scoped: bool,
+    /// The RNG word after the call.
+    after: u64,
+    /// The call's time, ns.
+    ns: u64,
+}
+
+/// Frame thread only, between the pre-swap join and slot 10 of the same tick.
+static READY: Cell<Option<Done>> = Cell::new(None);
+/// A receipt is waiting for slot 10.
+static ARMED: AtomicBool = AtomicBool::new(false);
+/// Calls frozen.
+static ISSUED: AtomicU64 = AtomicU64::new(0);
+/// Calls joined.
+static FINISHED: AtomicU64 = AtomicU64::new(0);
+/// Receipts that replaced the ordinary slot.
+static USED: AtomicU64 = AtomicU64::new(0);
+/// Receipts dropped (another tick, object or thread).
+static STALE: AtomicU64 = AtomicU64::new(0);
+/// Joined calls' time, ns.
+static NS: AtomicU64 = AtomicU64::new(0);
+/// HUD box projections run on the frame thread for scoped calls.
+static HUD: AtomicU64 = AtomicU64::new(0);
+
+/// Check both the slot identity and the installed wrapper before dispatch.
+pub(crate) fn freeze(tick: u64, bank: u32) -> Option<Call> {
+    if ARMED.swap(false, Ordering::Acquire) {
+        READY.set(None);
+        STALE.fetch_add(1, Ordering::Relaxed);
+    }
+    if tick <= 1
+        || STATE.active.load(Ordering::SeqCst) == 0
+        || STATE.installed.get() == 0
+        || STATE.mode.get() != Mode::SPLIT
+    {
+        return None;
+    }
+    let table = image::read_global::<Address>(&vbi_table::global::INSTANCE)?;
+    if table.is_null() || table.offset(vbi_table::proposed::LOADING).read::<i32>()? != 0 {
+        return None;
+    }
+    let index = vbi_table::proposed::slot::RENDER.0 as usize;
+    let object = table.offset(index * size_of::<Address>()).read::<Address>()?;
+    let block = tls::x4_block();
+    if block.is_null()
+        || object.is_null()
+        || object.read::<Address>()?.offset(size_of::<Address>()) != entry_install::entry()
+        || entry_install::entry().read::<Address>()? != c_api::move_wrapped_code()
+    {
+        return None;
+    }
+    let mut context = Context::read(block);
+    if context.view != 1 {
+        return None;
+    }
+    // Client k (k >= 2) draws inside pilot_present's scope (slot k as X4's player: cockpit, controlled ship, HUD).
+    // That scope swaps the player's SIM bytes and cannot open on a helper during the path and radar wait, so client
+    // k keeps the ordinary slot (uxpb: its render count stopped and its HUD boxes froze in the early placement).
+    if c_api::presenting_other() != 0 {
+        return None;
+    }
+    context.word = STATE.word.get();
+    ISSUED.fetch_add(1, Ordering::Relaxed);
+    Some(Call { tick, owner: os::thread_id(), object: Opaque::of_value(object.value()), bank, context })
+}
+
+/// Only the stripe containing ordinal zero enters X4. Restore the helper on unwind.
+pub(crate) fn run(call: Call) -> Option<Done> {
+    run_with(call, false)
+}
+
+/// X4MP_PICTURE=4: the same call inside the display modules' scopes (they swap display poses in and out around
+/// it), so the drawn picture matches the ordinary slot; the scopes open on a helper during the path wait.
+pub(crate) fn run_scoped(call: Call) -> Option<Done> {
+    run_with(call, true)
+}
+
+/// The shared body of both placements.
+fn run_with(call: Call, scoped: bool) -> Option<Done> {
+    let block = tls::x4_block();
+    if block.is_null()
+        || os::thread_id() == call.owner
+        || image::read_global::<u32>(&component::global::VIEW_CACHE_LATEST_INDEX)? != call.bank
+    {
+        return None;
+    }
+    let original = renders_set::x4_move().as_c_fn::<c_api::MoveFn>()?;
+    let saved = Context::read(block);
+    let started = os::now_ns();
+    let after = guard::finally(
+        || {
+            call.context.install(block);
+            if scoped {
+                renders_set::scoped(|| original(call.object));
+            } else {
+                original(call.object);
+            }
+            block.offset(thread_state::RNG_STATE).load_plain::<u64>()
+        },
+        || saved.install(block),
+    );
+    Some(Done { call, after, scoped, ns: os::now_ns().saturating_sub(started) })
+}
+
+/// Publish independently of the HUD packet. A rejected packet must never repeat a real Move.
+pub(crate) fn join(done: Done) {
+    FINISHED.fetch_add(1, Ordering::Relaxed);
+    NS.fetch_add(done.ns, Ordering::Relaxed);
+    READY.set(Some(done));
+    ARMED.store(true, Ordering::Release);
+}
+
+/// An issued job alone cannot suppress an engine callback.
+fn take(slot: &Cell<Option<Done>>, tick: u64, object: Opaque, owner: u32) -> Option<Done> {
+    let done = slot.get()?;
+    if done.call.owner != owner {
+        return None;
+    }
+    slot.set(None);
+    (done.call.tick == tick && done.call.object == object).then_some(done)
+}
+
+/// Retire exactly one completed call. Leave UI handling and the caller's RNG on the frame thread.
+pub(super) fn consume(object: Opaque, word: Word<u64>) -> bool {
+    if !ARMED.load(Ordering::Acquire) || !gate::on_frame_thread() {
+        return false;
+    }
+    ARMED.store(false, Ordering::Release);
+    let Some(done) = take(&READY, gate::tick(), object, os::thread_id()) else {
+        STALE.fetch_add(1, Ordering::Relaxed);
+        return false;
+    };
+    renders_set::frame_note();
+    STATE.entry.set(word.get());
+    STATE.calls.bump();
+    STATE.frame_calls.bump();
+    STATE.word.set(done.after);
+    STATE.exit.set(word.get());
+    renders_set::counts_add(done.call.context.word, done.after, 0, None);
+    c_api::slot10_done(0);
+    STATE.stage.set(CText::of(c"early"));
+    USED.fetch_add(1, Ordering::Relaxed);
+    if done.scoped {
+        // The HUD boxes need the UI Lua state on the frame thread: project them here, for
+        // the next picture (one step later than the ordinary slot, like the picture itself).
+        crate::presentation::ui::hud_boxes::frame();
+        HUD.fetch_add(1, Ordering::Relaxed);
+    }
+    true
+}
+
+/// Record call coverage separately from the camera/HUD observer.
+pub(crate) fn fields(row: &mut Row<'_>) {
+    row.u64("issued", ISSUED.load(Ordering::Relaxed));
+    row.u64("early", FINISHED.load(Ordering::Relaxed));
+    row.u64("used", USED.load(Ordering::Relaxed));
+    row.u64("stale", STALE.load(Ordering::Relaxed));
+    row.u64("early_ns", NS.load(Ordering::Relaxed));
+    row.u64("early_hud", HUD.load(Ordering::Relaxed));
+}
+
+/// Synthetic receipts, including stale generations and repeated callbacks.
+pub(crate) fn selftest() -> bool {
+    let object = Opaque::of_value(1);
+    let context = Context { time: 2, previous: 1, word: 3, view: 1 };
+    let call = Call { tick: 7, owner: 2, object, bank: 1, context };
+    let done = Some(Done { call, after: 4, scoped: false, ns: 1 });
+    let slot = Cell::new(done);
+    take(&slot, 7, object, 3).is_none()
+        && take(&slot, 7, object, 2).is_some()
+        && take(&slot, 7, object, 2).is_none()
+        && take(&Cell::new(done), 8, object, 2).is_none()
+        && take(&Cell::new(done), 7, Opaque::NULL, 2).is_none()
+}

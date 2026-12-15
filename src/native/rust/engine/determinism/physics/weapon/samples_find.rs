@@ -63,7 +63,7 @@ fn find(object: Opaque, check_id: bool) -> Option<(Gun, u32, u32)> {
 
 /// Find a Move's gun only if the object's current ID still matches.
 pub fn registered(object: Opaque) -> Option<(Gun, u32, u32)> {
-    find(object, true)
+    super::move_index::registered(object, || find(object, true))
 }
 
 /// Accept a repeated registration in the same slot but never a second slot for the same object.
@@ -84,6 +84,7 @@ pub fn register(object: Opaque, id: u64, actor: u32, slot: u32) -> bool {
     }
     sample.object.set(object);
     sample.id.set(id);
+    super::move_index::added((actor as usize - 1) * SLOTS + slot as usize - 1);
     c_api::count_registration();
     true
 }

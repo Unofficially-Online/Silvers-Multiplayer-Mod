@@ -15,7 +15,7 @@ static void vsc_status(char *out, size_t capacity) {
     }
     snprintf(
             out, capacity,
-            "%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu/%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld,lazyb:%llu/%llu,scoped:%llu/%llu",
+            "%d,slots:%u/%u/%u,anchors:%llx/%llx/%llx,steps:%llu,moves:%llu,rebases:%llu,assigns:%llu,releases:%llu,early:%llu,blocked:%llu/%u,follows:%llu,pre:%llu/%llu,a:%u/%llu/%llu/%llu/%llu/%llu,anchor:%s/%llu/%llu,pin:%llu/%llu/%llu,fpc:%lld/%lld/%lld,lazyb:%llu/%llu,scoped:%llu/%llu,table_camera:%llu/%llu,arrival:%llu/%llu,akeep:%d/%llu",
             (int)vsc_active, vsc_entries[0].sector ? vsc_entries[0].view + 1u : 0u,
             vsc_entries[1].sector ? vsc_entries[1].view + 1u : 0u,
             vsc_entries[2].sector ? vsc_entries[2].view + 1u : 0u, (unsigned long long)anchors[0],
@@ -31,5 +31,7 @@ static void vsc_status(char *out, size_t capacity) {
             (unsigned long long)vsc_pins_ask, (unsigned long long)vsc_anchor_ask, (long long)vsc_fpc_moved,
             (long long)vsc_fpc_inner, (long long)vsc_fpc_none, (unsigned long long)vsc_lazy_b,
             (unsigned long long)vsc_lazy_none, (unsigned long long)vsc_scoped_home,
-            (unsigned long long)vsc_scoped_other);
+            (unsigned long long)vsc_scoped_other, (unsigned long long)vsc_table_camera,
+            (unsigned long long)vsc_table_camera_tick, (unsigned long long)vsc_arrivals,
+            (unsigned long long)vsc_arrival_made, vsc_a_keep_on, (unsigned long long)vsc_a_keeps);
 }

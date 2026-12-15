@@ -11,6 +11,7 @@ use x4::data::{
 };
 use x4::{Address, CText, image};
 
+use super::alerts;
 use super::state::STATE;
 use super::types::{MODE_SPACE, MUSIC_EMPTY, WALK_DEPTH};
 use super::{
@@ -368,6 +369,12 @@ x4::c_api! {
         laud_collect_p1: Volatile<i64> = STATE.collect_p1;
         laud_collect_dropped: Volatile<i64> = STATE.collect_dropped;
         laud_collect_own: Volatile<i64> = STATE.collect_own;
+        laud_alert_on: c_int = STATE.alert_on;
+        laud_alert_own: Volatile<i64> = STATE.alert_own;
+        laud_alert_dropped: Volatile<i64> = STATE.alert_dropped;
+        laud_alert_other: Volatile<i64> = STATE.alert_other;
+        laud_alert_runs: Volatile<i64> = STATE.alert_runs;
+        laud_alert_x4: Volatile<i64> = STATE.alert_x4;
         laud_fn: Functions = STATE.functions;
         laud_thread_test: Option<extern "C" fn() -> c_uint> = STATE.thread_test;
         laud_take_test: Option<extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void> = STATE.take_test;
@@ -391,6 +398,9 @@ x4::c_api! {
             collect_sound_filter::before_take(Address::new(collector as usize));
             take(drop, collector)
         };
+        fn laud_alert_keep(player: Address) -> c_int = flag(alerts::keep(player));
+        fn laud_alert_enabled() -> c_int = flag(alerts::enabled());
+        fn laud_attack_alert(ship: Address, now: f64) = alerts::alert(ship, now);
         fn laud_check() -> c_int = flag(hook_verify::check());
         fn laud_restore() = hook_restore::restore();
         fn laud_reset() = hook_restore::reset();
@@ -403,6 +413,13 @@ x4::c_api! {
     imports {
         fn accept_ui_c() -> c_int = "accept_ui()";
         fn own_slot_c() -> c_uint = "stats.slot";
+        fn first_player() -> Address = "pslot_p1";
+        fn already_piloted(ship: Address, player: Address) -> c_int = "laud_already_piloted(ship, player)";
+        fn call_alert(k: u32, player: Address, now: f64) = "laud_call_alert(k, player, now)";
+        fn alert_pins() -> c_int = "laud_alert_pins()";
+        fn alert_sites_hold() -> c_int = "laud_alert_sites_hold()";
+        fn alert_restore() -> c_int = "laud_alert_restore()";
+        fn alert_reset() = "laud_alert_reset()";
         fn image_base_c() -> Address = "(unsigned char *)pnat_base";
         fn scope_slot_c() -> c_uint = "pstk_scope_slot";
         fn present_open_c() -> c_int = "(int)InterlockedCompareExchange(&pres_open, 0, 0)";
@@ -456,6 +473,8 @@ x4::c_api! {
     }
     c_includes {
         "presentation/ui/local_audio/c_kept_pin.h";
+        "x4/ui/audio_alert_sites.h";
+        "x4/ui/audio_alert_calls.h";
         "presentation/ui/local_audio/c_kept_entry.h";
         "presentation/ui/local_audio/c_kept.h";
     }

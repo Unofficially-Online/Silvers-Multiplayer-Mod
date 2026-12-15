@@ -10,9 +10,52 @@
 static int64_t rpace_late_of(int kind) {
     return kind >= 0 && kind < RPACE_KINDS ? InterlockedCompareExchange64(&rpace_late[kind], 0, 0) : 0;
 }
-/* Slot 10 (MoveWorker): the drawn time of the frame being built, its kind and the presentation estimated for
- * it (0: none). */
-static void rpace_drawn(double d, int kind, int64_t est) {
+/* Score both candidates under rpace_lock when their frame is presented. */
+static void rbest_note(int64_t now, const double alt[2], int64_t step) {
+    if (step > 0 && rbest_have && now > rbest_last_p &&
+        (now - rbest_last_p) * 1000 <= (int64_t)RPACE_GAP_MS * rf_freq()) {
+        const double i = (double)(now - rbest_last_p) / (double)step;
+        double j[2];
+        int ok = 1;
+        for (unsigned c = 0; c < 2; c++) {
+            const double a = alt[c] - rbest_last_d[c];
+            if (!(a >= -0.5 && a <= 4.0)) {
+                ok = 0;
+            }
+            j[c] = a - i;
+        }
+        if (ok) {
+            for (unsigned c = 0; c < 2; c++) {
+                rbest_ms[c] += RBEST_WEIGHT * (j[c] * j[c] - rbest_ms[c]);
+            }
+            ++rbest_n;
+            ++rbest_since;
+            const int pick = InterlockedCompareExchange(&rdisp_best_pick, 0, 0) != 0, other = !pick;
+            if (rbest_since >= RBEST_DWELL && rbest_ms[other] < RBEST_MARGIN * rbest_ms[pick]) {
+                if (other) {
+                    InterlockedExchange(&rdisp_best_rebase, 1);
+                }
+                InterlockedExchange(&rdisp_best_pick, other);
+                rbest_since = 0;
+                ++rbest_switches;
+            }
+        }
+    }
+    rbest_have = step > 0;
+    rbest_last_d[0] = alt[0];
+    rbest_last_d[1] = alt[1];
+    rbest_last_p = now;
+}
+static void rbest_reset(void) {
+    InterlockedExchange(&rdisp_best_pick, 0);
+    InterlockedExchange(&rdisp_best_rebase, 0);
+    rdisp_best_frames[0] = rdisp_best_frames[1] = 0;
+    rbest_ms[0] = rbest_ms[1] = rbest_last_d[0] = rbest_last_d[1] = 0;
+    rbest_last_p = 0;
+    rbest_have = 0;
+    rbest_since = rbest_switches = rbest_n = 0;
+}
+static void rpace_drawn_alt(double d, int kind, int64_t est, const double *alt) {
     AcquireSRWLockExclusive(&rpace_lock);
     if (rpace_count == RPACE_QUEUE) {
         rpace_head = (rpace_head + 1) % RPACE_QUEUE;
@@ -23,8 +66,19 @@ static void rpace_drawn(double d, int kind, int64_t est) {
     it->d = d;
     it->est = est;
     it->kind = kind;
+    it->has_alt = alt != NULL;
+    it->alt[0] = alt ? alt[0] : 0;
+    it->alt[1] = alt ? alt[1] : 0;
+    it->tick = stats.issued;
+    wsm_item_open(&it->eye, kind);
     ++rpace_count;
+    it->has_alt = alt != NULL;
+    it->alt[0] = alt ? alt[0] : 0;
+    it->alt[1] = alt ? alt[1] : 0;
     ReleaseSRWLockExclusive(&rpace_lock);
+}
+__attribute__((unused)) static void rpace_drawn(double d, int kind, int64_t est) {
+    rpace_drawn_alt(d, kind, est, NULL);
 }
 static unsigned rpace_bin(double x) {
     if (!(x > 0)) {
@@ -53,6 +107,7 @@ static void rpace_present(int mid, int64_t now) {
     }
     AcquireSRWLockExclusive(&rpace_lock);
     int found = 0;
+    rpace_item shown = {0};
     double d = 0;
     while (rpace_count) {
         const rpace_item it = rpace_queue[rpace_head];
@@ -60,6 +115,7 @@ static void rpace_present(int mid, int64_t now) {
         --rpace_count;
         if ((it.kind == RPACE_KIND_MID) == (mid != 0)) {
             d = it.d;
+            shown = it;
             found = 1;
             /* the calibration: how late this kind's real present came against the estimate (a tenth of a
              * second at most) */
@@ -88,6 +144,10 @@ static void rpace_present(int mid, int64_t now) {
         rpace_have_last = 1;
         rpace_last_d = d;
         rpace_last_p = now;
+        if (shown.has_alt) {
+            rbest_note(now, shown.alt, step);
+        }
+        wsm_present(&shown.eye, shown.d, shown.tick, now, step);
     }
     ReleaseSRWLockExclusive(&rpace_lock);
 }
@@ -172,11 +232,26 @@ static int rpace_status(char *out, size_t capacity) {
             }
         }
     }
+    if (n && rdisp_clock_mode == RDISP_CLOCK_BEST) {
+        status_key(&row, "best");
+        status_append_int(&row, (int)InterlockedCompareExchange(&rdisp_best_pick, 0, 0));
+        status_append_text(&row, "/");
+        status_append_u64(&row, rbest_switches);
+        for (unsigned i = 0; i < 2; ++i) {
+            status_append_text(&row, "/");
+            status_append_u64(&row, rdisp_best_frames[i]);
+        }
+        for (unsigned i = 0; i < 2; ++i) {
+            status_append_text(&row, "/");
+            status_append_fixed(&row, 1000.0 * sqrt(rbest_ms[i] > 0 ? rbest_ms[i] : 0), 0);
+        }
+        n = status_fits(&row) ? status_length(&row) : 0;
+    }
     memset(&rpace_win, 0, sizeof(rpace_win));
     ReleaseSRWLockExclusive(&rpace_lock);
     return n;
 }
-/* gate.render_clock(mode): 'gap', 'steady' or 'smooth', before the start; afterwards the same value only. */
+/* After the start the caller can only repeat the active display clock. */
 static int rdisp_clock_of(const char *text, size_t length) {
     if (text && length == 3 && !memcmp(text, "gap", 3)) {
         return RDISP_CLOCK_GAP;
@@ -190,11 +265,14 @@ static int rdisp_clock_of(const char *text, size_t length) {
     if (text && length == 4 && !memcmp(text, "auto", 4)) {
         return RDISP_CLOCK_AUTO;
     }
+    if (text && length == 4 && !memcmp(text, "best", 4)) {
+        return RDISP_CLOCK_BEST;
+    }
     return -1;
 }
 static int rdisp_clock_arm(int mode, int started) {
     if (mode != RDISP_CLOCK_GAP && mode != RDISP_CLOCK_STEADY && mode != RDISP_CLOCK_SMOOTH &&
-        mode != RDISP_CLOCK_AUTO) {
+        mode != RDISP_CLOCK_AUTO && mode != RDISP_CLOCK_BEST) {
         return 0;
     }
     if (started) {
@@ -202,5 +280,8 @@ static int rdisp_clock_arm(int mode, int started) {
     }
     rdisp_clock_mode = mode;
     rdisp_clock_valid = 0;
+    AcquireSRWLockExclusive(&rpace_lock);
+    rbest_reset();
+    ReleaseSRWLockExclusive(&rpace_lock);
     return 1;
 }

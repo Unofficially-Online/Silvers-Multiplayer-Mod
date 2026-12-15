@@ -7,6 +7,7 @@
  * Limits: read only; a read fault or a changed site stops the session (133); rings keep the newest rows.
  * History: docs/native/history/physics_trace.md */
 
+#ifndef X4MP_RUST_PHYSICS_TRACE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
  * All physics jobs and contact callbacks run on the thread that calls Scene::Step, in one order. What can
  * still differ between two PCs is the bodies' IDs, their compound child order, and their state.
@@ -36,16 +37,21 @@
  *   Status: ptrace_status, one row; tools parse its keys. */
 
 /* Parts, in include order (each needs only the ones above it).
- *   physics_trace/records.h    sites, pins, row records, rings and counts
+ *   physics_trace/types.h      sites, pins, row records, rings and counts
+ *   physics_trace/digest_helpers.h   failure and word folding
  *   physics_trace/digests.h    a body's identity, state, shape and mass, and their digests
  *   physics_trace/step.h       before and after X4's Update: the step row and body rows
  *   physics_trace/contacts.h   the two contact callbacks
  *   physics_trace/install.h    the stub, the call and slot swaps, arm, check, restore
  *   physics_trace/rows.h       resolving created keys, the row texts, the status */
 
-#include "diagnostics/traces/physics_trace/records.h"
+#include "diagnostics/traces/physics_trace/types.h"
+#include "diagnostics/traces/physics_trace/digest_helpers.h"
 #include "diagnostics/traces/physics_trace/digests.h"
 #include "diagnostics/traces/physics_trace/step.h"
 #include "diagnostics/traces/physics_trace/contacts.h"
 #include "diagnostics/traces/physics_trace/install.h"
 #include "diagnostics/traces/physics_trace/rows.h"
+#else
+#include "diagnostics/traces/physics_trace/rust.h"
+#endif

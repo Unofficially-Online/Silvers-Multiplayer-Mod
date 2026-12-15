@@ -3,7 +3,7 @@
 //! client's own course. Frame thread.
 use x4::data::mission_manager;
 
-use super::active_apply::{active_keep, active_put, course_keep, display, manager_now};
+use super::active_apply::{active_keep, active_put, course_keep, display, is_course, manager_now};
 use super::c_api::{self, FRAME_KIND_MD, sample_into};
 use super::state::{STATE, count};
 use super::types::{FRAME_A1, GUIDANCE_PREFIX, SLOTS_U32};
@@ -44,6 +44,14 @@ pub fn a1_enter(md: bool) -> u32 {
         STATE.a1_left.set(now);
         STATE.active.set_at(1, now);
         STATE.a1_known.set(1);
+        if is_course(now) {
+            STATE.active.set_at(1, 0);
+            count(&STATE.counts.active_courses);
+            if let Some(course) = super::active_set::local_course(1, local_slot(), now) {
+                STATE.course.set_at(1, course);
+                STATE.course_base.set_at(1, 0);
+            }
+        }
     } else if now != STATE.a1_left.get() {
         STATE.active.set_at(1, active_keep(m, 1, STATE.active.at(1), now));
         count(&STATE.counts.a1_outside);
@@ -78,7 +86,11 @@ pub fn a1_leave() {
         if STATE.a1_guidance.get() != 0 {
             course_keep(m, local, now);
         } else {
-            STATE.active.set_at(1, active_keep(m, 1, STATE.active.at(1), now));
+            let put = STATE.a1_put.get();
+            if now == 0 && put != 0 && !super::active_apply::mission_present(m, put) {
+                super::actor_apply::gone(put);
+            }
+            STATE.active.set_at(1, super::actor_apply::keep(m, STATE.active.at(1), now));
             count(&STATE.counts.a1_moved);
         }
     }

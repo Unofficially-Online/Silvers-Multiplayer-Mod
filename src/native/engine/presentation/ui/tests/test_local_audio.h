@@ -303,6 +303,8 @@ static void test_local_audio(void) {
 }
 /* The pins on the image (mapped and relocated, either build): the music call, its Player sites, Collectable::vfunc539
  * and its two sites, the walk's helpers, the collect id's text, set_ambient_sound_state's one global. */
+#include "x4/ui/tests/test_audio_alert.h"
+
 static void test_local_audio_native_image(const char *path) {
     unsigned char *const prior = image;
     image = test_pmath_map(path);
@@ -379,6 +381,7 @@ static void test_local_audio_native_image(const char *path) {
         memcpy(&d, X4P(0xc1e545u) + 3, 4);
         assert(!memcmp(X4P(0xc1e545u), "\x0f\x94\x05", 3) && X4REL(0xc1e54cu, d) == 0x38f9d6fu);
     }
+#include "x4/ui/tests/test_audio_alert_image.h"
     VirtualFree(image, 0, MEM_RELEASE);
     image = prior;
     memset(&laud_fn, 0, sizeof(laud_fn));

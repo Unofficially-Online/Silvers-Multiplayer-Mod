@@ -48,7 +48,8 @@ static int uics_capture(unsigned index, uint64_t *ret, uint64_t ok, uint64_t com
         return uics_refuse(index, ret);
     }
     /* A slot 2..N: its ship's airlock, or the transporter's command to a place (uics_transport_decide). */
-    if (pstk_capture_slot >= 2 && klass != UICS_CLASS_TRANSPORT && !uics_is_bomb(klass) &&
+    if (pstk_capture_slot >= 2 && klass != UICS_CLASS_TRANSPORT && !uics_slot_performs(klass) &&
+        !((uics_is_part(klass) || klass == UICS_CLASS_CRATE) && pfslot_own_walking()) &&
         !uics_slot_airlock(pstk_capture_slot, klass, uirep_component(component_id))) {
         return uics_refuse(index, ret);
     }
@@ -74,9 +75,9 @@ static int uics_capture(unsigned index, uint64_t *ret, uint64_t ok, uint64_t com
     return 1;
 }
 /* A connection's name out of X4's memory: its length; 0 unreadable, empty or longer than an event carries. */
-static size_t uics_name(const char *from, char name[UICS_NAME_MAX + 1]) {
+static size_t uics_text(const char *from, char *name, size_t limit) {
     size_t length = 0;
-    for (; from && length <= UICS_NAME_MAX; length++) {
+    for (; from && length <= limit; length++) {
         char c = 0;
         if (!read_local(from + length, &c, 1)) {
             return 0;
@@ -87,6 +88,9 @@ static size_t uics_name(const char *from, char name[UICS_NAME_MAX + 1]) {
         }
     }
     return 0;
+}
+static size_t uics_name(const char *from, char name[UICS_NAME_MAX + 1]) {
+    return uics_text(from, name, UICS_NAME_MAX);
 }
 /* A transporter terminal whose menu this client may open: slot 1's, X4's own player and its own tests; or
  * slot k's at any transporter while it walks (header, terminal: X4's own action check decides the rest). */
@@ -200,4 +204,10 @@ static uint64_t uics_talk_take(void) {
         InterlockedIncrement64(&uics_talks_taken);
     }
     return person;
+}
+
+/* Local console clicks never enter the simulation event queue. */
+static int uics_local_workbench(unsigned k, uint32_t klass) {
+    const int kind = uics_menu_kind(klass);
+    return kind >= 0 && k >= 1 && k <= PILOT_SLOTS && (k == 1 || !kind || pfslot_own_walking());
 }

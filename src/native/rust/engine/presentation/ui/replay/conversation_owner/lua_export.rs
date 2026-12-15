@@ -34,6 +34,9 @@ pub fn conversation_ends(lua: &mut Lua) -> i32 {
 /// (C: lua_conversation_owner_frame).
 pub fn conversation_owner_frame(lua: &mut Lua) -> i32 {
     let ok = c_api::accept_ui() && owner_arm::check();
+    if ok {
+        owner_take::look_guard();
+    }
     let owner = if ok { f64::from(owner_take::frame(c_api::issued())) } else { -1.0 };
     lua.push_number(owner);
     1
@@ -58,9 +61,15 @@ pub fn conversation_owner_may(lua: &mut Lua) -> i32 {
     1
 }
 
+/// Apply a skip from the conversation owner's event while the owner module is armed.
+pub fn conversation_skipline(lua: &mut Lua) -> i32 {
+    lua.push_flag(c_api::accept_ui() && super::state::STATE.armed.get() != 0 && c_api::skip_line() != 0);
+    1
+}
+
 /// gate.conversation_owner_status(): the CONVERSATION_OWNER row (C: lua_conversation_owner_status).
 pub fn conversation_owner_status(lua: &mut Lua) -> i32 {
-    let mut out = [0u8; 768];
+    let mut out = [0u8; 1024];
     let length = {
         let mut row = Row::begin(&mut out);
         status_write::status(&mut row);

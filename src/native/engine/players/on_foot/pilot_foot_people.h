@@ -112,6 +112,7 @@ static void pfppl_install(int on) {
         }
     }
 }
+#include "players/on_foot/pilot_foot_people/look.h"
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "players/on_foot/pilot_foot_people/rust_check.h"
 #endif

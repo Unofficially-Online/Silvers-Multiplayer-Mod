@@ -109,6 +109,7 @@ static int lua_region_camera(lua_State *L) {
                 RC_REGION_SIM); /* region_sim: the generation's cell zone sector from the live parents */
     }
     if (armed && pass) {
+        tp_render_state.only = pass == TP_VIEW ? 1u : 0u;
         tp_mode = pass;
     }
     p_lua_pushnumber(L, armed);

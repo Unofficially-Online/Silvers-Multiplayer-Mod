@@ -970,7 +970,7 @@ def lobby_run(o: LobbyOptions, log=print):
     lookahead, tick_hz, last = session.play_settings(o.overlay, clients)
     if not last or not lookahead:
         raise SystemExit('the overlay has no pilot window or no lookahead: build it with tools/build_play_overlay.py')
-    lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    lanes = Path(o.lanes) if o.lanes else game.lanes_root(install)
     if not o.lane:
         o.lane = free_lane(o.state, lanes, log)
     elif lane_in_use(o.state, o.lane, log):
@@ -1015,7 +1015,7 @@ def lobby_run(o: LobbyOptions, log=print):
 
         show('starting', 'Starting...')
         profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot,
-                        own=own_settings(o))   # a person's start: their own window, graphics, sound and controls
+                        own=own_settings(o), game=view)   # a person's start: their own window, graphics, sound and controls
         if profile.last_note:
             log(f'lobby: {profile.last_note}')
         if o.steam_fix:

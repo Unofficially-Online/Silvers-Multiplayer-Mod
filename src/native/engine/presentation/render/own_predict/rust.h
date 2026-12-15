@@ -109,6 +109,10 @@ int *x4opred_state_opred_zones_rule(void);
 #define opred_zones_rule (*x4opred_state_opred_zones_rule())
 int *x4opred_state_opred_smooth_rule(void);
 #define opred_smooth_rule (*x4opred_state_opred_smooth_rule())
+int *x4opred_state_opred_ramp_rule(void);
+#define opred_ramp_rule (*x4opred_state_opred_ramp_rule())
+int *x4opred_state_opred_suit_mode(void);
+#define opred_suit_mode (*x4opred_state_opred_suit_mode())
 
 /* ---- Functions ---- */
 
@@ -204,6 +208,10 @@ void x4opred_opred_mouse(const opred_held *now, const double *u_now, const opred
 static inline void opred_mouse(const opred_held *now, const double *u_now, const opred_held *then, int exact, double *u) {
     x4opred_opred_mouse(now, u_now, then, exact, u);
 }
+void x4opred_opred_band_part(const predict_pose *continuation, const predict_pose *next, double band_position, double band_angle, predict_offset *b);
+static inline void opred_band_part(const predict_pose *continuation, const predict_pose *next, double band_position, double band_angle, predict_offset *b) {
+    x4opred_opred_band_part(continuation, next, band_position, band_angle, b);
+}
 int x4opred_opred_smooth(predict_offset *c, const predict_pose *continuation, const predict_pose *next, double lambda, double snap_position, double band_position, double band_angle);
 static inline int opred_smooth(predict_offset *c, const predict_pose *continuation, const predict_pose *next, double lambda, double snap_position, double band_position, double band_angle) {
     return x4opred_opred_smooth(c, continuation, next, lambda, snap_position, band_position, band_angle);
@@ -264,9 +272,13 @@ void x4opred_opred_slot_frame(unsigned index, uint64_t tick);
 static inline void opred_slot_frame(unsigned index, uint64_t tick) {
     x4opred_opred_slot_frame(index, tick);
 }
-int x4opred_opred_feel(int stop, int turns, int zones, int smooth);
-static inline int opred_feel(int stop, int turns, int zones, int smooth) {
-    return x4opred_opred_feel(stop, turns, zones, smooth);
+int x4opred_opred_suit_set(int mode);
+static inline int opred_suit_set(int mode) {
+    return x4opred_opred_suit_set(mode);
+}
+int x4opred_opred_feel(int stop, int turns, int zones, int smooth, int ramp);
+static inline int opred_feel(int stop, int turns, int zones, int smooth, int ramp) {
+    return x4opred_opred_feel(stop, turns, zones, smooth, ramp);
 }
 void x4opred_opred_rate_reset(opred_rate *r);
 static inline void opred_rate_reset(opred_rate *r) {

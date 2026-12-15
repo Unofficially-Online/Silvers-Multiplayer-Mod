@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 
-from native_text import code, module  # noqa: E402
+from native_text import code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tests'))
@@ -24,7 +24,8 @@ import test_native_gate_ui_replay as uirep  # noqa: E402
 import ui_guard_inventory as inv  # noqa: E402
 
 ENGINE = ROOT/'src/native/engine'
-MISSIONS_H = module(ENGINE/'players/missions/ui_missions.h')
+MISSIONS = ENGINE/'players/missions/ui_missions'
+MISSIONS_H = (MISSIONS/'c_shared.h').read_text(encoding='utf-8')
 MD = (ROOT/'tools/dev/native_gate_ui_replay.xml').read_text(encoding='utf-8')
 X4RE = Path(os.environ.get('X4LAN_X4RE', ROOT.parent/'x4-re'))
 MASK = 256 + 2048 + 16384      # events, missions, conversation
@@ -110,6 +111,9 @@ class FamilyTests(unittest.TestCase):
         self.assertIn(code('UIREP_OP_MISSION=0x48,UIREP_OP_CONVERSATION=0x49'), code(replay))
         self.assertEqual((lua.eval('X4LAN_UI_REPLAY_CORE.OP_MISSION'), lua.eval('X4LAN_UI_REPLAY_CORE.OP_CONVERSATION')), (0x48, 0x49))
         # The conversation globals: the wire's numbers are the Lua list's order and the native names.
+        types = (ENGINE/'players/missions/ui_missions/types.h').read_text(encoding='utf-8')
+        skip = int(re.search(r'#define UIMIS_C_SKIPLINE (\d+)u', types).group(1))
+        self.assertEqual((skip, g.X4LAN_UI_REPLAY_CORE.SKIPLINE), (18, 18))
         native = re.search(r'uimis_conv_names\[UIMIS_CONV_KINDS\]=\{"",(.*?)\};', code(MISSIONS_H, True), re.S).group(1)
         self.assertEqual(re.findall(r'"(\w+)"', native), uirep.values(g.X4LAN_UI_REPLAY_CORE.CONVERSATION))
         # Every entry the families take is the guard's, in its group.
@@ -359,6 +363,34 @@ class ConversationTests(unittest.TestCase):
             lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:0600;{slot}:73:0400'}};S.apply(110)")
             self.assertEqual(uirep.values(g.stock_calls), [f'scope:{slot}', 'UnsuspendConversation:', f'unscope:{slot}', f'scope:{slot}', 'ReturnFromMenu:', f'unscope:{slot}'])
 
+    # The owner's DIALOG_SKIPLINE key (conversation_cancel.h cvc_dialog_key): number 18, no arguments; every client
+    # runs X4's handler at the apply (gate.conversation_skipline), in the owner's scope; anybody else's is not applied.
+    SKIP = "SKIP=1;gate.conversation_skipline=function() stock_calls[#stock_calls+1]='skipline';return SKIP end"
+
+    def test_the_owners_skip_line_runs_on_every_client_in_its_scope(self):
+        for slot in (1, 2, 3, 8):
+            lua, g = self.status_session(slot, slot, '4.1')
+            lua.execute(self.SKIP)
+            lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:1200'}};S.apply(110)")
+            want = ['skipline'] if slot == 1 else [f'scope:{slot}', 'skipline', f'unscope:{slot}']
+            self.assertEqual(uirep.values(g.stock_calls), want)
+            self.assertEqual(uirep.values(g.owner_calls), [f'may:{slot}'])
+            self.assertIsNone(g.FAILED)
+        lua, g = self.status_session(2, 2, '4.1')                               # the conversation over by then: the same everywhere
+        lua.execute(self.SKIP + ";SKIP=0;LOCAL=0;DUE={[110]='2:73:1200'};S.apply(110)")
+        self.assertEqual(uirep.values(g.stock_calls), ['scope:2', 'skipline', 'unscope:2'])
+        self.assertIsNone(g.FAILED)
+
+    def test_a_skip_line_of_another_player_is_not_applied(self):
+        for slot, owner in ((1, 2), (2, 1), (3, 2)):
+            lua, g = self.status_session(slot, owner, '4.1')
+            lua.execute(self.SKIP)
+            lua.execute(f"LOCAL=0;DUE={{[110]='{slot}:73:1200'}};S.apply(110)")
+            self.assertEqual(uirep.values(g.stock_calls), [])
+        lua, g = self.status_session(2, 2, '4.1')                               # a gate without the apply: the session stops
+        lua.execute("gate.conversation_skipline=nil;LOCAL=0;DUE={[110]='2:73:1200'};S.apply(110)")
+        self.assertEqual(g.FAILED, 'ui_lua_op')
+
     def test_player_1_is_as_before_with_nobody_talking(self):
         lua, g = self.status_session(1, 0)
         lua.execute('env.UnsuspendConversation();env.CancelConversation()')
@@ -474,12 +506,66 @@ class ConversationTests(unittest.TestCase):
         event = '11' + '01' + '03' + double_hex(4.0)
         for client in (1, 2):
             lua, g = self.owner_session(client)
-            lua.execute(f"RAISED={{}};gate.md_media_answer=function(seq) RAISED[#RAISED+1]=seq;return 1 end;DUE={{[50]='2:73:{event}'}};S.apply(50)")
-            self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED)), (['take:2'], [4]))
+            # the answering slot goes with the sequence: slot k's answer is raised in slot k's scope (mdv_answer_as)
+            lua.execute(f"RAISED={{}};AS={{}};gate.md_media_answer=function(seq,slot) RAISED[#RAISED+1]=seq;AS[#AS+1]=slot;return 1 end;DUE={{[50]='2:73:{event}'}};S.apply(50)")
+            self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED), uirep.values(g.AS)), (['take:2'], [4], [2]))
             self.assertTrue(any('slot=2 op=73 result=applied what=answer(4)' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
             lua.execute(f"owner_calls={{}};OWNER_TAKE=0;DUE={{[60]='1:73:{event}'}};S.apply(60)")
             self.assertEqual((uirep.values(g.owner_calls), uirep.values(g.RAISED)), (['take:1'], [4]))
             self.assertTrue(any('slot=1 op=73 result=refused what=busy' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
+            self.assertIsNone(g.FAILED)
+
+    def test_an_answer_takes_the_callers_offer_as_the_boards_accept_does(self):
+        # live H1 (11 Dec): md.Story_Hyperion's call is the Huntress' offer; the board's accept claims the offer for its slot
+        # first, the answer took nothing and the mission would have run as nobody's. After a raised answer the offer whose
+        # person the question is about (GetMissionOfferDetails' 22nd answer) and that nobody owns is claimed for the
+        # answering slot; one of the slot's own stays, another player's is not taken, no person or no raise: nothing.
+        event = '11' + '01' + '03' + double_hex(4.0)
+        for client in (1, 2):
+            lua, g = uirep.client()
+            lua.execute(MOCK)
+            lua.execute(self.OWNER)
+            lua.execute(r"""
+              OWNERS={};CLAIMS={};ACTOR=make_id('555');OTHER=make_id('556');RAISE=1;WHO='555'
+              gate.mpp_owner=function(d) return OWNERS[d] or 0 end
+              gate.mpp_claim=function(k,d) CLAIMS[#CLAIMS+1]=k..':'..d;OWNERS[d]=k;return 1 end
+              gate.md_media_actor=function(seq) return WHO end
+              gate.md_media_answer=function(seq,slot) return RAISE end
+              C=C or {}
+              C.GetNumCurrentMissionOffers=function(board) return board and 2 or 0 end
+              C.GetCurrentMissionOffers=function(list,n,board) list[0]=9100;list[1]=9101;return 2 end
+              env.ConvertStringToLuaID=function(s) return s end
+              env.GetMissionOfferDetails=function(id) local t={};t[1]='offer '..id;t[22]=(id=='9101' and ACTOR or OTHER);return unpack(t,1,22) end
+            """)
+            lua.execute(f"missions_session({client},{MASK},{{mpp=true,conv_slots=true,galaxy=function() return make_id('777') end}})")
+            lua.execute(f"DUE={{[50]='2:73:{event}'}};S.apply(50)")
+            logs = uirep.values(g.logs)
+            self.assertTrue(any('slot=2 op=73 result=applied what=answer(4) offer=9101:claimed' in l for l in logs), logs[-3:])
+            self.assertEqual(uirep.values(g.CLAIMS), ['2:9101'])
+            lua.execute(f"OWNER_TAKE=1;DUE={{[60]='2:73:{event}'}};S.apply(60)")                     # the slot's own already
+            self.assertTrue(any('what=answer(4) offer=9101:own' in l for l in uirep.values(g.logs)))
+            lua.execute(f"DUE={{[70]='3:73:{event}'}};S.apply(70)")                                  # player 2's: not player 3's to take
+            self.assertTrue(any('slot=3 op=73 result=applied what=answer(4) offer=9101:slot2' in l for l in uirep.values(g.logs)))
+            lua.execute(f"WHO='999';DUE={{[80]='3:73:{event}'}};S.apply(80)")                       # nobody's offer of that person
+            self.assertTrue(any(l.endswith('slot=3 op=73 result=applied what=answer(4)') or 'what=answer(4)' in l and 'offer=' not in l
+                                for l in uirep.values(g.logs)[-2:]), uirep.values(g.logs)[-2:])
+            lua.execute(f"WHO='555';RAISE=0;OWNERS={{}};DUE={{[90]='3:73:{event}'}};S.apply(90)")    # not raised: nothing taken
+            self.assertEqual(uirep.values(g.CLAIMS), ['2:9101'])
+            self.assertIsNone(g.FAILED)
+
+    def test_with_owners_the_answer_carries_its_slot_for_slots_1_3_and_8_and_a_refused_scope_raises_nothing(self):
+        # live H1 (11 Dec): player 2's Hyperion answer was raised outside its scope, on player 1's object; the slot rides
+        # every answer now, and a scope the gate cannot open (-1) is 'mpp_scope' on every client, not a failed session
+        event = '11' + '01' + '03' + double_hex(4.0)
+        for client in (1, 2):
+            lua, g = self.owner_session(client)
+            lua.execute("RAISED={};AS={};gate.md_media_answer=function(seq,slot) RAISED[#RAISED+1]=seq;AS[#AS+1]=slot;return 1 end")
+            for tick, slot in ((50, 1), (60, 3), (70, 8)):
+                lua.execute(f"OWNER_TAKE=1;DUE={{[{tick}]='{slot}:73:{event}'}};S.apply({tick})")
+                self.assertTrue(any(f'slot={slot} op=73 result=applied what=answer(4)' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
+            self.assertEqual(uirep.values(g.AS), [1, 3, 8])
+            lua.execute(f"gate.md_media_answer=function(seq,slot) return -1 end;OWNER_TAKE=1;DUE={{[80]='3:73:{event}'}};S.apply(80)")
+            self.assertTrue(any('slot=3 op=73 result=refused what=mpp_scope' in l for l in uirep.values(g.logs)), uirep.values(g.logs)[-3:])
             self.assertIsNone(g.FAILED)
 
     def test_an_ai_dock_signal_of_slot_k_runs_in_its_scope_with_the_generation_open(self):
@@ -1330,8 +1416,9 @@ class BriefingTextureTests(unittest.TestCase):
         return int(m.group(1))
 
     def test_the_cap_takes_the_stock_menus_texture_and_fits_a_tick(self):
-        cap = self.define(MISSIONS_H, 'UIMIS_TEXTURE_MAX')
-        ref = self.define(MISSIONS_H, 'UIMIS_REF')
+        types = (MISSIONS/'types.h').read_text(encoding='utf-8')
+        cap = self.define(types, 'UIMIS_TEXTURE_MAX')
+        ref = self.define(types, 'UIMIS_REF')
         fit = self.define((ENGINE/'presentation/ui/replay/ui_replay/types.h').read_text(encoding='utf-8'), 'UIREP_EVENT_FIT')
         self.assertGreaterEqual(cap, STOCK_BRIEFING_TEXTURE_LENGTH)
         self.assertLessEqual(1 + ref + 2 + cap, fit)   # kind, cue reference, flag, length byte, the name
@@ -1350,9 +1437,10 @@ class BriefingTextureTests(unittest.TestCase):
         m = re.search(r'static const char uimis_hidden_texture\[\]\s*=\s*"([^"]*)";', MISSIONS_H)
         self.assertIsNotNone(m)
         self.assertNotIn('-rendertarget', m.group(1))
-        run = MISSIONS_H[MISSIONS_H.index('static int uimis_run('):]
+        apply = (MISSIONS/'apply.h').read_text(encoding='utf-8')
+        run = apply[apply.index('static int uimis_run('):]
         self.assertIn('uimis_briefing_texture(slot,mpp_local_slot(),data,texture)', code(run[:run.index('\n}\n')]))
-        pick = MISSIONS_H[MISSIONS_H.index('static const char *uimis_briefing_texture('):]
+        pick = apply[apply.index('static const char *uimis_briefing_texture('):]
         self.assertIn('if(slot!=own)', code(pick[:pick.index('\n}\n')]))
 
 

@@ -9,12 +9,14 @@
  * from the start; the relay's drop of one is an ABORT. */
 /* H at least this far after the record's tick: every client builds the player at H-2 */
 #define PILOT_HANDOVER_LEAD 3u
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static unsigned pilot_absent; /* bit s-1: slot s is absent until its handover */
 static unsigned pilot_rejoin; /* bit s-1: of those, present from the start (rejoinable) */
 /* First own row, first stand-in again, enrolled. */
 static uint64_t pilot_from[PILOT_SLOTS], pilot_until[PILOT_SLOTS], pilot_enroll[PILOT_SLOTS];
 /* Slot-ticks of a window without a record because the slot is absent. */
 static volatile LONG64 pilot_absent_skips;
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: presence_resolve.rs */
 static int pilot_slot_absent(unsigned slot) {
     return slot >= 1 && slot <= PILOT_SLOTS && (pilot_absent >> (slot - 1) & 1u);
@@ -25,10 +27,12 @@ static int pilot_slot_absent(unsigned slot) {
 
 /* The relay drops a client stalled too long. From the proposal tick c of the first permit that names it, its
  * rows are no longer its own, and from c+delay it is silent, as an absent slot after its ABORT. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static unsigned pilot_dropped; /* bit s-1: slot s was dropped (protocol 5 permit mask) */
 static uint64_t pilot_drop_from[PILOT_SLOTS]; /* its first proposal tick without its own row */
 /* Slot-ticks of a window without a record because the slot was dropped. */
 static volatile LONG64 pilot_drop_skips;
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: presence_resolve.rs */
 static int pilot_slot_dropped(unsigned slot, uint64_t tick) {
     return slot >= 1 && slot <= PILOT_SLOTS && (pilot_dropped >> (slot - 1) & 1u) &&
@@ -76,7 +80,9 @@ static int pilot_slot_enrolled(unsigned slot, uint64_t tick) {
  *   a dropped slot  until its records stop (pilot_slot_silent's rule)
  *   an absent slot  from PILOT_HANDOVER_LEAD ticks before its handover until its ABORT is applied
  * pilot_view_present: 0 every slot; 1 ('left') the dropped slots' rule only; 2 ('all') both. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static int pilot_view_present;
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: presence_resolve.rs */
 static int pilot_slot_someone(unsigned slot, uint64_t tick) {
     if (!pilot_view_present || slot <= 1 || slot > PILOT_SLOTS) {

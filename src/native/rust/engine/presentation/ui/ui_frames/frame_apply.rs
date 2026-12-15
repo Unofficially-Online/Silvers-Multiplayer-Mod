@@ -66,9 +66,11 @@ fn extra_frame(word: Option<Word<u64>>, midstep: bool, bank: u32) {
     let mut holomaps = [x4::Address::NULL; 1];
     let menu = c_api::menu_shown() != 0;
     let maps = map_cameras(&mut cameras, &mut holomaps) != 0;
+    // The waiting HUD (presentation/ui/stall_ui.h, C only).
+    let stalled = !midstep && c_api::stall_drawn() != 0;
     if c_api::catching_up() != 0 {
         STATE.skip_join.set(STATE.skip_join.get().wrapping_add(1));
-    } else if !menu && !maps {
+    } else if !menu && !maps && !stalled {
         STATE.skip_menu.set(STATE.skip_menu.get().wrapping_add(1));
     } else if bank > 1 {
         STATE.skip_state.set(STATE.skip_state.get().wrapping_add(1));
@@ -83,7 +85,7 @@ fn extra_frame(word: Option<Word<u64>>, midstep: bool, bank: u32) {
                 if split {
                     word.set(start);
                 }
-                pass_run(midstep, bank, menu);
+                pass_run(midstep, bank, menu, maps, stalled);
             },
             || {
                 after.set(word.get());
@@ -104,10 +106,12 @@ fn extra_frame(word: Option<Word<u64>>, midstep: bool, bank: u32) {
     }
 }
 
-/// The pass itself (C's __try body): the map part, then the UI with a fullscreen menu (in a midstep only within the
-/// step's budget).
-fn pass_run(midstep: bool, bank: u32, menu: bool) {
-    maps_pass(midstep, bank);
+/// The pass itself (C's __try body): the map part with a menu or a map, then the UI with a fullscreen menu or
+/// the waiting HUD (the input pass stays masked; in a midstep only within the step's budget).
+fn pass_run(midstep: bool, bank: u32, menu: bool, maps: bool, stalled: bool) {
+    if menu || maps {
+        maps_pass(midstep, bank);
+    }
     let hz = c_api::tick_hz();
     let tick_us = if hz != 0 { u64::from(1_000_000 / c_api::tick_hz()) } else { 0 };
     let fits = !midstep
@@ -118,7 +122,7 @@ fn pass_run(midstep: bool, bank: u32, menu: bool) {
             tick_us,
             c_api::midstep_window_mean_us().cast_unsigned(),
         );
-    let object = if menu && fits { ui_object() } else { x4::Address::NULL };
+    let object = if (menu || stalled) && fits { ui_object() } else { x4::Address::NULL };
     if !object.is_null() {
         ui_pass(object);
         if midstep {
@@ -128,7 +132,7 @@ fn pass_run(midstep: bool, bank: u32, menu: bool) {
         }
     } else if menu && !fits {
         STATE.skip_budget.set(STATE.skip_budget.get().wrapping_add(1));
-    } else if menu {
+    } else if menu || stalled {
         STATE.skip_ui.set(STATE.skip_ui.get().wrapping_add(1));
     }
 }

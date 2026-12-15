@@ -127,6 +127,7 @@ pub fn run(slot: u32, data: &[u8], what: &mut Row<'_>) -> Ran {
     if !gone && !slot_ship {
         result = c_api::forward(u32::from(data[0]), &args);
         STATE.orders.calls.fetch_add(1, Ordering::SeqCst);
+        c_api::command_note(slot, ctl);
     } else {
         STATE.orders.skipped.fetch_add(1, Ordering::SeqCst);
     }

@@ -19,6 +19,10 @@ unsigned x4pfppl_pfppl_write(uint8_t *p, const volatile uint8_t *cell);
 static inline unsigned pfppl_write(uint8_t *p, const volatile uint8_t *cell) {
     return x4pfppl_pfppl_write(p, cell);
 }
+int x4pfppl_pfppl_look(const uint8_t *npc, const uint8_t *own, size_t vt, const void *none, char *out, size_t capacity);
+static inline int pfppl_look(const uint8_t *npc, const uint8_t *own, size_t vt, const void *none, char *out, size_t capacity) {
+    return x4pfppl_pfppl_look(npc, own, vt, none, out, capacity);
+}
 void x4pfppl_pfppl_refresh(void);
 static inline void pfppl_refresh(void) {
     x4pfppl_pfppl_refresh();

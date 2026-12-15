@@ -5,7 +5,7 @@
 //! owner), cutscene_ready (armed), pilot_native (the game time), the pins (C's hash_ok over the C macros).
 use core::ffi::{c_char, c_int, c_uint, c_void};
 
-use x4::c::{Volatile, flag, row};
+use x4::c::{Volatile, flag, put, row};
 use x4::data::render_target;
 use x4::data::{
     cutscene_descriptor, cutscene_manager, notification, notification_manager, play_cutscene_action,
@@ -307,6 +307,13 @@ fn address_of<T>(pointer: *const T) -> Address {
     Address::new(pointer as usize)
 }
 
+/// Return the question ID and, when requested, write its owner to the caller.
+fn question_of_c(here: c_int, owner: *mut c_uint) -> c_int {
+    let (id, slot) = questions_find::question_of(here != 0);
+    put(owner, slot);
+    id
+}
+
 x4::c_api! {
     module "presentation/ui/menus/md_media" prefix x4mdv;
     state {
@@ -342,12 +349,25 @@ x4::c_api! {
         mdv_ui_shown: Volatile<i64> = STATE.ui_shown;
         mdv_hidden_starts: Volatile<i64> = STATE.hidden_starts;
         mdv_refills: Volatile<i64> = STATE.refills;
+        mdv_line_on: c_int = STATE.line_on;
+        mdv_line_swaps: Volatile<i64> = STATE.line_swaps;
+        mdv_line_kept: Volatile<i64> = STATE.line_kept;
+        mdv_present_scope: Volatile<i64> = STATE.present_scope;
+        mdv_present_world: Volatile<i64> = STATE.present_world;
+        mdv_present_cmd: Volatile<i64> = STATE.present_cmd;
+        mdv_present_ai: Volatile<i64> = STATE.present_ai;
         mdv_answers: Volatile<i64> = STATE.answers;
         mdv_answers_gone: Volatile<i64> = STATE.answers_gone;
+        mdv_answers_scoped: Volatile<i64> = STATE.answers_scoped;
+        mdv_answers_refused: Volatile<i64> = STATE.answers_refused;
+        mdv_answers_foreign: Volatile<i64> = STATE.answers_foreign;
         mdv_conv_adds: Volatile<i64> = STATE.conv_adds;
     }
     functions {
         fn mdv_live() -> c_int = flag(pictures_find::live());
+        fn mdv_line_picture(manager: Address, owner: c_uint, now: Address) -> Address =
+            pictures_find::line_picture(manager, owner, now);
+        fn mdv_line_set(on: c_int) -> c_int = pictures_find::line_set(on);
         fn mdv_shares(a: c_uint, b: c_uint) -> c_int = flag(pictures_find::shares(a, b));
         fn mdv_shown_here(owner: c_uint) -> c_int = flag(pictures_find::shown_here(owner));
         #[hook] fn mdv_action(node: *mut c_void, exec: *mut c_void, frame: *mut c_void) =
@@ -359,8 +379,10 @@ x4::c_api! {
         fn mdv_ui_keep(cutscene: c_int) -> c_int = flag(ui_filter::ui_keep(cutscene));
         fn mdv_ui_note(id: c_int, release: c_int) -> c_int = ui_filter::ui_note(id, release != 0);
         fn mdv_interaction_seq(id: c_int) -> c_uint = questions_find::interaction_seq(id);
+        fn mdv_question_of(here: c_int, owner: *mut c_uint) -> c_int = question_of_c(here, owner);
         fn mdv_question() -> c_int = questions_find::question();
-        fn mdv_answer(seq: c_uint) -> c_int = answer_apply::answer(seq);
+        fn mdv_answer_as(seq: c_uint, slot: c_uint) -> c_int = answer_apply::answer(seq, slot);
+        fn mdv_question_actor(seq: c_uint) -> u64 = questions_find::actor(seq);
         fn mdv_pins() -> c_int = flag(pins_verify::pins());
         fn mdv_arm() -> c_int = flag(session_arm::arm());
         fn mdv_frame() -> c_int = frame_apply::frame();
@@ -369,8 +391,10 @@ x4::c_api! {
     }
     lua {
         lua_md_media = lua_export::md_media;
+        lua_speech_line_picture = lua_export::speech_line_picture;
         lua_md_media_frame = lua_export::md_media_frame;
         lua_md_media_answer = lua_export::md_media_answer;
+        lua_md_media_actor = lua_export::md_media_actor;
         lua_md_media_question = lua_export::md_media_question;
         lua_md_media_status = lua_export::md_media_status;
     }
@@ -383,6 +407,13 @@ x4::c_api! {
         fn fullscreen_after_c(marked: c_int, owner: c_uint) = "mfs_after(marked, owner)";
         fn fullscreen_frame_c() -> c_int = "mfs_frame()";
         fn show_slot_c() -> c_uint = "mpp_show_slot()";
+        fn present_slot() -> c_uint = "mpp_present_slot()";
+        fn scope_slot() -> c_uint = "pstk_scope_slot";
+        fn enter_answer(slot: c_uint) -> c_int = "mdv_scope_enter(slot)";
+        fn leave_answer(slot: c_uint) = "mdv_scope_leave(slot)";
+        fn player_slots() -> c_uint = "PILOT_SLOTS";
+        fn world_frame() -> c_int = "script_rng_current && script_rng_current->id.kind == SCRIPT_RNG_MD";
+        fn ai_frame() -> c_int = "script_rng_current && script_rng_current->id.kind == SCRIPT_RNG_AI";
         fn conversation_owner_c() -> c_uint = "cvo_owner_now()";
         fn time_entry() -> Address = "(unsigned char *)(void *)pnat_time_tls";
         fn start_fill_c() = "(void)(mdv_fn.start = (mdv_start_fn)(X4P(MDV_START)))";
@@ -428,13 +459,14 @@ x4::c_api! {
         MDV_ADD = notification_manager::proposed::function::ADD.rva;
     }
     layouts {
-        type mdv_t = Picture { note: note, desc: desc, end: end, id: id, cutscene: cutscene, owner: owner, seq: seq, used: used };
+        type mdv_t = Picture { note: note, desc: desc, end: end, id: id, cutscene: cutscene, owner: owner, show: show, seq: seq, used: used, answered: answered, scope: scope };
         type mdv_fns = Functions { action: action, make: make, start: start, stop: stop, find: find, remove: remove, target: target, now: now, interaction: interaction, raise: raise, add: add };
     }
     c_includes {
         "presentation/ui/menus/md_media/c_kept_ui.h";
         "presentation/ui/menus/md_media/c_kept_slot.h";
         "presentation/ui/menus/md_media/c_kept.h";
+        "x4/ui/speech_line.h";
     }
 }
 

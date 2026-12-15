@@ -5,7 +5,7 @@
 //! C they read (the issued tick, the status row's counters, the tick being captured, pilot_early, pilot_foot
 //! and the foot slots, the UI replay's families, scan mode, SETA, the long-range scan, the cutscene's and the
 //! cover's keys, pilot_aim, pilot_native's mode and base, the guarded sample read, the response curve, the
-//! settings' names, the receipt's state, hybrid sectors, pilot_death, the other modules' receipt and status
+//! settings' names, the receipt's state, pilot_death, the other modules' receipt and status
 //! parts and switches, the session's stop). The rest of the state, the other parts and the Lua methods stay C
 //! in both builds (c_shared.h, c_kept_*.h, c_kept_lua.h).
 use core::ffi::{c_char, c_int, c_uint};
@@ -13,14 +13,14 @@ use core::ffi::{c_char, c_int, c_uint};
 use x4::c::*;
 use x4::{Address, CText, Ordering};
 
-use super::event_record::record_event;
+use super::event_record::{merge_look, record_event};
 use super::focus_check::{engages, focused, is_fire};
 use super::held_release::{hold, release_due, release_record};
 use super::keys_note::{local_keys_text, local_note};
 use super::pick_replay::{fire2_held, pick_replay};
 use super::receipt_write::frame_text;
 use super::record_encode::{decode, encode, encoded_length, fnv, head_ok};
-use super::settings_hold::{settings_after_ui, settings_hold, settings_poke, settings_using};
+use super::settings_hold::{one_way_bits, settings_after_ui, settings_hold, settings_poke, settings_using};
 use super::stall_mark::hitch_mark;
 use super::state::STATE;
 use super::status_row::status;
@@ -217,11 +217,6 @@ pub fn seta_frame_text(out: &mut [u8]) -> c_int {
     seta_frame_text_c(out.as_mut_ptr().cast::<c_char>(), out.len())
 }
 
-/// The ship of player slot `slot` belongs to its sector's state (determinism/attention/hybrid).
-pub fn hybrid_private(slot: c_uint) -> bool {
-    hybrid_private_c(slot) != 0
-}
-
 /// pilot_death is armed.
 pub fn death_armed() -> bool {
     death_armed_c() != 0
@@ -275,6 +270,16 @@ pub fn death_status(out: &mut [u8]) -> c_int {
 /// pilot_foot's status fields into `out` (pfoot_status).
 pub fn foot_status(out: &mut [u8]) -> c_int {
     foot_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// Optional ground and door fields return zero when the remaining row is too small.
+pub fn ground_status(out: &mut [u8]) -> c_int {
+    ground_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
+}
+
+/// The nearest door trigger for each player in the current window.
+pub fn door_status(out: &mut [u8]) -> c_int {
+    door_status_c(out.as_mut_ptr().cast::<c_char>(), out.len())
 }
 
 /// pilot_foot_body's status fields into `out` (pfbody_status).
@@ -605,6 +610,7 @@ x4::c_api! {
         pstk_cursor_unfocused: Volatile<i64> = STATE.cursor_unfocused;
         pstk_aim_unfocused: Volatile<i64> = STATE.aim_unfocused;
         pstk_local_unfocused: Volatile<i64> = STATE.local_unfocused;
+        pstk_quiet_kept: Volatile<i64> = STATE.quiet_kept;
         pstk_fire_tick: [u64; PILOT_SLOTS] = STATE.fire_tick;
         pstk_fire_on: [u8; PILOT_SLOTS] = STATE.fire_on;
         pstk_fire2_on: [u8; PILOT_SLOTS] = STATE.fire2_on;
@@ -631,6 +637,8 @@ x4::c_api! {
         fn pstk_frame_text(out: *mut c_char, capacity: usize) -> c_int = frame_text_c(out, capacity);
         fn pstk_status(out: *mut c_char, capacity: usize) -> c_int = status_c(out, capacity);
         fn pstk_hitch_mark(now: u64) -> u8 = hitch_mark(now);
+        fn pstk_one_way_bits(value: u32) -> u32 = one_way_bits(value);
+        fn pflook_merge(id: c_uint, value: f32) -> c_int = merge_look(id, value);
         fn pstk_record_event(kind: c_uint, id: c_uint, value: u32) -> c_int =
             flag(record_event(kind, id, value));
         fn pstk_focused() -> c_int = flag(focused());
@@ -684,7 +692,6 @@ x4::c_api! {
         fn held_name_c(i: c_uint) -> CText = "pstk_held_names[i]";
         fn curve_known_c() -> c_int = "pstk_fn.curve != 0";
         fn curve_c(points: Address, x: f32) -> f32 = "pstk_fn.curve(points, x)";
-        fn hybrid_private_c(slot: c_uint) -> c_int = "hyb_slot_private(slot)";
         fn death_armed_c() -> c_int = "pdeath_armed != 0";
         fn death_dead() -> c_uint = "pdeath_dead";
         fn foot_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "pfoot_frame_text(out, capacity)";
@@ -693,6 +700,9 @@ x4::c_api! {
         fn seta_frame_text_c(out: *mut c_char, capacity: usize) -> c_int = "seta_frame_text(out, capacity)";
         fn build_count() -> c_uint = "pstk_build.count";
         fn build_count_set(count: c_uint) = "(void)(pstk_build.count = count)";
+        fn build_event_kind(i: c_uint) -> u8 = "pstk_build.events[i].kind";
+        fn build_event_id(i: c_uint) -> u16 = "pstk_build.events[i].id";
+        fn build_event_value(i: c_uint) -> u32 = "pstk_build.events[i].value";
         fn build_event_kind_set(i: c_uint, kind: u8) = "(void)(pstk_build.events[i].kind = kind)";
         fn build_event_id_set(i: c_uint, id: u16) = "(void)(pstk_build.events[i].id = id)";
         fn build_event_value_set(i: c_uint, value: u32) = "(void)(pstk_build.events[i].value = value)";
@@ -712,6 +722,8 @@ x4::c_api! {
         fn present_status_c(out: *mut c_char, capacity: usize) -> c_int = "pres_status(out, capacity)";
         fn death_status_c(out: *mut c_char, capacity: usize) -> c_int = "pdeath_status(out, capacity)";
         fn foot_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfoot_status(out, capacity)";
+        fn ground_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfground_status(out, capacity)";
+        fn door_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfwhy_status(out, capacity)";
         fn foot_body_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfbody_status(out, capacity)";
         fn foot_slots_status_c(out: *mut c_char, capacity: usize) -> c_int = "pfslot_status(out, capacity)";
         fn teleport_status_c(out: *mut c_char, capacity: usize) -> c_int = "ptele_status(out, capacity)";

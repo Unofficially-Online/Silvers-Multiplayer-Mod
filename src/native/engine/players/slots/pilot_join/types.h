@@ -10,6 +10,10 @@ typedef struct {
     uint32_t tick[PJOIN_IDS_MAX];
 } pjoin_slot_rx;
 
+/* PKAT counters are shared with the attention writer in join_world. */
+static int pjoin_pk_attn_on = 1;
+static uint64_t pjoin_pk_attn_count[3]; /* written, equal, missing */
+
 /* The slots' PlayerControllers' own values that a load recreates from <movement class="player"> without them;
  * which words and why: docs/native/history/pilot_join.md. Values only, slot 1's (X4's own controller) and
  * each seated slot k's, written at the resume once the controllers exist. Not the listener ID, the counters,

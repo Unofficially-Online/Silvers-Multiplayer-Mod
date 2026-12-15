@@ -141,6 +141,10 @@ static int rdisp_sample_camera(unsigned bank) {
         rdisp_entry_pose(rdisp_cam.bytes, 2, c);
         rdisp_xf_from(c, &m2);
         landed = rfoot_own_landing();
+        const double up = m2.r[7] > 1.0 ? 1.0 : m2.r[7] < -1.0 ? -1.0 : m2.r[7];
+        pflook.sim_yaw = atan2(m2.r[6], m2.r[8]);
+        pflook.sim_pitch = asin(up);
+        pflook.sim_tick = stats.issued;
     }
     if (rdisp_walk_on && walking) {
         if (rdisp_walk_last_valid && rdisp_walk_last_anchor == anchor && rdisp_walk_last_key == key && key) {

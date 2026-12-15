@@ -1,10 +1,12 @@
 //! A body into its seat's room and off it again by X4's own connect, in the slot's scope; a parked body's
 //! attention; which seats have bodies.
+use x4::c::void;
 use x4::data::{component, player, universe};
 use x4::guard::{Filter, catch};
 use x4::{Address, CText, Ordering};
 
 use super::state::STATE;
+use super::types::DeliveryFn;
 use super::{c_api, fail, fail_text, in_room, parent_of};
 
 /// The universe's two camera words (active camera, then player camera), read as C reads them: one 16-byte read.
@@ -16,6 +18,17 @@ fn universe_cameras(universe: Address) -> Option<[usize; 2]> {
 /// X4's connect for `player` into `target` (NULL: off its parent), held and with the stand-in camera (pfbody_call).
 /// Answers NULL or the why X4 did it anyway; `fault` on an access violation in X4's connect.
 pub fn call(player: Address, target: Address, fault: &mut bool) -> CText {
+    guarded(player, target, fault, None)
+}
+
+/// `call`, or with `deliver` (and its context) an event that calls ConnectTo itself, delivered with the same
+/// protection for its whole delivery in place of X4's connect (pfbody_guarded).
+pub fn guarded(
+    player: Address,
+    target: Address,
+    fault: &mut bool,
+    deliver: Option<(DeliveryFn, *mut void)>,
+) -> CText {
     let base = c_api::image_base();
     let universe =
         x4::image::address_in(base, universe::global::INSTANCE.rva).read::<usize>().map(Address::new);
@@ -39,7 +52,14 @@ pub fn call(player: Address, target: Address, fault: &mut bool) -> CText {
         player.offset(player::CAMERA).store_plain(c_api::no_camera_address().value());
     }
     // No connect set: C calls through NULL inside its guard, which catches it as an access violation.
-    if !catch(Filter::AccessViolation, || c_api::connect(player, target)).unwrap_or(false) {
+    let connected = catch(Filter::AccessViolation, || match deliver {
+        Some((deliver, context)) => {
+            deliver(player.as_c().cast(), context);
+            true
+        }
+        None => c_api::connect(player, target),
+    });
+    if !connected.unwrap_or(false) {
         *fault = true;
     }
     STATE.held.fetch_add(1, Ordering::SeqCst);
@@ -125,8 +145,7 @@ pub fn connect_slot(k: u32) -> bool {
 
 /// In slot k's scope right after a park, the upward pointer back: X4's attention routine on P_k, so a parked
 /// player keeps the level its seat's room gives it (pfbody_park_attention).
-fn park_attention(k: u32, level_in: i32) {
-    let player = c_api::slot_player(k);
+fn park_attention(player: Address, level_in: i32) {
     let parked = player.offset(component::ATTENTION.offset).read::<i32>().unwrap_or(-1);
     STATE.park_levels.set_at(0, level_in);
     STATE.park_levels.set_at(1, parked);
@@ -134,11 +153,11 @@ fn park_attention(k: u32, level_in: i32) {
     if STATE.attention.get().is_none() {
         return;
     }
-    if catch(Filter::AccessViolation, || c_api::attention(c_api::slot_player(k))).is_err() {
+    if catch(Filter::AccessViolation, || c_api::attention(player)).is_err() {
         c_api::async_fail(CText::of(c"body_attention_fault"));
         return;
     }
-    let after = c_api::slot_player(k).offset(component::ATTENTION.offset).read::<i32>().unwrap_or(-1);
+    let after = player.offset(component::ATTENTION.offset).read::<i32>().unwrap_or(-1);
     STATE.park_levels.set_at(2, after);
     STATE.park_attentions.fetch_add(1, Ordering::SeqCst);
 }
@@ -160,13 +179,8 @@ pub fn disconnect_slot_as(k: u32, place: bool) -> bool {
         c_api::slot_player(k).offset(component::PARENT.offset).store_plain(c_api::slot_room(k).value());
         STATE.mask.set(STATE.mask.get() & !super::types::slot_bit(k));
         STATE.disconnects.fetch_add(1, Ordering::SeqCst);
-        if place && why.is_null() && STATE.mark.get().is_some() && room_in_universe(c_api::slot_room(k)) {
-            c_api::mark(c_api::slot_player(k), 1);
-            STATE.marks.fetch_add(1, Ordering::SeqCst);
-        }
-        // A parked player keeps the attention it has in its seat.
         if place && why.is_null() {
-            park_attention(k, level_in);
+            park_in(c_api::slot_player(k), c_api::slot_room(k), level_in);
         }
     }
     let left = c_api::slot_leave(k);
@@ -180,6 +194,16 @@ pub fn disconnect_slot_as(k: u32, place: bool) -> bool {
         return fail(c"body_disconnect");
     }
     left != 0 || fail(c"body_leave")
+}
+
+/// A parked `player` (its upward pointer to `room`): the mark of that room when it is placed, then the attention
+/// it has in its seat (pfbody_park_in).
+pub fn park_in(player: Address, room: Address, level_in: i32) {
+    if STATE.mark.get().is_some() && room_in_universe(room) {
+        c_api::mark(player, 1);
+        STATE.marks.fetch_add(1, Ordering::SeqCst);
+    }
+    park_attention(player, level_in);
 }
 
 /// Whether a room is set and in the universe (C's `s->room && read_local(s->room + PLACED) && in`).

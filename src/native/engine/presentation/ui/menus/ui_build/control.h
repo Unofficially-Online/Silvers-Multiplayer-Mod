@@ -69,6 +69,10 @@ static int uibuild_status(char *out, size_t capacity) {
     status_append_i64(&row, uicons_cid_rewinds);
     status_append_text(&row, "/");
     status_append_i64(&row, uicons_cid_rewound);
+    status_key(&row, "long");
+    status_append_i64(&row, uibuild_stream.enabled);
+    status_append_text(&row, "/");
+    status_append_i64(&row, uibuild_stream.dropped);
     return status_end(&row);
 }
 
@@ -88,6 +92,22 @@ static int uibuild_pins(void) {
         }
     }
     return 1;
+}
+static void uibuild_reset_batches(void) {
+    uibuild_reset_open();
+    uibuild_seq = 0;
+    memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
+    uibuild_ring_head = uibuild_ring_tail = 0;
+    uibuild_frame_tick = 0;
+    uibuild_frame_batches = 0;
+    uibuild_frame_hash = 0;
+    uibuild_captured = uibuild_refused = uibuild_batches_out = uibuild_parts_out = uibuild_dropped =
+            uibuild_parts_in = uibuild_torn = 0;
+    uibuild_batches_in = uibuild_records_ran = uibuild_records_skipped = uibuild_lua_records =
+            uibuild_checks = 0;
+    uibuild_stream.dropped = 0;
+    uibuild_stream.sent_parts = uibuild_stream.sent_seq = uibuild_stream.sent_new = 0;
+    uibuild_stream.part_tick = 0;
 }
 /* The claims found in the guard's table and claimed, the counters reset. */
 static int uibuild_arm_using(int factions) {
@@ -132,17 +152,7 @@ static int uibuild_arm_using(int factions) {
         }
     }
     uibuild_factions = factions != 0;
-    uibuild_reset_open();
-    uibuild_seq = 0;
-    memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
-    uibuild_ring_head = uibuild_ring_tail = 0;
-    uibuild_frame_tick = 0;
-    uibuild_frame_batches = 0;
-    uibuild_frame_hash = 0;
-    uibuild_captured = uibuild_refused = uibuild_batches_out = uibuild_parts_out = uibuild_dropped =
-            uibuild_parts_in = uibuild_torn = 0;
-    uibuild_batches_in = uibuild_records_ran = uibuild_records_skipped = uibuild_lua_records =
-            uibuild_checks = 0;
+    uibuild_reset_batches();
     uicons_reset();
     uicons_cid_on = (uirep_families & UIREP_FAMILY_BUILD) && uicons_ready;
     uibuild_arm_why = "-";

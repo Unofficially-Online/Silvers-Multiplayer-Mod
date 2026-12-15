@@ -6,10 +6,11 @@ use x4::math::{fabs, sqrt};
 use super::c_api;
 use super::guard_compute::{guard_step, seat_ticks, small_place, wall_step};
 use super::model_compute::{check_due, commit, learn, pitch_limit, reset};
-use super::mouse_read::{raw_judge, raw_read, raw_sign};
-use super::path_compute::{eval, idle, predict};
+use super::mouse_read::{raw_judge, raw_k, raw_read};
+use super::path_compute::{eval_view, idle, predict};
 use super::poses_compute::{distance, dot, flat, pitch, pitch_by, turn_rows, up_of};
 use super::records_decode::bank_to;
+use super::spread_draw;
 use super::state::{ARMED, STATE};
 use super::types::{
     EVENTS_MAX, GRAD_FADE, LAT_M, LAT_TICKS, Mode, PILOT_SLOTS, Pose, Record, STEP_M, STEP_RAD, Slot,
@@ -172,7 +173,8 @@ fn sample_slot(
     }
     STATE.steps.bump();
     raw_judge(slot, n);
-    predict(p, slot, n, c_api::s_camera(), c_api::s_time());
+    let shift = c_api::walk_shift();
+    predict(p, slot, n, c_api::s_camera() + shift, c_api::s_time() + shift);
     latency_step(p, slot, n);
 }
 
@@ -233,17 +235,24 @@ pub fn frame(s_cam: f64, s_time: f64) {
     if slot < 1 || slot as usize > PILOT_SLOTS {
         return;
     }
-    STATE.slots.with_mut(|slots| frame_slot(&slots[slot as usize], s_cam, s_time));
+    STATE.slots.with_mut(|slots| frame_slot(&mut slots[slot as usize], s_cam, s_time));
 }
 
 /// The frame of the own slot `p`.
-fn frame_slot(p: &Slot, s_cam: f64, s_time: f64) {
+fn frame_slot(p: &mut Slot, s_cam: f64, s_time: f64) {
     if p.path_valid == 0 || p.path_tick != c_api::issued() {
         STATE.last_valid.set(false);
         return;
     }
-    let mut x = eval(p, s_cam, s_time);
+    let spread = if c_api::spread_on() != 0 && p.spread.expected != 0 {
+        spread_draw::picture(&mut p.spread);
+        Some(&p.spread)
+    } else {
+        None
+    };
+    let mut x = eval_view(p, s_cam, s_time, spread);
     STATE.frames.bump();
+    STATE.live_now.set(false);
     {
         let mut c = [0i32; 2];
         let mut sens = [0.0f32; 2];
@@ -253,16 +262,18 @@ fn frame_slot(p: &Slot, s_cam: f64, s_time: f64) {
         STATE.sens.set(sens);
     }
     let raw = STATE.raw.get();
-    if p.live != 0
-        && STATE.raw_ok.is_set()
-        && p.path_n != 0
-        && p.lead >= p.path_n as f64
-        && (raw[0] != 0 || raw[1] != 0)
-    {
-        // the mouse since the step
+    let mut look = [0.0; 2];
+    let now = c_api::look_pending(look.as_mut_ptr()) != 0;
+    let moved = has_look(now, look, STATE.raw_ok.is_set(), raw);
+    if p.live != 0 && p.path_n != 0 && p.lead >= p.path_n as f64 && moved {
         let sens = STATE.sens.get();
-        let dpsi = p.gain[0] * sens[0] as f64 * raw_sign(0).wrapping_mul(raw[0]) as f64;
-        let dtheta = p.gain[1] * sens[1] as f64 * raw_sign(1).wrapping_mul(raw[1]) as f64;
+        let (dpsi, dtheta) = if now {
+            (p.gain[0] * look[0], p.gain[1] * look[1])
+        } else {
+            let yaw = p.gain[0] * sens[0] as f64 * (raw_k(0) * raw[0] as f64);
+            let pitch = p.gain[1] * sens[1] as f64 * (raw_k(1) * raw[1] as f64);
+            (yaw, pitch)
+        };
         turn_rows(&mut x, &p.path_up, dpsi);
         let theta = pitch(&x, &p.path_up);
         let limit = pitch_limit(p);
@@ -278,6 +289,7 @@ fn frame_slot(p: &Slot, s_cam: f64, s_time: f64) {
         }
         c_api::orthonormalize(&mut x.r);
         STATE.live_frames.bump();
+        STATE.live_now.set(true);
     }
     if STATE.lat_open.is_set()
         && !STATE.lat_disp_done.is_set()
@@ -292,6 +304,7 @@ fn frame_slot(p: &Slot, s_cam: f64, s_time: f64) {
         }
     }
     STATE.last_pos.set(x.t);
+    STATE.last_shown.set(x);
     STATE.last_valid.set(true);
     if STATE.mode.get() == Mode::PRESENT && !idle(p) {
         STATE.frame_pose.set(x);
@@ -312,4 +325,23 @@ pub fn pose(out: &mut Pose) -> bool {
     *out = STATE.frame_pose.get();
     STATE.drawn.bump();
     true
+}
+
+/// A closed look record has no pending motion, even when the raw counters still show a turn.
+fn has_look(now: bool, pending: [f64; 2], raw_ok: bool, raw: [i32; 2]) -> bool {
+    if now { pending[0] != 0.0 || pending[1] != 0.0 } else { raw_ok && raw != [0, 0] }
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::has_look;
+
+    /// Only one input source drives a frame.
+    #[test]
+    fn pending_takes_precedence_over_raw_counts() {
+        assert!(has_look(true, [0.0, -0.25], false, [0, 0]));
+        assert!(!has_look(true, [0.0, 0.0], true, [9, 3]));
+        assert!(has_look(false, [0.0, 0.0], true, [9, 3]));
+        assert!(!has_look(false, [1.0, 0.0], false, [9, 3]));
+    }
 }

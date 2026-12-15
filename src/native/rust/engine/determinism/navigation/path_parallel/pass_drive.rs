@@ -206,13 +206,16 @@ pub fn pass(manager: Address) -> bool {
     let ngroups = STATE.ngroups.get();
     set(t, offset_of!(Token, total), ngroups as i32);
     publish(t, PHASE_GROUPS);
+    c_api::dock_thread(1);
     let own = work(t);
+    c_api::dock_thread(0);
     STATE.counters.own_groups.fetch_add(i64::from(own), Ordering::SeqCst);
     let t2 = os::performance_counter();
     wait_for(t, offset_of!(Token, done), ngroups as i32);
     let t3 = os::performance_counter();
     timings.last_joined.set(STATE.counters.helper_starts.load(Ordering::SeqCst).wrapping_sub(starts) as u64);
     readers_leave();
+    c_api::dock_after(STATE.ntasks.get());
     if !walk_check() {
         fail_at(c"batch_changed");
     }

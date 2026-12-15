@@ -11,8 +11,8 @@ use x4::{CText, Cell};
 
 use super::c_api::{ClaimRef, NO_CLAIM};
 use super::types::{
-    ARENA_BYTES, Arena, BATCH_MAX, CLAIMS, FACTION_ID_BYTES, Fns, GUARD_MAX, HIDDEN_BYTES, Hidden,
-    RECORDS_MAX, RING, Refusal, Rx, SLOTS, STRINGS_MAX,
+    ARENA_BYTES, Arena, BATCH_CAP, BATCH_MAX, CLAIMS, FACTION_ID_BYTES, Fns, GUARD_MAX, HIDDEN_BYTES, Hidden,
+    RECORDS_CAP, RING, Refusal, Rx, SLOTS, STRINGS_CAP,
 };
 
 /// Slot k's own call scope (test seam; None: mission_owners' mpp_call_enter / mpp_call_leave).
@@ -88,7 +88,7 @@ pub struct State {
     /// Slot k's own scopes entered for inventory claims.
     pub own_scopes: AtomicI64,
     /// The open batch's records.
-    pub open: Cell<[u8; BATCH_MAX]>,
+    pub open: Cell<[u8; BATCH_CAP]>,
     /// The open batch's bytes.
     pub open_length: Cell<c_uint>,
     /// The open batch's record count.
@@ -96,11 +96,11 @@ pub struct State {
     /// The open batch's string literals.
     pub open_strings: Cell<c_uint>,
     /// Each open record's claim: 1 + claim index, 0 a Lua record.
-    pub open_claim: Cell<[u8; RECORDS_MAX]>,
+    pub open_claim: Cell<[u8; RECORDS_CAP]>,
     /// Each literal's place in the pool.
-    pub open_string_at: Cell<[c_uint; STRINGS_MAX]>,
+    pub open_string_at: Cell<[c_uint; STRINGS_CAP]>,
     /// The open batch's literals.
-    pub open_pool: Cell<[c_char; BATCH_MAX]>,
+    pub open_pool: Cell<[c_char; BATCH_CAP]>,
     /// The pool's bytes used.
     pub open_pool_length: Cell<c_uint>,
     /// The open batch's sequence.
@@ -108,11 +108,11 @@ pub struct State {
     /// 1 while the open batch goes out.
     pub flushing: Cell<c_int>,
     /// The record being written.
-    pub record_buffer: Cell<[u8; BATCH_MAX]>,
+    pub record_buffer: Cell<[u8; BATCH_CAP]>,
     /// The record being written's string pool.
-    pub record_pool: Cell<[c_char; BATCH_MAX]>,
+    pub record_pool: Cell<[c_char; BATCH_CAP]>,
     /// The predicted build task tokens of the open records.
-    pub tokens: Cell<[u64; RECORDS_MAX]>,
+    pub tokens: Cell<[u64; RECORDS_CAP]>,
     /// Test seam: slot k's own scope entered.
     pub own_enter: Cell<Option<OwnScopeFn>>,
     /// Test seam: slot k's own scope left.
@@ -180,19 +180,19 @@ pub static STATE: State = State {
     plan_ids_rewinds: AtomicI64::new(0),
     plan_last_why: Cell::new(CText::of(c"-")),
     own_scopes: AtomicI64::new(0),
-    open: Cell::new([0; BATCH_MAX]),
+    open: Cell::new([0; BATCH_CAP]),
     open_length: Cell::new(0),
     open_records: Cell::new(0),
     open_strings: Cell::new(0),
-    open_claim: Cell::new([0; RECORDS_MAX]),
-    open_string_at: Cell::new([0; STRINGS_MAX]),
-    open_pool: Cell::new([0; BATCH_MAX]),
+    open_claim: Cell::new([0; RECORDS_CAP]),
+    open_string_at: Cell::new([0; STRINGS_CAP]),
+    open_pool: Cell::new([0; BATCH_CAP]),
     open_pool_length: Cell::new(0),
     seq: Cell::new(0),
     flushing: Cell::new(0),
-    record_buffer: Cell::new([0; BATCH_MAX]),
-    record_pool: Cell::new([0; BATCH_MAX]),
-    tokens: Cell::new([0; RECORDS_MAX]),
+    record_buffer: Cell::new([0; BATCH_CAP]),
+    record_pool: Cell::new([0; BATCH_CAP]),
+    tokens: Cell::new([0; RECORDS_CAP]),
     own_enter: Cell::new(None),
     own_leave: Cell::new(None),
     rx: Cell::new([Rx::EMPTY; SLOTS]),

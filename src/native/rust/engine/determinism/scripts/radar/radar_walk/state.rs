@@ -28,6 +28,12 @@ pub struct State {
     pub checked: AtomicI64,
     /// Check mode: walks that differed from X4's.
     pub bad: AtomicI64,
+    /// Descend answers taken from pinned constant functions.
+    pub known: AtomicI64,
+    /// Descend checks requiring the real filter in after mode.
+    pub asked: AtomicI64,
+    /// The class shortcuts are safe for this build.
+    pub lean_pinned: Cell<i32>,
     /// A difference or a changed site: arming does not turn the mode on again.
     pub failures: Cell<u64>,
     /// Tests only: in place of X4's growth of a full vector.
@@ -52,6 +58,9 @@ pub static STATE: State = State {
     taken: AtomicI64::new(0),
     checked: AtomicI64::new(0),
     bad: AtomicI64::new(0),
+    known: AtomicI64::new(0),
+    asked: AtomicI64::new(0),
+    lean_pinned: Cell::new(0),
     failures: Cell::new(0),
     grow_test: Cell::new(None),
     native_test: Cell::new(None),

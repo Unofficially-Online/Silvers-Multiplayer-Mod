@@ -21,7 +21,8 @@ static uint64_t tub_portable(uint64_t runtime) {
 /* What a stand-in saw: its claim, the check-only flag, a canonical text of every argument's contents. */
 static char tub_seen[UIBUILD_CLAIMS][8192];
 static unsigned tub_calls[UIBUILD_CLAIMS], tub_queries[UIBUILD_CLAIMS];
-static uint64_t tub_bt6_answer = 0x4242, tub_plot_answer = 0x7003, tub_extend_answer = 1;
+static uint64_t tub_bt6_answer = 0x4242, tub_plot_answer = 0x7003, tub_extend_answer = 1,
+                tub_board_answer = 257;
 static float tub_level;
 static unsigned tub_level_calls;
 static void tub_cat(char *out, size_t cap, const char *fmt, ...) {
@@ -50,6 +51,7 @@ static void tub_describe(const uibuild_claim *c, const uint64_t a[UIBUILD_ARGS],
             case 'B':
             case 't':
             case 'u':
+            case 'K':
                 tub_cat(out, cap, "%llx;", (unsigned long long)v);
                 break;
             case 'b':
@@ -211,6 +213,9 @@ static uint64_t tub_record(unsigned claim, uint64_t a0, uint64_t a1, uint64_t a2
     }
     if (!strcmp(c->name, "ExtendBuildPlot")) {
         return tub_extend_answer;
+    }
+    if (!strcmp(c->name, "CreateBoardingOperation")) {
+        return tub_board_answer;
     }
     if (c->ret == UIBUILD_RET_REASON) {
         return (uint64_t)(uintptr_t)(query ? tub_no_reason : tub_ok_reason);
@@ -827,13 +832,35 @@ static void test_ui_build(void) {
         assert(uibuild_flush("test"));
         tub_take_queue();
         memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
+        const int armed_was = mpp_armed;
+        mpp_armed = 1;
+        mpp_expect_count = 0;
+        mpp_expect_pushed = mpp_expect_dropped = 0;
         assert(tub_apply(1, 506, NULL, NULL) == 1);
+        assert(mpp_expect_count == 1 && mpp_expect_slots[0] == 1);
+        assert(mpp_expect_pushed == 1 && !mpp_expect_dropped);
         assert(!strcmp(tub_seen[tub_claim("CreateBoardingOperation")], want_create) &&
                !strcmp(tub_seen[tub_claim("AddAttackerToBoardingOperation")], want_add) &&
                !strcmp(tub_seen[tub_claim("StartBoardingOperation")], want_start));
         assert(strstr(
                 tub_rows,
                 "CreateBoardingOperation=1|AddAttackerToBoardingOperation=1|StartBoardingOperation=1|done|"));
+        /* The low byte is false. Remove this create while preserving the previous caller. */
+        tub_reset_counts();
+        tub_capture_phase(1);
+        tub_board_answer = 256;
+        assert(((tub_board_op_fn)tub_entry("CreateBoardingOperation"))(28673, "player", 30, 60) == 1);
+        tub_capture_phase(0);
+        assert(uibuild_flush("test"));
+        tub_take_queue();
+        memset(uibuild_rx_slot, 0, sizeof(uibuild_rx_slot));
+        assert(tub_apply(1, 508, NULL, NULL) == 1 && strstr(tub_rows, "CreateBoardingOperation=0|"));
+        assert(mpp_expect_count == 1 && mpp_expect_slots[0] == 1);
+        assert(mpp_expect_pushed == 2 && mpp_expect_dropped == 1);
+        tub_board_answer = 257;
+        mpp_expect_count = 0;
+        mpp_expect_pushed = mpp_expect_dropped = 0;
+        mpp_armed = armed_was;
         /* an attacker with no marines: empty arrays and a 0 count */
         tub_reset_counts();
         tub_capture_phase(1);

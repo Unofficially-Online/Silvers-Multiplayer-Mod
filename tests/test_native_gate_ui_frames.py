@@ -21,7 +21,9 @@ UI_FRAMES_MOCKS = '''
   gate.render_midstep=function(on) order[#order+1]='midstep:'..on;return 1 end
   gate.render_midstep_status=function() return 'armed=1 stage=running' end
   gate.render_present_status=function() return 'steps='..state.issued end
-  gate.ui_frames=function(mode) order[#order+1]='uiframes:'..mode;return ui_frames_refused and 0 or 1 end
+  gate.ui_frames=function(mode,notice,echo)
+    stall_flags={notice,echo};order[#order+1]='uiframes:'..mode;return ui_frames_refused and 0 or 1
+  end
   gate.ui_frames_status=function() return 'mode=on stage=running passes='..state.issued..' map_fps_x10=600' end
   gate.ui_frames_extra=function() return extra or 0 end
   gate.render_frames_status=gate.render_frames_status or function() return 'fps=60 ready=1 steps='..state.issued end
@@ -46,6 +48,14 @@ class UiFramesProbeTests(unittest.TestCase):
         self.assertEqual(self.lua.globals().loads, 1)
         self.assertEqual(self.order()[:5], ['rate:30', 'render:60', 'midstep:1', 'uiframes:1', 'boot'])
         self.assertTrue(any(line.endswith('UI_FRAMES_ARMED mode=on') for line in self.logs()))
+        self.assertEqual(list(self.lua.globals().stall_flags.values()), [1, 1])
+
+    def test_stall_presentation_switches_are_independent(self):
+        for off, want in [('notice', [0, 1]), ('echo', [1, 0])]:
+            self.setUp()
+            self.start('X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_ui_frames=true;'
+                       f'X4LAN_CONFIG.native_gate_stall_{off}=false')
+            self.assertEqual(list(self.lua.globals().stall_flags.values()), want)
 
     def test_observe_arms_the_measurement_only(self):
         self.start("X4LAN_CONFIG.native_gate_render_fps=60;X4LAN_CONFIG.native_gate_ui_frames='observe'")

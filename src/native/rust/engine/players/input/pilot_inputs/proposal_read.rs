@@ -11,7 +11,7 @@ use super::targets_compute::limits_valid;
 use super::types::{ASSIST, BOOST, LOCAL_RING, Packet, Record, TRAVEL, UNMAPPED, WIRE};
 use super::x4_needs as game;
 
-/// Leave the device's record alone when there is no target, and flag an unmapped runtime ID.
+/// Leave the record alone when there is no target, and flag an unmapped runtime ID.
 fn soft_target(record: &mut Record) {
     if let Some(id) = game::soft_target() {
         record.target = c::identity(id);
@@ -60,13 +60,9 @@ pub fn native(tick: u64, record: &mut Record) -> Result<(), &'static CStr> {
     Ok(())
 }
 
-/// During a menu hold keep only the device's throttle and flight assist.
+/// A menu hold sends neutral axes with flight assist enabled.
 fn neutral(tick: u64) -> Record {
-    let mut record = Record { mode: ASSIST, capture16: tick as u16, ..Record::default() };
-    if c::device_armed() != 0 {
-        record.q[2] = quantize(c::device_throttle());
-        record.q[6] = record.q[2];
-    }
+    let record = Record { mode: ASSIST, capture16: tick as u16, ..Record::default() };
     c::count_neutral();
     record
 }
@@ -110,15 +106,7 @@ fn sample(tick: u64) -> Result<Record, &'static CStr> {
     if held {
         return Ok(neutral(tick));
     }
-    if c::device_armed() != 0 {
-        if c::device_capture(tick, &mut record) == 0 {
-            return Err(c"device");
-        }
-        soft_target(&mut record);
-        record.capture16 = tick as u16;
-    } else {
-        native(tick, &mut record)?;
-    }
+    native(tick, &mut record)?;
     Ok(record)
 }
 

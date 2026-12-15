@@ -56,11 +56,11 @@ pub fn take_rows(out: &mut [u8]) -> usize {
 }
 
 /// The path determinism walk's refresh: the trampoline into X4's original while the hook would run the walk's
-/// calls unchanged (installed for the hold alone, no watch window, no hold phase); NULL: call the entry.
+/// calls unchanged (installed for the hold alone, no hold phase); NULL: call the entry.
 pub fn walk_refresh() -> Address {
     let hook = &STATE.hook;
     let page = hook.page.get();
-    if !hook.installed.is_set() || page.is_null() || STATE.watch.watching.load(Ordering::Relaxed) != 0 {
+    if !hook.installed.is_set() || page.is_null() {
         return Address::NULL;
     }
     if STATE.hold.on.load(Ordering::Relaxed) != 0 && phase() != Scope::NONE {

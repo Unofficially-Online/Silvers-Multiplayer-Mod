@@ -103,7 +103,7 @@ pub fn reconcile(object: Address, was: u32, level: u32, flags: u32) -> c_int {
         return 0;
     };
     if c::attn_post_c() == 0 {
-        if c::attn_post_swap_c(1) == 0 {
+        if c::attn_post_swap(1) == 0 {
             count(&c::attn_set_refused, 1);
             return 0;
         }
@@ -179,6 +179,56 @@ fn sample(rows: &mut u32, prefix: &str, a: AttnRecord, was: u32, vt: usize) {
             .append_text(" vtable=")
             .append_hex_u64(image::rva900_of(Address::new(vt)) as u64);
     }
+}
+
+/// Find the first session record with the created key, including the first of any duplicates.
+fn created_attention(records: &[AttnRecord], created: u64) -> Option<&AttnRecord> {
+    let index = records.partition_point(|a| a.portable < created);
+    records.get(index).filter(|a| a.portable == created)
+}
+
+/// A rejoining slot first has a player and computer at T+1. A missing record leaves the object alone.
+pub fn rebuilt(runtime: u64, created: u64, session: Tables) -> c_int {
+    if c::pk_attn_on_c() == 0 || created == 0 || c::pk_attn_based_c() == 0 {
+        return 1;
+    }
+    let record = created_attention(session.attn(), created);
+    let object = c::object(runtime);
+    let Some(a) = record.filter(|_| !object.is_null()) else {
+        c::count_pk_attn_c(2);
+        return 1;
+    };
+    let Some(level) = c::reader().read::<u32>(object.offset(ATTENTION)) else {
+        c::count_pk_attn_c(2);
+        return 1;
+    };
+    if a.flags & DUE != 0 {
+        let timer = object.offset(ATTENTION_DUE);
+        if c::reader().read::<u64>(timer).is_some_and(|due| due != a.due) {
+            timer.store_plain(a.due);
+        }
+    }
+    if level == a.level {
+        c::count_pk_attn_c(1);
+    } else {
+        object.offset(ATTENTION).store_plain(a.level);
+        publish(object, a.level);
+        c::count_pk_attn_c(0);
+    }
+    1
+}
+
+/// Exact lower bound for session identities, including missing and repeated keys.
+#[test]
+fn rebuilt_attention_requires_an_exact_created_key() {
+    let first = AttnRecord { portable: 8, due: 77, level: 11, flags: DUE };
+    let rows = [first, AttnRecord { level: 1, ..first }, AttnRecord { portable: 10, ..first }];
+    assert_eq!(created_attention(&rows, 8).unwrap().level, 11);
+    assert_eq!(created_attention(&rows, 10).unwrap().due, 77);
+    for key in [0, 9, u64::MAX] {
+        assert!(created_attention(&rows, key).is_none());
+    }
+    assert!(created_attention(&[], 8).is_none());
 }
 
 /// Restore one object, reporting shape failures before making any change.
@@ -275,7 +325,7 @@ pub fn admit(session: Tables, mine: Tables) -> c_int {
     }
     if c::attn_set_on.get() != 0 {
         if c::attn_post_c() != 0 {
-            c::attn_post_swap_c(0);
+            c::attn_post_swap(0);
             c::attn_post_set_c(0);
         }
         if c::attn_set_calls.get() != 0

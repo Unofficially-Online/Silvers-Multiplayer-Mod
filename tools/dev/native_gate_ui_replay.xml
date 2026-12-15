@@ -6,6 +6,22 @@
      fixture but part of every session: ResearchClock (research reaches its end in lockstep). -->
 <mdscript name="X4LAN_UiReplay" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
  <cues>
+  <!-- A test fleet ship becomes the company of a slot's ship (own companies: that player's own faction; coop: the player
+       faction), at the same tick on every client (core op own_slot, canonical; after Own). -->
+  <cue name="OwnLike" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'OwnLike'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <set_value name="$like" exact="event.param3.$like"/>
+    <do_if value="@$ship.isoperational and $ship.isclass.ship and @$like.isoperational">
+     <set_owner object="$ship" faction="$like.owner" overridenpc="true"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_OWN_LIKE ship=%s owner=%s time=%s'.[$ship.idcode, $ship.owner.id, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_OWN_LIKE_REFUSED time=%s'.[player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
   <cue name="Own" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Own'"/></conditions>
    <actions>
@@ -22,6 +38,57 @@
   <!-- The UI guard and the events family (native_gate_ui_guard, native_gate_ui_replay events; the scripted op ui_event): what
        reaches MD, in each client's own log. With the guard and without events nothing does; with events slot 1's arrives on
        every client at the same time, slot 2's nowhere. -->
+  <!-- Test only (the scripted op ui_raw X4LAN_UiReplay PlanWatch, in every client's plan at the same tick; station_build_test.py
+       with plan_watch): from then on every UI event of the construction map (a module put into or taken out of a station plan,
+       posted by X4 natively, lockstep_ui_plan_events.h) makes a cue instance and a row, as the HQ build tutorial of the
+       mentor story does (HQ_Tutorial_Build_Dock_Module_Added): the row's time is the same on every client, or the event came
+       on one client only (one runtime ID more there). -->
+  <cue name="PlanWatch">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlanWatch'"/></conditions>
+   <actions><debug_text text="'[X4LAN] UI_PLAN_MD_WATCH time=%s'.[player.age]"/></actions>
+   <cues>
+    <cue name="PlanEvent" instantiate="true">
+     <conditions>
+      <event_ui_triggered/>
+      <check_value value="event.param == 'AddFloatingItemsToConstructionPlan' or event.param == 'RemoveMacroFromConstructionPlan'"/>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4LAN] UI_PLAN_MD_EVENT screen=%s macro=%s time=%s'.[event.param, event.param3, player.age]"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
+  <!-- Diagnostics (ap-16, 13 Dec): aiscripts/move.autopilot.xml refuses at its start by a signal to the player's
+       computer (autopilotfailed_docked / _nopilot / _invalidtarget): one row each, with what the ship's pilot is then. -->
+  <cue name="ApFail" instantiate="true">
+   <conditions>
+    <event_object_signalled object="player.computer"/>
+    <check_value value="event.param == 'autopilotfailed_docked' or event.param == 'autopilotfailed_nopilot' or event.param == 'autopilotfailed_invalidtarget'"/>
+   </conditions>
+   <actions>
+    <debug_text text="'[X4LAN] AP_FAIL why=%s ship=%s pilot=%s player=%s time=%s'.[event.param, @player.occupiedship.idcode, @player.occupiedship.pilot, player.entity, player.age]"/>
+   </actions>
+  </cue>
+  <!-- Test only (the scripted op ui_raw X4LAN_UiReplay PlanWatch, in every client's plan at the same tick; station_build_test.py
+       with plan_watch): from then on every UI event of the construction map (a module put into or taken out of a station plan,
+       posted by X4 natively, lockstep_ui_plan_events.h) makes a cue instance and a row, as the HQ build tutorial of the
+       mentor story does (HQ_Tutorial_Build_Dock_Module_Added): the row's time is the same on every client, or the event came
+       on one client only (one runtime ID more there). -->
+  <cue name="PlanWatch">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlanWatch'"/></conditions>
+   <actions><debug_text text="'[X4LAN] UI_PLAN_MD_WATCH time=%s'.[player.age]"/></actions>
+   <cues>
+    <cue name="PlanEvent" instantiate="true">
+     <conditions>
+      <event_ui_triggered/>
+      <check_value value="event.param == 'AddFloatingItemsToConstructionPlan' or event.param == 'RemoveMacroFromConstructionPlan'"/>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4LAN] UI_PLAN_MD_EVENT screen=%s macro=%s time=%s'.[event.param, event.param3, player.age]"/>
+     </actions>
+    </cue>
+   </cues>
+  </cue>
   <cue name="GuardEvent" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiGuard'"/></conditions>
    <actions>
@@ -44,6 +111,54 @@
       <set_value name="$wares" exact="$modules.{$j}.research.count"/>
      </do_all>
     </do_all>
+   </actions>
+  </cue>
+  <!-- A boarding with the ship a player 2..N flies (two-player game of 9 Dec, 0.26.5-pre2: player 2's operation stood in
+       its approach for good). md Boarding sends the marines of the ship X4's player flies itself, as that player has no
+       pilot to obey the Board order X4 gives every attacker: its approach step asks for player.entity.controlled and
+       launches its pods once that ship is within 2 km of the target. That is the scope's player: player 1's when the
+       operation's instance is nobody's (an operation of an older build, or one carried in a save), so player 2's ship
+       kept its marines, "all marines dispatched" never came and nothing went on. Here every player 2..N's controlled
+       ship is asked the same, in slot order, on every client at the same game time: an attacker of an operation (a
+       player's ship attacks for the player faction) in its approach, its boarding marines not all sent, in its target's sector within 2 km. Once it has been
+       so for three checks in a row (md Boarding's own launch comes within about a second where the instance is that
+       player's), its pods go by md Boarding's own launch (the signal its launch helper hears, the ship as launcher, its
+       marines of each tier). Player 1 stays md Boarding's alone. Rows PLAYERS_BOARDING_LAUNCH. -->
+  <cue name="PlayersBoarding" instantiate="true" checkinterval="1s">
+   <conditions><check_value value="@global.$X4LAN_Players.count gt 1"/></conditions>
+   <actions>
+    <set_value name="$Near" exact="table[]"/>
+    <do_all exact="global.$X4LAN_Players.count - 1" counter="$i">
+     <set_value name="$E" exact="global.$X4LAN_Players.{$i + 1}"/>
+     <set_value name="$S" exact="null"/>
+     <do_if value="@$E.exists">
+      <set_value name="$S" exact="$E.controlled"/>
+     </do_if>
+     <do_if value="@$S.isclass.ship and @$S.boardingoperation.exists and $S.boardingmarines.count gt 0 and not $S.allmarinesdispatched">
+      <set_value name="$Op" exact="$S.boardingoperation"/>
+      <set_value name="$T" exact="$Op.boardee"/>
+      <do_if value="$Op.boardingphase == boardingphase.approach and @$T.isoperational and $S.sector == $T.sector and $S.bboxdistanceto.{$T} lt 2km">
+       <set_value name="$Near.{$S}" exact="1"/>
+       <do_if value="@global.$X4LAN_BoardNear.{$S}">
+        <set_value name="$Near.{$S}" exact="global.$X4LAN_BoardNear.{$S} + 1"/>
+       </do_if>
+       <do_if value="$Near.{$S} ge 3">
+        <set_value name="$Amounts" exact="[]"/>
+        <set_value name="$Total" exact="0"/>
+        <do_for_each name="$Tier" in="entityrole.marine.tiers">
+         <append_to_list name="$Amounts" exact="$S.boardingmarines.{$Tier}.count"/>
+         <set_value name="$Total" operation="add" exact="$S.boardingmarines.{$Tier}.count"/>
+        </do_for_each>
+        <do_if value="$Total gt 0">
+         <signal_objects object="$T" param="$Op" param2="'boarding__launch_boardingpods'" param3="table[$launcher = $S, $nummarineslaunching = $Total, $marinetieramounts = $Amounts, $debugchance = 0]"/>
+         <debug_text text="'[X4LAN] PLAYERS_BOARDING_LAUNCH slot=%s ship=%s target=%s marines=%s time=%s'.[$i + 1, $S.idcode, $T.idcode, $Total, player.age]"/>
+        </do_if>
+        <remove_value name="$Near.{$S}"/>
+       </do_if>
+      </do_if>
+     </do_if>
+    </do_all>
+    <set_value name="global.$X4LAN_BoardNear" exact="$Near"/>
    </actions>
   </cue>
   <!-- A player parked for a session (hostslot, 7 Dec: a continued game started without some of its saved players; the relay
@@ -577,12 +692,29 @@
           <param name="targetpurposes" value="$purposes"/>
          </create_order>
         </do_if>
+        <do_elseif value="$p.$o? and $p.$o == 'wait'">
+         <create_order id="'Wait'" object="$h" default="true"/>
+        </do_elseif>
         <do_else>
          <create_order id="'Patrol'" object="$h" default="true">
           <param name="space" value="$near.sector"/>
           <param name="targetpurposes" value="$purposes"/>
          </create_order>
         </do_else>
+        <do_if value="$p.$x?">
+         <!-- disarmed and weakened, as a player leaves a ship it means to board: every turret wrecked, no shield, hull $x % -->
+         <set_value name="$wrecked" exact="0"/>
+         <do_for_each name="$kind" in="[class.turret, class.missileturret, class.weapon]">
+          <find_object_component name="$guns" object="$h" class="$kind" checkoperational="false" multiple="true"/>
+          <do_all exact="$guns.count" counter="$j">
+           <set_object_hull object="$guns.{$j}" exact="0"/>
+          </do_all>
+          <set_value name="$wrecked" operation="add" exact="$guns.count"/>
+         </do_for_each>
+         <set_object_shield object="$h" exact="0"/>
+         <set_object_hull object="$h" exact="$p.$x"/>
+         <debug_text text="'[X4LAN] HOSTILE_DISARMED name=%s guns=%s hull=%s time=%s'.[@$h.knownname, $wrecked, $h.hullpercentage, player.age]"/>
+        </do_if>
         <append_to_list name="$ships" exact="$h"/>
        </do_all>
        <set_value name="$t0" exact="player.age"/>
@@ -885,6 +1017,23 @@
     </do_if>
    </actions>
   </cue>
+  <cue name="Research" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Research'"/></conditions>
+   <actions>
+    <set_value name="$wares" exact="[]"/>
+    <do_if value="@event.param3.$set == 'teleport'">
+     <set_value name="$wares" exact="['research_teleportation', 'research_teleportation_range_01', 'research_teleportation_range_02', 'research_teleportation_range_03']"/>
+    </do_if>
+    <set_value name="$added" exact="''"/>
+    <do_for_each name="$id" in="$wares">
+     <do_if value="$id and @ware.{$id}">
+      <add_research ware="ware.{$id}"/>
+      <set_value name="$added" exact="$added + ' ' + $id"/>
+     </do_if>
+    </do_for_each>
+    <debug_text text="'[X4LAN] UI_REPLAY_RESEARCH added=%s time=%s'.[$added, player.age]"/>
+   </actions>
+  </cue>
   <cue name="Hull" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Hull'"/></conditions>
    <actions>
@@ -1064,6 +1213,103 @@
     </do_else>
    </actions>
   </cue>
+  <!-- Test fixture (script op elev_undock, a UI event: every client at the same tick; the elevator tests): a lift ship out of
+       its dock, at rest $up metres over it, facing as it stood, with whoever walks in it: a require_docked lift (the Boron
+       ships') must then refuse, another (the Envoy's) works in space. Rows UI_REPLAY_ELEV_UNDOCK / _REFUSED. -->
+  <cue name="ElevUndock" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ElevUndock'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <set_value name="$Dock" exact="@$Ship.dock"/>
+    <do_if value="@$Ship.isoperational and @$Dock.exists">
+     <create_position name="$At" object="$Dock" space="$Dock.zone" value="position.[0m, event.param3.$up * 1m, 0m]"/>
+     <create_position name="$To" object="$Dock" space="$Dock.zone" value="position.[0m, event.param3.$up * 1m, 1km]"/>
+     <create_orientation name="$Look" orientation="look_at" refposition="$To">
+      <position value="$At"/>
+     </create_orientation>
+     <warp object="$Ship" zone="$Dock.zone">
+      <position value="$At"/>
+      <rotation value="$Look"/>
+     </warp>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, $Ship.isdocked, event.param3.$up, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK_REFUSED ship=%s dock=%s time=%s'.[@$Ship.idcode, @$Dock, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test fixture (script op elev_ship, canonical: in every client's plan at the same tick; the elevator tests,
+       presentation/ui/menus/ui_compslot.h "parts"): a ship of MACRO for the player faction, made docked at a free dock of the station
+       that fits it, without crew (a session's player hulls have none). Row UI_REPLAY_ELEV_SHIP; the probe keeps its ID as
+       slot SLOT's elevator ship (event X4LAN_UiReplay.ElevShip<SLOT>). -->
+  <cue name="ElevShip" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ElevShip'"/></conditions>
+   <actions>
+    <set_value name="$Station" exact="event.param3.$station"/>
+    <set_value name="$Slot" exact="event.param3.$slot"/>
+    <set_value name="$Macro" exact="null"/>
+    <set_value name="$Ship" exact="null"/>
+    <set_value name="$Docks" exact="[]"/>
+    <do_if value="@macro.{event.param3.$macro}">
+     <set_value name="$Macro" exact="macro.{event.param3.$macro}"/>
+    </do_if>
+    <do_if value="@$Station.isoperational and $Macro">
+     <find_dockingbay name="$Docks" object="$Station" multiple="true">
+      <match_dock size="$Macro.docksize" storage="false" free="true"/>
+     </find_dockingbay>
+     <do_if value="$Docks.count gt 0 and @event.param3.$crew == 2">
+      <!-- CREW 2 (apcrewl): the crewed ship made 4 km off the station and docked by its own NPC pilot (DockAndWait), so
+           X4 docks it at a pier as it docks any large ship (a ship made at a pier dock is not docked for X4: isdocked
+           false, 13 Dec) -->
+      <create_ship name="$Ship" macro="$Macro" zone="$Station.zone">
+       <owner exact="faction.player" overridenpc="true"/>
+       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+       <position x="$Station.position.x + 4km" y="$Station.position.y + 500m" z="$Station.position.z + 1km"/>
+      </create_ship>
+      <do_if value="@$Ship.isoperational">
+       <create_order object="$Ship" id="'DockAndWait'" immediate="true">
+        <param name="destination" value="$Station"/>
+        <param name="dockfollowers" value="false"/>
+        <param name="noattackresponse" value="true"/>
+       </create_order>
+      </do_if>
+     </do_if>
+     <do_elseif value="$Docks.count gt 0 and @event.param3.$crew">
+      <!-- CREW (apcrew): the ship with an NPC pilot of its own, as a crewed ship a player bought or was given -->
+      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">
+       <owner exact="faction.player" overridenpc="true"/>
+       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+      </create_ship>
+     </do_elseif>
+     <do_elseif value="$Docks.count gt 0">
+      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">
+       <owner exact="faction.player" overridenpc="true"/>
+      </create_ship>
+      <!-- event.param3.$up (metres, optional): made out of that dock at once, at rest $up over it (the carrier tests:
+           ElevUndock of a carrier made here got no ship, 13 Dec b1 and k1; the dock it was made at is known here) -->
+      <do_if value="@$Ship.isoperational and (@event.param3.$up gt 0)">
+       <create_position name="$At" object="$Docks.{1}" space="$Station.zone" value="position.[0m, event.param3.$up * 1m, 0m]"/>
+       <create_position name="$To" object="$Docks.{1}" space="$Station.zone" value="position.[0m, event.param3.$up * 1m, 1km]"/>
+       <create_orientation name="$Look" orientation="look_at" refposition="$To">
+        <position value="$At"/>
+       </create_orientation>
+       <warp object="$Ship" zone="$Station.zone">
+        <position value="$At"/>
+        <rotation value="$Look"/>
+       </warp>
+       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.isdocked, player.age]"/>
+      </do_if>
+     </do_elseif>
+    </do_if>
+    <do_if value="@$Ship.isoperational">
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.isdocked, @$Ship.pilot.knownname, player.age]"/>
+     <raise_lua_event name="'X4LAN_UiReplay.ElevShip%s'.[$Slot]" param="$Ship"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_REFUSED slot=%s macro=%s station=%s docks=%s time=%s'.[$Slot, event.param3.$macro, @$Station.idcode, $Docks.count, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
   <!-- Test fixture (script op sector_warp, canonical: in every client's plan at the same tick): slot SLOT's ship into
        another sector at a place, at rest (players far apart: other clusters, other physics scenes and attention). -->
   <!-- Test only (hyperion-4: the Hyperion story walk; script op hyp_bot, in every client's plan at the same tick): the
@@ -1170,7 +1416,6 @@
     <debug_text text="'[X4LAN] HYP_BOT slot=%s stage=%s did=%s ship=%s sector=%s acc=%s ch=%s trig=%s start=%s inv=%s isec=%s gate=%s hyp=%s tsta=%s gen=%s choice=%s genown=%s hypown=%s dauown=%s time=%s'.[event.param3.$slot, $Stage, $Did, @$Ship.idcode, @$Ship.sector.macro.id, @$H.$MissionAccepted, @$H.$CurrentChapter, md.Story_Hyperion.Hyperion_Sighting_Triggers.state, md.Story_Hyperion.Hyperion_Sighting_Start.state, md.Story_Hyperion.Ch1_3_Investigate_Gates.state, @$H.$Sector_Investigation.macro.id, @$H.$Investigation_CorrectGate.idcode, @$H.$HyperionOriginalShip.idcode, @$H.$TargetStation.idcode, @$H.$ShipHyperionGeneric.idcode, @$H.$ParanidFactionChoice.id, @$H.$ShipHyperionGeneric.owner.id, @$H.$HyperionOriginalShip.owner.id, @$H.$ShipDaughterGeneric.owner.id, player.age]"/>
    </actions>
   </cue>
-
   <cue name="SectorWarp" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'SectorWarp'"/></conditions>
    <actions>
@@ -1387,6 +1632,26 @@
       <safepos object="$Station" min="3km" max="4km"/>
      </create_ship>
      <debug_text text="'[X4LAN] UI_REPLAY_STATION_READY station=%s modules=%s manager=%s money=%s hire=%s trader=%s owner=%s time=%s'.[@$Station.idcode, @$Station.modules.count, @$Station.tradenpc, @$Station.money, @$Hire.idcode, @$Trader.idcode, $Owner.id, player.age]"/>
+    </do_if>
+   </actions>
+  </cue>
+  <!-- Test only (script op ships_ready, relayed once per player for the bulkassign action test): $count fighters
+       of the given ship's faction with pilots, 2-4 km from that ship in its sector: a selection to assign at once. -->
+  <cue name="ShipsReady" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ShipsReady'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="event.param3.$ship"/>
+    <do_if value="@$Ship.isoperational">
+     <set_value name="$Made" exact="0"/>
+     <do_all exact="event.param3.$count">
+      <create_ship name="$New" macro="macro.ship_arg_s_fighter_01_a_macro" sector="$Ship.sector">
+       <owner exact="$Ship.owner" overridenpc="true"/>
+       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
+       <safepos object="$Ship" min="2km" max="4km"/>
+      </create_ship>
+      <do_if value="$New.isoperational"><set_value name="$Made" operation="add"/></do_if>
+     </do_all>
+     <debug_text text="'[X4LAN] UI_REPLAY_SHIPS_READY made=%s owner=%s sector=%s time=%s'.[$Made, $Ship.owner.id, $Ship.sector.macro.id, player.age]" filter="general"/>
     </do_if>
    </actions>
   </cue>
@@ -3628,6 +3893,8 @@
    <conditions><event_object_signalled object="player.galaxy" param="'x4lan_avatar'"/></conditions>
    <actions>
     <set_value name="$slot" exact="event.param2"/>
+    <!-- when it was made: the signal that made it is not one that retires it (AvatarRetire) -->
+    <set_value name="$born" exact="player.age"/>
     <set_value name="$shown" exact="false"/>
     <set_value name="$steps" exact="0"/>
     <set_value name="$polls" exact="0"/>
@@ -3645,12 +3912,48 @@
     <set_value name="$yaw" exact="0"/>
     <set_value name="$px" exact="0.0"/>
     <set_value name="$pz" exact="0.0"/>
+    <set_value name="$py" exact="0.0"/>
+    <set_value name="$vy" exact="0.0"/>
+    <set_value name="$liftok" exact="false"/>
+    <set_value name="$landingok" exact="false"/>
+    <set_value name="$landuntil" exact="0"/>
+    <!-- native_gate_foot_avatar_room (AvatarRoom; off until the probe says otherwise): the figure placed again when X4 moved
+         it out of its player's room. $act / $actat: the figure's last placement or walk and its step (the rows' cause);
+         $lostat: the step its room was first seen wrong (0: right); $fixrun / $fixnext: the retries of one such time. -->
+    <set_value name="$roomok" exact="false"/>
+    <set_value name="$act" exact="'none'"/>
+    <set_value name="$actat" exact="0"/>
+    <set_value name="$lostat" exact="0"/>
+    <set_value name="$fixrun" exact="0"/>
+    <set_value name="$fixnext" exact="0"/>
+    <set_value name="$fixes" exact="0"/>
+    <!-- ...and at the source (the same switch): X4's walk check before each walk ask; $walkok / $walkno / $walknull: its
+         answers; $nowalk: no walk near $holdx / $holdz after a walk the check let through moved the figure all the same -->
+    <set_value name="$walkok" exact="0"/>
+    <set_value name="$walkno" exact="0"/>
+    <set_value name="$walknull" exact="0"/>
+    <set_value name="$nowalk" exact="false"/>
+    <set_value name="$holdx" exact="0.0"/>
+    <set_value name="$holdz" exact="0.0"/>
+    <set_value name="$holds" exact="0"/>
+    <set_value name="$loststeps" exact="0"/>
+    <set_value name="$carried" exact="false"/>
+    <set_value name="$rise" exact="0"/>
+    <set_value name="$lifts" exact="0"/>
     <set_value name="$vx" exact="0.0"/>
     <set_value name="$vz" exact="0.0"/>
     <set_value name="$gx" exact="0.0"/>
     <set_value name="$gz" exact="0.0"/>
     <set_value name="$settled" exact="false"/>
     <set_value name="$askyaw" exact="0"/>
+    <!-- native_gate_foot_avatar_follow (AvatarFollow; off until the probe says otherwise: the walk as before 10 Dec) -->
+    <set_value name="$followok" exact="false"/>
+    <set_value name="$leadsteps" exact="45"/>
+    <set_value name="$stillsteps" exact="2"/>
+    <set_value name="$stops" exact="0"/>
+    <set_value name="$turns" exact="0"/>
+    <set_value name="$stillat" exact="0"/>
+    <set_value name="$legsopen" exact="false"/>
     <!-- the player's place is its head's (the figures stood in the air with their boots at eye level, 16 Nov):
          the figure's feet go this far below it -->
     <set_value name="$drop" exact="1.5m"/>
@@ -3706,6 +4009,66 @@
       <debug_text text="'[X4LAN] FOOT_AVATAR_WALK slot=%s walks=%s time=%s'.[parent.$slot, parent.$walks, player.age]"/>
      </actions>
     </cue>
+    <!-- Whether this figure rides a lift with its player (native_gate_foot_avatar_lift, a session default; AvatarStep):
+         signalled by the probe once per session to every slot, the same tick on every client (value = slot * 10 + 1
+         on, slot * 10 off, slot * 10 + 2 on with the optional landing room check). -->
+    <cue name="AvatarLift" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_avatar_lift'"/>
+      <check_value value="(event.param2 == parent.$slot * 10) or (event.param2 == parent.$slot * 10 + 1) or (event.param2 == parent.$slot * 10 + 2)"/>
+     </conditions>
+     <actions>
+      <set_value name="parent.$landingok" exact="event.param2 == parent.$slot * 10 + 2"/>
+      <set_value name="parent.$liftok" exact="(event.param2 == parent.$slot * 10 + 1) or parent.$landingok"/>
+      <debug_text text="'[X4LAN] FOOT_AVATAR_LIFTOK slot=%s lift=%s time=%s landing=%s'.[parent.$slot, parent.$liftok, player.age, parent.$landingok]"/>
+     </actions>
+    </cue>
+    <!-- Whether this figure is placed again when X4 moves it out of its player's room (native_gate_foot_avatar_room, a
+         session default; AvatarStep): signalled by the probe once per session to every slot, the same tick on every client
+         (value = slot * 10 + 1 on, slot * 10 off). The live Hyperion runs of 14 Dec: X4 put the figure into the carrier's
+         bridge, at its place on the deck, after the hangar lift's ride and after the fighter's lift (its player in the
+         deck), and nothing placed it again while its player stood near: the other player saw it in another room. -->
+    <cue name="AvatarRoom" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_avatar_room'"/>
+      <check_value value="(event.param2 == parent.$slot * 10) or (event.param2 == parent.$slot * 10 + 1)"/>
+     </conditions>
+     <actions>
+      <set_value name="parent.$roomok" exact="event.param2 == parent.$slot * 10 + 1"/>
+      <debug_text text="'[X4LAN] FOOT_AVATAR_ROOMOK slot=%s room=%s time=%s'.[parent.$slot, parent.$roomok, player.age]"/>
+     </actions>
+    </cue>
+    <!-- How this figure follows its player (native_gate_foot_avatar_follow, a session default; AvatarStep): signalled by the
+         probe once per session to every slot, the same tick on every client (value = slot * 100 + lead + 1 on, lead the
+         walk's aim ahead of the player in steps 0..45; slot * 100 off: the walk as before 10 Dec).
+         The owner's hand test of 10 Dec (a player stopped, and its figure on the other client walked on, sometimes by
+         itself, into walls, and then jumped back): the figure walked for where its player would be 45 steps
+         (1.5 s) later and saw a stop by a smoothed speed about ten steps late, so it walked on past its player, turned and
+         walked back, and with the aim beyond a wall it walked into the wall until it was placed again; it floated 15-19 cm
+         (a placed figure's feet 1.500 m under its player's eye against 1.64-1.69 m standing on the floor). On: the aim
+         lead steps ahead; a stop is two steps in a row of less than 0.25 m/s of the player's own motion (not the smoothed
+         speed), the walk is stopped at once (stop_actor_walk) and asked again only when the figure stands more than 0.7 m
+         from its place; a turn on the spot places the figure behind its player (no walk: the draw turns the figure,
+         native_gate_foot_figure_pivot); the feet 1.67 m under the eye. The half metre behind stays: the body at its player's
+         very place stands in that player's own crosshair (Talk everywhere, 17 Nov) and in its crowd agent. -->
+    <cue name="AvatarFollow" instantiate="true">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_avatar_follow'"/>
+      <check_value value="event.param2 ge parent.$slot * 100 and event.param2 le parent.$slot * 100 + 46"/>
+     </conditions>
+     <actions>
+      <set_value name="parent.$followok" exact="event.param2 gt parent.$slot * 100"/>
+      <do_if value="parent.$followok">
+       <set_value name="parent.$leadsteps" exact="event.param2 - parent.$slot * 100 - 1"/>
+       <set_value name="parent.$drop" exact="1.67m"/>
+      </do_if>
+      <do_else>
+       <set_value name="parent.$leadsteps" exact="45"/>
+       <set_value name="parent.$drop" exact="1.5m"/>
+      </do_else>
+      <debug_text text="'[X4LAN] FOOT_AVATAR_FOLLOW slot=%s follow=%s lead=%s drop=%s time=%s'.[parent.$slot, parent.$followok, parent.$leadsteps, parent.$drop, player.age]"/>
+     </actions>
+    </cue>
     <cue name="AvatarHold" instantiate="true">
      <conditions>
       <event_object_signalled object="player.galaxy" param="'x4lan_avatar_hold'"/>
@@ -3714,6 +4077,27 @@
      <actions>
       <set_value name="parent.$held" exact="event.param2 == parent.$slot * 10 + 1"/>
       <debug_text text="'[X4LAN] FOOT_AVATAR_HOLD slot=%s held=%s time=%s'.[parent.$slot, parent.$held, player.age]"/>
+     </actions>
+    </cue>
+    <!-- A newer figure for this slot retires this one: the probe signals every slot again at each session start, and the
+         instances of earlier sessions came back with the save (a game continued many times on 9 Dec had fourteen
+         figures with slot 0 that polled every step for nobody). This instance hears the signals that come after its own:
+         one for its slot, or any while its slot is none of the players' (0 from an older save), takes its figure out of
+         the world and ends. Every client hears the signal at the same tick, so every client retires the same ones. -->
+    <cue name="AvatarRetire">
+     <conditions>
+      <event_object_signalled object="player.galaxy" param="'x4lan_avatar'"/>
+      <check_value value="((event.param2 == parent.$slot) or not (parent.$slot ge 1)) and player.age gt @parent.$born"/>
+     </conditions>
+     <actions>
+      <debug_text text="'[X4LAN] FOOT_AVATAR_RETIRED slot=%s by=%s body=%s polls=%s time=%s'.[parent.$slot, event.param2, @parent.$body, parent.$polls, player.age]"/>
+      <do_if value="@parent.$body.exists">
+       <do_if value="parent.$shown">
+        <remove_actor_from_room actor="parent.$body"/>
+       </do_if>
+       <destroy_object object="parent.$body"/>
+      </do_if>
+      <cancel_cue cue="parent"/>
      </actions>
     </cue>
     <!-- Test only (script op avatar_guide, a signal as any player's script call: every client hears it at the same
@@ -3791,6 +4175,8 @@
       <set_value name="parent.$polls" operation="add"/>
       <do_if value="parent.$polls % 450 == 1">
        <debug_text text="'[X4LAN] FOOT_AVATAR_POLL slot=%s polls=%s occupied=%s controlled=%s room=%s body=%s time=%s'.[parent.$slot, parent.$polls, player.occupiedship, player.controlled, player.room, parent.$body, player.age]"/>
+       <!-- the room check's whole count: steps it ran, steps the figure was in another room, and the walk check's answers -->
+       <debug_text text="'[X4LAN] FOOT_AVATAR_WALKCHECK slot=%s fix=%s steps=%s lost_steps=%s walks=%s ok=%s no=%s null=%s holds=%s fixes=%s placed=%s time=%s'.[parent.$slot, parent.$roomok, parent.$steps, parent.$loststeps, parent.$walked, parent.$walkok, parent.$walkno, parent.$walknull, parent.$holds, parent.$fixes, parent.$placed, player.age]"/>
       </do_if>
       <do_if value="parent.$held">
        <!-- held by a test (script op avatar_hold): the figure stays where it stands (avatar_guide: it walks ahead) -->
@@ -3803,10 +4189,53 @@
        <set_value name="$yaw" exact="player.entity.rotation.yaw"/>
        <set_value name="$at" exact="player.entity.position"/>
        <set_value name="$newroom" exact="(not parent.$shown) or (parent.$room != player.room)"/>
+       <!-- The figure in another room than its player that has not changed rooms: X4 moved it (the Hyperion, 14 Dec: into
+            the bridge after a lift, at its place on the deck). Always recorded at its start and end with the figure's last
+            placement or walk (FOOT_AVATAR_ROOMLOST / ROOMBACK); placed again below with native_gate_foot_avatar_room. -->
+       <set_value name="$lost" exact="parent.$shown and (not $newroom) and @parent.$body.room and parent.$body.room != player.room"/>
+       <set_value name="$placed0" exact="parent.$placed"/>
+       <do_if value="$lost">
+        <set_value name="parent.$loststeps" operation="add"/>
+       </do_if>
+       <do_if value="$lost and parent.$lostat == 0">
+        <set_value name="parent.$lostat" exact="parent.$steps + 1"/>
+        <debug_text text="'[X4LAN] FOOT_AVATAR_ROOMLOST slot=%s room=%s body_room=%s steps=%s act=%s since=%s apart=%s at=%s body_at=%s fix=%s time=%s'.[parent.$slot, player.room, parent.$body.room, parent.$steps, parent.$act, parent.$steps - parent.$actat, @parent.$body.distanceto.{player.entity}, $at, parent.$body.position, parent.$roomok, player.age]"/>
+        <!-- a walk that X4's walk check let through moved the figure out all the same: no walk near this spot (the
+             figure is placed, standing) until its player is 3 m away from it or changes rooms -->
+        <do_if value="parent.$roomok and (parent.$act == 'walkok')">
+         <set_value name="parent.$nowalk" exact="true"/>
+         <set_value name="parent.$holdx" exact="($at.x)f"/>
+         <set_value name="parent.$holdz" exact="($at.z)f"/>
+         <set_value name="parent.$holds" operation="add"/>
+        </do_if>
+       </do_if>
+       <do_elseif value="(not $lost) and parent.$lostat gt 0">
+        <debug_text text="'[X4LAN] FOOT_AVATAR_ROOMBACK slot=%s room=%s body_room=%s steps=%s lost=%s act=%s retries=%s fix=%s time=%s'.[parent.$slot, player.room, @parent.$body.room, parent.$steps, parent.$steps + 1 - parent.$lostat, parent.$act, parent.$fixrun, parent.$roomok, player.age]"/>
+        <set_value name="parent.$lostat" exact="0"/>
+        <set_value name="parent.$fixrun" exact="0"/>
+        <set_value name="parent.$fixnext" exact="0"/>
+       </do_elseif>
        <set_value name="parent.$since" operation="add"/>
        <!-- How far the figure is from its player (the player's place is its head: 1.5 m of that are height). -->
        <set_value name="$apart" exact="if $newroom then 100m else parent.$body.distanceto.{player.entity}"/>
-       <do_if value="$newroom or ($apart gt 8m)">
+       <!-- this step's motion of the player, vertical and along the floor (m); steps of a steep vertical motion in a row
+            (a lift, below) -->
+       <set_value name="$dy" exact="abs(($at.y)f - parent.$py)"/>
+       <set_value name="$dh" exact="sqrt((($at.x)f - parent.$px) * (($at.x)f - parent.$px) + (($at.z)f - parent.$pz) * (($at.z)f - parent.$pz))"/>
+       <!-- ...and how far the figure stands from where its walk aims at a standing player (behind it) -->
+       <set_value name="$offx" exact="if $newroom then 0.0 else (parent.$body.position.x)f - (($at.x)f - (parent.$back)f * sin($yaw))"/>
+       <set_value name="$offz" exact="if $newroom then 0.0 else (parent.$body.position.z)f - (($at.z)f - (parent.$back)f * cos($yaw))"/>
+       <set_value name="$off" exact="sqrt($offx * $offx + $offz * $offz)"/>
+       <do_if value="$dy gt 0.005 and $dy gt $dh and not $newroom">
+        <set_value name="parent.$rise" exact="[parent.$rise + 1, 30].min"/>
+       </do_if>
+       <do_else>
+        <set_value name="parent.$rise" exact="[parent.$rise - 2, 0].max"/>
+       </do_else>
+       <!-- A figure can be reassigned to the carrier bridge at deck height after a lift.
+            The cached room is the last request. Check the figure's actual room too, only
+            during the ride and its landing. A retry does not replay the entry animation. -->
+       <do_if value="$newroom or ($apart gt 8m) or (parent.$landingok and parent.$steps lt parent.$landuntil and @parent.$body.room and parent.$body.room != player.room)">
         <!-- Into the player's room, or back to a player it lost (a transporter, a sit-down and stand-up elsewhere):
              the game's own placement, at the player's place with its feet on the floor. -->
         <add_actor_to_room actor="parent.$body" object="player.room" triggeranimation="$newroom">
@@ -3825,8 +4254,55 @@
         <set_value name="parent.$gx" exact="($at.x)f"/>
         <set_value name="parent.$gz" exact="($at.z)f"/>
         <set_value name="parent.$settled" exact="false"/>
+        <set_value name="parent.$act" exact="if $newroom then 'enter' else 'place'"/>
+        <set_value name="parent.$actat" exact="parent.$steps"/>
+        <do_if value="$newroom">
+         <set_value name="parent.$nowalk" exact="false"/>
+        </do_if>
        </do_if>
+       <!-- A player that a lift carries (a ship's or a station's moving platform: the Envoy's inclined lift, the Eclipse's
+            pilot lift), and that player standing where it got off: X4's NPC walk keeps the figure on the floor of the
+            room's paths, which has no moving platform in it, so the figure stood on the deck it came from (or walked round
+            to the other one) while its player rode, and every other player saw the platform come and go EMPTY (elev-4,
+            9 Dec, the Envoy: the draw's follow had the figure at the rider every frame, but X4 draws the figure where its
+            NPC is). While its player moves up or down more steeply than along (a lift: more than 0.15 m/s vertically, for
+            24 steps of 30 in a row: a jump of X4's is 0.5 m and over in two thirds of a second, a stair is less steep)
+            the figure is PLACED at its player's place at every step (X4's own placement, as above, the figure
+            standing), and stays so placed while its player stands; it walks again when its player walks. So is the
+            figure of a player that stands where the walk could not take it (a second after its last walk, still more than
+            0.7 m from its place: a lift's platform at rest, where the rider stood before the press). -->
+       <do_elseif value="parent.$liftok and ((parent.$rise ge 24) or (parent.$carried and ($dh * 30 lt 0.25 or $dy gt 0.005)) or (parent.$settled and parent.$since ge 30 and $dh * 30 lt 0.1 and $off gt 0.7))">
+        <do_if value="not parent.$carried">
+         <set_value name="parent.$lifts" operation="add"/>
+         <debug_text text="'[X4LAN] FOOT_AVATAR_LIFT slot=%s lifts=%s at=%s body_at=%s time=%s'.[parent.$slot, parent.$lifts, $at, parent.$body.position, player.age]"/>
+        </do_if>
+        <!-- Arm only on sustained vertical travel. Keep the check through a stop on the
+             platform and for 60 steps after dismount, even if the rider waited at the stop. -->
+        <do_if value="parent.$landingok and ((parent.$rise ge 24) or (parent.$carried and parent.$steps lt parent.$landuntil))">
+         <set_value name="parent.$landuntil" exact="parent.$steps + 60"/>
+        </do_if>
+        <set_value name="parent.$carried" exact="true"/>
+        <add_actor_to_room actor="parent.$body" object="player.room" triggeranimation="false">
+         <position x="$at.x - parent.$back * sin($yaw)" y="$at.y - parent.$drop" z="$at.z - parent.$back * cos($yaw)"/>
+         <rotation yaw="$yaw"/>
+        </add_actor_to_room>
+        <set_value name="parent.$x" exact="$at.x"/>
+        <set_value name="parent.$y" exact="$at.y"/>
+        <set_value name="parent.$z" exact="$at.z"/>
+        <set_value name="parent.$yaw" exact="$yaw"/>
+        <set_value name="parent.$since" exact="0"/>
+        <set_value name="parent.$placed" operation="add"/>
+        <set_value name="parent.$vx" exact="0.0"/>
+        <set_value name="parent.$vz" exact="0.0"/>
+        <set_value name="parent.$gx" exact="($at.x)f"/>
+        <set_value name="parent.$gz" exact="($at.z)f"/>
+        <set_value name="parent.$settled" exact="true"/>
+        <set_value name="parent.$askyaw" exact="$yaw"/>
+        <set_value name="parent.$act" exact="'lift'"/>
+        <set_value name="parent.$actat" exact="parent.$steps"/>
+       </do_elseif>
        <do_else>
+        <set_value name="parent.$carried" exact="false"/>
         <!-- The figure WALKS to where its player is: the game's own NPC walk (start_actor_walk: its path on the floor,
              its steps, its turn). Until 17 Nov the figure was placed anew at every step with a walking sequence on top:
              every placement started that sequence again, so it slid along in a standing pose (seen in a frame sequence of
@@ -3847,9 +4323,35 @@
         <set_value name="parent.$vz" exact="parent.$vz * 0.75 + $dvz * 0.25"/>
         <!-- the player's speed in m/s (30 steps a second) -->
         <set_value name="$speed" exact="sqrt(parent.$vx * parent.$vx + parent.$vz * parent.$vz) * 30"/>
-        <set_value name="$walking" exact="$speed gt 0.25"/>
+        <!-- walking: by the smoothed speed (off), or (native_gate_foot_avatar_follow) until two steps in a row of less than
+             0.25 m/s of the player's own motion this step -->
+        <do_if value="$dh * 30 lt 0.25">
+         <set_value name="parent.$stillsteps" exact="[@parent.$stillsteps + 1, 1000].min"/>
+        </do_if>
+        <do_else>
+         <set_value name="parent.$stillsteps" exact="0"/>
+        </do_else>
+        <!-- how long the figure walks on after its player stopped (both ways; the test's measure): from the player's first
+             still step to the first step its walk no longer runs (FOOT_AVATAR_LEGS) -->
+        <do_if value="parent.$stillsteps == 1">
+         <set_value name="parent.$stillat" exact="parent.$steps"/>
+         <set_value name="parent.$legsopen" exact="true"/>
+        </do_if>
+        <do_if value="@parent.$legsopen and ((not parent.$body.iswalking) or parent.$stillsteps == 0 or parent.$steps - parent.$stillat ge 300)">
+         <debug_text text="'[X4LAN] FOOT_AVATAR_LEGS slot=%s steps=%s after=%s walking=%s moved=%s follow=%s time=%s'.[parent.$slot, parent.$steps, parent.$steps - parent.$stillat, parent.$body.iswalking, parent.$stillsteps == 0, @parent.$followok, player.age]"/>
+         <set_value name="parent.$legsopen" exact="false"/>
+        </do_if>
+        <do_if value="@parent.$followok">
+         <set_value name="$walking" exact="parent.$stillsteps lt 2"/>
+        </do_if>
+        <do_else>
+         <set_value name="$walking" exact="$speed gt 0.25"/>
+        </do_else>
         <!-- the place it walks for: behind the player, ahead along its motion while it walks -->
-        <set_value name="$lead" exact="if $walking then 45 else 0"/>
+        <set_value name="$lead" exact="0"/>
+        <do_if value="$walking">
+         <set_value name="$lead" exact="if @parent.$followok then parent.$leadsteps else 45"/>
+        </do_if>
         <set_value name="$aimx" exact="($at.x)f - (parent.$back)f * sin($yaw) + parent.$vx * $lead"/>
         <set_value name="$aimz" exact="($at.z)f - (parent.$back)f * cos($yaw) + parent.$vz * $lead"/>
         <set_value name="$shift" exact="sqrt(($aimx - parent.$gx) * ($aimx - parent.$gx) + ($aimz - parent.$gz) * ($aimz - parent.$gz))"/>
@@ -3871,41 +4373,158 @@
          <set_value name="$ask" exact="(parent.$since ge 6 and ($left lt 1.0 or $cos lt 0.94)) or (parent.$since ge 45 and $shift gt 0.4)"/>
          <set_value name="parent.$settled" exact="false"/>
         </do_if>
+        <do_elseif value="@parent.$followok and not parent.$settled">
+         <!-- its player stopped (native_gate_foot_avatar_follow): the walk ends at once, the legs stand; one walk to the
+              place only when the figure stands more than 0.7 m from it -->
+         <do_if value="parent.$body.iswalking">
+          <stop_actor_walk actor="parent.$body"/>
+          <set_value name="parent.$stops" operation="add"/>
+         </do_if>
+         <set_value name="$ask" exact="$off gt 0.7"/>
+         <set_value name="parent.$settled" exact="true"/>
+         <set_value name="parent.$askyaw" exact="$yaw"/>
+         <debug_text text="'[X4LAN] FOOT_AVATAR_STOP slot=%s steps=%s stops=%s off=%s walk=%s at=%s body_at=%s time=%s'.[parent.$slot, parent.$steps, parent.$stops, $off, $ask, $at, parent.$body.position, player.age]"/>
+        </do_elseif>
         <do_elseif value="not parent.$settled and parent.$since ge 2">
          <set_value name="$ask" exact="true"/>
          <set_value name="parent.$settled" exact="true"/>
+        </do_elseif>
+        <do_elseif value="@parent.$followok and parent.$settled and parent.$since ge 15 and abs($yaw - parent.$askyaw) gt 0.6">
+         <!-- a turn on the spot (native_gate_foot_avatar_follow): no walk round its player; the figure is placed behind
+              it (the game's placement, standing), out of its player's crosshair -->
+         <add_actor_to_room actor="parent.$body" object="player.room" triggeranimation="false">
+          <position x="$at.x - parent.$back * sin($yaw)" y="$at.y - parent.$drop" z="$at.z - parent.$back * cos($yaw)"/>
+          <rotation yaw="$yaw"/>
+         </add_actor_to_room>
+         <set_value name="parent.$turns" operation="add"/>
+         <set_value name="parent.$placed" operation="add"/>
+         <set_value name="parent.$askyaw" exact="$yaw"/>
+         <set_value name="parent.$yaw" exact="$yaw"/>
+         <set_value name="parent.$since" exact="0"/>
+         <set_value name="parent.$gx" exact="($at.x)f - (parent.$back)f * sin($yaw)"/>
+         <set_value name="parent.$gz" exact="($at.z)f - (parent.$back)f * cos($yaw)"/>
         </do_elseif>
         <do_elseif value="parent.$settled and parent.$since ge 15 and abs($yaw - parent.$askyaw) gt 0.6">
          <set_value name="$ask" exact="true"/>
         </do_elseif>
         <do_if value="$ask">
-         <!-- its player's speed, more while it is further behind than standing (1.6 m from the player's eye) -->
-         <set_value name="$walk" exact="[(parent.$body.walkspeed)f, 0.1].max"/>
-         <set_value name="$pace" exact="if $walking then [[$speed + ($behind - 1.6) * 0.8, $walk * 0.6].max, $walk * 4].min else $walk"/>
-         <start_actor_walk actor="parent.$body" target="player.room" speed="parent.$body.walkspeed * ($pace / $walk)" triggeranimation="false">
-          <position x="($aimx)m" y="$at.y - parent.$drop" z="($aimz)m"/>
-          <rotation yaw="$yaw"/>
-         </start_actor_walk>
-         <set_value name="parent.$gx" exact="$aimx"/>
-         <set_value name="parent.$gz" exact="$aimz"/>
+         <!-- native_gate_foot_avatar_room at the source: the walk ask was what moved the figure into another room (the
+              Hyperion runs of 15 Dec: every loss one step after a walk ask, the figure ~2 m from its player but in the
+              room next to its player's). X4's own walk check first (as its NPC state machines and AvatarGuide ask before
+              a walk), to the same place in the same room; where it says no, or near a spot where a walk it let through
+              moved the figure all the same ($nowalk), the figure is placed there standing, behind its player. -->
+         <set_value name="$can" exact="true"/>
+         <set_value name="$why" exact="'none'"/>
+         <do_if value="parent.$roomok">
+          <do_if value="parent.$nowalk">
+           <set_value name="$hx" exact="($at.x)f - parent.$holdx"/>
+           <set_value name="$hz" exact="($at.z)f - parent.$holdz"/>
+           <do_if value="$hx * $hx + $hz * $hz ge 9.0">
+            <set_value name="parent.$nowalk" exact="false"/>
+           </do_if>
+          </do_if>
+          <do_if value="parent.$nowalk">
+           <set_value name="$can" exact="false"/>
+           <set_value name="$why" exact="'hold'"/>
+          </do_if>
+          <do_else>
+           <set_value name="$can" exact="null"/>
+           <check_walk_path actor="parent.$body" end="player.room" result="$can" checkstate="false">
+            <end x="($aimx)m" y="$at.y - parent.$drop" z="($aimz)m"/>
+           </check_walk_path>
+           <do_if value="$can == null">
+            <set_value name="parent.$walknull" operation="add"/>
+            <set_value name="$why" exact="'null'"/>
+           </do_if>
+           <do_elseif value="$can">
+            <set_value name="parent.$walkok" operation="add"/>
+           </do_elseif>
+           <do_else>
+            <set_value name="parent.$walkno" operation="add"/>
+            <set_value name="$why" exact="'check'"/>
+           </do_else>
+          </do_else>
+         </do_if>
+         <do_if value="$can">
+          <!-- its player's speed, more while it is further behind than standing (1.6 m from the player's eye) -->
+          <set_value name="$walk" exact="[(parent.$body.walkspeed)f, 0.1].max"/>
+          <set_value name="$pace" exact="if $walking then [[$speed + ($behind - 1.6) * 0.8, $walk * 0.6].max, $walk * 4].min else $walk"/>
+          <start_actor_walk actor="parent.$body" target="player.room" speed="parent.$body.walkspeed * ($pace / $walk)" triggeranimation="false">
+           <position x="($aimx)m" y="$at.y - parent.$drop" z="($aimz)m"/>
+           <rotation yaw="$yaw"/>
+          </start_actor_walk>
+          <set_value name="parent.$gx" exact="$aimx"/>
+          <set_value name="parent.$gz" exact="$aimz"/>
+          <set_value name="parent.$walked" operation="add"/>
+          <set_value name="parent.$act" exact="if parent.$roomok then 'walkok' else 'walk'"/>
+         </do_if>
+         <do_else>
+          <do_if value="parent.$body.iswalking">
+           <stop_actor_walk actor="parent.$body"/>
+          </do_if>
+          <add_actor_to_room actor="parent.$body" object="player.room" triggeranimation="false">
+           <position x="$at.x - parent.$back * sin($yaw)" y="$at.y - parent.$drop" z="$at.z - parent.$back * cos($yaw)"/>
+           <rotation yaw="$yaw"/>
+          </add_actor_to_room>
+          <set_value name="parent.$placed" operation="add"/>
+          <set_value name="parent.$room" exact="player.room"/>
+          <set_value name="parent.$gx" exact="($at.x)f - (parent.$back)f * sin($yaw)"/>
+          <set_value name="parent.$gz" exact="($at.z)f - (parent.$back)f * cos($yaw)"/>
+          <set_value name="parent.$act" exact="'nowalk'"/>
+          <!-- every answer that is not a walk (the first 20, then every 20th): the measure of the check -->
+          <do_if value="parent.$walkno + parent.$walknull + parent.$holds le 20 or (parent.$walkno + parent.$walknull) % 20 == 0">
+           <debug_text text="'[X4LAN] FOOT_AVATAR_NOWALK slot=%s why=%s steps=%s ok=%s no=%s null=%s holds=%s room=%s at=%s body_room=%s body_at=%s time=%s'.[parent.$slot, $why, parent.$steps, parent.$walkok, parent.$walkno, parent.$walknull, parent.$holds, player.room, $at, @parent.$body.room, parent.$body.position, player.age]"/>
+          </do_if>
+         </do_else>
          <set_value name="parent.$askyaw" exact="$yaw"/>
          <set_value name="parent.$x" exact="$at.x"/>
          <set_value name="parent.$y" exact="$at.y"/>
          <set_value name="parent.$z" exact="$at.z"/>
          <set_value name="parent.$yaw" exact="$yaw"/>
          <set_value name="parent.$since" exact="0"/>
-         <set_value name="parent.$walked" operation="add"/>
+         <set_value name="parent.$actat" exact="parent.$steps"/>
         </do_if>
        </do_else>
+       <!-- native_gate_foot_avatar_room: a figure that X4 moved out of its player's room (above) is placed in it again,
+            standing, without the entry animation, when this step placed it nowhere else; the retries of one such time
+            come 1, 2, .. 12 steps apart and end after twelve (a room that X4 never keeps it in is left as it was). -->
+       <do_if value="$lost and parent.$roomok and parent.$placed == $placed0 and parent.$fixrun lt 12 and parent.$steps ge parent.$fixnext">
+        <add_actor_to_room actor="parent.$body" object="player.room" triggeranimation="false">
+         <position x="$at.x - parent.$back * sin($yaw)" y="$at.y - parent.$drop" z="$at.z - parent.$back * cos($yaw)"/>
+         <rotation yaw="$yaw"/>
+        </add_actor_to_room>
+        <set_value name="parent.$fixrun" operation="add"/>
+        <set_value name="parent.$fixnext" exact="parent.$steps + parent.$fixrun"/>
+        <set_value name="parent.$fixes" operation="add"/>
+        <set_value name="parent.$placed" operation="add"/>
+        <set_value name="parent.$room" exact="player.room"/>
+        <set_value name="parent.$x" exact="$at.x"/>
+        <set_value name="parent.$y" exact="$at.y"/>
+        <set_value name="parent.$z" exact="$at.z"/>
+        <set_value name="parent.$yaw" exact="$yaw"/>
+        <set_value name="parent.$askyaw" exact="$yaw"/>
+        <set_value name="parent.$since" exact="0"/>
+        <set_value name="parent.$gx" exact="($at.x)f - (parent.$back)f * sin($yaw)"/>
+        <set_value name="parent.$gz" exact="($at.z)f - (parent.$back)f * cos($yaw)"/>
+        <debug_text text="'[X4LAN] FOOT_AVATAR_ROOMFIX slot=%s room=%s body_room=%s steps=%s retry=%s act=%s fixes=%s time=%s'.[parent.$slot, player.room, parent.$body.room, parent.$steps, parent.$fixrun, parent.$act, parent.$fixes, player.age]"/>
+        <set_value name="parent.$act" exact="'fix'"/>
+        <set_value name="parent.$actat" exact="parent.$steps"/>
+       </do_if>
        <set_value name="parent.$px" exact="($at.x)f"/>
        <set_value name="parent.$pz" exact="($at.z)f"/>
+       <set_value name="parent.$py" exact="($at.y)f"/>
        <set_value name="parent.$steps" operation="add"/>
        <do_if value="(not parent.$shown) or (parent.$steps % 30 == 0)">
-        <debug_text text="'[X4LAN] FOOT_AVATAR_AT slot=%s room=%s at=%s yaw=%s body_room=%s steps=%s time=%s body_at=%s body_yaw=%s apart=%s placed=%s walked=%s speed=%s shift=%s left=%s cos=%s walk=%s run=%s'.[parent.$slot, player.room, player.entity.position, $yaw, parent.$body.room, parent.$steps, player.age, parent.$body.position, parent.$body.rotation.yaw, $apart, parent.$placed, parent.$walked, @$speed, @$shift, @$left, @$cos, @parent.$body.walkspeed, @parent.$body.runspeed]"/>
+        <debug_text text="'[X4LAN] FOOT_AVATAR_AT slot=%s room=%s at=%s yaw=%s body_room=%s steps=%s time=%s body_at=%s body_yaw=%s apart=%s placed=%s walked=%s speed=%s shift=%s left=%s cos=%s walk=%s run=%s follow=%s still=%s stops=%s turns=%s walking=%s'.[parent.$slot, player.room, player.entity.position, $yaw, parent.$body.room, parent.$steps, player.age, parent.$body.position, parent.$body.rotation.yaw, $apart, parent.$placed, parent.$walked, @$speed, @$shift, @$left, @$cos, @parent.$body.walkspeed, @parent.$body.runspeed, @parent.$followok, @parent.$stillsteps, @parent.$stops, @parent.$turns, @parent.$body.iswalking]"/>
        </do_if>
        <set_value name="parent.$shown" exact="true"/>
       </do_elseif>
       <do_elseif value="parent.$shown">
+       <set_value name="parent.$landuntil" exact="0"/>
+       <set_value name="parent.$lostat" exact="0"/>
+       <set_value name="parent.$fixrun" exact="0"/>
+       <set_value name="parent.$fixnext" exact="0"/>
+       <set_value name="parent.$nowalk" exact="false"/>
        <remove_actor_from_room actor="parent.$body"/>
        <set_value name="parent.$shown" exact="false"/>
        <set_value name="parent.$moving" exact="false"/>
@@ -3981,7 +4600,7 @@
       <position value="$At"/>
       <rotation value="$Look"/>
      </warp>
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, $Ship.isdocked, event.param3.$up, player.age]"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, @$Ship.dock != null, event.param3.$up, player.age]"/>
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK_REFUSED ship=%s dock=%s time=%s'.[@$Ship.idcode, @$Dock, player.age]"/>
@@ -3993,6 +4612,10 @@
    <actions>
     <set_value name="$Station" exact="event.param3.$station"/>
     <set_value name="$Slot" exact="event.param3.$slot"/>
+    <!-- event.param3.$on (a slot number, optional): made at a ship this cue made for that slot (a carrier) -->
+    <do_if value="@event.param3.$on">
+     <set_value name="$Station" exact="@global.$X4LAN_ElevMade.{event.param3.$on}"/>
+    </do_if>
     <set_value name="$Macro" exact="null"/>
     <set_value name="$Ship" exact="null"/>
     <set_value name="$Docks" exact="[]"/>
@@ -4043,12 +4666,16 @@
         <position value="$At"/>
         <rotation value="$Look"/>
        </warp>
-       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.isdocked, player.age]"/>
+       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.dock != null, player.age]"/>
       </do_if>
      </do_elseif>
     </do_if>
     <do_if value="@$Ship.isoperational">
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.isdocked, @$Ship.pilot.knownname, player.age]"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.dock.object == $Station, @$Ship.pilot.knownname, player.age]"/>
+     <do_if value="not @global.$X4LAN_ElevMade">
+      <set_value name="global.$X4LAN_ElevMade" exact="table[]"/>
+     </do_if>
+     <set_value name="global.$X4LAN_ElevMade.{$Slot}" exact="$Ship"/>
      <raise_lua_event name="'X4LAN_UiReplay.ElevShip%s'.[$Slot]" param="$Ship"/>
     </do_if>
     <do_else>

@@ -67,5 +67,6 @@ static int sorder_status(char *out, size_t cap) {
     status_u64(&row, "repeat_loads", sorder_repeat_loads);
     status_u64(&row, "held", sorder_held);
     status_u64(&row, "held_full", sorder_held_full);
+    status_u64(&row, "direct", sorder_direct);
     return status_end(&row);
 }

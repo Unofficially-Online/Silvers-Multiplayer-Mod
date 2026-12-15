@@ -7,6 +7,7 @@ use x4::image;
 
 use super::super::objects_reset;
 use super::super::poses_restore::REF_COUNT;
+use super::super::views_weapons::VIEWF_STATION_VT;
 use super::super::x4_needs::{SHGR_LIST, SHGR_SOURCE_VT};
 use super::records::{SHPW_WORDS, ShgrRecord, ShgrWait, ShpwRecord};
 use super::{Tables, add, c_api, economy_apply, object_at, resolve};
@@ -17,6 +18,15 @@ pub const SHGR_WAIT: u64 = 216_000;
 pub const SHGR_RUNTIME: u32 = 1;
 /// Capacity of the shared retry queue.
 pub const SHGR_PENDING: u32 = 4096;
+/// STNW: the float a container's first update re-initialises while it is negative; a load leaves it at -1 (C's
+/// JOIN_STNW_FLOAT).
+pub const STNW_FLOAT: usize = 0xa14;
+/// The SHPW word holding that float in its high half, +0xa10 (C's JOIN_SHPW_TRAFFIC).
+pub const SHPW_TRAFFIC: usize = 2;
+/// STNW's kind and mask bit of a station (C's JOIN_STNW_STATION).
+pub const STNW_STATION: u32 = 1;
+/// STNW's kind and mask bit of a ship (C's JOIN_STNW_SHIP).
+pub const STNW_SHIP: u32 = 2;
 
 /// A container's nonempty, bounded list of group pointers.
 fn groups(o: Address) -> Option<impl Iterator<Item = Address>> {
@@ -181,21 +191,38 @@ fn is_ship(o: Address) -> bool {
     vt >= c_api::image_start() && (0..5).any(|i| vt == image::address(c_api::ship_vtable(i)).value())
 }
 
+/// A ship (one of SHPW's classes), a station, else 0 (C's join_stnw_kind).
+pub fn stnw_kind(o: Address) -> u32 {
+    if is_ship(o) {
+        return STNW_SHIP;
+    }
+    if o.is_null() {
+        return 0;
+    }
+    match c_api::reader().read::<usize>(o) {
+        Some(vt) if vt == image::address(VIEWF_STATION_VT).value() => STNW_STATION,
+        _ => 0,
+    }
+}
+
 /// Ship words are keyed by portable ID alone.
 pub fn shpw_order(a: &ShpwRecord, b: &ShpwRecord) -> i32 {
     a.portable.cmp(&b.portable) as i32
 }
 
-/// Discard a ship at the first unreadable word.
-fn ship_words(o: Address) -> Option<[u64; SHPW_WORDS]> {
+/// Discard a ship at the first unreadable word; a station's record holds the traffic word alone (STNW).
+fn ship_words(o: Address, kind: u32) -> Option<[u64; SHPW_WORDS]> {
     let mut words = [0; SHPW_WORDS];
     for (k, word) in words.iter_mut().enumerate() {
-        *word = c_api::reader().read(o.offset(c_api::ship_offset(k)))?;
+        if kind == STNW_SHIP || k == SHPW_TRAFFIC {
+            *word = c_api::reader().read(o.offset(c_api::ship_offset(k)))?;
+        }
     }
     Some(words)
 }
 
-/// Capture every complete ship record even when the admission is disabled.
+/// Capture every complete ship record, and every station's traffic word (STNW), even when the admissions are
+/// disabled.
 pub fn capture_shpw(t: Tables) {
     let mut cap = 0;
     for i in 0..t.id_count() {
@@ -204,10 +231,11 @@ pub fn capture_shpw(t: Tables) {
             continue;
         }
         let o = c_api::object(runtime);
-        if !is_ship(o) {
+        let kind = stnw_kind(o);
+        if kind == 0 {
             continue;
         }
-        let Some(word) = ship_words(o) else { continue };
+        let Some(word) = ship_words(o, kind) else { continue };
         if !t.push_shpw(&mut cap, &ShpwRecord { portable, word }) {
             return;
         }
@@ -225,7 +253,11 @@ pub fn admit_shpw(s: Tables, mine: Tables) {
     }
     for r in s.shpw() {
         let o = resolve(mine, r.portable);
-        if !is_ship(o) {
+        let kind = stnw_kind(o);
+        if kind == STNW_STATION {
+            continue; // STNW's
+        }
+        if kind != STNW_SHIP {
             add(&c_api::shpw_missing);
             continue;
         }
@@ -236,6 +268,35 @@ pub fn admit_shpw(s: Tables, mine: Tables) {
             }
         }
         add(if changed != 0 { &c_api::shpw_written } else { &c_api::shpw_equal });
+    }
+}
+
+/// STNW at the admission: the session's float +0xa14 (4 bytes, the traffic level beside it untouched) on the
+/// stations (mask bit 1) and ships (bit 2) where it differs; a ship whose whole qword SHPW writes is SHPW's.
+pub fn admit_stnw(s: Tables, mine: Tables) {
+    for counter in [&c_api::stnw_written, &c_api::stnw_equal, &c_api::stnw_missing] {
+        counter.set(0);
+    }
+    let mask = c_api::stnw_mask.get();
+    if mask == 0 {
+        return;
+    }
+    for r in s.shpw() {
+        let o = resolve(mine, r.portable);
+        let kind = stnw_kind(o);
+        let want = (r.word[SHPW_TRAFFIC] >> 32) as u32;
+        if kind == 0 {
+            add(&c_api::stnw_missing);
+            continue;
+        }
+        if mask & kind == 0 {
+            continue;
+        }
+        if kind == STNW_SHIP && c_api::shpw_on.get() != 0 && c_api::shpw_mask.get() >> SHPW_TRAFFIC & 1 != 0 {
+            continue; // SHPW writes the qword
+        }
+        let written = c_api::poke(o.offset(STNW_FLOAT), &want.to_ne_bytes()) != 0;
+        add(if written { &c_api::stnw_written } else { &c_api::stnw_equal });
     }
 }
 

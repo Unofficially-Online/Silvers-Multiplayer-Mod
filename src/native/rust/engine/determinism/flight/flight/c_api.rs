@@ -186,9 +186,6 @@ x4::c_api! {
         fn actor_number_is_ship(actor: f64) -> c_int = "actor_number_is_ship(actor)";
         fn actor_seed(domain: u64, tick: u64, actor: c_uint, stream: u64, ordinal: u64, detail: u64) -> u64 =
             "actor_seed(domain, tick, actor, stream, ordinal, detail)";
-        fn registry_is_observing() -> c_int = "registry_is_observing()";
-        fn registry_observe_owner(agent: Address) =
-            "registry_observe_owner(agent, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_FLIGHT)";
         fn all_on() -> c_int = "actor_all_on()";
         fn all_tls_rng() -> *mut u64 = "actor_all_tls_rng()";
         fn all_execute(

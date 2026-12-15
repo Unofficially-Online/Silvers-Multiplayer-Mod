@@ -3,10 +3,7 @@
 /* ---- The receipt (slot 6) ---- */
 
 /* Slot 6: the guns' native firing state after this tick's walk. */
-static int hyb_slot_private(unsigned slot); /* determinism/attention/hybrid.h */
 static uint64_t paim_receipt_take(void); /* players/input/pilot_aim.h: the aims since the last receipt */
-/* With hybrid sectors (native_gate_hybrid) an owning slot's guns are reloaded as before but stay out of the
- * fold and the firing count: they are its sector's state. */
 static int pfire_frame_text(char *out, size_t capacity) {
     uint64_t fold = 0;
     unsigned firing = 0;
@@ -35,9 +32,6 @@ static int pfire_frame_text(char *out, size_t capacity) {
                 InterlockedIncrement64(&pfire_failures);
                 return 0;
             }
-            if (hyb_slot_private(i + 1)) {
-                continue;
-            }
             memcpy(&bits, &last, 8);
             firing += active != 0;
             fold += lockstep_seed(PFIRE_DOMAIN, stats.issued, pilot_slots[i].saved, g, bits,
@@ -45,11 +39,9 @@ static int pfire_frame_text(char *out, size_t capacity) {
         }
     }
     for (unsigned i = 0; (uirep_families & UIREP_FAMILY_MISSILES) && i < pilot_slot_count; i++) {
-        if (!hyb_slot_private(i + 1)) {
-            fold += lockstep_seed(
-                    PFIRE_DOMAIN ^ 0x4dULL, stats.issued, pilot_slots[i].saved, pfire_missiles[i].shooting,
-                    pfire_missiles[i].shooting ? pfire_missiles[i].target : 0, pfire_missiles[i].count);
-        }
+        fold += lockstep_seed(
+                PFIRE_DOMAIN ^ 0x4dULL, stats.issued, pilot_slots[i].saved, pfire_missiles[i].shooting,
+                pfire_missiles[i].shooting ? pfire_missiles[i].target : 0, pfire_missiles[i].count);
     }
     /* every leased gun's aims since the last receipt (pilot_aim.h): the gimbals were the first to part */
     fold += paim_receipt_take();
@@ -64,9 +56,7 @@ static int pfire_frame_text(char *out, size_t capacity) {
          n > 0 && (size_t)n < capacity && (uirep_families & UIREP_FAMILY_MISSILES) && i < pilot_slot_count;
          i++) {
         const pfire_missile_slot *m = &pfire_missiles[i];
-        int more = hyb_slot_private(i + 1) ? snprintf(out + n, capacity - (size_t)n, "%sh", i ? "/" : ":M")
-                                           : snprintf(out + n, capacity - (size_t)n, "%s%u.%u",
-                                                      i ? "/" : ":M", m->shooting, m->count);
+        int more = snprintf(out + n, capacity - (size_t)n, "%s%u.%u", i ? "/" : ":M", m->shooting, m->count);
         if (more < 0) {
             return 0;
         }

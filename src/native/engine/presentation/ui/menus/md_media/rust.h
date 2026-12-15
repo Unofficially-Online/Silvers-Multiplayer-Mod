@@ -78,10 +78,30 @@ volatile int64_t *x4mdv_state_mdv_hidden_starts(void);
 #define mdv_hidden_starts (*x4mdv_state_mdv_hidden_starts())
 volatile int64_t *x4mdv_state_mdv_refills(void);
 #define mdv_refills (*x4mdv_state_mdv_refills())
+int *x4mdv_state_mdv_line_on(void);
+#define mdv_line_on (*x4mdv_state_mdv_line_on())
+volatile int64_t *x4mdv_state_mdv_line_swaps(void);
+#define mdv_line_swaps (*x4mdv_state_mdv_line_swaps())
+volatile int64_t *x4mdv_state_mdv_line_kept(void);
+#define mdv_line_kept (*x4mdv_state_mdv_line_kept())
+volatile int64_t *x4mdv_state_mdv_present_scope(void);
+#define mdv_present_scope (*x4mdv_state_mdv_present_scope())
+volatile int64_t *x4mdv_state_mdv_present_world(void);
+#define mdv_present_world (*x4mdv_state_mdv_present_world())
+volatile int64_t *x4mdv_state_mdv_present_cmd(void);
+#define mdv_present_cmd (*x4mdv_state_mdv_present_cmd())
+volatile int64_t *x4mdv_state_mdv_present_ai(void);
+#define mdv_present_ai (*x4mdv_state_mdv_present_ai())
 volatile int64_t *x4mdv_state_mdv_answers(void);
 #define mdv_answers (*x4mdv_state_mdv_answers())
 volatile int64_t *x4mdv_state_mdv_answers_gone(void);
 #define mdv_answers_gone (*x4mdv_state_mdv_answers_gone())
+volatile int64_t *x4mdv_state_mdv_answers_scoped(void);
+#define mdv_answers_scoped (*x4mdv_state_mdv_answers_scoped())
+volatile int64_t *x4mdv_state_mdv_answers_refused(void);
+#define mdv_answers_refused (*x4mdv_state_mdv_answers_refused())
+volatile int64_t *x4mdv_state_mdv_answers_foreign(void);
+#define mdv_answers_foreign (*x4mdv_state_mdv_answers_foreign())
 volatile int64_t *x4mdv_state_mdv_conv_adds(void);
 #define mdv_conv_adds (*x4mdv_state_mdv_conv_adds())
 
@@ -90,6 +110,14 @@ volatile int64_t *x4mdv_state_mdv_conv_adds(void);
 int x4mdv_mdv_live(void);
 static inline int mdv_live(void) {
     return x4mdv_mdv_live();
+}
+unsigned char *x4mdv_mdv_line_picture(unsigned char *manager, unsigned owner, unsigned char *now);
+static inline unsigned char *mdv_line_picture(unsigned char *manager, unsigned owner, unsigned char *now) {
+    return x4mdv_mdv_line_picture(manager, owner, now);
+}
+int x4mdv_mdv_line_set(int on);
+static inline int mdv_line_set(int on) {
+    return x4mdv_mdv_line_set(on);
 }
 int x4mdv_mdv_shares(unsigned a, unsigned b);
 static inline int mdv_shares(unsigned a, unsigned b) {
@@ -121,13 +149,21 @@ unsigned x4mdv_mdv_interaction_seq(int id);
 static inline unsigned mdv_interaction_seq(int id) {
     return x4mdv_mdv_interaction_seq(id);
 }
+int x4mdv_mdv_question_of(int here, unsigned *owner);
+static inline int mdv_question_of(int here, unsigned *owner) {
+    return x4mdv_mdv_question_of(here, owner);
+}
 int x4mdv_mdv_question(void);
 static inline int mdv_question(void) {
     return x4mdv_mdv_question();
 }
-int x4mdv_mdv_answer(unsigned seq);
-static inline int mdv_answer(unsigned seq) {
-    return x4mdv_mdv_answer(seq);
+int x4mdv_mdv_answer_as(unsigned seq, unsigned slot);
+static inline int mdv_answer_as(unsigned seq, unsigned slot) {
+    return x4mdv_mdv_answer_as(seq, slot);
+}
+uint64_t x4mdv_mdv_question_actor(unsigned seq);
+static inline uint64_t mdv_question_actor(unsigned seq) {
+    return x4mdv_mdv_question_actor(seq);
 }
 int x4mdv_mdv_pins(void);
 static inline int mdv_pins(void) {
@@ -155,4 +191,5 @@ static inline int mdv_status(char *out, size_t capacity) {
 #include "presentation/ui/menus/md_media/c_kept_ui.h"
 #include "presentation/ui/menus/md_media/c_kept_slot.h"
 #include "presentation/ui/menus/md_media/c_kept.h"
+#include "x4/ui/speech_line.h"
 #endif /* X4_RUST_SHELL_MD_MEDIA_H */

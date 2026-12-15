@@ -43,6 +43,10 @@ void x4pslot_pslot_post_drop(unsigned k, pslot_slot *s);
 static inline void pslot_post_drop(unsigned k, pslot_slot *s) {
     x4pslot_pslot_post_drop(k, s);
 }
+void x4pslot_pslot_seat_vector(pslot_slot *s);
+static inline void pslot_seat_vector(pslot_slot *s) {
+    x4pslot_pslot_seat_vector(s);
+}
 void x4pslot_pslot_post_enter(unsigned k, pslot_slot *s);
 static inline void pslot_post_enter(unsigned k, pslot_slot *s) {
     x4pslot_pslot_post_enter(k, s);
@@ -219,6 +223,14 @@ int x4pslot_pslot_seat(unsigned k);
 static inline int pslot_seat(unsigned k) {
     return x4pslot_pslot_seat(k);
 }
+int x4pslot_pslot_nav_settle_at(unsigned char *controller, double now, uint32_t bank, void (*refresh)(void *));
+static inline int pslot_nav_settle_at(unsigned char *controller, double now, uint32_t bank, void (*refresh)(void *)) {
+    return x4pslot_pslot_nav_settle_at(controller, now, bank, refresh);
+}
+int x4pslot_pslot_seat_start(unsigned k);
+static inline int pslot_seat_start(unsigned k) {
+    return x4pslot_pslot_seat_start(k);
+}
 int x4pslot_pslot_seat_live(unsigned k);
 static inline int pslot_seat_live(unsigned k) {
     return x4pslot_pslot_seat_live(k);
@@ -234,6 +246,10 @@ static inline int pslot_release(unsigned k) {
 void x4pslot_pslot_retire(unsigned k);
 static inline void pslot_retire(unsigned k) {
     x4pslot_pslot_retire(k);
+}
+int x4pslot_pslot_drop_players(void);
+static inline int pslot_drop_players(void) {
+    return x4pslot_pslot_drop_players();
 }
 int x4pslot_pslot_release_all(void);
 static inline int pslot_release_all(void) {
@@ -298,6 +314,10 @@ static inline int pslot_call_begin(unsigned k, pslot_slot *s, const char *why, u
 void x4pslot_pslot_call_end(unsigned k, unsigned outer, const char *why);
 static inline void pslot_call_end(unsigned k, unsigned outer, const char *why) {
     x4pslot_pslot_call_end(k, outer, why);
+}
+int x4pslot_pslot_present_text(char *out, size_t capacity);
+static inline int pslot_present_text(char *out, size_t capacity) {
+    return x4pslot_pslot_present_text(out, capacity);
 }
 int x4pslot_pslot_refusal_text(char *out, size_t capacity);
 static inline int pslot_refusal_text(char *out, size_t capacity) {
@@ -369,6 +389,7 @@ static inline int pslot_seat_all(uint64_t take) {
 #include "players/slots/pilot_slots/update_state.h"
 #include "players/slots/pilot_slots/construct_state.h"
 #include "players/slots/pilot_slots/seat_state.h"
+#include "players/slots/pilot_slots/seat/c_kept_settle.h"
 #include "players/slots/pilot_slots/hud_state.h"
 #include "players/slots/pilot_slots/hooks_state.h"
 #include "players/slots/pilot_slots/lifecycle_state.h"

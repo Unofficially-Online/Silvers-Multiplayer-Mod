@@ -7,7 +7,7 @@ use x4::guard::{Filter, catch};
 use x4::{Address, CText, Row, gate, image};
 
 use super::types::PLAYER_SLOTS;
-use super::{c_api, computer_sites};
+use super::{c_api, computer_sites, hazard_sound};
 
 /// X4's hazard sound call, including the signed short between the floats and the double.
 pub type Sound = extern "C" fn(
@@ -27,15 +27,29 @@ pub type Sound = extern "C" fn(
     Opaque,
 ) -> usize;
 
-/// Use the moving player's own emitter even when that player is off the seat.
-pub fn emitter(original: Opaque) -> Opaque {
+/// Select the moving player's emitter, suppressing only the audio on another client.
+pub fn emitter(original: Opaque) -> Option<Opaque> {
     let moving = c_api::moving_player();
-    if !moving.is_null() && (2..=PLAYER_SLOTS).any(|k| c_api::slot_player(k) == moving) {
+    let mut owner = 0;
+    if !moving.is_null() {
+        owner = u32::from(moving == c_api::first_player());
+        if let Some(k) = (2..=PLAYER_SLOTS).find(|&k| c_api::slot_player(k) == moving) {
+            owner = k;
+        }
+    }
+    if !hazard_sound::local(owner, c_api::session_slot(), gate::active()) {
+        c_api::clicks_dropped_add();
+        return None;
+    }
+    if owner != 0 {
+        c_api::clicks_played_add();
+    }
+    if owner > 1 {
         c_api::click_moved();
-        Opaque::of_value(moving.offset(component::SOUND_EMITTER).value())
+        Some(Opaque::of_value(moving.offset(component::SOUND_EMITTER).value()))
     } else {
         c_api::click_kept();
-        original
+        Some(original)
     }
 }
 
@@ -171,6 +185,8 @@ pub fn status(out: *mut c_char, capacity: usize) -> i32 {
     row.append_text(" handover=").append_int(c_api::handover_on());
     row.append_text("/").append_i64(c_api::handovers());
     row.append_text(" input=").append_chars(&input);
+    row.append_text(" click_owner=").append_i64(c_api::clicks_played());
+    row.append_text("/").append_i64(c_api::clicks_dropped());
     row.end()
 }
 

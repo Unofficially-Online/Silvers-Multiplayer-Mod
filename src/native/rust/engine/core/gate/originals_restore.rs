@@ -1,6 +1,6 @@
 //! The original-byte view: a copy of X4 memory with every module's code patch in it undone, so a pin hashed
 //! or a byte compared sees X4's own bytes whatever is installed. Outside X4's executable sections (read once
-//! per image from its headers) only the coverage marks are undone.
+//! per image from its headers) no patches are needed.
 use x4::{Address, image};
 
 use super::c_api;
@@ -31,7 +31,6 @@ pub fn patch_view(source: Address, copy: &mut [u8]) {
     if !c_api::image_base().is_null() {
         let (lo, hi) = span();
         if source.value() >= hi.value() || source.value().wrapping_add(copy.len()) <= lo.value() {
-            c_api::coverage_unpatch(source, copy);
             return;
         }
     }

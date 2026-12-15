@@ -50,7 +50,18 @@ static int pslot_adopt;
 static unsigned pjoin_adopted; /* bit k-1: slot k's seat adopted the loaded controller */
 
 /* ---- The ship's pilot post: slot k's entry while its scope is open (pilot_post.h) ---- */
-static int pslot_post_on; /* native_gate_pilot_slots_post: 0 off, 1 in the scope, 2 'held' */
+static struct {
+    int post_on, vector_on;
+    volatile LONG64 restored;
+    unsigned pq_state[PILOT_SLOTS + 1], pq_miss[PILOT_SLOTS + 1];
+    volatile LONG64 pq_checks[PILOT_SLOTS + 1];
+} pslot_pilot;
+#define pslot_pq_state pslot_pilot.pq_state
+#define pslot_pq_miss pslot_pilot.pq_miss
+#define pslot_pq_checks pslot_pilot.pq_checks
+#define pslot_vector_on pslot_pilot.vector_on
+#define pslot_vector_restored pslot_pilot.restored
+#define pslot_post_on pslot_pilot.post_on /* native_gate_pilot_slots_post: 0 off, 1 in the scope, 2 'held' */
 static unsigned char *volatile *pslot_post_cell[PILOT_SLOTS + 1]; /* the entry slot k wrote; NULL none */
 static unsigned char *pslot_post_saved[PILOT_SLOTS + 1]; /* what the entry held before */
 static volatile LONG64 pslot_post_swaps, pslot_post_same, pslot_post_taken, pslot_post_unreadable,

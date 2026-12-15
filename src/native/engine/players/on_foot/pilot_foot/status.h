@@ -31,6 +31,18 @@ static void pfoot_status_foot_why(status_row *row) {
     status_i64(row, "aim_off_seat", pfoot_aim_off_seat);
     status_int(row, "foot_restored", pfoot_restored);
 }
+static void pfoot_status_stale(status_row *row) {
+    if (status_fits(row)) {
+        status_i64(row, "k1_stale", pfoot_stale_episodes);
+        status_append_text(row, "/");
+        status_append_i64(row, pfoot_stale_passes);
+        status_append_text(row, "/");
+        status_append_i64(row, pfoot_unstuck_calls);
+        status_append_text(row, "/");
+        status_append_int(row, pfoot_lua_menus);
+    }
+}
+
 /* The entries, the K1 fixes and the looks, while the row fits. */
 static void pfoot_status_counts(status_row *row) {
     if (status_fits(row)) { /* k1_fp: request byte, X4's count, passes without the seat */
@@ -44,13 +56,13 @@ static void pfoot_status_counts(status_row *row) {
         status_append_i64(row, pfoot_k1_fixed);
         status_i64(row, "foot_clock", pfoot_clock_calls);
         status_key(row, "k1_fp");
-        status_append_int(
-                row, pnat_base ? (int)*(volatile unsigned char *)(X4B(pnat_base, PFOOT_FP_REQUESTED)) : -1);
+        status_append_int(row, pnat_base ? (int)pfoot_request_byte() : -1);
         status_append_text(row, "/");
         status_append_uint(row, pnat_base ? *(volatile uint32_t *)(X4B(pnat_base, PFOOT_COUNTER)) : 0u);
         status_append_text(row, "/");
         status_append_i64(row, pfoot_k1_unseated);
     }
+    pfoot_status_stale(row);
     if (status_fits(row)) {
         status_key(row, "look");
         status_append_int(row, pfoot_look_patched);

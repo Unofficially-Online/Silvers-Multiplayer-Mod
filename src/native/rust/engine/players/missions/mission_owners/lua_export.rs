@@ -1,5 +1,5 @@
 //! The Lua methods: arming, claims and call scopes, the switches, the rows, join and continue. All guard
-//! accept_ui(); a slot argument must be finite, in range and whole.
+//! accept_ui(). Replayed order calls follow the command adapter, which casts an in-range slot.
 use x4::Row;
 use x4::float::{floor, to_u32_c};
 use x4::lua::Lua;
@@ -75,6 +75,43 @@ pub fn mpp_scope(lua: &mut Lua) -> i32 {
     1
 }
 
+/// Register the last player to start or cancel research on all clients.
+pub fn mpp_actor(lua: &mut Lua) -> i32 {
+    let slot = lua.number(1);
+    let kind = lua.text_c(2);
+    let ok = c_api::accept_ui() != 0
+        && c_api::armed() != 0
+        && slot_ok(slot, 1.0)
+        && super::actor_apply::note(slot_of(slot), kind.bytes());
+    lua.push_flag(ok);
+    1
+}
+
+/// Decimal runtime ID following the gate's unsigned arithmetic.
+fn decimal_id(text: &[u8]) -> Option<u64> {
+    if text.is_empty() || text.len() > OWNER_DIGITS_MAX || !text.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(text.iter().fold(0u64, |id, &c| id.wrapping_mul(10).wrapping_add(u64::from(c - b'0'))))
+}
+
+/// The last player to issue an order or clear receives this ship's calls.
+pub fn mpp_cmd_note(lua: &mut Lua) -> i32 {
+    let id = lua.text(1).and_then(decimal_id);
+    let slot = lua.number(2);
+    let mut noted = false;
+    if let Some(ship) = id
+        && c_api::accept_ui() != 0
+        && (1.0..=SLOTS as f64).contains(&slot)
+    {
+        let before = STATE.counts.cmd_notes.load(x4::Ordering::SeqCst);
+        super::commands::note(slot_of(slot), ship);
+        noted = STATE.counts.cmd_notes.load(x4::Ordering::SeqCst) != before;
+    }
+    lua.push_flag(noted);
+    1
+}
+
 /// gate.mpp_unscope(slot): ...and ends.
 pub fn mpp_unscope(lua: &mut Lua) -> i32 {
     let slot = lua.number(1);
@@ -106,12 +143,10 @@ pub fn mpp_status(lua: &mut Lua) -> i32 {
 /// gate.mpp_owner(decimal mission or cue ID): the slot whose mission this is, 0 nobody's (up to 20 digits, no
 /// overflow check, as the C).
 pub fn mpp_owner(lua: &mut Lua) -> i32 {
-    let text = lua.text(1).unwrap_or_default();
-    if text.is_empty() || text.len() > OWNER_DIGITS_MAX || !text.iter().all(u8::is_ascii_digit) {
+    let Some(id) = lua.text(1).and_then(decimal_id) else {
         lua.push_number(0.0);
         return 1;
-    }
-    let id = text.iter().fold(0u64, |id, &c| id.wrapping_mul(10).wrapping_add(u64::from(c - b'0')));
+    };
     let owned = c_api::armed() != 0 && (STATE.count.get() != 0 || STATE.first_count.get() != 0);
     let slot = if owned { f64::from(owners_find::slot_of(c_api::mission_cue(id))) } else { 0.0 };
     lua.push_number(slot);
@@ -299,4 +334,21 @@ pub fn mpp_active_repair(lua: &mut Lua) -> i32 {
     let length = if n > 0 && (n as usize) < REPAIR_TEXT_BYTES { n as usize } else { 0 };
     lua.push_text(&out[..length]);
     1
+}
+
+/// The Lua order adapter must preserve all runtime ID bits.
+#[cfg(test)]
+mod order_tests {
+    use super::decimal_id;
+
+    /// Nondecimal and oversized strings are invalid, including suffixes after a NUL.
+    #[test]
+    fn decimal_ship_ids() {
+        assert_eq!(decimal_id(b"18446744073709551615"), Some(u64::MAX));
+        assert_eq!(decimal_id(b"18446744073709551616"), Some(0));
+        assert_eq!(decimal_id(b""), None);
+        assert_eq!(decimal_id(b"123x"), None);
+        assert_eq!(decimal_id(b"123\0"), None);
+        assert_eq!(decimal_id(&[b'1'; 21]), None);
+    }
 }

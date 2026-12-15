@@ -403,6 +403,8 @@ x4::c_api! {
         pfslot_late: Volatile<i64> = STATE.late;
         pfslot_getups_claimed: Volatile<i64> = STATE.getups_claimed;
         pfslot_dying_skips: Volatile<i64> = STATE.dying_skips;
+        pfslot_early: Volatile<i64> = STATE.early;
+        pfslot_giveback_drops: Volatile<i64> = STATE.giveback_drops;
         pfslot_dock_takes: Volatile<i64> = STATE.dock_takes;
         pfslot_dock_sits: Volatile<i64> = STATE.dock_sits;
         pfslot_dock_getups: Volatile<i64> = STATE.dock_getups;
@@ -439,6 +441,9 @@ x4::c_api! {
         fn pfslot_async(why: CText) = fail_async(why);
         fn pfslot_bank_exchange(k: c_uint) = bank_apply::exchange(k);
         fn pfslot_bank_hash_live() -> u64 = receipt_compute::bank_hash_live();
+        fn pfslot_fpc_of(player: Address) -> Address = seats_find::fpc_of(player);
+        fn pfslot_ancestor(component: Address, cls: c_int) -> Address =
+            seats_find::ancestor(component, cls).unwrap_or(Address::NULL);
         fn pfslot_is(component: *mut void, cls: c_int, slot: c_uint) -> c_int = flag(seats_find::is_of(Address::new(component as usize), cls, slot as usize / 8 * 8));
         fn pfslot_seat_lookup_player(player: *mut u8, out: *mut *mut void) -> *mut u8 = seat_lookup_c(player, out);
         fn pfslot_chair(k: c_uint, instant: u8) -> c_int = flag(chair_apply::post(k, instant));
@@ -550,8 +555,12 @@ x4::c_api! {
         fn slot_enter(k: c_uint) -> c_int = "pslot_enter(k)";
         fn slot_leave(k: c_uint) -> c_int = "pslot_leave(k)";
         fn slot_release(k: c_uint) -> c_int = "pslot_release(k)";
+        fn seat_vector(k: c_uint) = "pslot_seat_vector(&pslots[k])";
         fn slot_set_routes(k: c_uint) = "pslot_set_routes(&pslots[k], 1)";
         fn slot_ship_dying(k: c_uint) -> c_int = "pslot_ship_dying(&pslots[k])";
+        fn local_ship() -> Address = "pnat_ship";
+        fn local_controller() -> Address = "pnat_controller";
+        fn player_controller_class() -> c_int = "PSLOT_CONTROLLER_CLASS";
         fn ship_held(ship: Address) -> c_int = "pslot_controller_has(ship, PSLOT_CONTROLLER_CLASS, NULL)";
         fn ship_holds(ship: Address, controller: Address) -> c_int = "pslot_controller_has(ship, 0, controller)";
         fn docked_seats() -> i64 = "pslot_docked_seats";

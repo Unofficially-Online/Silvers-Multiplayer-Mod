@@ -18,6 +18,63 @@ static double bclk_x4(unsigned which, void *self, uint64_t character, uint64_t m
     return ((double (*)(void *, uint64_t, uint64_t))(X4P(bclk_targets[which])))(self, character, motion);
 }
 
+/* The first simulation ask after boot fixes the session clock. An animation that began
+ * within a second of that time (or earlier) was already playing at load. Quantize its
+ * duration to 1/4096 second and keep the camera's subsequent elapsed samples out of it. */
+#define BCLK_LOAD_SLACK 1.0
+#define BCLK_WHOLE_GRAIN 4096.0
+static volatile LONG bclk_load_mode;
+static double bclk_load_t0;
+static int bclk_load_t0_set;
+static volatile LONG64 bclk_load_notes, bclk_load_applied, bclk_load_boot;
+static uint64_t bclk_load_digest, bclk_load_x4_digest;
+
+static void bclk_load_reset(void) {
+    bclk_load_t0 = 0;
+    bclk_load_t0_set = 0;
+    bclk_load_notes = bclk_load_applied = bclk_load_boot = 0;
+    bclk_load_digest = bclk_load_x4_digest = 0;
+}
+
+static void bclk_load_first(double now) {
+    if (stats.issued && !bclk_load_t0_set && InterlockedCompareExchange(&bclk_load_mode, 0, 0)) {
+        bclk_load_t0 = now;
+        bclk_load_t0_set = 1;
+    }
+}
+
+static uint64_t bclk_load_fold(uint64_t digest, uint64_t npc, uint32_t motion, uint64_t value) {
+    uint64_t detail = lockstep_mix(((uint64_t)motion << 32) ^ lockstep_mix(value));
+    return lockstep_mix(digest ^ lockstep_mix(npc ^ detail));
+}
+
+static int bclk_load_rule(uint64_t npc, uint32_t motion, double now, double *start, double *whole) {
+    const LONG mode = InterlockedCompareExchange(&bclk_load_mode, 0, 0);
+    if (!mode || !stats.issued) {
+        return 0;
+    }
+    bclk_load_first(now);
+    if (!(*start <= bclk_load_t0 + BCLK_LOAD_SLACK)) {
+        return 0;
+    }
+    const double w = floor(*whole * BCLK_WHOLE_GRAIN + 0.5) / BCLK_WHOLE_GRAIN;
+    if (!(w > 0.0)) {
+        return 0;
+    }
+    uint64_t wb, ms = (uint64_t)(int64_t)llround(*start * 1000.0);
+    memcpy(&wb, &w, sizeof(wb));
+    InterlockedIncrement64(&bclk_load_notes);
+    bclk_load_digest = bclk_load_fold(bclk_load_digest, npc, motion, wb);
+    bclk_load_x4_digest = bclk_load_fold(bclk_load_x4_digest, npc, motion, ms);
+    if (mode != 2) {
+        return 0;
+    }
+    *start = bclk_load_t0;
+    *whole = w;
+    InterlockedIncrement64(&bclk_load_applied);
+    return 1;
+}
+
 static void bclk_observe(void *self, uint64_t character, uint64_t motion) {
     double now = 0;
     if (!InterlockedCompareExchange(&bclk_observe_on, 0, 0) ||
@@ -25,6 +82,7 @@ static void bclk_observe(void *self, uint64_t character, uint64_t motion) {
         GetCurrentThreadId() != ui_thread || !bclk_now(&now)) {
         return;
     }
+    bclk_load_first(now);
     bclk_entry_t *e = bclk_find(bclk_npc, bclk_motion_key(motion));
     if (e && !e->observed) {
         return; /* a noted play (running, spent or without a control yet): as before */
@@ -46,12 +104,20 @@ static void bclk_observe(void *self, uint64_t character, uint64_t motion) {
     if (!(remaining > 0.0) || !isfinite(remaining)) {
         return;
     }
+    if (!stats.issued && InterlockedCompareExchange(&bclk_load_mode, 0, 0) == 2) {
+        InterlockedIncrement64(&bclk_load_boot);
+        return;
+    }
+    double start = now - elapsed, whole = elapsed + remaining, seen = elapsed;
+    if (bclk_load_rule(bclk_npc, bclk_motion_key(motion), now, &start, &whole)) {
+        seen = INFINITY;
+    }
     if (!e) {
         e = bclk_entry(bclk_npc, bclk_motion_key(motion), 1);
     }
-    e->start = now - elapsed;
-    e->whole = elapsed + remaining;
-    e->seen = elapsed;
+    e->start = start;
+    e->whole = whole;
+    e->seen = seen;
     e->observed = 1;
     e->over_tick = 0;
     InterlockedIncrement64(&bclk_observed);
@@ -191,11 +257,13 @@ static int bclk_arm(int rows, int clock) {
                 bclk_refined = bclk_runtime_plays = bclk_rekeyed = 0;
         memset(bclk_pending, 0, sizeof(bclk_pending));
         bclk_pending_taken = bclk_pending_expired = 0;
+        bclk_load_reset();
     }
     if (rows) {
         if (!bclk_ring) {
             bclk_ring = VirtualAlloc(NULL, sizeof(bclk_row_t) * BCLK_ROWS, MEM_COMMIT | MEM_RESERVE,
                                      PAGE_READWRITE);
+            SESSION_BUFFER(bclk_ring);
         }
         if (!bclk_ring) {
             return 0;
@@ -208,10 +276,27 @@ static int bclk_arm(int rows, int clock) {
     return 1;
 }
 
+static int bclk_load_arm(int mode) {
+    if ((mode != 1 && mode != 2) || !bclk_installed || !InterlockedCompareExchange(&bclk_clock_on, 0, 0) ||
+        !InterlockedCompareExchange(&bclk_observe_on, 0, 0)) {
+        return 0;
+    }
+    if (InterlockedCompareExchange(&bclk_load_mode, 0, 0) == mode) {
+        return 1;
+    }
+    if (stats.issued) {
+        return 0;
+    }
+    bclk_load_reset();
+    InterlockedExchange(&bclk_load_mode, mode);
+    return 1;
+}
+
 static void bclk_restore(void) {
     InterlockedExchange(&bclk_on, 0);
     InterlockedExchange(&bclk_clock_on, 0);
     InterlockedExchange(&bclk_observe_on, 0);
+    InterlockedExchange(&bclk_load_mode, 0);
     if (!bclk_installed) {
         return;
     }

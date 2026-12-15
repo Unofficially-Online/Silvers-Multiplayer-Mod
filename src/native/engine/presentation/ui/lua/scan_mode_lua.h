@@ -14,6 +14,9 @@
 /* ---- Arming and status ---- */
 
 static int lua_scan_mode(lua_State *L) {
+    if (!scm_armed) {
+        scm_hud.wanted = p_lua_tonumber(L, 2) == 1.0;
+    }
     p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && scm_arm());
     return 1;
 }

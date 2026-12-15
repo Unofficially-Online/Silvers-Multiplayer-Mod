@@ -9,8 +9,8 @@ use x4::data::script_node;
 use x4::{Address, CText};
 
 use super::state::STATE;
-use super::types::{ACTIONS, HELP_LAST, OPEN_MENU};
-use super::{help_set, hook_install, hook_restore, lua_export, owner_filter, status_write};
+use super::types::{ACTIONS, FADE, HELP_LAST, OPEN_MENU};
+use super::{help_set, hook_install, hook_restore, lua_export, owner_filter, signals, status_write};
 
 /// An MD action's execute (node, execution, frame) (C: mdp_fn).
 pub type ActionFn = extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
@@ -39,6 +39,11 @@ pub fn own_slot() -> u32 {
 /// The slot owning the MD cue whose frame runs now, 0 none (mission_owners' mpp_show_slot()).
 pub fn show_slot() -> u32 {
     show_slot_c()
+}
+
+/// Owner of the conversation event being delivered on the frame thread.
+pub fn event_slot() -> u32 {
+    event_slot_c()
 }
 
 /// The running conversation's owner slot, 0 none (cvo_owner_now()).
@@ -129,11 +134,16 @@ x4::c_api! {
         mdp_skips: [Volatile<i64>; 13] = STATE.skips;
         mdp_menu_kept: Volatile<i64> = STATE.menu_kept;
         mdp_menu_cancelled: Volatile<i64> = STATE.menu_cancelled;
+        mdp_menu_talk_held: Volatile<i64> = STATE.menu_talk_held;
         mdp_help_held: Volatile<i64> = STATE.help_held;
+        mdp_signal_count: c_uint = STATE.signals.count;
         mdm_armed: c_int = STATE.menu_state_armed;
         mdm_why: CText = STATE.menu_state_why;
     }
     functions {
+        fn mdp_foreign() -> c_int = flag(owner_filter::foreign());
+        fn mdp_signal_note(id: u64, slot: c_uint, tick: u64) = STATE.signals.note(id, slot, tick);
+        fn mdp_signal_shift(id: u64, tick: u64) -> c_uint = STATE.signals.take(id, tick);
         fn mdp_arm() -> c_int = flag(hook_install::arm());
         fn mdp_help(on: c_int) -> c_int = flag(help_set::help(on));
         fn mdp_restore() = hook_restore::restore();
@@ -163,10 +173,16 @@ x4::c_api! {
         lua_md_menu_state_status = lua_export::md_menu_state_status;
     }
     imports {
+        fn signal_install() = "mdp_signal_install()";
+        fn signal_uninstall() = "mdp_signal_uninstall()";
+        fn signal_installed() -> c_int = "mdp_signal_installed";
+        fn signal_noted() -> i64 = "(long long)mdp_signal_noted";
+        fn signal_shown() -> i64 = "(long long)mdp_signal_shown";
         fn accept_ui_c() -> c_int = "accept_ui()";
         fn own_slot_c() -> c_uint = "stats.slot";
         fn show_slot_c() -> c_uint = "mpp_show_slot()";
         fn conversation_owner_c() -> c_uint = "cvo_owner_now()";
+        fn event_slot_c() -> c_uint = "cvo_event_slot_now()";
         fn scope_slot_c() -> c_uint = "pstk_scope_slot";
         fn conversation_running_c() -> Address = "(unsigned char *)conv_running(image)";
         fn conversation_cancel_c(manager: Address) = "conv_cancel(image, manager)";
@@ -183,13 +199,17 @@ x4::c_api! {
         fn site_byte_c(i: c_uint) -> c_uint = "image ? X4P(MDM_SITE + i)[0] : 0u";
     }
     constants {
+        MDP_SIGNALS = signals::LIMIT;
+        MDP_SIGNAL_TICKS = signals::TICKS;
         MDP_ACTIONS = ACTIONS;
         MDP_OPEN_MENU = OPEN_MENU;
         MDP_HELP_LAST = HELP_LAST;
+        MDP_FADE = FADE;
         MDP_CONV_MENU = script_node::proposed::TYPE_CONVERSATION_MENU;
         PILOT_SLOTS = PLAYER_SLOTS;
     }
     c_includes {
+        "x4/md_presentation/signal.h";
         "presentation/ui/menus/md_presentation/c_kept_slot.h";
         "presentation/ui/menus/md_presentation/c_kept_menu.h";
     }

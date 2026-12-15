@@ -76,6 +76,16 @@ pub fn body_clock_observe(lua: &mut Lua) -> i32 {
     1
 }
 
+/// Observe (1) or apply (2) shared load times to animations already playing.
+pub fn body_clock_load(lua: &mut Lua) -> i32 {
+    let mode = lua.number(1);
+    let ok = c_api::accept_ui()
+        && (mode == 1.0 || mode == 2.0)
+        && super::load_clock::arm(if mode == 1.0 { 1 } else { 2 });
+    lua.push_flag(ok);
+    1
+}
+
 /// gate.body_clock_row(i): one clock row, or nil.
 pub fn body_clock_row(lua: &mut Lua) -> i32 {
     row_push(lua, clock_row_write);

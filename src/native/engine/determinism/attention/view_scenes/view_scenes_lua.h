@@ -1,4 +1,5 @@
-/* View scenes (Lua): gate.view_scenes_anchor. gate.region_camera('view_scenes') arms the module.
+/* View scenes (Lua): gate.view_scenes_anchor, gate.view_scenes_arrival. gate.region_camera('view_scenes')
+ * arms the module.
  * Module: determinism/attention/view_scenes.h. core/gate.c includes this file where it stood.
  * History: docs/native/history/view_scenes.md */
 
@@ -15,6 +16,16 @@ static int lua_view_scenes_anchor(lua_State *L) {
         vsc_anchor_latch = m;
     }
     p_lua_pushnumber(L, m >= 0 && vsc_anchor_latch == m);
+    return 1;
+}
+/* view_scenes_arrival(on): native_gate_teleport_arrival_scene (walk.h vsc_arrival_note), before the first
+ * tick. 1 when the switch is now as asked. */
+static int lua_view_scenes_arrival(lua_State *L) {
+    const double on = p_lua_tonumber(L, 1);
+    if ((on == 0 || on == 1) && accept_ui() && !stats.issued) {
+        vsc_arrival_on = on == 1;
+    }
+    p_lua_pushnumber(L, (on == 0 || on == 1) && vsc_arrival_on == (on == 1));
     return 1;
 }
 #ifdef X4MP_RUST_SHELL_CHECK

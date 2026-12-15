@@ -122,6 +122,7 @@ static world_id_cache_slab *world_id_cache_here(void) {
         if (!slab->entries) {
             slab->entries = VirtualAlloc(NULL, sizeof(*slab->entries) * WORLD_ID_CACHE_ENTRIES,
                                          MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            SESSION_BUFFER(slab->entries);
         }
         if (!slab->entries) {
             return NULL;
@@ -299,6 +300,7 @@ static int world_identity_rev_build_locked(void) {
     }
     free(world_identity_rev);
     world_identity_rev = rev;
+    SESSION_HEAP(world_identity_rev);
     world_identity_rev_n = n;
     world_identity_rev_table = world_identities;
     world_identity_rev_count = count;
@@ -507,6 +509,7 @@ static int world_identity_install(void) {
     if (!world_identities) {
         return 0;
     }
+    SESSION_BUFFER(world_identities);
     if (!thunk_slot_ready(944)) {
         return 0;
     }

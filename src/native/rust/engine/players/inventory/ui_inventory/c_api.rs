@@ -8,7 +8,8 @@ use x4::{Address, Row, data};
 
 use super::state::STATE;
 use super::types::{
-    ARM_WHY_BYTES, CALLS, DROP_WARES, KIND_DROP, RECORD_MAX, TAG_NIL, TAG_NUMBER, TAG_STRING, WARE_MAX,
+    ARM_WHY_BYTES, CALLS, DROP_EVENTS, DROP_WARES, DROP_WARES_MAX, KIND_DROP, KIND_DROP_PART, RECORD_ITEMS,
+    RECORD_MAX, TAG_FALSE, TAG_NIL, TAG_NUMBER, TAG_STRING, TAG_TRUE, WARE_MAX,
 };
 use super::{
     claims_resolve, drops_encode, entries_find, inventory_arm, lua_export, records_write, scopes_set,
@@ -17,6 +18,8 @@ use super::{
 
 /// The longest event the UI replay stages (its UIREP_EVENT_MAX).
 pub const EVENT_MAX: usize = 200;
+/// A single queued event must fit beside the tick's other inputs.
+pub const EVENT_FIT: usize = 160;
 /// The longest string ui_faction's copy carries (its UIFAC_STRING_MAX); buffers hold one more byte.
 pub const FACTION_STRING_MAX: usize = 254;
 /// Slots 1..N (pilot_inputs' PILOT_SLOTS).
@@ -31,6 +34,19 @@ pub struct WareAmount {
     /// How many.
     pub amount: i32,
 }
+
+/// A complete wire event of a drop (uiinv_drop_piece).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DropPiece {
+    /// Valid bytes in the event.
+    pub length: u32,
+    /// The kind, item count and encoded arguments.
+    pub data: [u8; EVENT_FIT],
+}
+
+/// Starting point for a batch validated before the first push.
+pub const EMPTY_PIECE: DropPiece = DropPiece { length: 0, data: [0; EVENT_FIT] };
 
 /// Where a refusal's reason goes (C's `const char **why`).
 #[derive(Clone, Copy)]
@@ -103,6 +119,25 @@ fn drop_event(
     }
 }
 
+/// Encode the full selection in the caller's piece array, reporting the same reason as capture.
+fn drop_events(
+    lockbox: *const c_char,
+    wares: *const WareAmount,
+    count: u64,
+    out: *mut DropPiece,
+    why: *mut *const c_char,
+) -> c_uint {
+    let lockbox = Address::new(lockbox as usize);
+    let wares = Address::new(wares as usize);
+    match drops_encode::drop_events(lockbox, wares, count, slice_mut(out, DROP_EVENTS)) {
+        Ok(n) => n as c_uint,
+        Err(reason) => {
+            Why::from_c(why).set(reason);
+            0
+        }
+    }
+}
+
 /// Closes a click's scope: `*lost` written, the record's rows answered.
 fn scope_end(lost: *mut c_int) -> *const c_char {
     let answer = scopes_set::end();
@@ -125,11 +160,12 @@ x4::c_api! {
         uiinv_armed: c_int = STATE.armed;
         uiinv_scope_open: c_int = STATE.scope_open;
         uiinv_record_lost: c_int = STATE.record_lost;
-        uiinv_record: [c_char; 2048] = STATE.record;
+        uiinv_record: [c_char; 20480] = STATE.record;
         uiinv_record_length: c_uint = STATE.record_length;
         uiinv_why: CText = STATE.why;
         uiinv_drops_captured: Volatile<i64> = STATE.counts.drops_captured;
         uiinv_drops_refused: Volatile<i64> = STATE.counts.drops_refused;
+        uiinv_drop_parts: Volatile<i64> = STATE.counts.drop_parts;
         uiinv_scopes: Volatile<i64> = STATE.counts.scopes;
         uiinv_recorded: Volatile<i64> = STATE.counts.recorded;
         uiinv_lost: Volatile<i64> = STATE.counts.lost;
@@ -142,6 +178,8 @@ x4::c_api! {
             claims_resolve::claim_decide(index, Address::new(frame as usize), Word::from_c(ret).expect("ret"));
         fn uiinv_drop_event(lockbox: *const c_char, wares: *const WareAmount, count: u64, out: *mut u8, why: *mut *const c_char) -> c_uint =
             drop_event(lockbox, wares, count, out, why);
+        fn uiinv_drop_events(lockbox: *const c_char, wares: *const WareAmount, count: u64, out: *mut DropPiece, why: *mut *const c_char) -> c_uint =
+            drop_events(lockbox, wares, count, out, why);
         fn uiinv_record_call(c: c_uint, frame: *const u64) -> c_int =
             flag(records_write::record_call(c as usize, Address::new(frame as usize)));
         fn uiinv_entry_of(name: *const c_char) -> c_uint = entries_find::entry_of(CText::from_c(name));
@@ -164,6 +202,7 @@ x4::c_api! {
         fn capture_slot() -> c_uint = "pstk_capture_slot";
         fn missions_per_player() -> c_int = "mpp_armed";
         fn replay_armed() -> c_int = "uirep_armed";
+        fn queue_fits(n: c_uint) -> c_int = "uirep_queue_count + n <= UIREP_QUEUE";
         fn inventory_family() -> c_int = "((uirep_families & UIREP_FAMILY_INVENTORY) != 0)";
         fn push_raw(data: *const u8, length: c_uint) -> c_int = "uirep_push(UIINV_OP_CLICK, data, length)";
         fn note_refusal(what: CText, why: CText) = "uirep_note_refusal(what, why)";
@@ -184,6 +223,12 @@ x4::c_api! {
     }
     constants {
         UIINV_KIND_DROP = KIND_DROP;
+        UIINV_KIND_DROP_PART = KIND_DROP_PART;
+        UIINV_DROP_WARES_MAX = DROP_WARES_MAX;
+        UIINV_DROP_EVENTS = DROP_EVENTS;
+        UIINV_TAG_FALSE = TAG_FALSE;
+        UIINV_TAG_TRUE = TAG_TRUE;
+        UIREP_EVENT_FIT = EVENT_FIT;
         UIINV_WARE_MAX = WARE_MAX;
         UIINV_DROP_WARES = DROP_WARES;
         UIINV_TAG_NIL = TAG_NIL;
@@ -191,6 +236,7 @@ x4::c_api! {
         UIINV_TAG_STRING = TAG_STRING;
         UIINV_CALLS = CALLS;
         UIINV_RECORD_MAX = RECORD_MAX;
+        UIINV_RECORD_ITEMS = RECORD_ITEMS;
         UIREP_EVENT_MAX = EVENT_MAX;
         UIFAC_STRING_MAX = FACTION_STRING_MAX;
         PILOT_SLOTS = PLAYER_SLOTS;
@@ -199,5 +245,6 @@ x4::c_api! {
     }
     layouts {
         type uiinv_ware_amount = WareAmount { ware: ware, amount: amount };
+        type uiinv_drop_piece = DropPiece { length: length, data: data };
     }
 }

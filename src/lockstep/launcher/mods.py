@@ -1,0 +1,513 @@
+"""Other X4 mods (extensions) in a multiplayer game: the host picks them, every player runs exactly those (docs/MODS.md).
+
+A MOD here is an extension that is neither an official DLC nor X4 Online's own: a folder of the X4 installation's
+extensions/: a mod site's download unpacked there, or a Steam Workshop item. X4 installs Workshop items ITSELF, not Steam
+(workshop.py): at each start without -noworkshopsync its Workshop sync downloads every subscribed item (the old
+ISteamRemoteStorage way: one file in X4's own archive form) into extensions/ws_<id>, writes id="ws_<id>" and
+lastupdate=<Steam's update time> into its content.xml and renames the folder after the item's file name (After the Fall:
+extensions/after_the_fall). So an installed Workshop mod is a folder of extensions/ whose content.xml id is ws_<id>; a
+folder ws_<id> holding only a content.xml with an error attribute is X4's STUB of an item it could not install (error 6:
+a dependency of another mod that is not subscribed). Steam's own steamapps/workshop/content/392160 is read as well but
+stays empty for X4. A session never loads anything else: every client runs X4 from a game view whose
+extensions/ links only the official DLCs, our extension and the game's mods (game.create_view), its profile enables exactly
+those (profile.content_xml), and X4 starts with -noworkshopsync, so the player's other Workshop subscriptions and other
+installed mods are off for the session. Nothing of the player's normal X4 setup is changed (their own profile's
+content.xml, Steam's subscriptions, X4's extensions folder).
+
+The game's mod list (the record) names each mod by the folder name it has in the view: the host's folder name, for a
+Workshop item the name X4's own sync gave it (taken from the item's file, so the same on every PC), with its content.xml id, name and version, its Workshop id
+and a content hash: SHA-256 over the sorted relative paths, sizes and SHA-256 of every file of the mod's folder, so the
+same mod files give the same hash on every PC. The host's launcher puts the record into its session's recipe; a joiner's
+launcher compares it with the mods installed on its PC before X4 starts and either runs the same ones or stops with a
+line that names the mod and what to do. With no mod picked, nothing changes (no record, no link, no recipe key).
+
+The ACTIVE mods of this launcher process (the game being hosted or joined) travel in the environment variable
+X4LS_GAME_MODS (JSON: the record with each mod's folder on this PC): every view, profile, start catalog and the session
+tools started as subprocesses (x4ls new-session's capture) read it from there."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+ENV = 'X4LS_GAME_MODS'
+APP_ID = '392160'
+OWN_EXTENSIONS = frozenset(('x4_lan_lab', 'x4online_menu'))   # X4 Online's own: never a mod of a game
+DLC_PREFIX = 'ego_dlc_'
+WORKSHOP_PREFIX = 'ws_'
+FOLDER_NAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.\- ]{0,79}')
+WORKSHOP_ID = re.compile(r'[1-9][0-9]{0,19}')
+HASH_CACHE_NAME = 'mod-hashes.json'
+LIST_MAX = 32                 # mods of one game at most
+TEXT_MAX = 80                 # a mod's name or version in a record
+_HEAD_BYTES = 131072        # X4 writes the item's Steam description (up to 8000 characters, escaped) into the tag
+_ATTRIBUTE = re.compile(r'''\b([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)')''')   # either quote, as XML allows
+TEXT_SUFFIXES = frozenset(('.xml', '.xsd', '.lua', '.txt', '.md', '.json', '.csv', '.ini', '.html'))
+HASH_FORM = 2   # the content hash's form (cache entries of another form are hashed again)
+
+
+class ModError(Exception):
+    """A mod list or a mod folder that cannot be used."""
+
+
+# ---- one mod's folder ----
+
+def content_tag(folder):
+    """The attributes of a folder's content.xml <content> tag, or None (no content.xml, no tag)."""
+    try:
+        with open(Path(folder) / 'content.xml', 'rb') as content:
+            head = content.read(_HEAD_BYTES).decode('utf-8', 'replace')
+    except OSError:
+        return None
+    tag = re.search(r'<content\b[^>]*>', head)
+    if not tag:
+        return None
+    return {key: unescape(double or single) for key, double, single in _ATTRIBUTE.findall(tag.group(0))}
+
+
+def unescape(text):
+    return (text.replace('&quot;', '"').replace('&apos;', "'").replace('&lt;', '<').replace('&gt;', '>')
+            .replace('&amp;', '&'))
+
+
+def clean_text(text):
+    kept = ''.join(ch for ch in str(text or '') if ch.isprintable()).strip()
+    return kept[:TEXT_MAX]
+
+
+def files_of(folder):
+    """[(relative posix path, absolute path)] of every file in a mod's folder, sorted; links and junctions inside it are
+    not followed (a mod is its own files)."""
+    folder = Path(folder)
+    out = []
+    for root, dirs, names in os.walk(folder, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(root, d)) and not _reparse(os.path.join(root, d)))
+        for name in names:
+            path = Path(root) / name
+            if path.is_file() and not path.is_symlink():
+                out.append((path.relative_to(folder).as_posix(), path))
+    return sorted(out)
+
+
+def _reparse(path):
+    from . import game
+    return game.is_link_or_reparse(path)
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as source:
+        for block in iter(lambda: source.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def file_digest(path):
+    """(size, sha256) of one file of a mod as the content hash counts it: a loose text file (TEXT_SUFFIXES) with its line
+    ends as LF (a copy made through a tool that writes CRLF, a git checkout, is the same mod to X4), any other file as
+    it is (catalogs, data, pictures)."""
+    if Path(path).suffix.lower() not in TEXT_SUFFIXES:
+        return Path(path).stat().st_size, sha256_file(path)
+    data = Path(path).read_bytes().replace(b'\r\n', b'\n')
+    return len(data), hashlib.sha256(data).hexdigest()
+
+
+def content_hash(folder, cache=None):
+    """The mod's content hash: SHA-256 over 'path NUL size NUL sha256 LF' of every file, sorted by path; the path in lower
+    case (X4 on Windows reads 'MD/' and 'md/' alike; two copies of a mod differ in case when one was unpacked by another
+    tool), a text file's line ends as LF (file_digest). The same files give the same hash on every PC, whatever the order
+    the folder lists them in. cache: a dict {absolute path: [size, mtime_ns, size counted, sha256, HASH_FORM]} reused
+    and filled (HashCache)."""
+    lines = []
+    for relative, path in sorted(files_of(folder), key=lambda item: item[0].lower()):
+        if relative.lower() == 'content.xml':   # its version is compared by itself; its id differs between a Steam download
+            continue                            # and X4's copy of the same item (X4 writes id="ws_<item>")
+        info = path.stat()
+        key = str(path)
+        known = cache.get(key) if cache is not None else None
+        if (isinstance(known, list) and len(known) == 5 and known[4] == HASH_FORM and known[0] == info.st_size
+                and known[1] == info.st_mtime_ns):
+            size, file_sha = known[2], known[3]
+        else:
+            size, file_sha = file_digest(path)
+            if cache is not None:
+                cache[key] = [info.st_size, info.st_mtime_ns, size, file_sha, HASH_FORM]
+        lines.append(f'{relative.lower()}\0{size}\0{file_sha}\n')
+    if not lines:
+        raise ModError(f'{folder} has no files')
+    return hashlib.sha256(''.join(lines).encode('utf-8')).hexdigest()
+
+
+class HashCache:
+    """The file hashes of the mods (a JSON file in the launcher's .local): a mod of a few GB is hashed once."""
+
+    def __init__(self, path=None):
+        self.path = Path(path) if path else None
+        self.data = {}
+        if self.path is not None:
+            try:
+                data = json.loads(self.path.read_text(encoding='utf-8'))
+                self.data = data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                self.data = {}
+
+    def save(self):
+        if self.path is None:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_name(self.path.name + '.new')
+            tmp.write_text(json.dumps(self.data), encoding='utf-8')
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+def default_cache():
+    from . import game
+    return HashCache(game.LOCAL / 'x4ls' / HASH_CACHE_NAME)
+
+
+# ---- the mods installed on this PC ----
+
+def workshop_root(install):
+    """steamapps/workshop/content/392160 of the Steam library that holds this X4 (…/steamapps/common/X4 Foundations), or
+    None for an X4 outside a Steam library (a GOG copy: no Workshop, hand copies only). For X4 9.00 that folder stays
+    empty (X4 installs its Workshop items into its own extensions/: module text); a Steam copy is told by it all the
+    same."""
+    install = Path(install)
+    if install.parent.name.lower() != 'common' or install.parent.parent.name.lower() != 'steamapps':
+        return None
+    return install.parent.parent / 'workshop' / 'content' / APP_ID
+
+
+def mod_entry(folder, name, workshop=''):
+    """{folder, path, id, name, version, workshop} of a mod folder, or None when it is no usable extension (no content.xml,
+    a content.xml X4 marked with an error: X4's stub of a Workshop item it could not get, or nothing but the content.xml)."""
+    tag = content_tag(folder)
+    if tag is None or 'error' in tag:
+        return None
+    try:
+        if not any(p.name.lower() != 'content.xml' for p in Path(folder).iterdir()):
+            return None
+    except OSError:
+        return None
+    ext_id = clean_text(tag.get('id')) or name
+    if not workshop:   # a hand-placed copy of a Workshop item: X4's own copies carry id="ws_<item>" (or the folder name)
+        for text in (ext_id, name):
+            number = text[len(WORKSHOP_PREFIX):] if text.startswith(WORKSHOP_PREFIX) else ''
+            if WORKSHOP_ID.fullmatch(number):
+                workshop = number
+                break
+    # The folder name in a game's views: the folder's own name, as X4 installed it (X4's sync names a Workshop item's
+    # folder after the item's file, the same on every PC: after_the_fall); a mod's Lua and XML may name its own folder
+    # in paths (extensions/<folder>/...), so a view never renames it. A joiner's copy under another name is linked
+    # under the HOST's name (compare: Workshop mods match by item).
+    return {'folder': name, 'path': str(folder), 'id': ext_id, 'name': clean_text(tag.get('name')) or name,
+            'version': clean_text(tag.get('version')), 'workshop': workshop}
+
+
+def _x4_order(folder):
+    """X4's own copy of a Workshop item first (its content.xml has lastupdate: only X4's Workshop sync writes that), then
+    the folder name: a hand copy beside it is linked only when X4 has none."""
+    tag = content_tag(folder) or {}
+    return (0 if tag.get('lastupdate') else 1, folder.name.lower())
+
+
+def installed(install, workshop=None):
+    """The mods of this PC for an X4 installation: {view folder name: entry}. X4's extensions/ FIRST (not the DLCs, not
+    X4 Online's own, not X4's ws_<id> stubs): there X4's Workshop sync installs Workshop items (named after the item's
+    file, content.xml id ws_<item>; module text) and a player puts a mod site's download or a hand copy. Then the items
+    of Steam's Workshop content folder (workshop: default workshop_root(install)) that X4's extensions/ lacks: empty for
+    X4 9.00, kept for a copy installed that way."""
+    found, items = {}, set()
+    extensions = Path(install) / 'extensions'
+    folders = [f for f in (extensions.iterdir() if extensions.is_dir() else []) if f.is_dir()]
+    for folder in sorted(folders, key=_x4_order):
+        if folder.name.startswith(DLC_PREFIX) or folder.name in OWN_EXTENSIONS:
+            continue
+        if not FOLDER_NAME.fullmatch(folder.name):
+            continue
+        entry = mod_entry(folder, folder.name)
+        if entry and not (entry['workshop'] and entry['workshop'] in items):   # one copy of a Workshop item
+            found.setdefault(entry['folder'], entry)
+            if entry['workshop']:
+                items.add(entry['workshop'])
+    root = Path(workshop) if workshop else workshop_root(install)
+    for folder in sorted(root.iterdir()) if root is not None and root.is_dir() else []:
+        if folder.is_dir() and WORKSHOP_ID.fullmatch(folder.name) and folder.name not in items:
+            entry = mod_entry(folder, WORKSHOP_PREFIX + folder.name, folder.name)
+            if entry:
+                found.setdefault(entry['folder'], entry)
+    return found
+
+
+def by_item(local):
+    """{Workshop item: entry} of installed mods."""
+    return {entry['workshop']: entry for entry in local.values() if entry.get('workshop')}
+
+
+def picked(name, entry, names):
+    """True when the host's kept choice (names) names this installed mod: by its folder, or as ws_<item> (the name the
+    choice had before views kept X4's folder names)."""
+    return name in names or (entry.get('workshop') and WORKSHOP_PREFIX + entry['workshop'] in names)
+
+
+def workshop_stubs(install):
+    """{Workshop item: X4's error code} of X4's stubs in its extensions/: a folder ws_<item> whose content.xml carries an
+    error attribute (X4 wrote it for an item it did not install: '6' = a dependency of another installed mod that is not
+    subscribed). An item that also has a real installed folder is not listed."""
+    extensions = Path(install) / 'extensions' if isinstance(install, (str, os.PathLike)) else None
+    stubs = {}
+    for folder in sorted(extensions.iterdir()) if extensions is not None and extensions.is_dir() else []:
+        number = folder.name[len(WORKSHOP_PREFIX):] if folder.name.startswith(WORKSHOP_PREFIX) else ''
+        if not folder.is_dir() or not WORKSHOP_ID.fullmatch(number):
+            continue
+        tag = content_tag(folder)
+        if tag is not None and 'error' in tag:
+            stubs[number] = clean_text(tag.get('error'))[:8]
+    for entry in installed(install).values() if stubs else ():
+        stubs.pop(entry.get('workshop'), None)
+    return stubs
+
+
+def stub_text(code):
+    """What X4's stub of a Workshop item says, for a player's line."""
+    if code == '6':
+        return ('X4 lists it only as a missing dependency of another of your mods: you are not subscribed to it in '
+                'Steam')
+    return f"X4 could not install it at its last start (X4's error {code})"
+
+
+def with_hash(entry, cache=None):
+    """The entry with its content hash (sha256)."""
+    return dict(entry, sha256=content_hash(entry['path'], cache.data if isinstance(cache, HashCache) else cache))
+
+
+# ---- the game's record ----
+
+RECORD_KEYS = ('folder', 'id', 'name', 'version', 'sha256', 'workshop', 'link')
+
+
+def record(entries):
+    """The game's mod list as every player sees it: each mod without this PC's path, in the given order."""
+    return [{key: str(entry.get(key) or '') for key in RECORD_KEYS} for entry in entries]
+
+
+def valid_record(data):
+    """A record read from a host's recipe: a list of mods with safe fields; ModError else."""
+    if not isinstance(data, list) or len(data) > LIST_MAX:
+        raise ModError('the game\'s mod list is not a list of mods')
+    seen = set()
+    for mod in data:
+        if not isinstance(mod, dict) or not all(isinstance(mod.get(key, ''), str) for key in RECORD_KEYS):
+            raise ModError('the game\'s mod list has a malformed entry')
+        if not FOLDER_NAME.fullmatch(mod.get('folder', '')) or mod['folder'] in seen or mod['folder'].startswith(DLC_PREFIX) \
+                or mod['folder'] in OWN_EXTENSIONS or mod['folder'].strip() != mod['folder']:
+            raise ModError(f"the game's mod list names a bad folder {mod.get('folder')!r}")
+        if not re.fullmatch(r'[0-9a-f]{64}', mod.get('sha256', '')):
+            raise ModError(f"the game's mod {mod['folder']} has no content hash")
+        if mod.get('workshop') and not WORKSHOP_ID.fullmatch(mod['workshop']):
+            raise ModError(f"the game's mod {mod['folder']} names a bad Workshop id")
+        seen.add(mod['folder'])
+    return data
+
+
+def label(mod):
+    """'After the Fall (version 3)' for a player's line."""
+    version = f" (version {mod['version']})" if mod.get('version') else ''
+    return f"{mod.get('name') or mod.get('folder')}{version}"
+
+
+def where(mod):
+    """Where a player gets the mod, for the line."""
+    if mod.get('workshop'):
+        return f"Steam Workshop item {mod['workshop']}"
+    if mod.get('link'):
+        return mod['link']
+    return "the host's source (ask the host)"
+
+
+GET_HINT = "press Get this game's mods (Steam subscribes you; X4 fetches Workshop mods itself when it starts)"
+
+
+def missing_line(mod, stubs=None):
+    """The line for a game's mod this PC does not have; stubs: workshop_stubs of this PC's X4."""
+    if not mod.get('workshop'):
+        return f"This game uses the mod {label(mod)}, which this PC does not have: get it from {where(mod)}, then join again."
+    code = (stubs or {}).get(mod['workshop'])
+    if code is not None:
+        return f"This game uses the mod {label(mod)}: {stub_text(code)}. To get it: {GET_HINT}, then join again."
+    return (f"This game uses the mod {label(mod)}, which this PC does not have ({where(mod)}): {GET_HINT}, then join "
+            "again.")
+
+
+def update_hint(mod):
+    """For a Workshop mod: X4 updates it at its next start (its sync compares Steam's update time)."""
+    return "; X4 updates Workshop mods itself when it starts: Get this game's mods" if mod.get('workshop') else ''
+
+
+def compare(game_mods, local, cache=None, stubs=None):
+    """(problems, entries) of the game's record against this PC's installed mods ({folder: entry}): problems are
+    {mod, kind, line} for each mod that is missing ('missing'), of another version ('version') or of other files
+    ('files'); entries the local entries (with paths) of the game's mods, in the record's order, when none is wrong.
+    stubs: workshop_stubs of this PC's X4 (the missing line then says what X4's stub of the item means)."""
+    problems, entries = [], []
+    items = by_item(local)
+    for mod in game_mods:
+        # a Workshop mod is the same item whatever its folder here (a hand copy under another name): it is linked under
+        # the host's folder name (below), the name X4 gives it, so its own paths work
+        mine = items.get(mod['workshop']) if mod.get('workshop') else local.get(mod['folder'])
+        if mine is None:
+            problems.append({'mod': mod, 'kind': 'missing', 'line': missing_line(mod, stubs)})
+            continue
+        if (mod.get('version') or '') != (mine.get('version') or ''):
+            problems.append({'mod': mod, 'kind': 'version',
+                             'line': f"This game uses {label(mod)}; this PC has version {mine.get('version') or '(none)'}: "
+                                     f"every player needs the host's version ({where(mod)}{update_hint(mod)}), then join "
+                                     "again."})
+            continue
+        try:
+            sha = content_hash(mine['path'], cache.data if isinstance(cache, HashCache) else cache)
+        except (OSError, ModError) as error:
+            problems.append({'mod': mod, 'kind': 'files', 'line': f"The mod {label(mod)} could not be read here: {error}"})
+            continue
+        if sha != mod['sha256']:
+            problems.append({'mod': mod, 'kind': 'files',
+                             'line': f"This PC's copy of {label(mod)} has other files than the host's (an older or newer "
+                                     f"download, or changed files): every player needs the same copy ({where(mod)}"
+                                     f"{update_hint(mod)}), then join again."})
+            continue
+        entries.append(dict(mine, folder=mod['folder'], sha256=sha, link=mod.get('link', '')))
+    return problems, (entries if not problems else [])
+
+
+# ---- the active mods of this launcher (the game it hosts or joins) ----
+
+def activate(entries, environ=None):
+    """The game's mods (entries with their folder on this PC) for every view, profile and session tool from now on;
+    [] or None: none (as without mods). Returns the record."""
+    environ = os.environ if environ is None else environ
+    entries = list(entries or [])
+    if not entries:
+        environ.pop(ENV, None)
+        return []
+    data = [dict({key: str(entry.get(key) or '') for key in RECORD_KEYS}, path=str(entry['path'])) for entry in entries]
+    environ[ENV] = json.dumps(data, sort_keys=True)
+    return record(data)
+
+
+def active(environ=None):
+    """The active mods: [{folder, path, id, name, version, sha256, workshop, link}] ([] without)."""
+    text = (os.environ if environ is None else environ).get(ENV, '')
+    if not text.strip():
+        return []
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise SystemExit(f'{ENV} is not JSON') from None
+    if not isinstance(data, list) or not all(isinstance(m, dict) and m.get('folder') and m.get('path') for m in data):
+        raise SystemExit(f'{ENV} is not a list of mods with folder and path')
+    return data
+
+
+def active_record(environ=None):
+    return record(active(environ))
+
+
+def links(environ=None):
+    """[(folder name in the view, folder on this PC)] of the active mods."""
+    return [(mod['folder'], Path(mod['path'])) for mod in active(environ)]
+
+
+def ids(environ=None):
+    """The content.xml ids of the active mods (a profile enables them; our extension loads after them)."""
+    return [mod.get('id') or mod['folder'] for mod in active(environ)]
+
+
+def key(environ=None):
+    """'' without active mods, else 8 hex of the record's hash: a session made with mods is kept apart from one without
+    (netkit.host_session_key)."""
+    data = active_record(environ)
+    if not data:
+        return ''
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode('utf-8')).hexdigest()[:8]
+
+
+def same(game_mods, environ=None):
+    """True when the active mods are the game's (folder and content hash, in order)."""
+    return [(m['folder'], m['sha256']) for m in active_record(environ)] == [(m['folder'], m['sha256']) for m in game_mods or []]
+
+
+# ---- the host's choice ----
+
+SETTING = 'host_mods'   # game.read_settings(): the folder names of the mods the host ticked, kept for the next game
+
+
+def chosen(local=None):
+    from . import game
+    value = game.read_settings(local).get(SETTING)
+    return [name for name in value if isinstance(name, str)] if isinstance(value, list) else []
+
+
+def choose(names, local=None):
+    from . import game
+    data = game.read_settings(local)
+    data[SETTING] = [str(name) for name in names][:LIST_MAX]
+    game.write_settings(data, local)
+    return data[SETTING]
+
+
+def host_entries(install, names, cache=None, workshop=None):
+    """(entries, missing) of the host's chosen mods on this PC: each installed one with its content hash, in the order of
+    the installed list; missing the chosen names no longer installed (said to the host, left out)."""
+    local = installed(install, workshop)
+    names = set(names)
+    entries = [with_hash(local[name], cache) for name in sorted(local, key=str.lower) if picked(name, local[name], names)]
+    found = {e['folder'] for e in entries} | {WORKSHOP_PREFIX + e['workshop'] for e in entries if e.get('workshop')}
+    missing = [name for name in sorted(names) if name not in found]
+    return entries, missing
+
+
+def page_rows(install, names, workshop=None):
+    """The Host form's mod rows: {folder, label, on, workshop} of every installed mod, by name."""
+    local = installed(install, workshop)
+    names = set(names)
+    rows = [{'folder': name, 'label': label(entry)[:TEXT_MAX], 'on': bool(picked(name, entry, names)),
+             'workshop': entry['workshop']}
+            for name, entry in local.items()]
+    return sorted(rows, key=lambda row: row['label'].lower())
+
+
+# ---- what a save names ----
+
+def save_mods(head):
+    """{extension id: version} of the non-DLC extensions a save's <patches> header names (head: game.save_head's text),
+    or None without a header. X4 names there every extension the world was made with that is a save dependency."""
+    if not head:
+        return None
+    start = head.find('<patches')
+    if start < 0:
+        return None
+    end = min(i for i in (head.find('<history', start), head.find('</patches>', start), len(head)) if i >= 0)
+    rows = {}
+    for tag in re.findall(r'<patch\b[^>]*>', head[start:end]):
+        values = {key: double or single for key, double, single in _ATTRIBUTE.findall(tag)}
+        name = values.get('extension', '')
+        if name and not name.startswith(DLC_PREFIX) and name not in OWN_EXTENSIONS:
+            rows[name] = values.get('version', '')
+    return rows
+
+
+def save_refusal(head, game_mods):
+    """Why a save does not fit the game's mod list (it names a mod the list lacks), or None. A mod of the list that the
+    save does not name is fine: an extension whose content.xml says save="0" is no save dependency."""
+    used = save_mods(head)
+    if not used:
+        return None
+    listed = {m.get('id') for m in game_mods or []} | {m.get('folder') for m in game_mods or []}
+    extra = sorted(name for name in used if name not in listed)
+    if extra:
+        return (f"the game's save was made with the mod(s) {', '.join(extra)}, which the game's mod list does not name: "
+                'the host must pick them too')
+    return None

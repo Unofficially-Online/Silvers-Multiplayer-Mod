@@ -78,7 +78,7 @@ static const char *uibuild_gstring(uibuild_reader *r, int nullable) {
     }
     if (tag == UIBUILD_STR_NEW) {
         unsigned length = uibuild_g8(r);
-        if (r->why || length > r->n - r->at || x->strings >= UIBUILD_STRINGS_MAX ||
+        if (r->why || length > r->n - r->at || x->strings >= uibuild_strings_limit() ||
             x->pool_length + length + 1 > sizeof(x->pool)) {
             if (!r->why) {
                 r->why = "string";
@@ -92,6 +92,12 @@ static const char *uibuild_gstring(uibuild_reader *r, int nullable) {
         x->pool_length += length + 1;
         r->at += length;
         return s;
+    }
+    if (tag == UIBUILD_STR_WIDE && uibuild_stream.enabled) {
+        tag = uibuild_g16(r);
+        if (r->why) {
+            return NULL;
+        }
     }
     if (tag >= x->strings) {
         r->why = "string";

@@ -89,4 +89,5 @@ fn clear_counters() {
     STATE.map_passed.set(0);
     STATE.display_blocked.set(0);
     STATE.display_passed.set(0);
+    STATE.display_target.fill(0);
 }

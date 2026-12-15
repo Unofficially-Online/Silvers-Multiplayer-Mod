@@ -1,5 +1,13 @@
 /* Foot predict, part: the module's types and constants (no variable, no function). */
 
+/* Signed remainder of a turn on a slot's own drawn walking eye. */
+typedef struct {
+    unsigned pictures, expected, recent[4], at;
+    double left[2];
+    unsigned parts[2];
+    int active, was_active;
+} pflook_spread;
+
 /* ---- Constants and types ---- */
 
 #define FPRED_TAU_MS 120.0 /* the correction's decay */
@@ -164,6 +172,7 @@ typedef struct {
     int live; /* the turn at the path's end and the mouse since the step */
     double lead, cp[3], cr[3], s0_time, path_dp[3], path_w[3], path_up[3],
             path_v_un; /* the path_ fields: as at the path's step */
+    pflook_spread spread;
 } fpred_slot;
 
 /* ---- The mouse since the step ---- */

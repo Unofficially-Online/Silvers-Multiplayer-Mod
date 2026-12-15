@@ -3,17 +3,30 @@
 use x4::data::player;
 use x4::{Address, Ordering};
 
+use super::types::{KNOWN_AT, KNOWN_LIST_BYTES};
+
 use super::c_api;
 use super::kinds_resolve::kind_of;
 use super::state::STATE;
 use super::types::{KIND_OWN, KIND_SHARED, LIBRARY_BYTES};
 
-/// The two players' library vectors change places (rsch_exchange: C's three memcpy, plain).
+/// The two players' library vectors change places, and with native_gate_research_known their researchables lists
+/// too (rsch_exchange: C's three memcpy each, plain). What makes a research show: the headquarters' research menu
+/// lists a research only when the universe's player knows it as one of the 'researchables' (IsKnownItem), where MD's
+/// add_encyclopedia_entry puts it; inside slot k's scope that player is P_k, so a script run as slot k (its Timelines
+/// reward, a plot copy) unhid its research in a list no menu reads (measured 15 Dec in a coop save: slot 2's Odachi
+/// research). Exchanged in the same scopes as the library, the list slot k's scripts add to is the one its menus read.
 fn exchange(a: Address, b: Address) {
     let (a_library, b_library) = (a.offset(player::BLUEPRINTS), b.offset(player::BLUEPRINTS));
     let held = a_library.load_plain::<[u8; LIBRARY_BYTES]>();
     a_library.store_plain(b_library.load_plain::<[u8; LIBRARY_BYTES]>());
     b_library.store_plain(held);
+    if STATE.known.is_set() {
+        let (a_known, b_known) = (a.offset(KNOWN_AT), b.offset(KNOWN_AT));
+        let held = a_known.load_plain::<[u8; KNOWN_LIST_BYTES]>();
+        a_known.store_plain(b_known.load_plain::<[u8; KNOWN_LIST_BYTES]>());
+        b_known.store_plain(held);
+    }
     STATE.exchanges.fetch_add(1, Ordering::SeqCst);
 }
 

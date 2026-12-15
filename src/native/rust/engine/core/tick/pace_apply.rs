@@ -33,3 +33,14 @@ pub fn wait() {
     PACE_US.set((now.wrapping_sub(start).wrapping_mul(1_000_000) / frequency) as u64);
     PACE_SUM_US.set(PACE_SUM_US.get().wrapping_add(PACE_US.get()));
 }
+
+/// A disabled window discards the previous slip and keeps the counters.
+pub fn note(tick: u64) {
+    let mut pace = PACE.get();
+    let enabled = tick >= super::state::DEBT_FROM.get() && tick < super::state::DEBT_TO.get();
+    pace.debt_on = i32::from(enabled);
+    if !enabled {
+        pace.debt = 0;
+    }
+    PACE.set(pace);
+}

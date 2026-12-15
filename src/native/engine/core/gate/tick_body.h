@@ -117,16 +117,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (damage_installed && damage_failures) {
-            finish(66);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (contact_installed && contact_failures) {
-            finish(70);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (ai_seeded && ai_failures) {
             finish(30);
             gate_original_once(original, frame, loading);
@@ -174,11 +164,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         }
         if (death_installed && death_failures) {
             finish(50);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (mass_installed && mass_failures) {
-            finish(52);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -264,11 +249,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (co_armed && !co_check()) {
-            finish(CO_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (ss_installed && !ss_check()) {
             finish(SS_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -304,6 +284,11 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
+        if (uhf.installed && !uhf_check()) {
+            finish(UHF_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
         if (sinit_armed && !sinit_check()) {
             finish(SINIT_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -325,12 +310,26 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
+        if (fpcs.installed && !fpcs_intact()) {
+            finish(FPCS_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
+        if (fpcs.installed && GetCurrentThreadId() == ui_thread) {
+            fpcx_cut_guard();
+        }
+        if (tlook_installed && !tlook_intact()) {
+            finish(TLOOK_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
         if (hown_installed && !hown_intact()) {
             finish(HOWN_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
         if (hown_installed && GetCurrentThreadId() == ui_thread) {
+            hown_judge_refresh();
             hown_sweep(); /* another slot's head off this client's camera (presentation/render/head_own.h) */
         }
         if (corient_installed && !corient_check()) {
@@ -365,11 +364,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         }
         if (view_installed && (check_turn(CHECK_TURN_VIEW) || view_failures) && !view_check()) {
             finish(97);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (hyb_armed && !hyb_check()) {
-            finish(HYB_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -453,11 +447,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (spr_installed && !spr_check()) {
-            finish(SPR_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (ul_installed && !ul_check()) {
             finish(UL_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -480,18 +469,8 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (spo_installed && !spo_check()) {
-            finish(SPO_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
         if (nrw_installed && !nrw_check()) {
             finish(NRW_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (wai_installed && !wai_check()) {
-            finish(WAI_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -527,9 +506,26 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         }
         scf_check(); /* no stop: a changed entry only ends the flags' use (failures=) */
         phyc_check(); /* determinism/physics/physics_calls.h */
+        dring_check(); /* A changed site ends the observations there. */
         tsig_check(); /* no stop either: nothing simulated depends on these calls */
         rwalk_check(); /* nor here: whoever walks, the radar finds the same */
         txf_check(); /* nor here: the picture alone */
+        arng_check();
+        if (cache_prefetch_stop_due()) {
+            finish(CACHE_PREFETCH_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
+        if (holo_steponly_stop_due()) {
+            finish(HOLO_STEPONLY_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
+        if (pose_local_stop_due()) {
+            finish(POSE_LOCAL_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
         if (ptf_installed && !ptf_check()) {
             finish(PTF_STOP_REASON);
             gate_original_once(original, frame, loading);
@@ -537,11 +533,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         }
         if (bpose_installed && !bpose_check()) {
             finish(BPOSE_STOP_REASON);
-            gate_original_once(original, frame, loading);
-            return;
-        }
-        if (sw_installed && !sw_check()) {
-            finish(SW_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -570,8 +561,18 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
-        if (fr_installed && !fr_check()) {
-            finish(FR_STOP_REASON);
+        if (lstr_installed && !lstr_check()) {
+            finish(LSTR_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
+        if (lkey_installed && !lkey_check()) {
+            finish(LKEY_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
+        if (slotw.installed && !slotw_check()) {
+            finish(SLOTW_STOP_REASON);
             gate_original_once(original, frame, loading);
             return;
         }
@@ -677,11 +678,6 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         main_thread = thread;
     }
     void *table = *(void **)(X4P(TABLE_RVA));
-    if (registry_md_installed && (registry_md_failures || registry_origin_failures || creation_failures)) {
-        finish(75);
-        gate_original_once(original, frame, loading);
-        return;
-    }
     if (world_identity_installed && world_identity_failures) {
         finish(72);
         gate_original_once(original, frame, loading);
@@ -841,7 +837,7 @@ static void gate_tick_body(void *frame, unsigned char loading) {
     }
     actor_all_frame(stats.completed); /* fold the frame's all-ship actor RNG tallies */
     /* Mass traffic and region passes: the passes kicked at the end of the frame just run complete here. */
-    if (mt_installed && !mt_join(stats.completed, MT_TIMEOUT_MS)) {
+    if (mt_installed && !mt_join_frame(stats.completed, MT_TIMEOUT_MS, loading)) {
         finish(MT_STOP_REASON);
         gate_original_once(original, frame, loading);
         return;
@@ -881,7 +877,7 @@ static void gate_tick_body(void *frame, unsigned char loading) {
         ft_join = ft_us(ft_mark, now);
         ft_mark = now;
     }
-    if (!rotation_native_frame_ready() || !portable_native_capture(stats.completed, frame, loading)) {
+    if (portable_needs_rotation() || !portable_native_capture(stats.completed, frame, loading)) {
         finish(74);
         gate_original_once(original, frame, loading);
         return;

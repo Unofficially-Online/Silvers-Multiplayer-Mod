@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Loadout order, part: the limits, modes and site kinds, the call and rest-loop tables, the function and
  * row types (included first by loadout_order.h, and by rust.h when the module is Rust). */
 

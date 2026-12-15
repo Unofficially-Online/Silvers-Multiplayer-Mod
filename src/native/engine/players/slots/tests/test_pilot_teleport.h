@@ -99,6 +99,54 @@ static void test_ptele_connect(void *component, const void *filter, void *target
     memset((unsigned char *)component + 0x70, 0, 8);
     test_ptele_bucket[1] = test_ptele_bucket[0];
 }
+/* native_gate_teleport_room_entry: the game gets a connected walker, the original event and a protected
+ * camera. The handler itself moves the player between the child lists. A failed move leaves it in the source. */
+static struct {
+    unsigned phase;
+    int refuse;
+} test_ptele_entry;
+static void test_ptele_entry_connect(void *component, const void *filter, void *target, void *extra) {
+    unsigned char *p = component;
+    assert(component == test_pslot_singleton() && filter == test_pfbody_filter_object && !extra);
+    assert(*(int32_t *)(p + PFBODY_HOLD) > 0 && *(void **)(p + PFBODY_CAMERA) == pfbody_no_camera);
+    if (target) {
+        assert(!test_ptele_entry.phase && !pfbody_parent(&pslots[pstk_scope_slot]));
+        memcpy(p + 0x70, &target, 8);
+        test_ptele_list(target, p);
+        test_ptele_entry.phase = 1;
+    } else {
+        assert(test_ptele_entry.phase == 2 && pslot_listed(p));
+        test_ptele_list(*(unsigned char **)(p + 0x70), NULL);
+        memset(p + 0x70, 0, 8);
+        p[PFBODY_PLACED] = 0;
+        test_ptele_entry.phase = 3;
+    }
+}
+static void test_ptele_entry_x4(void *self, void *target, double time, void *room, void *place,
+                                unsigned char control, unsigned char posted, unsigned char bare) {
+    unsigned char *p = self;
+    assert(test_ptele_entry.phase == 1 && pslot_listed(p) && self == test_pslot_singleton() &&
+           self == target);
+    assert(*(int32_t *)(p + PFBODY_HOLD) > 0 && *(void **)(p + PFBODY_CAMERA) == pfbody_no_camera);
+    test_ptele_x4(self, target, time, room, place, control, posted, bare);
+    if (!test_ptele_entry.refuse) {
+        test_ptele_list(*(unsigned char **)(p + 0x70), NULL);
+        memcpy(p + 0x70, &room, 8);
+        test_ptele_list(room, p);
+    }
+    test_ptele_entry.phase = 2;
+}
+static void test_ptele_entry_mark(void *player, unsigned char in) {
+    unsigned char *p = player;
+    assert(test_ptele_entry.phase == 3 && in && !pslot_listed(p) && player == test_pslot_singleton());
+    assert(*(void **)(p + 0x70) == pslot_at(&pslots[pstk_scope_slot]));
+    p[PFBODY_PLACED] = in;
+    test_ptele_entry.phase = 4;
+}
+static void test_ptele_entry_attention(void *player, int on) {
+    assert(test_ptele_entry.phase == 4 && on == 1 && player == test_pslot_singleton());
+    test_ptele_entry.phase = 5;
+}
 static void test_ptele_dispatch(void *self, void *target, void *room, void *place, unsigned char control,
                                 unsigned char posted, unsigned char bare) {
     void *entry = NULL;
@@ -231,6 +279,78 @@ static unsigned char test_ptele_isa_none(void *c, int cls) {
     (void)cls;
     return 0;
 }
+/* Run just slot 2 with an intact guard in the fixture's mapped region. */
+static int test_ptele_death_pass(uint64_t tick) {
+    const unsigned mask = pstk_slot_mask;
+    const int installed = pdeath_guard_installed;
+    unsigned char patch[sizeof(pdeath_guard_patched)];
+    memcpy(patch, pdeath_guard_patched, sizeof(patch));
+    memcpy(pdeath_guard_patched, X4B(pnat_base, PDEATH_GAME_OVER_CALL), sizeof(patch));
+    pdeath_guard_installed = 1;
+    pstk_slot_mask = 2;
+    const int accepted = pdeath_pass(tick, NULL);
+    pstk_slot_mask = mask;
+    pdeath_guard_installed = installed;
+    memcpy(pdeath_guard_patched, patch, sizeof(patch));
+    return accepted;
+}
+
+/* Slot 2 has a valid saved room. An open presentation refuses its scope, so the whole death pass must
+ * return the start failure before it can run the rest of the slot's turn. */
+static void test_ptele_start_refusal(void) {
+    const pstart_slot pending = pstart[2];
+    const LONG64 refused = pslots[2].refused;
+    const int failed = pdeath_failed;
+    const char *why = pdeath_why, *stage = pdeath_stage;
+    pdeath_failed = 0;
+    pdeath_why = "-";
+    const LONG open = InterlockedExchange(&pres_open, 1);
+    const int accepted = test_ptele_death_pass(pilot_start + PSTART_LAG);
+    InterlockedExchange(&pres_open, open);
+    assert(!accepted && !pdeath_failed && !strcmp(pdeath_why, "start_scope"));
+    assert(!pstart[2].kind && pslots[2].refused == refused + 1 && !pslots[2].walking);
+    InterlockedExchange64(&pslots[2].refused, refused);
+    pdeath_stage = stage;
+    pdeath_why = why;
+    pdeath_failed = failed;
+    pstart[2] = pending;
+}
+
+/* The player is already in the home cockpit while the slot still records the old suit. The home
+ * ship's zero hull must not trigger a second transition in the same turn. */
+static void test_ptele_taken_turn(void) {
+    const pslot_slot seat = pslots[2];
+    const pilot_slot pilot = pilot_slots[1];
+    const pdeath_slot death = pdeath_slots[1];
+    const uint64_t homes = pvehk_homes, taken = pvehk_taken_in, tick = pilot_start + PSTART_LAG;
+    const char *stage = pdeath_stage, *why = pdeath_why;
+    const int failed = pdeath_failed;
+    unsigned char *suit = test_pslot3_ship[0];
+    const unsigned char life = suit[PDEATH_LIFECYCLE];
+    assert(!pdeath_event_length && *(double *)(test_ptele_home[0] + PDEATH_HULL) == 0.0);
+    test_ptele_post_count = 0;
+    pdeath_failed = 0;
+    suit[PDEATH_LIFECYCLE] = 1;
+    pslots[2].ship = pilot_slots[1].object = suit;
+    pslots[2].room = test_pslot3_room[0];
+    pslots[2].runtime = pilot_slots[1].runtime = test_ptele_ids[2];
+    pdeath_slots[1] = (pdeath_slot){.out = 2, .home = test_ptele_ids[0], .dock_tick = tick};
+    assert(test_ptele_death_pass(tick) && pvehk_taken_in == taken + 1 && pvehk_homes == homes + 1);
+    assert(!pdeath_slots[1].out && !pdeath_slots[1].lost && !pilot_slots[1].dead && pilot_slots[1].seen &&
+           pilot_slots[1].found == test_ptele_home[0] && pslots[2].seated && pslots[2].ship == seat.ship);
+    const char *events = pdeath_take_events();
+    assert(events && !strcmp(events, "home:2"));
+    suit[PDEATH_LIFECYCLE] = life;
+    pslots[2] = seat;
+    pilot_slots[1] = pilot;
+    pdeath_slots[1] = death;
+    pvehk_homes = homes;
+    pvehk_taken_in = taken;
+    pdeath_stage = stage;
+    pdeath_why = why;
+    pdeath_failed = failed;
+}
+
 static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) {
     const uint64_t saved_issued = stats.issued, saved_start = pilot_start, saved_stop = pilot_stop;
     const unsigned saved_slot = stats.slot, saved_mode = pnat_mode, saved_mask = pfbody_mask;
@@ -526,6 +646,70 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
         assert(ptele_status(row, sizeof(row)) && strstr(row, " teleport=live/1/2/") &&
                strstr(row, " teleport_why=- teleport_slot=0 x4=0/0/0") && strstr(row, " tp2=1/") &&
                strstr(row, " tp3=1/0/22fcc2"));
+    }
+    { /* The same event with native room entry, both inside and outside a delivery scope. */
+        const pfbody_mark_fn mark = pfbody_mark;
+        const pfbody_attention_fn attention = pfbody_attention;
+        const int32_t hold = *(int32_t *)(P2 + PFBODY_HOLD);
+        const unsigned posts = test_ptele_post_count;
+        pfbody_connect = test_ptele_entry_connect;
+        pfbody_filter = test_pfbody_filter_object;
+        pfbody_mark = test_ptele_entry_mark;
+        pfbody_attention = test_ptele_entry_attention;
+        ptele_original = test_ptele_entry_x4;
+        ptele_room_entry = 1;
+        test_ptele_x4_count = test_ptele_room_count = 0;
+        assert(ptele_arm(1) && !ptele_arm(0) && ptele_room_entry);
+        for (unsigned j = 0; j < 2; j++) {
+            unsigned char *to = j ? bridge : test_ptele_dock, *from = j ? test_ptele_dock : bridge;
+            if (j) {
+                assert(pslot_enter(2));
+            }
+            test_ptele_entry.phase = 0;
+            test_ptele_dispatch(P2, P2, to, place, 0, (unsigned char)j, 0);
+            assert(test_ptele_entry.phase == 5 && !ptele_failed && test_ptele_x4_count == j + 1);
+            const test_ptele_call *c = &test_ptele_x4_calls[j];
+            assert(c->parent == from && c->room == to && c->place == place && c->time == 100.0 && !c->a &&
+                   c->b == j && !c->c && c->scope == 2);
+            assert(pstk_scope_slot == (j ? 2u : 0u) && pslots[2].walk_room == to &&
+                   *(void **)(P2 + 0x70) == to && !pslot_listed(P2));
+            assert(P2[PFBODY_PLACED] && !*(void **)(P2 + PFBODY_CAMERA) &&
+                   *(int32_t *)(P2 + PFBODY_HOLD) == hold && !pfbody_mask);
+            assert(test_ptele_post_count == posts && !test_ptele_room_count && ptele_pass(stats.issued));
+            if (j) {
+                assert(pslot_leave(2));
+            }
+        }
+        {
+            const char *rows = ptele_take_rows();
+            assert(rows && strstr(rows, " applied entry"));
+        }
+        const LONG64 applied = ptele_applied;
+        test_ptele_entry.refuse = 1;
+        test_ptele_entry.phase = 0;
+        test_ptele_dispatch(P2, P2, test_ptele_dock, place, 0, 1, 0);
+        assert(test_ptele_entry.phase == 3 && ptele_failed && !strcmp(ptele_why, "teleport_arrival") &&
+               ptele_failed_slot == 2);
+        assert(ptele_applied == applied && !pstk_scope_slot && !pslot_listed(P2) &&
+               *(void **)(P2 + 0x70) == bridge);
+        assert(!*(void **)(P2 + PFBODY_CAMERA) && *(int32_t *)(P2 + PFBODY_HOLD) == hold &&
+               pilot_stop_reason() == 222u);
+        test_ptele_entry.refuse = 0;
+        ptele_failed = 0;
+        ptele_why = "-";
+        ptele_failed_slot = 0;
+        ptele_stage = "live";
+        pnat_failed = 0;
+        pnat_fail_stage = NULL;
+        P2[PFBODY_PLACED] = 1;
+        pfbody_mark = mark;
+        pfbody_attention = attention;
+        pfbody_connect = saved_connect;
+        pfbody_filter = saved_filter;
+        ptele_original = test_ptele_x4;
+        ptele_room_entry = 0;
+        test_ptele_x4_count = 0;
+        (void)ptele_take_rows();
     }
     /* The way back: GET_UP on the bridge sits slot 2 down in its fighter, which the carrier holds (its bay's lift took it
      * into storage: no dock connection, no docking controller): the docked seat, its controls not taken (live 24 Nov: 185
@@ -1039,6 +1223,9 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
                 assert(pfslot_undocked() && x->docked && !x->controller);
                 assert(pstart_pass(2, pilot_start + PSTART_LAG - 1) && !x->walking &&
                        pstart[2].kind == PSTART_FOOT);
+                if (pass) {
+                    test_ptele_start_refusal();
+                }
                 test_ptele_room_count = test_ptele_post_count = 0;
                 const pfbody_mark_fn mark_was = pfbody_mark;
                 const unsigned char placed_was = P2[PFBODY_PLACED],
@@ -1161,6 +1348,7 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
             assert(pslots[2].docked && !pslots[2].controller && !pslots[2].walking &&
                    *(void **)(P2 + 0x70) == test_ptele_home_room[0] &&
                    !*(void **)(test_ptele_home[0] + 0x200));
+            test_ptele_taken_turn();
             pfslot_ship_docked_test = docked_test;
         }
         /* Back to the fixture's state for the blocks below: both seated in their fighters again, walking on the bridge. */
@@ -1205,8 +1393,9 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
             test_ptele_tp_count = test_ptele_mays = test_ptele_notices = 0;
             test_ptele_may_answer = 1;
             pdeath_armed = 1;
-            assert(pvehk_home_key(2, 0xd3) &&
-                   pvehk_home_key(3, 0xd3)); /* from the pass (no scope): opened for each */
+            const unsigned undock = X4_INPUT_ACTION_UNDOCK;
+            assert(pvehk_home_key(2, undock) &&
+                   pvehk_home_key(3, undock)); /* from the pass (no scope): opened for each */
             assert(test_ptele_tp_count == 2 && test_ptele_mays == 2 && test_ptele_notices == 1 &&
                    !pstk_scope_slot && test_pslot_singleton() == p1);
             for (unsigned i = 0; i < 2; i++) {
@@ -1217,21 +1406,29 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
                        test_ptele_tps[i].scope == i + 2 && test_ptele_tps[i].singleton == test_pslot3_p[i] &&
                        test_ptele_tps[i].time == 100.0);
             }
-            assert(pslot_enter(2) && pvehk_home_key(2, 0xd3) && pstk_scope_slot == 2 && pslot_leave(2) &&
+            assert(pslot_enter(2) && pvehk_home_key(2, undock) && pstk_scope_slot == 2 && pslot_leave(2) &&
                    test_ptele_tp_count == 3 && test_ptele_tps[2].scope == 2);
             assert(pvehk_home_key(2, 0xaf) && test_ptele_tp_count == 3 &&
                    !pdeath_slots[1].out); /* DOCK_ACTION on foot: nothing, no suit */
             test_ptele_may_answer = 2;
-            assert(pvehk_home_key(2, 0xd3) && test_ptele_tp_count == 3 && ptele_keys_refused == 1);
+            assert(pvehk_home_key(2, undock) && test_ptele_tp_count == 3 && ptele_keys_refused == 1);
             test_ptele_may_answer = 1;
             {
                 void *elsewhere = test_ptele_carrier;
                 memcpy(test_pslot3_ship[0] + 0x70, &elsewhere, 8);
             } /* under the transport, not in its dock room: still under it */
-            assert(pvehk_home_key(2, 0xd3) && test_ptele_tp_count == 4);
+            assert(pvehk_home_key(2, undock) && test_ptele_tp_count == 4);
             memset(test_pslot3_ship[0] + 0x70, 0, 8);
-            assert(pvehk_home_key(2, 0xd3) && test_ptele_tp_count == 4 &&
+            assert(pvehk_home_key(2, undock) && test_ptele_tp_count == 4 &&
                    ptele_keys_none == 1); /* in space */
+            assert(!ptele_picker_take()); /* another client's request */
+            pstk_capture_slot = 2;
+            assert(pvehk_home_key(2, undock) && test_ptele_tp_count == 4 && ptele_picker_take() &&
+                   !ptele_picker_take());
+            ptele_picker_request(2);
+            ptele_picker_tick -= 2;
+            assert(!ptele_picker_take());
+            pstk_capture_slot = 3;
             {
                 void *dock = test_ptele_dock;
                 memcpy(test_pslot3_ship[0] + 0x70, &dock, 8);
@@ -1240,17 +1437,31 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
                 static unsigned char talk[0x200];
                 void *c = talk;
                 memset(talk, 0, sizeof(talk));
-                *(int *)(talk + 0x1a0) = 2;
+                *(int *)(talk + X4_OFF_CONVERSATION_MANAGER_STATE) = 2;
                 memcpy(pnat_base + PFSLOT_CONVERSATION, &c, 8);
-                assert(pvehk_home_key(3, 0xd3) && test_ptele_tp_count == 4 && ptele_keys_busy == 1);
+                assert(pvehk_home_key(3, undock) && test_ptele_tp_count == 4 && ptele_keys_busy == 1 &&
+                       !ptele_picker_take());
+                const int armed_before = cvo_armed;
+                const unsigned owner_before = cvo_owner;
+                int (*const state_before)(int *, int *) = cvo_state;
+                *(int *)(talk + X4_OFF_CONVERSATION_MANAGER_STATE) = 5;
+                cvo_armed = 1;
+                cvo_state = test_pfoot_dialog;
+                cvo_owner = 1;
+                assert(pvehk_home_key(3, undock) && test_ptele_tp_count == 4 && ptele_picker_take());
+                cvo_owner = 3;
+                assert(pvehk_home_key(3, undock) && !ptele_picker_take());
+                cvo_armed = armed_before;
+                cvo_owner = owner_before;
+                cvo_state = state_before;
                 memset(pnat_base + PFSLOT_CONVERSATION, 0, 8);
             }
             pslots[2].walking = 0;
-            assert(!pvehk_home_key(2, 0xd3) && test_ptele_tp_count == 4);
+            assert(!pvehk_home_key(2, undock) && test_ptele_tp_count == 4);
             pslots[2].walking = 1; /* seated: X4's own handler */
             {
                 char row[4096];
-                assert(ptele_status(row, sizeof(row)) && strstr(row, " undock=7/4/1/1/1"));
+                assert(ptele_status(row, sizeof(row)) && strstr(row, " undock=10/4/2/1/3"));
             }
             ptele_teleport_to = tp_was;
             ptele_may = may_was;

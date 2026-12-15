@@ -55,6 +55,8 @@ pub type PassFn = extern "C" fn(*mut c_void);
 pub type RequestFn = extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void, u64, u64, u64) -> u64;
 /// The asset manager's load queue (C's sorder_queue_fn): manager, the key, the flags.
 pub type QueueFn = extern "C" fn(*mut c_void, *const u64, u32) -> u8;
+/// Synchronous asset load with a four-word request on the calling thread.
+pub type DirectFn = extern "C" fn(*mut c_void, *const u32);
 /// NotifyShapeChanged (C's sorder_notify_fn): interface, body id, previous centre of mass, update, activation.
 pub type NotifyFn = extern "C" fn(*mut c_void, *mut c_void, *mut c_void, u64, u64);
 
@@ -73,6 +75,8 @@ pub struct Loader {
     pub done: Option<Handle>,
     /// The per-type table sizes.
     pub limits: Address,
+    /// Checked direct target for collision requests, absent for queued loads.
+    pub direct: Option<DirectFn>,
 }
 
 /// The patched call `i`'s RVA and X4's callee, from the facts (the calls table's rows in C's order).
@@ -160,7 +164,28 @@ pub fn native_loader() -> Loader {
         lock: address(QUEUE_LOCK.rva),
         done: read_global::<usize>(&SYNC_LOAD_SEMAPHORE).and_then(|h| Handle::from_raw(h as *mut c_void)),
         limits: address(TYPE_LIMITS.rva),
+        direct: None,
     }
+}
+
+/// Only the two collision lookups opt into loading on the step thread.
+fn shape_loader() -> Loader {
+    let mut loader = native_loader();
+    if direct_allowed() != 0 {
+        direct_target(&mut loader);
+    }
+    loader
+}
+
+/// Run the direct request without the queue lock or semaphore.
+pub fn direct_load(loader: &Loader, direct: DirectFn, key: u64) {
+    let request = direct_request(key);
+    direct(loader.manager.as_c().cast(), request.as_ptr());
+}
+
+/// The two key words followed by flags and the queue number.
+fn direct_request(key: u64) -> [u32; 4] {
+    [key as u32, (key >> 32) as u32, QUEUE_SYNC_FLAGS, 3]
 }
 
 /// An address C passed.
@@ -236,6 +261,7 @@ x4::c_api! {
         sorder_repeat_loads: u64 = STATE.files.repeat_loads;
         sorder_held: u64 = STATE.files.held;
         sorder_held_full: u64 = STATE.files.held_full;
+        sorder_direct: u64 = STATE.counts.direct;
         sorder_waiting: Volatile<i64> = STATE.hang.waiting;
         sorder_hang_types: [u32; 16] = STATE.hang.types;
         sorder_hang_loads: u64 = STATE.hang.loads;
@@ -327,7 +353,7 @@ x4::c_api! {
             a6: u64,
             a7: u64,
         ) -> u64 = {
-            let loader = native_loader();
+            let loader = shape_loader();
             let original = REQUEST_SHAPE_FILE.as_c_fn::<RequestFn>();
             request(original, Some(&loader), (cache, desc), (SHAPE_KEY, SHAPE_FILES), (r8, r9), (a5, a6, a7), WAIT_MS)
         };
@@ -340,7 +366,7 @@ x4::c_api! {
             a6: u64,
             a7: u64,
         ) -> u64 = {
-            let loader = native_loader();
+            let loader = shape_loader();
             let original = REQUEST_MESH_FILE.as_c_fn::<RequestFn>();
             request(original, Some(&loader), (cache, desc), (MESH_KEY, MESH_FILES), (r8, r9), (a5, a6, a7), WAIT_MS)
         };
@@ -366,6 +392,7 @@ x4::c_api! {
         fn sorder_entry(loader: *const Loader, key: u64) -> *mut u8 =
             entry(refer(loader), key).map_or(core::ptr::null_mut(), Address::as_c);
         fn sorder_native_loader() -> Loader = native_loader();
+        fn sorder_shape_loader() -> Loader = shape_loader();
         fn sorder_scene_first(scene: *mut u8) -> c_int = flag(sync_first(at(scene.cast())));
         fn sorder_hang_base() = set_base();
         fn sorder_hang_text(out: *mut c_char, capacity: usize) -> c_int = {
@@ -385,6 +412,8 @@ x4::c_api! {
         lua_shape_order_row = lua_export::shape_order_row;
     }
     imports {
+        fn direct_allowed() -> c_int = "sorder_direct_allowed()";
+        fn direct_target(loader: &mut Loader) = "(void)(loader->direct = sorder_direct_target())";
         fn stats_active() -> c_int = "stats.active";
         fn stats_issued() -> u64 = "stats.issued";
         fn ui_thread() -> u32 = "ui_thread";
@@ -425,6 +454,16 @@ x4::c_api! {
         type sorder_call = Call { rva: rva, target: target };
         type sorder_row = MoveRow { tick: tick, from: from, to: to, count: count };
         type sorder_current = Removal { compound: compound, index: index, pending: pending };
-        type sorder_loader = Loader { queue: queue, manager: manager, lock: lock, done: done, limits: limits };
+        type sorder_loader = Loader { queue: queue, manager: manager, lock: lock, done: done, limits: limits, direct: direct };
+    }
+}
+
+#[cfg(test)]
+mod direct_tests {
+    /// Verify the direct request carries the entire key, flags and queue index.
+    #[test]
+    fn direct_load_preserves_both_key_words() {
+        let request = super::direct_request(0x0123_4567_89ab_cdef);
+        assert_eq!(request, [0x89ab_cdef, 0x0123_4567, 0x21, 3]);
     }
 }

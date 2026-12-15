@@ -2,6 +2,7 @@
  * the replay, the saved MD cues, the routing of a shared allocation and the load's three hooks (TLS state,
  * X4's calls, the map's lock). Included by session/join/join_ids.h at this spot, and by join_ids/rust.h. */
 
+static uint32_t join_ids_recycle_blocks;
 static join_ids_insert_fn join_ids_insert_native; /* tests: replace the engine's */
 static join_ids_ensure_fn join_ids_ensure_native;
 static join_ids_attribute_fn join_ids_attribute_native;
@@ -21,7 +22,8 @@ static uint64_t join_ids_place(unsigned char *map, void *object, uint64_t saved)
     }
     unsigned entry;
     unsigned char *bucket = rid_bucket(map, slot, &entry);
-    if (!bucket || rid_slot_used(map, slot) || rid_slot_generation(map, slot) != generation) {
+    if (!bucket || rid_slot_used(map, slot) ||
+        (rid_slot_generation(map, slot) != generation && !join_ids_recycle_blocks)) {
         return 0;
     }
     const uint64_t word = *rid_slot(map, slot);
@@ -39,6 +41,9 @@ static uint64_t join_ids_place(unsigned char *map, void *object, uint64_t saved)
         unsigned char *bucket;
         uint32_t entry, pad;
     } ref = {bucket, entry, 0};
+    if (join_ids_recycle_blocks) {
+        rid_slot_set_generation(map, slot, generation);
+    }
     const uint64_t id =
             join_ids_insert_native
                     ? join_ids_insert_native(map, object, slot, &ref)

@@ -21,6 +21,14 @@ int *x4hown_state_hown_mode(void);
 #define hown_mode (*x4hown_state_hown_mode())
 const char **x4hown_state_hown_why(void);
 #define hown_why (*x4hown_state_hown_why())
+int *x4hown_state_hown_judge_installed(void);
+#define hown_judge_installed (*x4hown_state_hown_judge_installed())
+const char **x4hown_state_hown_judge_why(void);
+#define hown_judge_why (*x4hown_state_hown_judge_why())
+int *x4hown_state_hown_blur_installed(void);
+#define hown_blur_installed (*x4hown_state_hown_blur_installed())
+const char **x4hown_state_hown_blur_why(void);
+#define hown_blur_why (*x4hown_state_hown_blur_why())
 volatile int64_t *x4hown_state_hown_asked(void);
 #define hown_asked (*x4hown_state_hown_asked())
 volatile int64_t *x4hown_state_hown_made(void);
@@ -55,6 +63,18 @@ static inline int hown_arm(int mode) {
 int x4hown_hown_intact(void);
 static inline int hown_intact(void) {
     return x4hown_hown_intact();
+}
+void x4hown_hown_judge_refresh(void);
+static inline void hown_judge_refresh(void) {
+    x4hown_hown_judge_refresh();
+}
+void x4hown_hown_judge_site(uint8_t *out, int32_t rel);
+static inline void hown_judge_site(uint8_t *out, int32_t rel) {
+    x4hown_hown_judge_site(out, rel);
+}
+void x4hown_hown_frame(void);
+static inline void hown_frame(void) {
+    x4hown_hown_frame();
 }
 void x4hown_hown_sweep(void);
 static inline void hown_sweep(void) {

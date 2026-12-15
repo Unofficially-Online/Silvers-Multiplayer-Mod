@@ -1,10 +1,55 @@
 //! The ui_lazy_status row (ul_status) and UI_LAZY_CALLERS (ul_callers_text). Tools parse both by their keys:
-//! keep the text as it is. UI_LAZY_ROW stays the kept C ul_row (ui_lazy/c_kept_row.h).
+//! keep the text as it is. UI_LAZY_ROW reads the same ring as the native producer.
 use x4::{Ordering, Row, crt};
 
 use super::c_api;
 use super::state::STATE;
 use super::types::{MODE_NAMES, Site, TARGET_BUILD, TARGET_LETTERS};
+
+/// Read the published count before starting a row, then check this slot's index separately.
+/// A reused slot may be in range before its writer has finished publishing the observation.
+pub fn observation<'a>(index: u64, begin: impl FnOnce() -> Row<'a>) -> i32 {
+    use super::types::{CHAIN, RING, TARGETS};
+
+    let count = c_api::published_rows();
+    let mut row = begin();
+    if !c_api::ring_present() || index as i64 >= count {
+        return 0;
+    }
+    if count > RING as i64 && index < (count - RING as i64) as u64 {
+        row.u64("index", index).text("evicted", "1");
+        return row.end();
+    }
+    let item = c_api::observation(index);
+    let ready = item.ready.compare_exchange(0, 0, Ordering::SeqCst, Ordering::SeqCst).unwrap_or_else(|v| v);
+    if ready != index as i64 {
+        return 0;
+    }
+    row.u64("index", index).u64("tick", item.tick.get());
+    let target = usize::from(item.target.get());
+    row.ctext("target", c_api::target_text(if target < TARGETS { target } else { 0 }));
+    let class = match item.klass.get() {
+        0 => "saved",
+        1 => "created",
+        _ => "none",
+    };
+    row.text("class", class)
+        .hex64("key", item.key.get())
+        .uint("lua", item.lua.get().into())
+        .uint("blocked", item.blocked.get().into())
+        .hex_u64("a1", item.a1.get())
+        .hex_u64("a2", item.a2.get())
+        .hex64("state", item.state.get())
+        .key("chain");
+    for i in 0..CHAIN {
+        if i != 0 {
+            row.append_text(",");
+        }
+        row.append_hex_digits(item.chain.at(i), 8);
+    }
+    row.uint("other", item.other.get().into());
+    row.end()
+}
 
 /// A counter's value as C reads the volatile word.
 fn other(i: usize) -> i64 {
@@ -48,6 +93,13 @@ pub fn write_status(row: &mut Row) -> i32 {
     row.key("map").append_u64(STATE.map_blocked.get()).append_text("/").append_u64(STATE.map_passed.get());
     row.key("display").append_u64(STATE.display_blocked.get()).append_text("/");
     row.append_u64(STATE.display_passed.get());
+    row.key("displayt");
+    for i in 0..=TARGET_BUILD as usize {
+        if i != 0 {
+            row.append_text("/");
+        }
+        row.append_u64(STATE.display_target.at(i));
+    }
     row.end()
 }
 

@@ -11,7 +11,7 @@ use x4::math::floor;
 
 use super::status_write::status;
 use super::types::{PLAYER_SLOTS, STATUS_BYTES, SUIT_ID, SUIT_TEXT_BYTES, TICK_MAX};
-use super::{c_api, cause_note};
+use super::{arm, c_api, cause_note};
 
 /// Runtime IDs from 2^53 on are no exact Lua number.
 const EXACT_IDS: u64 = 1 << 53;
@@ -82,7 +82,7 @@ pub fn pilot_death(lua: &mut Lua) -> i32 {
     }
     c_api::arm_refuse(CText::of(c"thread"));
     let ticks = if delay > f64::from(TICK_MAX) { TICK_MAX + 1 } else { to_u32_c(delay) };
-    let ok = c_api::accept_ui() != 0 && c_api::arm(ticks, i32::from(suit == 1.0)) != 0;
+    let ok = c_api::accept_ui() != 0 && arm::arm(ticks, i32::from(suit == 1.0));
     lua.push_flag(ok);
     if ok {
         return 1;
@@ -93,7 +93,7 @@ pub fn pilot_death(lua: &mut Lua) -> i32 {
 
 /// gate.pilot_death_frame(): what changed since the last call ("die:1,create:1,live:1"), nil if nothing.
 pub fn pilot_death_frame(lua: &mut Lua) -> i32 {
-    let text = if c_api::accept_ui() != 0 { c_api::take_events() } else { CText::NULL };
+    let text = if c_api::accept_ui() != 0 { arm::take_events() } else { CText::NULL };
     match text.bytes() {
         Some(text) => lua.push_text(text),
         None => lua.push_nil(),
@@ -163,14 +163,21 @@ fn answer(lua: &Lua) -> Option<(u32, u64)> {
 
 /// gate.pilot_death_ship(slot, runtime): the ship MD built for a slot waiting for one.
 pub fn pilot_death_ship(lua: &mut Lua) -> i32 {
-    let ok = answer(lua).is_some_and(|(slot, runtime)| c_api::ship(slot, runtime) != 0);
+    let ok = answer(lua).is_some_and(|(slot, runtime)| arm::ship(slot, runtime));
+    lua.push_flag(ok);
+    1
+}
+
+/// Take the ship MD created for an added player in a continued game.
+pub fn pilot_slot_made(lua: &mut Lua) -> i32 {
+    let ok = answer(lua).is_some_and(|(slot, runtime)| c_api::slot_made(slot, runtime) != 0);
     lua.push_flag(ok);
     1
 }
 
 /// gate.pilot_death_suit(slot, runtime): the spacesuit MD built for a dead slot 2..N.
 pub fn pilot_death_suit(lua: &mut Lua) -> i32 {
-    let ok = answer(lua).is_some_and(|(slot, runtime)| c_api::suit_ship(slot, runtime) != 0);
+    let ok = answer(lua).is_some_and(|(slot, runtime)| arm::suit_ship(slot, runtime));
     lua.push_flag(ok);
     1
 }

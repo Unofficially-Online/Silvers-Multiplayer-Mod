@@ -40,7 +40,6 @@ static int velocity_state(void *controller, uint32_t state[8]) {
 
 /* X4's SetVelocity through the swapped slot: a fixture ship's call is recorded around the original. */
 static void velocity_move(void *self, const void *value) {
-    registry_observe_owner(self, 0x28, REGISTRY_VELOCITY);
     velocity_fn original = (velocity_fn)(X4P(VELOCITY_MOVE));
     unsigned actor = 0;
     if (stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread) {

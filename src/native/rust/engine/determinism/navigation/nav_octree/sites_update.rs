@@ -1,12 +1,12 @@
 //! Validate each instruction against the original target or the stub this gate owns.
+use x4::data::nav_view::{VIEW_ASK_FLAG_AT, site::VIEW_ASK_CALL};
+use x4::facts::Function;
 use x4::{Address, image};
 
 use super::state::STATE;
-use super::types::{BASE_SITES, DEADLINE, INVALIDATE, PIN_BYTES, Pins, REQUEST, SITES};
+use super::types::{BASE_SITES, DEADLINE, INVALIDATE, PIN_BYTES, REQUEST, SITES};
+use super::x4_needs::{BASE_PINS, DEADLINE_PINS, INSTRUCTION, SNAPSHOT_PINS, site};
 use super::{c_api as c, stubs_write};
-
-/// A near call or jump with a four-byte displacement.
-const INSTRUCTION: usize = 5;
 
 /// Install the lookup and creation path before the worker can start a new build or request.
 const ORDER: [usize; SITES] = [16, 3, 2, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -15,12 +15,12 @@ const ORDER: [usize; SITES] = [16, 3, 2, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
 fn used(index: usize) -> bool {
     index < BASE_SITES
         || c::mode() >= DEADLINE
-        || (c::snapshot() != 0 && matches!(c::site_kind(index), REQUEST | INVALIDATE))
+        || (c::snapshot() != 0 && matches!(site(index).kind, REQUEST | INVALIDATE))
 }
 
 /// Address immediately following this instruction, in the current image.
 pub fn after(index: usize) -> Address {
-    image::address(c::site_rva(index)).offset(INSTRUCTION)
+    image::address(site(index).rva).offset(INSTRUCTION)
 }
 
 /// Signed displacement to the supplied target, including the C test's stand-in.
@@ -30,13 +30,14 @@ pub fn relative(index: usize, target: Address) -> i32 {
 
 /// Displacement to the original cache method.
 fn original(index: usize) -> i32 {
-    relative(index, image::address(c::site_target(index)))
+    relative(index, image::address(site(index).target))
 }
 
 /// Zero for stock, one for ours, negative for a changed or unreadable instruction.
 pub fn state(index: usize) -> i32 {
     let mut bytes = [0; INSTRUCTION];
-    if !image::address(c::site_rva(index)).read_into(&mut bytes) || bytes[0] != c::site_opcode(index) {
+    let instruction = site(index);
+    if !image::address(instruction.rva).read_into(&mut bytes) || bytes[0] != instruction.op {
         return -1;
     }
     if bytes[1..] == original(index).to_le_bytes() {
@@ -49,8 +50,7 @@ pub fn state(index: usize) -> i32 {
 }
 
 /// Restore only the displacement of each complete, recognized instruction in the pin's copy.
-fn pin(group: Pins, index: usize) -> bool {
-    let pin = c::pin(group, index);
+fn pin(pin: &Function) -> bool {
     let size = pin.size as usize;
     if size > PIN_BYTES {
         return false;
@@ -61,7 +61,7 @@ fn pin(group: Pins, index: usize) -> bool {
             return false;
         }
         for i in 0..SITES {
-            let rva = c::site_rva(i);
+            let rva = site(i).rva;
             if rva < pin.rva || rva.wrapping_add(INSTRUCTION as u32) > pin.rva.wrapping_add(pin.size) {
                 continue;
             }
@@ -71,20 +71,15 @@ fn pin(group: Pins, index: usize) -> bool {
             let at = (rva - pin.rva) as usize;
             copy[at + 1..at + INSTRUCTION].copy_from_slice(&original(i).to_le_bytes());
         }
-        pin.matches(copy)
+        x4::mem::hash_ok_c(copy, pin.sha)
     })
-}
-
-/// Verify each group in its original table order.
-fn group_ok(group: Pins) -> bool {
-    (0..c::pin_count(group)).all(|index| pin(group, index))
 }
 
 /// The snapshot pins precede the extra cache and lookup pins.
 pub fn pins() -> bool {
-    group_ok(Pins::Base)
-        && (c::snapshot() == 0 || group_ok(Pins::Snapshot))
-        && (c::mode() < DEADLINE || group_ok(Pins::Deadline))
+    BASE_PINS.into_iter().all(pin)
+        && (c::snapshot() == 0 || SNAPSHOT_PINS.into_iter().all(pin))
+        && (c::mode() < DEADLINE || DEADLINE_PINS.into_iter().all(pin))
 }
 
 /// Every selected site must point to the native target before arming.
@@ -92,8 +87,57 @@ pub fn stock() -> bool {
     (0..SITES).all(|i| !used(i) || state(i) == 0)
 }
 
+/// The display path's ask flag: one for X4's call, which may start a missing octree.
+const VIEW_ASKS: u8 = 1;
+
+/// Our flag: the display path only reads an octree that already exists.
+const VIEW_READS: u8 = 0;
+
+/// Room for the display call's block when it is read (ours, not an X4 number).
+const VIEW_BLOCK_ROOM: usize = 32;
+
+/// Zero for the native display lookup, one for ours, negative for any other block. Every byte other than
+/// the ask flag must match, so a foreign change to the call or its arguments is never patched.
+pub fn view_ask_state() -> i32 {
+    let block = VIEW_ASK_CALL.original();
+    let flag = VIEW_ASK_FLAG_AT as usize;
+    let mut room = [0; VIEW_BLOCK_ROOM];
+    let Some(now) = room.get_mut(..block.len()) else {
+        return -1;
+    };
+    if flag >= block.len() || image::base().is_null() || !image::address(VIEW_ASK_CALL.rva).read_into(now) {
+        return -1;
+    }
+    if now[..flag] != block[..flag] || now[flag + 1..] != block[flag + 1..] {
+        return -1;
+    }
+    match now[flag] {
+        VIEW_ASKS => 0,
+        VIEW_READS => 1,
+        _ => -1,
+    }
+}
+
+/// Swap the ask flag between X4's value and ours; false when it did not hold the expected one.
+pub fn view_ask_patch(ours: bool) -> bool {
+    let (from, to) = if ours { (VIEW_ASKS, VIEW_READS) } else { (VIEW_READS, VIEW_ASKS) };
+    c::replace_byte(VIEW_ASK_CALL.rva + VIEW_ASK_FLAG_AT, &from, &to) != 0
+}
+
+/// Put X4's ask flag back once it is ours or already native; keep the mark for a retry otherwise.
+fn view_ask_unpatch() {
+    if c::view_ask_done() == 0 {
+        return;
+    }
+    let state = view_ask_state();
+    if state == 0 || (state == 1 && view_ask_patch(false)) {
+        c::set_view_ask_done(0);
+    }
+}
+
 /// A site already restored by another caller counts as clear. Retain every failed bit for a retry.
 pub fn unpatch() -> bool {
+    view_ask_unpatch();
     for i in 0..SITES {
         let bit = 1 << i;
         if c::done.get() & bit == 0 {
@@ -106,7 +150,7 @@ pub fn unpatch() -> bool {
             c::done.set(c::done.get() & !bit);
         }
     }
-    c::done.get() == 0
+    c::done.get() == 0 && c::view_ask_done() == 0
 }
 
 /// Track each successful change before attempting the next one.

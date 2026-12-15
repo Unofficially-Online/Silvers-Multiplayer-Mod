@@ -44,7 +44,13 @@ static int uiinv_armed, uiinv_scope_open, uiinv_record_lost;
 static char uiinv_record[UIINV_RECORD_MAX];
 static unsigned uiinv_record_length;
 static const char *uiinv_why = "-"; /* why arming failed */
-static volatile LONG64 uiinv_drops_captured, uiinv_drops_refused, uiinv_scopes, uiinv_recorded, uiinv_lost;
+static struct {
+    volatile LONG64 captured, refused, parts;
+} uiinv_drops;
+#define uiinv_drops_captured uiinv_drops.captured
+#define uiinv_drops_refused uiinv_drops.refused
+#define uiinv_drop_parts uiinv_drops.parts
+static volatile LONG64 uiinv_scopes, uiinv_recorded, uiinv_lost;
 
 /* ---- The drop event ---- */
 
@@ -67,6 +73,11 @@ static unsigned uiinv_put_number(unsigned char *out, unsigned n, double value) {
     memcpy(out + n + 1, &value, 8);
     return n + 9u;
 }
+/* Read each entry once per encoding pass, including its name. */
+static int uiinv_read_ware(const uiinv_ware_amount *entry, uiinv_ware_amount *w, char *text,
+                           unsigned *length) {
+    return read_local(entry, w, sizeof(*w)) && w->ware && uifac_cstr(w->ware, text, length) && *length;
+}
 /* DropInventory's arguments as a kind 3 event: its length, 0 and *why when the call is not one this family
  * carries. */
 static unsigned uiinv_drop_event(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count,
@@ -88,8 +99,7 @@ static unsigned uiinv_drop_event(const char *lockbox, const uiinv_ware_amount *w
     }
     for (unsigned i = 0; i < (unsigned)count; i++) {
         uiinv_ware_amount w;
-        if (!read_local(&wares[i], &w, sizeof(w)) || !w.ware || !uifac_cstr(w.ware, text, &length) ||
-            !length) {
+        if (!uiinv_read_ware(&wares[i], &w, text, &length)) {
             *why = "ware";
             return 0;
         }
@@ -104,6 +114,101 @@ static unsigned uiinv_drop_event(const char *lockbox, const uiinv_ware_amount *w
         }
     }
     return n;
+}
+
+/* A ware and amount are indivisible. Keep their encoded length for the two packing passes. */
+typedef struct {
+    unsigned length;
+    unsigned char data[UIINV_WARE_MAX + 11u];
+} uiinv_ware_bytes;
+
+/* Reserve a suffix for the final event, fill the preceding parts in order, and finish with one drop. */
+static unsigned uiinv_split_drop(const uiinv_ware_bytes *items, unsigned count, const unsigned char *box,
+                                 unsigned box_size, uiinv_drop_piece *out) {
+    unsigned first = count, size = 2u + 9u + box_size;
+    while (first && count - first < UIINV_DROP_WARES && size + items[first - 1].length <= UIREP_EVENT_FIT) {
+        size += items[--first].length;
+    }
+    unsigned events = 0, at = 0;
+    while (at < first) {
+        uiinv_drop_piece *part = &out[events++];
+        const unsigned start = at;
+        unsigned n = 3;
+        part->data[0] = UIINV_KIND_DROP_PART;
+        part->data[2] = events == 1 ? UIINV_TAG_TRUE : UIINV_TAG_FALSE;
+        while (at < first && at - start < UIINV_DROP_WARES && n + items[at].length <= UIREP_EVENT_FIT) {
+            memcpy(part->data + n, items[at].data, items[at].length);
+            n += items[at++].length;
+        }
+        part->data[1] = (unsigned char)(1u + 2u * (at - start));
+        part->length = n;
+    }
+    uiinv_drop_piece *last = &out[events++];
+    last->data[0] = UIINV_KIND_DROP;
+    last->data[1] = (unsigned char)(2u + 2u * (count - first));
+    unsigned n = uiinv_put_number(last->data, 2, (double)first);
+    memcpy(last->data + n, box, box_size);
+    n += box_size;
+    for (unsigned i = first; i < count; i++) {
+        memcpy(last->data + n, items[i].data, items[i].length);
+        n += items[i].length;
+    }
+    last->length = n;
+    return events;
+}
+
+/* Keep short drops byte-for-byte. Validate the whole selection before the first push. */
+static unsigned uiinv_drop_events(const char *lockbox, const uiinv_ware_amount *wares, uint64_t count,
+                                  uiinv_drop_piece *out, const char **why) {
+    if (!count || !wares) {
+        *why = "wares";
+        return 0;
+    }
+    if (count > UIINV_DROP_WARES_MAX) {
+        *why = "too_many";
+        return 0;
+    }
+    if (count <= UIINV_DROP_WARES) {
+        unsigned char single[UIREP_EVENT_MAX];
+        const char *reason = "";
+        unsigned n = uiinv_drop_event(lockbox, wares, count, single, &reason);
+        if (n && n <= UIREP_EVENT_FIT) {
+            out->length = n;
+            memcpy(out->data, single, n);
+            return 1;
+        }
+        if (!n && strcmp(reason, "too_long")) {
+            *why = reason;
+            return 0;
+        }
+    }
+    char text[UIFAC_STRING_MAX + 1];
+    unsigned length = 0, box_size = 1;
+    unsigned char box[UIINV_WARE_MAX + 2] = {UIINV_TAG_NIL};
+    if (lockbox && (!uifac_cstr(lockbox, text, &length) || !length ||
+                    !(box_size = uiinv_put_string(box, 0, text, length)))) {
+        *why = "lockbox";
+        return 0;
+    }
+    uiinv_ware_bytes items[UIINV_DROP_WARES_MAX];
+    for (unsigned i = 0; i < (unsigned)count; i++) {
+        uiinv_ware_amount w;
+        if (!uiinv_read_ware(&wares[i], &w, text, &length)) {
+            *why = "ware";
+            return 0;
+        }
+        if (length > UIINV_WARE_MAX) {
+            *why = "too_long";
+            return 0;
+        }
+        if (w.amount < 1) {
+            *why = "amount";
+            return 0;
+        }
+        const unsigned n = uiinv_put_string(items[i].data, 0, text, length);
+        items[i].length = uiinv_put_number(items[i].data, n, (double)w.amount);
+    }
+    return uiinv_split_drop(items, (unsigned)count, box, box_size, out);
 }
 
 /* ---- Recording a call ---- */
@@ -185,6 +290,56 @@ static const char *uiinv_scope_end(int *lost) {
 
 /* ---- The guard's question ---- */
 
+/* Validate the player and every piece of this drop before taking any queue space. */
+static int uiinv_capture_drop(const uint64_t *frame, uint64_t *ret) {
+    uiinv_drop_piece pieces[UIINV_DROP_EVENTS];
+    const char *why = "not_capturing";
+    unsigned n = 0;
+    const uint64_t entity = uiguard_arg(frame, 0);
+    /* A person's click on this client: the entity is the player the menus see. */
+    const unsigned char *player = NULL;
+    uint64_t own = 0;
+    unsigned char *universe = NULL;
+    if (read_local(X4B(pnat_base, PNAT_UNIVERSE), &universe, 8) && universe &&
+        read_local(universe + 0x230, (void *)&player, 8) && player) {
+        read_local(player + UIREP_ID, &own, 8);
+    }
+    if (!pnat_is_live() || !pstk_capturing) {
+        why = "not_capturing";
+    } else if (pstk_capture_slot != 1 && !mpp_armed) {
+        why = "needs_missions_per_player";
+    } else if (!own || entity != own) {
+        why = "not_the_player";
+    } else {
+        n = uiinv_drop_events((const char *)(uintptr_t)uiguard_arg(frame, 1),
+                              (const uiinv_ware_amount *)(uintptr_t)uiguard_arg(frame, 2),
+                              uiguard_arg(frame, 3) & 0xffffffffu, pieces, &why);
+    }
+    if (n && uirep_queue_count + n > UIREP_QUEUE) {
+        why = "queue_full";
+        n = 0;
+    }
+    if (n) {
+        unsigned sent = 0;
+        while (sent < n && uirep_push(UIINV_OP_CLICK, pieces[sent].data, pieces[sent].length)) {
+            ++sent;
+        }
+        if (sent == n) {
+            InterlockedIncrement64(&uiinv_drops_captured);
+            if (n > 1) {
+                InterlockedExchangeAdd64(&uiinv_drop_parts, (LONG64)(n - 1u));
+            }
+            *ret = 1;
+            return 1;
+        }
+    }
+    InterlockedIncrement64(&uiinv_drops_refused);
+    if (!n) {
+        uirep_note_refusal("DropInventory", why); /* a refused push noted itself */
+    }
+    return 1; /* refused here: X4's DropInventory does not run on one client */
+}
+
 /* A claimed entry called in a local phase: 1 = answered here (*ret is the menu's answer). */
 static int uiinv_claim_decide(unsigned index, const uint64_t *frame, uint64_t *ret) {
     *ret = 0;
@@ -209,39 +364,7 @@ static int uiinv_claim_decide(unsigned index, const uint64_t *frame, uint64_t *r
     if (index != uiinv_drop_index) {
         return 0;
     }
-    unsigned char data[UIREP_EVENT_MAX];
-    const char *why = "not_capturing";
-    unsigned n = 0;
-    const uint64_t entity = uiguard_arg(frame, 0);
-    /* A person's click on this client: the entity is the player the menus see. */
-    const unsigned char *player = NULL;
-    uint64_t own = 0;
-    unsigned char *universe = NULL;
-    if (read_local(X4B(pnat_base, PNAT_UNIVERSE), &universe, 8) && universe &&
-        read_local(universe + 0x230, (void *)&player, 8) && player) {
-        read_local(player + UIREP_ID, &own, 8);
-    }
-    if (!pnat_is_live() || !pstk_capturing) {
-        why = "not_capturing";
-    } else if (pstk_capture_slot != 1 && !mpp_armed) {
-        why = "needs_missions_per_player";
-    } else if (!own || entity != own) {
-        why = "not_the_player";
-    } else {
-        n = uiinv_drop_event((const char *)(uintptr_t)uiguard_arg(frame, 1),
-                             (const uiinv_ware_amount *)(uintptr_t)uiguard_arg(frame, 2),
-                             uiguard_arg(frame, 3) & 0xffffffffu, data, &why);
-    }
-    if (n && uirep_push(UIINV_OP_CLICK, data, n)) {
-        InterlockedIncrement64(&uiinv_drops_captured);
-        *ret = 1;
-        return 1;
-    }
-    InterlockedIncrement64(&uiinv_drops_refused);
-    if (!n) {
-        uirep_note_refusal("DropInventory", why); /* a refused push noted itself */
-    }
-    return 1; /* refused here: X4's DropInventory does not run on one client */
+    return uiinv_capture_drop(frame, ret);
 }
 
 /* ---- Arming ---- */
@@ -296,6 +419,7 @@ static int uiinv_arm(void) {
             return uiinv_arm_refuse(uiinv_calls[c].name, uiguard_claim_why);
         }
     }
+    uiinv_drop_parts = 0;
     uiinv_drops_captured = uiinv_drops_refused = uiinv_scopes = uiinv_recorded = uiinv_lost = 0;
     uiinv_armed = 1;
     uiinv_why = "-";
@@ -312,6 +436,7 @@ static int uiinv_status(char *out, size_t capacity) {
     status_append_i64(&row, uiinv_drops_captured);
     status_append_text(&row, "/");
     status_append_i64(&row, uiinv_drops_refused);
+    status_i64(&row, "drop_parts", uiinv_drop_parts);
     status_i64(&row, "scopes", uiinv_scopes);
     status_i64(&row, "recorded", uiinv_recorded);
     status_i64(&row, "lost", uiinv_lost);

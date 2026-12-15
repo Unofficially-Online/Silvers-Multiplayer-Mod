@@ -1,11 +1,10 @@
-/* Radar walk, Lua functions: gate.radar_walk(1 on | 2 check) arms it before the first step;
- * radar_walk_status() reads it.
- * Module: determinism/scripts/radar/radar_walk.h. */
+/* Radar walk, Lua functions: gate.radar_walk(1 on | 2 check | 3 lean | 4 lean_check) arms it before
+ * the first step; radar_walk_status() reads it. Module: determinism/scripts/radar/radar_walk.h. */
 
 #ifndef X4MP_RUST_RADAR_WALK /* the C Lua methods; Rust: rust_lua.h */
 static int lua_radar_walk(lua_State *L) {
     const double m = p_lua_tonumber(L, 1);
-    p_lua_pushnumber(L, accept_ui() && (m == 1 || m == 2) && rwalk_arm((int)m));
+    p_lua_pushnumber(L, accept_ui() && (m == 1 || m == 2 || m == 3 || m == 4) && rwalk_arm((int)m));
     return 1;
 }
 static int lua_radar_walk_status(lua_State *L) {

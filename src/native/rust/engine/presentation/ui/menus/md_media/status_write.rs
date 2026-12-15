@@ -60,4 +60,26 @@ pub fn status(row: &mut Row) {
     row.append_i64(value(&STATE.conv_adds));
     row.i64("hidden", value(&STATE.hidden_starts));
     row.i64("connected", value(&STATE.refills));
+    row.key("line");
+    row.append_int(STATE.line_on.get());
+    row.append_text("/");
+    row.append_i64(value(&STATE.line_swaps));
+    row.append_text("/");
+    row.append_i64(value(&STATE.line_kept));
+    row.i64("present", value(&STATE.present_scope))
+        .append_text("/")
+        .append_i64(value(&STATE.present_world))
+        .append_text("/")
+        .append_i64(value(&STATE.present_cmd))
+        .append_text("/")
+        .append_i64(value(&STATE.present_ai));
+    row.i64("answers", value(&STATE.answers))
+        .append_text("/")
+        .append_i64(value(&STATE.answers_gone))
+        .append_text("/")
+        .append_i64(value(&STATE.answers_scoped))
+        .append_text("/")
+        .append_i64(value(&STATE.answers_refused))
+        .append_text("/")
+        .append_i64(value(&STATE.answers_foreign));
 }

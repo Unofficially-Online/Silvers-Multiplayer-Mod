@@ -19,12 +19,13 @@
 //! connections (CONN), the pending warps' destinations (WARP), the order of the sources' script listeners (LSTN),
 //! the sources a script listener is registered on (SRCS), the body clock's notes (BCLK) and the events posted
 //! deferred at T (DEFR).
-//! Kept C: the object lookup join_object (a hot lookup, every step a C call), the admission's batch read, and the
-//! other capture and admission parts of session/join/join_world/ (the part plan: RESHAPE's card
-//! session-join-join_world.md). History: docs/native/history/join_world.md
+//! The object lookup (join_object) is Rust too. Kept C: the admission's batch read, the shared state, records and
+//! constants of session/join/join_world/ (the part plan: RESHAPE's card session-join-join_world.md).
+//! History: docs/native/history/join_world.md
 mod admit;
 mod agent_state;
 mod animation_capture;
+mod avoidance_refresh;
 mod c_api;
 mod capture;
 mod connections_warps;
@@ -38,6 +39,7 @@ mod listener_order;
 mod listener_sources;
 mod native_calls;
 mod nav_capture;
+mod object_find;
 mod objects_reset;
 mod omega_switched;
 mod path_capture;
@@ -50,6 +52,7 @@ mod route_capture;
 mod shapes_census;
 mod shapes_flight;
 mod solver_capture;
+mod state;
 mod static_movement;
 mod status_write;
 mod steer_capture;

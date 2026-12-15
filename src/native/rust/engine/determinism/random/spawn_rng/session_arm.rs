@@ -20,7 +20,6 @@ pub fn arm(mode: i32) -> bool {
         || gate::tick() != 0
         || !gate::on_frame_thread()
         || !c_api::thunk_present()
-        || c_api::creation_started()
         || !c_api::pins()
         || !c_api::thunk_slot_ready()
     {

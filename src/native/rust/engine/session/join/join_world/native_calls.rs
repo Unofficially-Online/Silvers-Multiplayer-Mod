@@ -2,15 +2,16 @@
 //! implementations through c_api. A test can replace one slot without changing any other entry.
 
 use x4::Address;
-use x4::data::{self, component, event_source, gravidar, state_listener, zone};
+use x4::data::{self, component, event_source, gravidar, pathing_manager, state_listener, zone};
 use x4::facts::Slot;
 use x4::image;
 use x4::sync::X4Lock;
 
 use super::animation_capture::ANIL_COCKPIT_VT;
-use super::c_api::{image_start, reader};
+use super::c_api::{self, image_start, reader};
 use super::capture::economy_apply;
 use super::events_capture::ANIT_FENCE_VT;
+use super::health_read::read_in_place;
 use super::x4_needs;
 
 /// The unguarded virtual calls use the live object's vtable just as X4 does.
@@ -209,4 +210,187 @@ pub fn radar_passive(worker: Address, object: Address) -> Address {
 pub fn defer(listener: Address, event: Address, time: f64) {
     let post: extern "C" fn(Address, Address, f64) = event_source::function::POST_EVENT_DEFERRED.as_c_fn();
     post(listener, event, time);
+}
+
+/// Register `listener` on `source` for events of `kind` as X4's AddListener does: false when the source
+/// refuses listeners (asked with the kind when the listener is the source itself) or has no list for it.
+pub fn register_source(source: Address, kind: u32, listener: Address) -> bool {
+    let refuses = if listener == source {
+        let refuses_own: extern "C" fn(Address, u32) -> u8 =
+            live(source, event_source::slot::REFUSES_OWN_TYPE);
+        refuses_own(source, kind)
+    } else {
+        let refuses_any: extern "C" fn(Address) -> u8 = live(source, event_source::slot::REFUSES_LISTENERS);
+        refuses_any(source)
+    };
+    if refuses != 0 {
+        return false;
+    }
+    let flush: extern "C" fn() = data::event_system::function::FLUSH_COMMAND_QUEUE.as_c_fn();
+    flush();
+    let listeners: extern "C" fn(Address, u32, u8) -> Address =
+        event_source::function::GET_LISTENERS_FOR_TYPE.as_c_fn();
+    let entry = listeners(source, kind, 1);
+    if entry.is_null() {
+        return false;
+    }
+    let add: extern "C" fn(Address, Address, Address) =
+        event_source::function::ADD_LISTENER_TO_ENTRY.as_c_fn();
+    add(entry, source, listener);
+    true
+}
+
+/// Drop `listener` from `source`'s listeners.
+pub fn drop_source(source: Address, listener: Address) {
+    let drop: extern "C" fn(Address, Address) = event_source::proposed::function::DROP_LISTENER.as_c_fn();
+    drop(source, listener);
+}
+
+/// The pathing state bank the game reads now (0 or 1; 2 when unreadable).
+pub fn read_selector() -> u32 {
+    let global = image::address(data::pathing_manager::global::STATE_BUFFER_INDEX_READ.rva);
+    reader().read::<u32>(global).unwrap_or(2)
+}
+
+/// Assign `n` bytes of text to an X4 string.
+pub fn assign_text(string: Address, text: Address, n: usize) -> Address {
+    let assign: extern "C" fn(Address, Address, usize) -> Address =
+        data::std_string::proposed::function::ASSIGN_975A0.as_c_fn();
+    assign(string, text, n)
+}
+
+/// `bytes` from X4's own allocator (the engine frees what it is given later).
+pub fn engine_allocate(bytes: usize) -> Address {
+    let allocate: extern "C" fn(usize) -> Address = data::allocator::proposed::function::ALLOCATE.as_c_fn();
+    allocate(bytes)
+}
+
+/// Clear a path vector; each destroyed entry releases its reference's registration.
+pub fn clear_route(vector: Address) {
+    let clear: extern "C" fn(Address) = data::flight_point_vector::proposed::function::CLEAR.as_c_fn();
+    clear(vector);
+}
+
+/// Append a copy of `point` to a path vector; the copy registers its own reference.
+pub fn push_route(vector: Address, point: Address) {
+    let push: extern "C" fn(Address, Address) =
+        data::pathing_agent::proposed::function::POINTS_PUSH.as_c_fn();
+    push(vector, point);
+}
+
+/// X4's own preparation of an Agent's solver (the one an Agent without a solver gets).
+pub fn prepare_solver(agent: Address) -> Address {
+    let prepare: extern "C" fn(Address, i32, i32, f32) -> Address =
+        data::navigation_agent::proposed::function::PREPARE_SOLVER.as_c_fn();
+    prepare(agent, 1, 0, 0.0)
+}
+
+/// x86 `mov eax, imm32`.
+const MOV_EAX: u8 = 0xb8; // not-x4: an x86 opcode
+/// x86 `ret`.
+const RET: u8 = 0xc3; // not-x4: an x86 opcode
+
+/// The event type ID an event class's second virtual function returns when that function is
+/// `mov eax, id; ret`; 0 for no class or any other code.
+pub fn event_type(class: u32) -> u32 {
+    if class == 0 {
+        return 0;
+    }
+    let reader = reader();
+    let Some(code_at) = reader.read::<Address>(image::address(class).offset(size_of::<u64>())) else {
+        return 0;
+    };
+    if code_at.value() < image_start() {
+        return 0;
+    }
+    match reader.read::<[u8; 6]>(code_at) {
+        Some([MOV_EAX, a, b, c, d, RET]) => u32::from_le_bytes([a, b, c, d]),
+        _ => 0,
+    }
+}
+
+/// Post an event on its source at `time` (immediately when `immediate` is set).
+pub fn post_event(source: Address, event: Address, time: f64, immediate: i8) {
+    let post: extern "C" fn(Address, Address, f64, i8) = event_source::function::POST_EVENT.as_c_fn();
+    post(source, event, time, immediate);
+}
+
+/// Cancel the source's pending events of `kind` due before `before`.
+pub fn cancel_events(source: Address, kind: i32, before: f64) {
+    let cancel: extern "C" fn(Address, i32, f64) =
+        event_source::proposed::function::CANCEL_PENDING_EVENTS_99A870.as_c_fn();
+    cancel(source, kind, before);
+}
+
+/// Propagate a view's cache flags through the component's tree.
+pub fn propagate_cache_flags(object: Address, view: u32, flags: Address) {
+    let propagate: extern "C" fn(Address, u32, Address) =
+        component::function::PROPAGATE_CACHE_FLAGS.as_c_fn();
+    propagate(object, view, flags);
+}
+
+/// The entry of `key` in a radar bounds map, made by the map's own insert when absent.
+pub fn insert_bounds(map: Address, key: Address) -> Address {
+    let insert: extern "C" fn(Address, Address) -> Address =
+        gravidar::proposed::function::MAPPED_BOUNDS_MAP_INSERT.as_c_fn();
+    insert(map, key)
+}
+
+/// Why the path thread could not be run once for the join (each says what was found).
+pub enum PrimeRefusal {
+    /// The manager is not idle between passes.
+    Busy {
+        /// Its worker thread's state (2 idle).
+        state: i32,
+        /// Its waited flag (1 idle).
+        waited: u8,
+    },
+    /// The wake semaphore did not take the release.
+    Wake,
+    /// The wake semaphore already held this count (a pass was pending).
+    WakePrior(i32),
+    /// The pass did not signal done within the wait.
+    Done,
+    /// The pass skipped or ran at another time than the game's.
+    Stale {
+        /// The skip flag after the pass (0 cleared).
+        skip: u8,
+        /// The pass's time.
+        time: f64,
+        /// The game's time.
+        game: f64,
+    },
+}
+
+/// How long the join waits for the primed pass, in milliseconds.
+const PRIME_WAIT_MS: u32 = 5000; // not-x4: our own bound
+
+/// Wake the idle path thread once with its skip flag set, so it takes the game's time into its clock, runs no
+/// pass and clears the flag: only when the manager is idle between passes; then wait for its done event.
+pub fn prime_path(manager: Address) -> Result<(), PrimeRefusal> {
+    let game = image::address(data::timer::global::GAME_TIME.rva).load_plain::<f64>();
+    let reader = reader();
+    let (mut state, mut waited, mut wake, mut done) = (0i32, 0u8, Address::NULL, Address::NULL);
+    let field = |offset: usize| manager.offset(offset);
+    let read = read_in_place(reader, field(pathing_manager::WORKER_THREAD_STATE), &mut state)
+        && read_in_place(reader, field(pathing_manager::WAITED), &mut waited)
+        && read_in_place(reader, field(pathing_manager::START_SEMAPHORE), &mut wake)
+        && read_in_place(reader, field(pathing_manager::DONE_SEMAPHORE), &mut done);
+    if !read || state != 2 || waited != 1 || wake.is_null() || done.is_null() {
+        return Err(PrimeRefusal::Busy { state, waited });
+    }
+    manager.offset(pathing_manager::SKIP_PASS).store_plain(1u8);
+    let prior = c_api::release_one(wake).ok_or(PrimeRefusal::Wake)?;
+    if prior != 0 {
+        return Err(PrimeRefusal::WakePrior(prior));
+    }
+    if !c_api::wait_signalled(done, PRIME_WAIT_MS) {
+        return Err(PrimeRefusal::Done);
+    }
+    let skip = manager.offset(pathing_manager::SKIP_PASS).load_plain::<u8>();
+    let time = manager.offset(pathing_manager::PASS_TIME).load_plain::<f64>();
+    if skip != 0 || time != game {
+        return Err(PrimeRefusal::Stale { skip, time, game });
+    }
+    Ok(())
 }

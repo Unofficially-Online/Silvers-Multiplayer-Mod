@@ -71,6 +71,7 @@ pub fn build_locked() -> bool {
         old.free();
     }
     STATE.rev.set(rev);
+    crate::diagnostics::mem_count::heap(&STATE.rev);
     REV_N.set(n as u32);
     STATE.rev_table.set(table_address());
     STATE.rev_count.set(count);

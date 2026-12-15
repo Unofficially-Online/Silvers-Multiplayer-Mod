@@ -72,15 +72,20 @@ pub fn own_predict(lua: &mut Lua) -> i32 {
     2
 }
 
-/// gate.own_predict_feel(stop, turns, zones, smooth): the four rules, each 0 or 1; 1 or 0 (lua_own_predict_feel).
+/// Set the five binary prediction rules and select the spacesuit prediction mode.
 pub fn own_predict_feel(lua: &mut Lua) -> i32 {
-    let mut v = [0.0f64; 4];
+    let mut v = [0.0f64; 5];
     let mut ok = c_api::accept_ui() != 0;
     for (i, value) in v.iter_mut().enumerate() {
         *value = lua.number(i as i32 + 1);
         ok = ok && (*value == 0.0 || *value == 1.0);
     }
-    let taken = ok && feel(to_i32_c(v[0]), to_i32_c(v[1]), to_i32_c(v[2]), to_i32_c(v[3]));
+    let [stop, turns, zones, smooth, ramp] = v.map(to_i32_c);
+    let suit = lua.number(6);
+    let taken = ok
+        && (suit == 0.0 || suit == 1.0 || suit == 2.0)
+        && feel(stop, turns, zones, smooth, ramp)
+        && super::suit_models::set(to_i32_c(suit));
     lua.push_flag(taken);
     1
 }

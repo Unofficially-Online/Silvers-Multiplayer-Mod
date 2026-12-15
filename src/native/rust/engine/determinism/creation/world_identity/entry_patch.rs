@@ -45,7 +45,11 @@ pub fn install() -> bool {
         return false;
     }
     TABLE.set(Table::allocate());
-    if TABLE.get().is_none() || !ORIGINAL_SLOT.ready() {
+    if TABLE.get().is_none() {
+        return false;
+    }
+    crate::diagnostics::mem_count::buffer(&TABLE);
+    if !ORIGINAL_SLOT.ready() {
         return false;
     }
     let original: u64 = entry().load_plain();

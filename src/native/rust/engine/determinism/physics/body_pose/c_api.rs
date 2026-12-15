@@ -8,14 +8,16 @@ use x4::hook::Code;
 use x4::{Address, Row};
 
 use super::calls_resolve::{Call, Context, call_from_x4, call_resolve, is_on};
+use super::departures::departing;
 use super::lua_export;
 use super::original_view_write::{original_write, overlaps};
 use super::sites_arm::{active_state, arm, check, owned, pinned, restore, site_state, site_state_at};
 use super::state::STATE;
 use super::status_write::{row_text_write, rows_count, status_write};
+use super::types::MINING_CALL;
 use super::types::{
     ACTIVE_BYTES, AlignedMatrix, Mode, NEAR_METRES, PortableRef, RING, ROWS_PER_TICK, RowCells, SITE_CREATE,
-    SITE_GREET, SITE_NPC, SITES, STOP_REASON, row_kind,
+    SITE_GREET, SITE_MINING, SITE_NPC, SITES, STOP_REASON, row_kind,
 };
 
 /// X4's hierarchy transform: (a, out[16], b, flag) -> result (C's ptf_hier_fn).
@@ -113,12 +115,19 @@ extern "C" fn bpose_hook_npc(a: *mut c_void, out: *mut f32, b: *mut c_void, flag
     hook_call(SITE_NPC, a, out, b, flag)
 }
 
-/// The hook of site `i` (the npc site's for any index past the greeting site).
+/// MiningNode surface query in simulation coordinates.
+extern "C" fn bpose_hook_mining(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(SITE_MINING, a, out, b, flag)
+}
+
+/// The transform hooks followed by the contact test.
 pub fn hook_code(i: usize) -> Code {
     let hook: HierFn = match i {
         0 => bpose_hook,
         1 => bpose_hook_greet,
-        _ => bpose_hook_npc,
+        2 => bpose_hook_npc,
+        3 => bpose_hook_mining,
+        _ => return Code::from_c(dock_hook_c()).expect("dock contact hook"),
     };
     Code::of::<HierFn>(hook)
 }
@@ -159,6 +168,52 @@ fn row_text(index: u64, out: *mut c_char, capacity: usize) -> c_int {
     row_text_write(index, count, &mut row)
 }
 
+/// Both mining call blocks and the dock speed predicate must match.
+pub fn extra_pins() -> bool {
+    extra_pins_c() != 0
+}
+
+/// Build the displacement to the fifth stub.
+pub fn dock_code() -> bool {
+    dock_code_c() != 0
+}
+
+/// The dock predicate is original (0), ours (1) or foreign (-1).
+pub fn dock_state() -> i32 {
+    dock_state_c()
+}
+
+/// Compare and swap the dock predicate.
+pub fn dock_install() -> bool {
+    dock_install_c() != 0
+}
+
+/// Restore only a predicate that is still ours.
+pub fn dock_restore() -> bool {
+    dock_restore_c() != 0
+}
+
+/// Clear the two departure ticks and counters before swapping the calls.
+pub fn dock_reset() {
+    super::departures::reset();
+    dock_reset_c();
+}
+
+/// Does the range include bytes of the replaced predicate?
+pub fn dock_overlaps(a: usize, b: usize) -> bool {
+    dock_overlaps_c(a, b) != 0
+}
+
+/// Supply original bytes for pin checks.
+pub fn dock_original(a: usize, copy: &mut [u8]) {
+    dock_original_c(a, copy.as_mut_ptr(), copy.len());
+}
+
+/// Contact tests forced and contact tests changed.
+pub fn undocks() -> (i64, i64) {
+    (undocks_c(), changes_c())
+}
+
 x4::c_api! {
     module "determinism/physics/body_pose" prefix x4bpose;
     state {
@@ -188,13 +243,15 @@ x4::c_api! {
         bpose_dropped: Volatile<i64> = STATE.counts.dropped;
         bpose_tick_rows: Volatile<i64> = STATE.counts.tick_rows;
         bpose_active_differs: Volatile<i64> = STATE.counts.active_differs;
-        bpose_site_diverted: [Volatile<i64>; 3] = STATE.counts.site_diverted;
-        bpose_site_differs: [Volatile<i64>; 3] = STATE.counts.site_differs;
+        bpose_site_diverted: [Volatile<i64>; 4] = STATE.counts.site_diverted;
+        bpose_site_differs: [Volatile<i64>; 4] = STATE.counts.site_differs;
         bpose_last_time: f64 = STATE.last_time;
         bpose_ring: *mut RowCells = STATE.ring;
     }
     functions {
         fn bpose_on() -> c_int = flag(is_on());
+        fn bpose_departing(id: u64, tick: u64, undock: c_int) -> c_int =
+            flag(departing(id, tick, undock != 0));
         fn bpose_arm(mode: c_int) -> c_int = flag(arm(Mode(mode)));
         fn bpose_restore() = restore();
         fn bpose_check() -> c_int = flag(check());
@@ -224,6 +281,18 @@ x4::c_api! {
         lua_body_pose_row = lua_export::body_pose_row;
     }
     imports {
+        fn extra_pins_c() -> c_int =
+            "hash_ok(X4P(BPOSE_MINING_PICK),BPOSE_MINING_PICK_SIZE,BPOSE_MINING_PICK_SHA) && hash_ok(X4P(BPOSE_MINING_CALL),BPOSE_MINING_CALL_SIZE,BPOSE_MINING_CALL_SHA) && hash_ok(X4P(BPOSE_DOCK_TEST)-6,24,BPOSE_DOCK_HEAD_SHA)";
+        fn dock_code_c() -> c_int = "bpose_dock_code()";
+        fn dock_state_c() -> c_int = "bpose_dock_state()";
+        fn dock_hook_c() -> *const c_void = "(const void *)bpose_dock_contact";
+        fn dock_install_c() -> c_int = "bpose_dock_install()";
+        fn dock_restore_c() -> c_int = "bpose_dock_restore()";
+        fn dock_reset_c() = "bpose_dock_reset()";
+        fn dock_overlaps_c(a: usize, b: usize) -> c_int = "bpose_dock_overlaps(a,b)";
+        fn dock_original_c(a: usize, copy: *mut u8, bytes: usize) = "bpose_dock_original_copy(a,copy,bytes)";
+        fn undocks_c() -> i64 = "bpose_undocks";
+        fn changes_c() -> i64 = "bpose_undock_changes";
         fn ref_read_c(component: Address) -> PortableRef = "ptf_ref(component)";
         fn canonical_vtable_c(vtable: usize) -> usize = "pslot_canonical_vtable(vtable)";
         fn accept_ui_c() -> c_int = "accept_ui()";
@@ -237,6 +306,8 @@ x4::c_api! {
         BPOSE_SITE_CREATE = SITE_CREATE;
         BPOSE_SITE_GREET = SITE_GREET;
         BPOSE_SITE_NPC = SITE_NPC;
+        BPOSE_SITE_MINING = SITE_MINING;
+        BPOSE_MINING_SITE = MINING_CALL;
         BPOSE_RING = RING;
         BPOSE_ROWS_PER_TICK = ROWS_PER_TICK;
         BPOSE_STOP_REASON = STOP_REASON;
@@ -280,5 +351,8 @@ x4::c_api! {
             ready: ready, tick: tick, kind: kind, site: site, a: a, b: b, ctrl_vt: ctrl_vt, time: time, sim: sim,
             native: native
         };
+    }
+    c_includes {
+        "determinism/physics/body_pose/dock_contact.h";
     }
 }

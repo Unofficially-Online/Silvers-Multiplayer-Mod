@@ -1,22 +1,19 @@
 /* Registry: the gate's actor slots, the observer flag and the lean pathing switch every game reads.
  * Per-ship state everywhere is indexed by actor slot, so a slot's role must be one answer for every module.
- * Ask actor_role and actor_is_ship what a slot holds; the construction fixture adds dynamic ships (15 on).
+ * Ask actor_role and actor_is_ship what a slot holds; tests can supply dynamic ships (15 on).
  * Turn on: actor slots always; dynamic ships with native_gate_construction_test (D.EXCLUDED, off by default).
  * Limits: 30 slots; a slot number is storage, not a portable identity.
  * History: docs/native/history/registry.md */
 
 #ifndef X4MP_RUST_REGISTRY /* the C module; Rust: src/native/rust/engine */
 /* How it works.
- * Slots 1..12 hold the battle fixture's ships, 13 and 14 its dock anchors, 15 on the dynamic ships the
- * construction fixture reserves (determinism/creation/registry_fixture.h, its state in
- * registry_fixture/state.h). Once a ship is reserved, the hooks of every per-ship module report each native
- * update of it; registry_is_observing tells them whether to. The registry's other files (native, raw, origin
- * identity, origin, md, creation) are included later by core/gate.c, after the hooks they need. */
+ * Slots 1..12 hold fixture ships, 13 and 14 the dock anchors. Later slots are reserved.
+ * Tests supply dynamic handles to check that seed inputs follow identity across slots. */
 
 /* Entry points.
  *   actor_role, actor_is_ship, actor_is_dock, actor_number_is_ship   across the gate: what a slot holds
  *   actor_rng_identity(actor)        determinism/random/seed.h: an actor's seed input, any simulation thread
- *   registry_is_observing()          every observer hook, any thread
+ *   registry_is_observing()          actor tests, including the lean read path
  * Switch: native_gate_path_lean (on in every session) makes registry_is_observing a plain read. */
 
 /* ---- Actor slots, and the construction fixture's dynamic ships ---- */
@@ -34,7 +31,7 @@ static volatile LONG registry_observing;
  * determinism/navigation/path_parallel.h. */
 static int lean_mode;
 static volatile LONG64 lean_hint_bad;
-static int registry_is_observing(void) {
+static inline int registry_is_observing(void) {
     return lean_mode ? *(volatile LONG *)&registry_observing != 0
                      : InterlockedCompareExchange(&registry_observing, 0, 0) != 0;
 }

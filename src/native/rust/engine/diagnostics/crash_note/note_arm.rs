@@ -26,6 +26,9 @@ pub fn arm(note: CText, log: CText) -> c_int {
             None => STATE.path.set_at2(1, 0, 0),
         }
     }
+    if !c_api::pin_module() {
+        return 0;
+    }
     let ours = c_api::filter_handler();
     let arming = &STATE.arming;
     if arming.armed.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {

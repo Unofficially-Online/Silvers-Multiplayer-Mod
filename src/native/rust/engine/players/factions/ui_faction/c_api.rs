@@ -26,7 +26,7 @@ pub const REPLAY_EVENT_FIT: u32 = 160;
 /// An event's bytes at most (ui_replay's UIREP_EVENT_MAX).
 pub const REPLAY_EVENT_MAX: u32 = 200;
 /// The replay queue's events (ui_replay's UIREP_QUEUE).
-pub const REPLAY_QUEUE: u32 = 2048;
+pub const REPLAY_QUEUE: u32 = crate::presentation::ui::replay::ui_replay::QUEUE_CAPACITY;
 /// A component reference's bytes (ui_replay's UIREP_REF).
 pub const REPLAY_REF: u32 = 12;
 /// The UI guard's entries at most (ui_guard's UIGUARD_MAX).

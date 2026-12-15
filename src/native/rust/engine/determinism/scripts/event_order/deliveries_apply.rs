@@ -40,14 +40,21 @@ fn apply(native: Option<Deliver>, entry: Entry) {
     }
     let scope =
         state::scope_enter().as_c_fn::<extern "C" fn(Opaque) -> i32>().map_or(0, |enter| enter(source));
+    let outer = (state::now_source.get(), state::now_event.get());
+    state::now_source.set(Address::new(entry.source));
+    state::now_event.set(Address::new(entry.event));
     state::rng_deliver(native, source, event, due);
-    if scope != 0 {
-        if let Some(forward) = state::scope_forward().as_c_fn::<extern "C" fn(i32, Opaque, f64)>() {
-            forward(scope, event, due);
-        }
-        if let Some(leave) = state::scope_leave().as_c_fn::<extern "C" fn(i32)>() {
-            leave(scope);
-        }
+    if scope != 0
+        && let Some(forward) = state::scope_forward().as_c_fn::<extern "C" fn(i32, Opaque, f64)>()
+    {
+        forward(scope, event, due);
+    }
+    state::now_source.set(outer.0);
+    state::now_event.set(outer.1);
+    if scope != 0
+        && let Some(leave) = state::scope_leave().as_c_fn::<extern "C" fn(i32)>()
+    {
+        leave(scope);
     }
 }
 

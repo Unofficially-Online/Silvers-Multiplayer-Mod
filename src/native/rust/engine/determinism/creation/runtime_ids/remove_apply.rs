@@ -55,6 +55,8 @@ pub fn remove_call(original: RemoveFn, map: Opaque, id: u64) -> u64 {
                     let free = map_read::field(at, id_registry::proposed::FREE);
                     map_read::set_field(at, id_registry::proposed::FREE, free.wrapping_sub(1));
                     STATE.dropped.fetch_add(1, Ordering::SeqCst);
+                    super::usage::note(at, slot);
+                    super::c_api::recycle_note(at, slot);
                 } else {
                     fail(c"remove_tail");
                 }
@@ -72,5 +74,9 @@ pub fn remove(map: Opaque, id: u64) -> u64 {
         Some(native) => native,
         None => c_api::REMOVE_SLOT.original::<RemoveFn>().expect("Remove's thunk slot"),
     };
-    remove_call(original, map, id)
+    let result = remove_call(original, map, id);
+    if removed_any(result) {
+        crate::presentation::render::cache_prefetch::cache_verify::removed(id);
+    }
+    result
 }

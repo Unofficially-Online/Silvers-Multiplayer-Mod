@@ -17,4 +17,7 @@ typedef struct {
     int64_t origin;
     uint64_t count, rebases, slips;
     int64_t slipped;
+    int debt_on;
+    int64_t debt, debt_paid;
+    uint64_t holds, debt_made, debt_steps, debt_dropped;
 } gate_pace_state;

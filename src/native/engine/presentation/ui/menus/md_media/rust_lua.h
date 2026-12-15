@@ -5,6 +5,10 @@ int x4mdv_lua_md_media(lua_State *L);
 static int lua_md_media(lua_State *L) {
     return x4mdv_lua_md_media(L);
 }
+int x4mdv_lua_speech_line_picture(lua_State *L);
+static int lua_speech_line_picture(lua_State *L) {
+    return x4mdv_lua_speech_line_picture(L);
+}
 int x4mdv_lua_md_media_frame(lua_State *L);
 static int lua_md_media_frame(lua_State *L) {
     return x4mdv_lua_md_media_frame(L);
@@ -12,6 +16,10 @@ static int lua_md_media_frame(lua_State *L) {
 int x4mdv_lua_md_media_answer(lua_State *L);
 static int lua_md_media_answer(lua_State *L) {
     return x4mdv_lua_md_media_answer(L);
+}
+int x4mdv_lua_md_media_actor(lua_State *L);
+static int lua_md_media_actor(lua_State *L) {
+    return x4mdv_lua_md_media_actor(L);
 }
 int x4mdv_lua_md_media_question(lua_State *L);
 static int lua_md_media_question(lua_State *L) {

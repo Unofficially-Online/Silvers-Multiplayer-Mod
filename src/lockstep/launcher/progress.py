@@ -15,7 +15,10 @@ up (LobbyGame), the page's phases (preparing, joining, hosting, waiting, loading
 rows and the load second), the X4 log's load rows ("Loading saved game ... first pass", "second pass"), the relay's
 STALL rows (who still loads) and the first game steps (a gate row at tick >= IN_GAME_TICK, or the relay's tick). The
 time inside a step is filled in from measured restarts (EXPECTED_S): the bar never runs on a timer alone and never moves
-back; a step that takes longer than measured says so (SLOW) instead of sitting at 99 %.
+back; a step that takes longer than measured says so (SLOW) instead of sitting at 99 %. The expected times grow with the
+save's size and the players, and this PC's own last load of the session replaces them (Feed.learn); once this PC's load
+is done the load step says whom everyone waits for, with a counter, and fills only as the others' loads finish (the
+relay's STALL / STALL_END rows, every player's board): never near the end while another PC still loads (14 Dec).
 
 Measured (0.26.4, two PCs): a live restart on 9 Dec, host, 51 MB save, direct: saved 10 s, X4 closed and the
 next round 22 s, continued session 47 s, X4 up and the game open 32 s, players back 39 s, load until the game ran 108 s
@@ -188,6 +191,7 @@ LOAD_SECOND = re.compile(r"Loading saved game '[^']*', second pass")
 GATE_TICK = re.compile(r'NATIVE_GATE [A-Z_]+ .*?\btick=(\d+)')
 RELAY_TICK = re.compile(r'NATIVE_GATE tick=(\d+) ')
 RELAY_STALL = re.compile(r'NATIVE_GATE STALL slot=(\d+) tick=(\d+)')
+RELAY_LOAD = re.compile(r'NATIVE_GATE (STALL|STALL_END|DROP) slot=(\d+) tick=(\d+)')   # who the load waits for
 LOOKING_FOR_HOST = re.compile(r'waiting for the host|looking up', re.I)
 HOSTS_SAVE = re.compile(r"waiting for the host's save", re.I)
 
@@ -230,6 +234,45 @@ def countdown_detail(left):
 TIME_CAP = 0.9   # time alone fills a step this far at most (its own events fill the rest)
 STEP_CAPS = {'loading': 0.42}   # the load: time fills it up to X4's first pass only (its rows fill the rest)
 
+# The load step's own places (14 Dec, load99-1: three players, 72 MB, one PC 3 minutes late: the bar sat at 93-96 % and
+# said "Almost there" while half the wait was still ahead). This PC's load (X4's passes) fills it up to OWN_LOADED;
+# the rest is the other players' loads, a share per player whose load the relay or the host saw finish; time alone
+# never fills it past the next real event, and nothing but every player loaded takes it past ALL_LOADED.
+FIRST_PASS = (0.45, 0.62)    # (floor, cap) from X4's first pass
+SECOND_PASS = (0.66, 0.76)   # ... from its second pass
+OWN_LOADED = 0.80
+ALL_LOADED = 0.95
+SETTLE_S = 1.0               # the relay writes the STALL rows of several late players together: then they count
+
+# Expected times grow with what is known at the start (EXPECTED_S were measured on 42-51 MB saves with two players):
+# the save's size (the load and a joiner's download), every player past two (the load waits for the slowest PC), and
+# this PC's own earlier loads of the same session (LEARNED_FILE: the next load of the same save takes the last one's
+# measured times, scaled by the size if it changed).
+MEASURED_MB = 47.0
+SIZE_STEPS = ('loading', 'joining')
+SIZE_RANGE = (0.5, 4.0)
+PLAYER_SHARE = 0.15
+LEARNED_STEPS = ('preparing', 'host_wait', 'joining', 'loading')
+LEARNED_MAX_AGE_S = 12 * 3600
+SAVE_MB_ROWS = (re.compile(r'^continue: .*, (\d+(?:\.\d+)?) MB$'),           # the host's continued game
+                re.compile(r'unpacked to (\d+) bytes'))                         # a joiner's download of the host's save
+
+
+def clock_text(seconds):
+    """m:ss: the time a wait for the other players shows (a counter: a sign of life)."""
+    seconds = max(0, int(seconds))
+    return f'{seconds // 60}:{seconds % 60:02d}'
+
+
+def save_mb(text):
+    """The save's size in MB from a launcher log row (SAVE_MB_ROWS), else None."""
+    for i, row in enumerate(SAVE_MB_ROWS):
+        found = row.search(text)
+        if found:
+            value = float(found.group(1))
+            return value if i == 0 else value / 1e6
+    return None
+
 
 def within(elapsed, expected):
     """A step's progress from its time: 80 % at its measured length, then slowly towards 100 % (the caller caps it
@@ -246,9 +289,18 @@ class Tracker:
     """One wait's steps (KINDS[kind]), entered only forwards, with each step's real progress (floor) and detail; the
     snapshot is what the window draws. clock: time.time (tests pass their own)."""
 
-    def __init__(self, kind, clock=time.time, names=None, players=0, own_slot=0, started=None):
+    def __init__(self, kind, clock=time.time, names=None, players=0, own_slot=0, started=None, learned=None, save_mb=None):
         if kind not in KINDS:
             raise ValueError(f'unknown progress kind {kind!r}')
+        self.learned = dict(learned or {})   # step -> {'s', 'mb', 'players'}: this PC's last load of the session
+        self.save_mb = float(save_mb) if save_mb else None
+        self.player_count = int(players or 0)
+        self.stalled = set()       # the load: players the relay waits for (STALL rows) or the board says still load
+        self.loaded = set()        # ... players whose load finished (STALL_END rows, the board)
+        self.stall_seen = False    # a STALL row of the load came: the slots it does not name are loaded
+        self.own_loaded_at = None  # this PC's load finished (the relay or the host's board said so)
+        self.stall_last = 0.0
+        self.stall_first = None    # the load's first STALL row: this PC's own load was done (if the rows name others)
         self.kind = kind
         self.spec = KINDS[kind]
         self.clock = clock
@@ -284,7 +336,40 @@ class Tracker:
         return self.order.index(step) if step in self.order else -1
 
     def expected(self, step):
-        return self.spec.get('expected', {}).get(step, STEPS[step][1])
+        """The step's expected seconds: this PC's own last load of the session when it measured the step (scaled by
+        the save's size when that changed), else the measured restarts' time grown by the save's size and the players."""
+        seen = self.learned.get(step)
+        if isinstance(seen, dict) and isinstance(seen.get('s'), (int, float)) and seen['s'] > 0:
+            value = float(seen['s'])
+            if self.save_mb and seen.get('mb'):
+                value *= self.save_mb / float(seen['mb'])
+            if step == 'loading' and seen.get('players') and self.players_now() > int(seen['players']):
+                value *= self.player_factor() / self.player_factor(int(seen['players']))
+            return max(1.0, value)
+        base = self.spec.get('expected', {}).get(step, STEPS[step][1])
+        if step in SIZE_STEPS and self.save_mb:
+            base *= max(SIZE_RANGE[0], min(SIZE_RANGE[1], self.save_mb / MEASURED_MB))
+        if step == 'loading':
+            base *= self.player_factor()
+        return base
+
+    def players_now(self):
+        return max(self.player_count, len(self.players), len(self.stalled | self.loaded | {self.own_slot} - {0}))
+
+    def player_factor(self, players=None):
+        players = self.players_now() if players is None else players
+        return 1.0 + PLAYER_SHARE * max(0, players - 2)
+
+    def measured(self):
+        """{step: {'s', 'mb', 'players'}} of this wait's steps that ran (entered and left), for the next load."""
+        out = {}
+        for i, step in enumerate(self.order[:-1]):
+            nxt = self.order[i + 1]
+            if step in LEARNED_STEPS and step in self.entered and nxt in self.entered:
+                seconds = self.entered[nxt] - self.entered[step]
+                if seconds >= 1.0:
+                    out[step] = {'s': round(seconds, 1), 'mb': self.save_mb, 'players': self.players_now()}
+        return out
 
     def label(self, step):
         return self.spec.get('labels', {}).get(step, STEPS[step][0])
@@ -369,6 +454,83 @@ class Tracker:
             if isinstance(row, dict) and row.get('host') and isinstance(row.get('slot'), int):
                 self.host_slot = row['slot']
 
+    # ---- the load: who has finished it ----
+    def stall(self, slot):
+        """The relay waits at the load's first step for `slot` (its STALL row; several late players: a row each)."""
+        self.stall_seen = True
+        self.stall_last = self.clock()
+        self.stall_first = self.stall_first or self.stall_last
+        self.stalled.add(slot)
+        self.loaded.discard(slot)
+        if slot != self.own_slot:
+            self.players[slot] = 'loading'
+        self.load_moved()
+
+    def stall_end(self, slot):
+        """The relay has `slot`'s first step (its STALL_END row): that player's load is done."""
+        self.stalled.discard(slot)
+        self.loaded.add(slot)
+        if slot != self.own_slot:
+            self.players[slot] = 'loaded'
+        self.load_moved()
+
+    def drop(self, slot):
+        """The relay went on without `slot` (its DROP row at the load)."""
+        self.stalled.discard(slot)
+        if slot != self.own_slot:
+            self.players[slot] = 'dropped'
+        self.load_moved()
+
+    def board(self, rows):
+        """Every player's load as the board shows it (loadview.view rows): the others' loads once this PC's is done."""
+        mine = [row for row in rows or () if isinstance(row, dict) and row.get('you')]
+        if not mine or mine[0].get('state') != 'ready':
+            return
+        changed = self.own_slot not in self.loaded
+        self.loaded.add(self.own_slot)
+        for row in rows:
+            slot = row.get('slot') if isinstance(row, dict) else None
+            if not isinstance(slot, int) or isinstance(slot, bool) or slot == self.own_slot:
+                continue
+            if row.get('state') == 'ready':
+                changed |= slot not in self.loaded
+                self.stalled.discard(slot)
+                self.loaded.add(slot)
+                self.players[slot] = 'loaded'
+            elif slot not in self.loaded and self.players.get(slot) != 'dropped':
+                changed |= slot not in self.stalled
+                self.stalled.add(slot)
+                self.players[slot] = 'loading'
+        if changed:
+            self.load_moved()
+
+    def own_loaded(self, now=None):
+        """This PC's load is done: the host's board or the relay said so (STALL rows naming only others, once their batch
+        is written: SETTLE_S; several late players get a row each, one after the other)."""
+        now = self.clock() if now is None else now
+        if not self.own_slot or self.own_slot in self.stalled:
+            return False
+        return self.own_slot in self.loaded or (self.stall_seen and now - self.stall_last >= SETTLE_S)
+
+    def still_loading(self):
+        """The other players whose load has not finished."""
+        return sorted(slot for slot in self.stalled if slot != self.own_slot)
+
+    def load_moved(self):
+        self.last_event = self.clock()
+
+    def load_place(self, now=None):
+        """The load step's place from who has finished (None until this PC's load is done): OWN_LOADED, then a share per
+        other player done up to ALL_LOADED; time alone adds nothing there (the next real event is another player's)."""
+        now = self.clock() if now is None else now
+        if self.state != 'active' or self.step != 'loading' or not self.own_loaded(now):
+            return None
+        if self.own_loaded_at is None:
+            self.own_loaded_at = self.stall_first if self.stall_first and self.own_slot not in self.loaded else now
+        others = [slot for slot in set(self.players) | self.stalled | self.loaded if slot != self.own_slot]
+        share = 1.0 - len(self.still_loading()) / float(len(others)) if others else 1.0
+        return OWN_LOADED + (ALL_LOADED - OWN_LOADED) * share
+
     def name(self, slot):
         own = slot == self.own_slot
         name = self.names.get(slot)
@@ -390,6 +552,9 @@ class Tracker:
         elapsed = now - self.entered.get(step, now)
         cap = self.caps.get(step, STEP_CAPS.get(step, TIME_CAP))
         inside = min(0.99, max(self.floors.get(step, 0.0), min(cap, within(elapsed, weights[self.current]))))
+        place = self.load_place(now)
+        if place is not None:
+            inside = min(0.99, max(inside, place))
         self.best = max(self.best, min(0.995, (before + weights[self.current] * inside) / total))
         return self.best
 
@@ -422,6 +587,8 @@ class Tracker:
         step = self.step
         if self.state != 'active' or step not in STUCK:
             return None
+        if step == 'loading' and self.still_loading() and self.own_loaded(now):
+            return None   # another player's load: the relay goes on without a PC whose launcher went silent
         since = max(self.entered.get(step, now), self.last_event)
         if now - since > max(STUCK_MIN_S, STUCK_FACTOR * self.expected(step)):
             return STUCK[step]
@@ -435,6 +602,34 @@ class Tracker:
         if self.spec['restart']:
             return self.current >= self.index('closing') or self.state == 'failed'
         return True
+
+    def load_texts(self, out, now, slow):
+        """The load step's words: once this PC's load is done, whom everyone waits for and for how long (a counter, the
+        sign of life; 14 Dec: 'Almost there' sat over a 3-minute wait for another PC); before, X4's own load."""
+        still = self.still_loading()
+        if not self.own_loaded(now):
+            if slow:
+                names = ', '.join(self.name(slot) for slot in still)
+                out['note'] = ('Still loading the save on this PC' + (f' and on {names}' if names else '')
+                               + '. Large saves take longer.')
+            return
+        n = max(self.players_now(), len(still) + 1)
+        since = clock_text(now - (self.own_loaded_at if self.own_loaded_at is not None else now))
+        if not still:
+            dropped = [self.name(slot) for slot, state in sorted(self.players.items()) if state == 'dropped']
+            if dropped:
+                out['left'] = 'The game starts in a moment'
+                out['detail'] = f'The game starts without {", ".join(dropped)}: their load did not finish in time.'
+            else:
+                out['left'] = 'Everyone is loaded: the game starts in a moment'
+                out['detail'] = 'Every player has loaded the save.'
+            out['note'] = ''
+            return
+        names = ', '.join(self.name(slot) for slot in still)
+        out['left'] = f'Waiting for {len(still)} of {n} players to finish loading ({since})'
+        out['detail'] = f'Your game is loaded. Still loading: {names}.'
+        out['note'] = (f'{names} {"is" if len(still) == 1 else "are"} still loading the save. The game starts for '
+                       'everyone once every player has loaded it.') if slow else ''
 
     def snapshot(self, now=None):
         now = self.clock() if now is None else now
@@ -468,10 +663,8 @@ class Tracker:
                 waiting = [self.name(slot) for slot, state in sorted(self.players.items()) if state == 'waiting']
                 if waiting:
                     out['note'] = 'Still waiting for ' + ', '.join(waiting) + ': the game starts without them after 90 s.'
-            if slow and step == 'loading':
-                loading = [self.name(slot) for slot, state in sorted(self.players.items()) if state == 'loading']
-                if loading:
-                    out['note'] = 'Still loading: ' + ', '.join(loading) + ' still loads. Large saves take longer.'
+            if step == 'loading':
+                self.load_texts(out, now, slow)
             stuck = self.stuck(now)
             if stuck:
                 out['left'] = 'This is taking too long'
@@ -541,6 +734,8 @@ class Feed:
         self.written = None
         self.thread = None
         self.stopped = threading.Event()
+        self.learned = None      # step -> {'s', 'mb', 'players', 'at'}: this PC's last loads (learned_path), read once
+        self.save_mb = None      # the save's size the last log row said (a later round of the session: the same save)
 
     # ---- beginning and ending ----
     def begin(self, kind, info=None):
@@ -557,7 +752,8 @@ class Feed:
             info = info or {}
             self.info = dict(info)
             self.tracker = Tracker(kind, clock=self.clock, names=info.get('names'), players=info.get('players') or 0,
-                                   own_slot=info.get('slot') or 0, started=info.get('started'))
+                                   own_slot=info.get('slot') or 0, started=info.get('started'),
+                                   learned=self.learned_steps(), save_mb=self.save_mb)
             self.wait_id = str(info.get('wait') or f'{kind}-{os.getpid()}-{int(self.tracker.started * 1000)}')
             if info.get('step'):
                 self.tracker.enter(info['step'], info.get('detail'))
@@ -626,6 +822,7 @@ class Feed:
                     t.floor('closing', 0.6, 'X4 closed.')
             elif name == 'in_game':
                 t.enter('back')
+                self.learn(t)
             self.write_now()
 
     def rejoin(self, role, value, info=None):
@@ -720,9 +917,17 @@ class Feed:
             self.write_now()
 
     def log_line(self, text):
-        """The launcher's own log lines: the continued session's parts (PREPARE_ROWS)."""
+        """The launcher's own log lines: the save's size (the load's expected time), the continued session's parts
+        (PREPARE_ROWS)."""
         t = self.tracker
-        if t is None or t.state != 'active' or t.step != 'preparing':
+        if t is None or t.state != 'active':
+            return
+        size = save_mb(text) if ' MB' in text or 'unpacked to' in text else None
+        if size:
+            with self.lock:
+                self.save_mb = t.save_mb = size
+            return
+        if t.step != 'preparing':
             return
         for row, done, detail in PREPARE_ROWS:
             if row.search(text):
@@ -740,10 +945,10 @@ class Feed:
             with self.lock:
                 if LOAD_FIRST.search(line):
                     self.load_mark(t, 'first', "X4's first pass of the save begins")
-                    t.floor('loading', 0.45, 'X4 is loading the save.', cap=0.72)
+                    t.floor('loading', FIRST_PASS[0], 'X4 is loading the save.', cap=FIRST_PASS[1])
                 elif LOAD_SECOND.search(line):
                     self.load_mark(t, 'second', "X4's second pass of the save begins")
-                    t.floor('loading', 0.75, 'X4 is loading the save: the second pass.', cap=0.92)
+                    t.floor('loading', SECOND_PASS[0], 'X4 is loading the save: the second pass.', cap=SECOND_PASS[1])
                 self.write_now()
             return
         if 'tick=' in line and 'NATIVE_GATE' in line:
@@ -751,7 +956,7 @@ class Feed:
             tick = int(found.group(1)) if found else -1
             if tick >= 0 and 'second' in t.load_marks:
                 self.load_mark(t, 'step', f"this X4's first game step row (step {tick}): its load is done")
-            if tick >= IN_GAME_TICK and (t.floors.get('loading', 0.0) >= 0.75 or tick >= LATE_TICK):
+            if tick >= IN_GAME_TICK and (t.floors.get('loading', 0.0) >= SECOND_PASS[0] or tick >= LATE_TICK):
                 self.event('in_game')
 
     def load_mark(self, t, key, words):
@@ -767,12 +972,11 @@ class Feed:
         t = self.tracker
         if t is None or t.state != 'active' or t.step != 'loading':
             return
-        stall = RELAY_STALL.search(line)
-        if stall and int(stall.group(2)) == 0:
+        load_row = RELAY_LOAD.search(line)
+        if load_row and int(load_row.group(3)) == 0:
             with self.lock:
-                slot = int(stall.group(1))
-                t.player(slot, 'loading')
-                t.floor('loading', 0.85, f'Your game is loaded: waiting for {t.name(slot)} to finish loading.', cap=0.95)
+                kind, slot = load_row.group(1), int(load_row.group(2))
+                {'STALL': t.stall, 'STALL_END': t.stall_end, 'DROP': t.drop}[kind](slot)
                 self.write_now()
             return
         found = RELAY_TICK.match(line)
@@ -803,10 +1007,12 @@ class Feed:
         t = self.tracker
         if t is None:
             return None
+        loads = self.loads(t)
+        if loads:
+            t.board(loads.get('rows'))   # who still loads, as every player's board says (the joiners' only word of it)
         out = t.snapshot()
         out.update(v=VERSION, owner=os.getpid(), lane=self.lane, x4_pid=self.x4_pid, screen=self.screen,
                    updated=round(self.clock(), 1), wait=self.wait_id)
-        loads = self.loads(t)
         if loads:   # every player's load (loadview): the window stays up as the banner over X4 until the first steps
             out['loads'] = loads
             out['hide_when_x4'] = False
@@ -820,6 +1026,48 @@ class Feed:
             else:   # X4 Online's own start ended short of X4: nothing else says it, so it stays until read
                 out['keep_s'] = KEEP_UNTIL_CLOSED if t.spec.get('until_menu') else FAILED_KEEP_S
         return out
+
+    # ---- this PC's own loads of the session: the next one's expected times ----
+    @property
+    def learned_path(self):
+        return self.path.with_name(self.path.stem + '-learned.json')
+
+    def learned_steps(self):
+        """The steps this PC measured on its last loads (read from learned_path once; LEARNED_MAX_AGE_S at most)."""
+        if self.learned is None:
+            self.learned = {}
+            try:
+                data = json.loads(self.learned_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                data = {}
+            if isinstance(data, dict):
+                self.learned = {k: v for k, v in data.items() if k in LEARNED_STEPS and isinstance(v, dict)}
+                if isinstance(data.get('mb'), (int, float)) and self.save_mb is None:
+                    self.save_mb = float(data['mb'])
+        now = self.clock()
+        return {k: v for k, v in self.learned.items() if now - float(v.get('at') or 0) <= LEARNED_MAX_AGE_S}
+
+    def learn(self, t):
+        """A wait reached the game: its steps' measured times are the next load's expectation (in memory and on disk)."""
+        measured = t.measured()
+        if not measured:
+            return
+        if self.learned is None:
+            self.learned_steps()
+        now = round(self.clock(), 1)
+        for step, value in measured.items():
+            self.learned[step] = dict(value, at=now)
+        data = dict(self.learned)
+        if t.save_mb:
+            data['mb'] = t.save_mb
+        try:
+            tmp = self.learned_path.with_name(self.learned_path.name + '.new')
+            tmp.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+            os.replace(tmp, self.learned_path)
+        except OSError:
+            pass
+        self.log('progress: measured ' + ', '.join(f'{step} {value["s"]:g} s' for step, value in measured.items())
+                 + (f' ({t.save_mb:.1f} MB, {t.players_now()} players)' if t.save_mb else ''))
 
     def loads(self, t):
         """Every player's load while this wait is at its load (loadview.view: two players or more, until the first steps)."""

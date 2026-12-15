@@ -104,7 +104,6 @@ impl Sample {
 /// The front of a model's pending request deque (C's spline_front_t): how many are pending, the front
 /// request's status (0 pending, 1 published) and flags, and the request itself. The update consumes the front
 /// request in the first update that finds it published.
-// `front` is the motion watch's (C reads it); the Rust reads count, status and flags.
 #[allow(dead_code)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -117,31 +116,4 @@ pub struct Front {
     pub flags: u32,
     /// The front request (NULL when none was read).
     pub front: Address,
-}
-
-/// The motion watch's request row of a watched ship's update (C's spline_watch_t): begin matches the model's
-/// Agent, seen reads the front request the update will see (after any join), end reads what the update left.
-// Filled and read by the motion watch's C; the Rust only sets `waited`.
-#[allow(dead_code)]
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct Watch {
-    /// The watch slot.
-    pub slot: u32,
-    /// Requests pending at the start.
-    pub count_in: u32,
-    /// The front request's status.
-    pub status: u32,
-    /// The front request's flags.
-    pub flags: u32,
-    /// The route's points.
-    pub points: u32,
-    /// The route's result.
-    pub result: u32,
-    /// The request's ordinal.
-    pub ordinal: u32,
-    /// X4 asked a cheap update.
-    pub cheap: u8,
-    /// The update waited for its route.
-    pub waited: u8,
 }

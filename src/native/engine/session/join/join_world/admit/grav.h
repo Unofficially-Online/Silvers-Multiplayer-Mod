@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of version 11: GRAV and the radar, view, weapon and job sections in it.
  * Included by session/join/join_world.h only. */
 
@@ -12,7 +13,7 @@
  * list that needed a new one). join_admit_grav also admits the version 12 and 13 sections of the radar's
  * pass: see the comments inside. */
 #define JOIN_GRAV_PASSIVE_NEW 0x10b2aa0u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/grav.rs */
+/* in Rust: session/join/join_world/admit/grav.rs */
 /* The session's Gravidar round-robin cursor into the joiner's thread slot
  * (determinism/scripts/radar/gravidar_round_robin.h), with ai_schedule's own expectation, so the frame and
  * the pass of T+1 start where the session's do. 1 set, -1 ai_schedule not armed or not admitted, 0 refused.
@@ -44,15 +45,16 @@ static int join_ai_sched_set(uint64_t cursor, uint64_t count) {
     }
     return ok;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void *join_grav_passive_native(void *worker, void *object) {
     return ((void *(*)(void *, void *))(void *)(X4P(JOIN_GRAV_PASSIVE_NEW)))(worker, object);
 }
-#endif
 typedef void *(*join_grav_passive_new_fn)(void *, void *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_grav_passive_new_fn join_grav_passive_new = join_grav_passive_native; /* tests replace it */
 static uint64_t join_grav_out[JOIN_GRAV_CONTACTS_MAX]; /* the admission's scratch (main thread) */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/grav.rs */
 /* n 8-byte entries into the vector at `at`: its own buffer when it has the room, else a new one of capacity
  * n. -1: no memory. */
@@ -492,6 +494,9 @@ static int join_admit_grav(const join_tables *s, const join_tables *mine) {
             }
         }
     }
+    if (s->version >= 13) {
+        join_admit_viewm(s, mine); /* VIEWM: the published motion beside those poses */
+    }
     join_shoot_far_written = 0;
     /* version 13: the weapons' shot state and their controllers' */
     for (uint32_t i = 0; s->version >= 13 && i < s->nshoot; i++) {
@@ -791,24 +796,3 @@ static int join_admit_grav(const join_tables *s, const join_tables *mine) {
     return 1;
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
-
-#ifdef X4_RUST_BRIDGE
-/* The bridge builds all imports even when this module uses C. The GRAVN scratch stays function-local. */
-static uint64_t *join_gravn_extra_indices(void) {
-    static uint64_t xidx[JOIN_GRAVN_EXTRA_MAX];
-    return xidx;
-}
-static uint64_t *join_gravn_extra_list(size_t i) {
-    static uint64_t xlist[JOIN_GRAVN_EXTRA_MAX][64];
-    return xlist[i];
-}
-static uint32_t *join_gravn_extra_counts(void) {
-    static uint32_t xn[JOIN_GRAVN_EXTRA_MAX];
-    return xn;
-}
-/* JOIN_PUSH on the original anonymous record type. */
-static void join_grav_late_push(uint64_t id, uint32_t vt) {
-    const __typeof__(*join_shoot_late) e = {id, vt};
-    (void)JOIN_PUSH(join_shoot_late, join_shoot_nlate, join_shoot_latecap, e);
-}
-#endif /* X4_RUST_BRIDGE */

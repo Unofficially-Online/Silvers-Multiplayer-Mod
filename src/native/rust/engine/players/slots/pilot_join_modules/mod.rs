@@ -36,4 +36,5 @@ fn armed() -> u32 {
         | (u32::from(c_api::ui_armed() != 0) << 4)
         | (u32::from(c_api::hits_armed() != 0) << 5)
         | (u32::from(c_api::room_attention() != 0) << 7)
+        | (u32::from(c_api::room_first() != 0) << 8)
 }

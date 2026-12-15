@@ -68,6 +68,18 @@ pub fn status_write(row: &mut Row<'_>) {
         .i64("unkeyed_rows", c_api::unkeyed_rows())
         .i64("cue_refused", c_api::cue_path_refusals())
         .ctext("cue_refusal", c_api::cue_path_refusal());
+    row.hex64("wakes", c_api::wake_digest()).append_text(":").append_u64(c_api::wake_steps());
+    row.hex64("ai_wakes", c_api::ai_digest()).append_text(":").append_u64(c_api::ai_steps());
+    row.u64("wake_last", c_api::wake_tick());
+    for (_, source) in SOURCE_KEYS {
+        row.append_text(if source == SOURCE_EXEC { ":" } else { "/" });
+        row.append_uint(c_api::wake_source(source));
+    }
+    row.u64("ai_last", c_api::ai_tick())
+        .append_text(":")
+        .append_uint(c_api::ai_outer())
+        .append_text(":")
+        .append_hex64(c_api::ai_keyset());
 }
 
 /// The entry counts: the sum, each source, the scope kinds, then the unkeyed reasons (C's

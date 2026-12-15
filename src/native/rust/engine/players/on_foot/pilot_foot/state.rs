@@ -102,6 +102,22 @@ pub struct State {
     pub fp_refresh: Cell<Option<RefreshFn>>,
     /// A foreign SPACE edge was not recorded (+1 off, -1 on), nor the edge answering it; 0 none.
     pub k1_held: Cell<i32>,
+    /// Number of reported local menus, or minus one before the first report.
+    pub lua_menus: Cell<i32>,
+    /// Simulation tick of the last menu report.
+    pub lua_menus_tick: Cell<u64>,
+    /// Successive passes with an unexplained hold.
+    pub stale_run: Cell<u32>,
+    /// An opening diagnostic has been sent for this episode.
+    pub stale_on: Flag,
+    /// A one-shot local request after closing the chat.
+    pub unstuck_due: Flag,
+    /// Detected episodes, including reports for player one.
+    pub stale_episodes: AtomicI64,
+    /// Passes that met the recovery condition.
+    pub stale_passes: AtomicI64,
+    /// Manual requests received by Lua.
+    pub unstuck_calls: AtomicI64,
     /// SPACE edges not recorded as this client's own.
     pub k1_ignored: AtomicI64,
     /// Passes after which X4's requested bytes differed.
@@ -197,6 +213,14 @@ pub static STATE: State = State {
     walking_starts: AtomicI64::new(0),
     fp_refresh: Cell::new(None),
     k1_held: Cell::new(0),
+    lua_menus: Cell::new(-1),
+    lua_menus_tick: Cell::new(0),
+    stale_run: Cell::new(0),
+    stale_on: Flag::new(false),
+    unstuck_due: Flag::new(false),
+    stale_episodes: AtomicI64::new(0),
+    stale_passes: AtomicI64::new(0),
+    unstuck_calls: AtomicI64::new(0),
     k1_ignored: AtomicI64::new(0),
     k1_fixed: AtomicI64::new(0),
     k1_enabled: AtomicI64::new(0),

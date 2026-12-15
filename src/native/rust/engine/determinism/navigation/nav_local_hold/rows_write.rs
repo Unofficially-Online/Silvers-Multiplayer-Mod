@@ -1,5 +1,4 @@
-//! The rows of the hold and of the watch (C's nrw_row_kind, nrw_row) and a row's frames= text (C's
-//! nrw_frames).
+//! Format the bounded set of local readers and their stack frames.
 use core::ffi::c_void;
 
 use x4::data::image as image_facts;
@@ -7,7 +6,7 @@ use x4::{Address, CText, Row, image};
 
 use super::types::{Before, FRAMES};
 
-/// One row of kind NAV_REFRESH (the watch's) or NAV_LOCAL_HOLD (the hold's); `held`: the hold kept the call
+/// One row of kind NAV_LOCAL_HOLD (the hold's); `held`: the hold kept the call
 /// from running; `scope`: the hold's phase name (NULL none); both times as bits, in C's order.
 #[allow(clippy::too_many_arguments)]
 pub fn row_kind(
@@ -51,11 +50,6 @@ pub fn row_kind(
     row.append_text(if frames.is_empty() { "" } else { " frames=" });
     row.append_chars(frames);
     row.append_text("\r\n");
-}
-
-/// The watch's row of one call that ran (C's nrw_row): NAV_REFRESH, not held, no phase.
-pub fn row(row: &mut Row<'_>, tick: u64, ui: i32, caller: usize, before: &Before, won: i32, frames: &[u8]) {
-    row_kind(row, CText::of(c"NAV_REFRESH"), tick, ui, caller, before, won, false, CText::NULL, frames);
 }
 
 /// The calling stack's frames in the image as 9.00 RVAs, comma separated, into `out` (NUL-terminated; empty

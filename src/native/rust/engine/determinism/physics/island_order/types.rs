@@ -36,5 +36,3 @@ pub const WHICH_FIRST: u8 = 0;
 pub const WHICH_SECOND: u8 = 1;
 /// `which` of a body keyed by its BodyID.
 pub const WHICH_BODY_ID: u8 = 2;
-/// The trace's actor of a motion-watch ship: this plus its index.
-pub const WATCH_ACTOR_BASE: u32 = 100;

@@ -70,6 +70,9 @@ pub fn stage(name: &'static CStr) {
 pub fn allocate_index() -> bool {
     let table = OwnTable::<[u64; 2], ENTRIES>::allocate();
     install_table(table.map_or(core::ptr::null_mut(), |t| t.as_ptr().cast()));
+    if table.is_some() {
+        keep_table();
+    }
     table.is_some()
 }
 
@@ -165,6 +168,8 @@ x4::c_api! {
         lua_portable_frame = lua_export::frame;
     }
     imports {
+        fn unpatch_tick(copy: *mut u8, size: usize) = "foreign_unpatch_tick(copy, size)";
+        fn keep_table() = "SESSION_BUFFER(portable_native_inverse_ids)";
         fn installed() -> c_int = "installed";
         fn dt_installed() -> c_int = "dt_installed";
         fn dt_restored() -> c_int = "dt_restored";

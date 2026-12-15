@@ -27,6 +27,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(phz_unreadable), volatile
 _Static_assert(_Generic(&(phz_unreadable), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state phz_unreadable: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(phz_pins), int (void)), "c_api.rs function phz_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(phz_zone_of), unsigned char *(unsigned char *p)), "c_api.rs function phz_zone_of: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(phz_next), unsigned char *(unsigned char *node)), "c_api.rs function phz_next: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(phz_id), uint64_t (const uint8_t *component)), "c_api.rs function phz_id: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(phz_is), int (unsigned char *component, int klass)), "c_api.rs function phz_is: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(phz_manager_player), unsigned char *(void)), "c_api.rs function phz_manager_player: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(phz_scope_pass), void (void)), "c_api.rs function phz_scope_pass: not the C prototype");

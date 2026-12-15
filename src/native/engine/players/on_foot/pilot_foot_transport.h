@@ -17,7 +17,10 @@
  *   pftr_install(on)       players/on_foot/pilot_foot_body.h pfbody_moves_install: at arming and restore,
  *                          before the doors part (which needs pftr_relative)
  *   pftr_note(slot, to)    presentation/ui/menus/ui_compslot.h: the apply of a "Travel to", UI thread,
- *                          before X4's export runs
+ *                          before X4's export runs; its record takes the booth doors the press locked
+ *                          (ui_compslot/c_kept_booth.h pftr_after)
+ *   pftr_door_held(c, t)   players/on_foot/pilot_foot_doors.h pfdoor_present: a locked booth's door sees
+ *                          nobody nearby until the transition takes the note
  *   pftr_dispatch(...)     called by X4: the event's dispatch, its vtable slot swapped; main thread
  *   pftr_carry(...)        called by X4: the container handler's patched call, inside that dispatch
  *   pftr_relative, pftr_identity
@@ -27,6 +30,7 @@
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_pilot_foot_bodies   on by default; this part is installed with its room change
  *   native_gate_ui_compslot         on by default; captures a walking slot's "Travel to"
+ *   X4LS_BOOTH_DOORS=0      restores the old door pass during a carry (default on)
  *   No stop reason: when a pin differs, slots 2..N are not carried.
  *   Status: travel=installed/noted/carried/skipped/idle in the bodies' row (pfbody_status). idle: the slot
  *   did not stand on the source transporter; in a small ship the menu's only target is its own cockpit. */
@@ -48,11 +52,11 @@ static unsigned pftr_current; /* the slot whose event is being dispatched (main 
 /* ---- Noted travels ---- */
 
 /* At the apply, before X4's export runs: this slot travels to the target with that ID. Slot 1 is noted
- * too, so its own event is not taken for a slot's that goes to the same place. */
-static void pftr_note(unsigned slot, uint64_t to) {
+ * too, so its own event is not taken for a slot's that goes to the same place. The record, NULL none. */
+static pftr_wait *pftr_note(unsigned slot, uint64_t to) {
     unsigned at = 0;
     if (!pftr_installed || !slot || !to) {
-        return;
+        return NULL;
     }
     for (unsigned i = 0; i < PFTR_WAITS; i++) {
         if (!pftr_waits[i].slot || pftr_waits[i].tick + PFTR_WAIT_TICKS < stats.issued) {
@@ -63,10 +67,32 @@ static void pftr_note(unsigned slot, uint64_t to) {
             at = i; /* full: the oldest goes */
         }
     }
-    pftr_waits[at].slot = slot;
-    pftr_waits[at].to = to;
-    pftr_waits[at].tick = stats.issued;
+    pftr_waits[at] = (pftr_wait){.slot = slot, .to = to, .tick = stats.issued};
     InterlockedIncrement64(&pftr_notes);
+    return &pftr_waits[at];
+}
+/* A locked booth must see nobody nearby until the transition consumes the note. The normal door pass then
+ * runs its own closing animation. No lock is left on a player or a saved room. */
+static int pftr_door_held(const void *component, const void *trigger) {
+    if (!pftr_doors_on || !pftr_installed || !pftr_door_until || stats.issued > pftr_door_until ||
+        !component || !trigger) {
+        return 0;
+    }
+    for (unsigned i = 0; i < PFTR_WAITS; i++) {
+        const pftr_wait *w = &pftr_waits[i];
+        if (w->slot < 2 || stats.issued - w->tick > PFTR_DOOR_TICKS) {
+            continue;
+        }
+        for (unsigned b = 0; b < 2; b++) {
+            const void *connection = NULL;
+            if (w->doors[b].component != component || !read_local(trigger, &connection, 8) || !connection ||
+                connection != w->doors[b].connection) {
+                continue;
+            }
+            return 1;
+        }
+    }
+    return 0;
 }
 /* The oldest noted travel to that target: its slot (0: none), taken. */
 static unsigned pftr_take(uint64_t to) {
@@ -167,6 +193,9 @@ static unsigned char *pftr_room_of(unsigned char *transporter) {
 
 /* ---- Carrying a slot's player ---- */
 
+/* A second player's departure door that only it has finishes its uncounted close once X4 unlocked it
+ * (presentation/ui/menus/ui_compslot/c_kept_booth.h). */
+static void uics_departure_rest(unsigned char *player, unsigned char *component, unsigned char *connection);
 /* Slot k's carry: 1 carried; 2 the player does not stand on the source transporter, so X4 would carry
  * nobody either; 0 it could not be made. */
 static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connection, unsigned char *to,
@@ -213,6 +242,7 @@ static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connectio
     pftr_identity(pad_to);
     pftr_identity(entity);
     __try {
+        uics_departure_rest(s->player, from, from_connection);
         pftr_connection(from, pad_from, from_connection, now, 1, 1, NULL);
         pftr_relative(from, pad_from, time, room_from, 0);
         pftr_connection(to, pad_to, to_connection, now, 1, 1, NULL);
@@ -252,17 +282,24 @@ static void pftr_dispatch(void *event, void *listener, void *target, double time
     ((pftr_dispatch_fn)(X4P(PFTR_EVENT_DISPATCH)))(event, listener, target, time);
     pftr_current = was;
 }
+/* Diagnostics (status booth=): the trip's booth entries (presentation/ui/menus/ui_compslot/c_kept_booth.h). */
+static void pftr_snap(unsigned which, unsigned slot, unsigned char *from, unsigned char *from_connection,
+                      unsigned char *to, unsigned char *to_connection);
 /* The handler's call of X4's carry: a slot's event carries that slot's player instead of X4's search. */
 static void pftr_carry(void *container, void *out, void *from, void *from_connection, void *to,
                        void *to_connection, void *entity, double time) {
     const unsigned k = pftr_current;
+    pftr_snap(PFTR_SNAP_CARRY, k ? k : 1, (unsigned char *)from, (unsigned char *)from_connection,
+              (unsigned char *)to, (unsigned char *)to_connection);
     if (k && !entity) {
         const int did = pftr_slot_carry(k, from, from_connection, to, to_connection, time);
         InterlockedIncrement64(did == 1 ? &pftr_carried : did == 2 ? &pftr_idle : &pftr_skipped);
-        return;
+    } else {
+        ((pftr_carry_fn)(X4P(PFTR_CARRY)))(container, out, from, from_connection, to, to_connection, entity,
+                                           time);
     }
-    ((pftr_carry_fn)(X4P(PFTR_CARRY)))(container, out, from, from_connection, to, to_connection, entity,
-                                       time);
+    pftr_snap(PFTR_SNAP_CARRIED, k ? k : 1, (unsigned char *)from, (unsigned char *)from_connection,
+              (unsigned char *)to, (unsigned char *)to_connection);
 }
 
 /* ---- Install and restore ---- */
@@ -286,6 +323,11 @@ static void pftr_install(int on) {
         memset(pftr_waits, 0, sizeof(pftr_waits));
         pftr_current = 0;
         pftr_notes = pftr_carried = pftr_skipped = pftr_idle = 0;
+        char setting[8];
+        pftr_doors_on = !(GetEnvironmentVariableA("X4LS_BOOTH_DOORS", setting, sizeof(setting)) == 1 &&
+                          setting[0] == '0');
+        pftr_door_until = 0;
+        pftr_door_hits = pftr_door_closing = 0;
         if (!pres_site_install(PFTR_CARRY_SITE, PFTR_CARRY, PFTR_CARRY_STUB, (void *)pftr_carry,
                                pftr_site_patched)) {
             return;

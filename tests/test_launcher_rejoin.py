@@ -39,12 +39,12 @@ class Clock:
 
 class WhereTests(unittest.TestCase):
     def test_where_word_round_trip_in_the_sync_views_characters(self):
-        word = rejoin.where_word('K7QX3FNA', 47861, ['10.20.0.5', '127.0.0.1', '192.168.1.40', 'nope'])
+        word = rejoin.where_word('ABCDEFGH', 47861, ['192.0.2.21', '127.0.0.1', '192.0.2.22', 'nope'])
         self.assertTrue(word.startswith('2:'))
         self.assertRegex(word, r'^[0-9a-f:,-]+$')            # what the gate's sync view takes (core/net/sync_view.h)
         self.assertRegex(word, r'^(0|1|2(?::[0-9a-f,-]{0,110}){0,3})$')   # the relay's RESYNC_WORD
-        self.assertEqual(rejoin.parse_where(word[2:]), {'code': 'K7QX3FNA', 'port': 47861,
-                                                        'addresses': ['10.20.0.5', '192.168.1.40']})
+        self.assertEqual(rejoin.parse_where(word[2:]), {'code': 'ABCDEFGH', 'port': 47861,
+                                                        'addresses': ['192.0.2.21', '192.0.2.22']})
         self.assertEqual(rejoin.where_word(), '2:-:-:-')
         self.assertEqual(rejoin.parse_where('-:-:-'), {'code': '', 'port': 0, 'addresses': []})
         self.assertEqual(rejoin.parse_where('zz:12:'), {'code': '', 'port': 18, 'addresses': []})
@@ -108,7 +108,7 @@ class HostWatchTests(unittest.TestCase):
             self.words.append(word)
             return True
         return rejoin.Watch('host', self.run, self.clock() - 600, self.lines.append, tell=told if tell else None,
-                            where=lambda: rejoin.where_word('', 47861, ['10.20.0.5']), show=self.shown.append,
+                            where=lambda: rejoin.where_word('', 47861, ['192.0.2.21']), show=self.shown.append,
                             own_relay=own_relay, clock=self.clock)
 
     def test_desync_save_end_continue(self):
@@ -124,9 +124,9 @@ class HostWatchTests(unittest.TestCase):
         self.assertEqual(self.words, ['1'])                                 # the save is not collected yet
         desync_save(self.run, tick=4321)
         w.poll()
-        self.assertEqual(self.words, ['1', '2:-:baf5:0a140005'])
+        self.assertEqual(self.words, ['1', '2:-:baf5:c0000215'])
         self.assertFalse(w.over())
-        w.client_line(1, '[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=1 where=-:baf5:0a140005 at=4400')
+        w.client_line(1, '[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=1 where=-:baf5:c0000215 at=4400')
         w.poll()
         self.assertFalse(w.over())                                          # its relay still serves the others
         w.relay_line('NATIVE_GATE RESYNC_END tick=4400 after_s=3 why=left at=2026-12-07T23:00:00Z')
@@ -159,7 +159,7 @@ class HostWatchTests(unittest.TestCase):
         self.assertEqual(self.words, ['1'])                                 # still waiting for the desync save
         self.clock.now += 2
         w.poll()
-        self.assertEqual(self.words, ['1', '2:-:baf5:0a140005'])
+        self.assertEqual(self.words, ['1', '2:-:baf5:c0000215'])
         self.assertTrue(any('restarts for everyone from the last save (terran-M5, step 3600)' in s['text'] for s in self.shown))
         self.assertTrue(any('newest earlier save terran-M5.xml.gz (tick 3600)' in line for line in self.lines))
         self.assertEqual(w.result()['tick'], 3600)
@@ -286,8 +286,8 @@ class ManualWatchTests(HostWatchTests):
         self.assertEqual(self.words, ['1'])                                 # not the split's save; no fall-back by itself
         desync_save(self.run, tick=40321)                                   # the save the press asked
         w.poll()
-        self.assertEqual(self.words, ['1', '2:-:baf5:0a140005'])
-        w.client_line(1, '[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=1 where=-:baf5:0a140005 at=40400')
+        self.assertEqual(self.words, ['1', '2:-:baf5:c0000215'])
+        w.client_line(1, '[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=1 where=-:baf5:c0000215 at=40400')
         w.relay_line('NATIVE_GATE RESYNC_END tick=40400 after_s=3 why=left at=2026-12-09T16:00:00Z')
         w.poll()
         self.assertTrue(w.over())
@@ -304,7 +304,7 @@ class ManualWatchTests(HostWatchTests):
             self.words.append(word)
             return True
         return rejoin.Watch('host', self.run, self.clock() - 600, self.lines.append, tell=told,
-                            where=lambda: rejoin.where_word('', 47861, ['10.20.0.5']), show=self.shown.append,
+                            where=lambda: rejoin.where_word('', 47861, ['192.0.2.21']), show=self.shown.append,
                             own_relay=True, clock=self.clock, join_slots=slots, tell_slot=told_slot, join_on=on)
 
     def test_the_join_resync_keeps_the_hosts_game_and_sends_the_others_back(self):
@@ -318,11 +318,11 @@ class ManualWatchTests(HostWatchTests):
         w.request(True)
         w.poll()
         self.assertEqual(self.words, [])                                    # no '1': nobody saves, nobody ends
-        self.assertEqual(self.slot_words, [(2, '2:-:baf5:0a140005,0')])   # the kept mark (rejoin.kept_word)
+        self.assertEqual(self.slot_words, [(2, '2:-:baf5:c0000215,0')])   # the kept mark (rejoin.kept_word)
         self.assertEqual(self.shown[-1]['phase'], 'joining')
         self.assertIn("host's game is kept", self.shown[-1]['text'])
         self.assertFalse(w.busy())                                          # the host's session goes on
-        for line in ('NATIVE_GATE RESYNC_REJOIN slot=2 tick=4500 word=2:-:baf5:0a140005 at=x',
+        for line in ('NATIVE_GATE RESYNC_REJOIN slot=2 tick=4500 word=2:-:baf5:c0000215 at=x',
                      'NATIVE_GATE DROP slot=2 tick=4510 waited_ms=0 at=x',
                      'NATIVE_GATE JOIN slot=2 queued save_tick=4800', 'NATIVE_GATE JOIN slot=2 catching_up first_report=4801'):
             w.relay_line(line)
@@ -441,9 +441,9 @@ class ManualWatchTests(HostWatchTests):
         sys.path.insert(0, str(ROOT / 'tools' / 'dev'))
         import native_gate_relay
         for text in (word, rejoin.kept_word('2'), rejoin.kept_word(rejoin.where_word('ABCDEFGHIJKLMNOP', 65535,
-                                                                                         ['1.2.3.4', '5.6.7.8', '9.9.9.9']))):
+                                                                                         ['192.0.2.11', '192.0.2.12', '192.0.2.13']))):
             self.assertTrue(native_gate_relay.RESYNC_WORD.fullmatch(text), text)   # the relay passes it on
-        info = {'role': 'join', 'mode': 'direct', 'slot': 2, 'code': 'ABCD-EFGH', 'game_id': '5e1f0c2a9b7d4e83',
+        info = {'role': 'join', 'mode': 'direct', 'slot': 2, 'code': 'ABCD-EFGH', 'game_id': '0' * 15 + '1',
                 'address': '192.0.2.10', 'tcp_port': 47741, 'save_sha256': 'a' * 64, 'save_listed_sha256': 'b' * 64}
         kept = rejoin.next_info({'rejoin': {'role': 'join', 'where': where}}, dict(info), lambda text: None)
         self.assertEqual((kept['game_id'], kept['save_sha256'], kept['save_listed_sha256'], kept['kept'], kept['kept_slot']),
@@ -518,7 +518,7 @@ class ManualWatchTests(HostWatchTests):
         self.assertTrue(w.take_offer())                                     # the host takes it
         self.assertFalse(w.take_offer())
         w.poll()
-        self.assertEqual(self.words, ['1', '2:-:baf5:0a140005'])
+        self.assertEqual(self.words, ['1', '2:-:baf5:c0000215'])
         self.assertEqual(w.result()['tick'], 4321)
 
     def test_a_press_in_sync_cancelled_or_unsaved_says_the_game_goes_on(self):
@@ -663,7 +663,7 @@ class JoinWatchTests(unittest.TestCase):
                 w = rejoin.Watch('join', tmp, clock() - 600, lines.append, show=shown.append, clock=clock)
                 w.inplace = inplace
                 w.client_line(2, '[X4LAN] NATIVE_GATE RESYNC_WORD slot=2 word=1 at=4301')
-                where = rejoin.where_word('K7QX3FNA', 47861, ['10.20.0.5'])[2:]
+                where = rejoin.where_word('ABCDEFGH', 47861, ['192.0.2.21'])[2:]
                 w.client_line(2, f'[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=2 where={where} at=4400')
                 w.poll()
             self.assertTrue(any(said in line for line in lines), lines)
@@ -679,7 +679,7 @@ class JoinWatchTests(unittest.TestCase):
             self.assertEqual(shown[-1]['phase'], 'saving')
             w.poll()
             self.assertFalse(w.over())
-            where = rejoin.where_word('K7QX3FNA', 47861, ['10.20.0.5'])[2:]
+            where = rejoin.where_word('ABCDEFGH', 47861, ['192.0.2.21'])[2:]
             w.client_line(2, f'[X4LAN] NATIVE_GATE RESYNC_END_SEEN slot=2 where={where} at=4400')
 
             class Keeper:
@@ -694,15 +694,15 @@ class JoinWatchTests(unittest.TestCase):
             w.poll(keeper)
             self.assertTrue(w.over())
             r = w.result()
-        self.assertEqual(r['where'], {'code': 'K7QX3FNA', 'port': 47861, 'addresses': ['10.20.0.5']})
+        self.assertEqual(r['where'], {'code': 'ABCDEFGH', 'port': 47861, 'addresses': ['192.0.2.21']})
         # a LAN game: its invite (the host keeps the token); a direct master game: the host's address; relay: the code
         token = 'cd' * 16
-        lan = rejoin.next_round({'rejoin': r}, {'mode': 'lan', 'token': token, 'address': '10.20.0.5', 'tcp_port': 47861})
+        lan = rejoin.next_round({'rejoin': r}, {'mode': 'lan', 'token': token, 'address': '192.0.2.21', 'tcp_port': 47861})
         target = netplay.join_target(netplay.parse_request(lan).text)
-        self.assertEqual((target.kind, target.addresses, target.token), ('invite', (('10.20.0.5', 47861),), token))
-        direct = rejoin.next_round({'rejoin': r}, {'mode': 'direct', 'code': 'K7QX3FNA', 'address': '203.0.113.9'})
-        self.assertEqual(direct, 'JOINCODE|203.0.113.9:47861,10.20.0.5:47861')
-        self.assertEqual(rejoin.next_round({'rejoin': r}, {'mode': 'relay', 'code': 'OLDCODE1'}), 'JOINCODE|K7QX3FNA')
+        self.assertEqual((target.kind, target.addresses, target.token), ('invite', (('192.0.2.21', 47861),), token))
+        direct = rejoin.next_round({'rejoin': r}, {'mode': 'direct', 'code': 'ABCDEFGH', 'address': '203.0.113.9'})
+        self.assertEqual(direct, 'JOINCODE|203.0.113.9:47861,192.0.2.21:47861')
+        self.assertEqual(rejoin.next_round({'rejoin': r}, {'mode': 'relay', 'code': 'OLDCODE1'}), 'JOINCODE|ABCDEFGH')
         self.assertIsNone(rejoin.next_round({'rejoin': {'role': 'join'}}, {'mode': 'relay'}))
         self.assertIsNone(rejoin.next_round({'outcome': 'played'}, {}))
 
@@ -889,7 +889,7 @@ class RejoinThroughTheRealMaster(MasterCase):
         # a first round (no rejoin): an unknown code fails at once, as before
         Flow.config = netplay.FlowConfig(kit=None, release=RELEASE)
         with self.assertRaises(netplay.JobFailed):
-            job.look_up(client, 'ZZZZ-ZZZZ', None, None)
+            job.look_up(client, 'ABCD-EFGH', None, None)
 
 
 def joiner_job(config, sleep=None):
@@ -977,13 +977,13 @@ class UploadWaitTests(unittest.TestCase):
                                                                    'save_sha256': 'a' * 64})
         master = self.Master([self.files('a' * 64), self.files('a' * 64), self.files('b' * 64)])
         job = joiner_job(config)
-        joined = job.master_join(master, 'new', 'K7QX-3FNA')
+        joined = job.master_join(master, 'new', 'ABCD-EFGH')
         self.assertEqual(master.joins, 3)
         from lockstep.launcher import netkit
         self.assertEqual(joined['files'][netkit.SESSION_SAVE]['sha256'], 'b' * 64)
         # a first join (no restart) takes whatever the host offers
         master = self.Master([self.files('a' * 64)])
-        self.assertEqual(joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(master, 'g', 'K7QX-3FNA')['slot'], 2)
+        self.assertEqual(joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(master, 'g', 'ABCD-EFGH')['slot'], 2)
 
     def test_after_a_join_resync_the_same_game_is_joined_again_in_its_own_slot(self):
         # sync-4, J1 13 Dec: the round after a join resync takes the host's same game and session save, asks its slot
@@ -1001,13 +1001,13 @@ class UploadWaitTests(unittest.TestCase):
         info = rejoin.next_info({'rejoin': {'role': 'join', 'where': {'kept': True}}},
                                 {'role': 'join', 'game_id': 'samegame', 'slot': 2, 'save_sha256': 'a' * 64}, lambda t: None)
         job = joiner_job(netplay.FlowConfig(kit=None, release='r', rejoin=info))
-        self.assertEqual(job.look_up(Code(), 'K7QX-3FNA', None, None)['game_id'], 'samegame')   # no wait for a new game
+        self.assertEqual(job.look_up(Code(), 'ABCD-EFGH', None, None)['game_id'], 'samegame')   # no wait for a new game
         master = Master([self.files('a' * 64)])
-        joined = job.master_join(master, 'samegame', 'K7QX-3FNA')
+        joined = job.master_join(master, 'samegame', 'ABCD-EFGH')
         self.assertEqual((master.joins, seen, joined['late']), (1, [2], True))
         # without the join resync no slot is asked
         seen.clear()
-        joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(Master([self.files('a' * 64)]), 'g', 'K7QX-3FNA')
+        joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(Master([self.files('a' * 64)]), 'g', 'ABCD-EFGH')
         self.assertEqual(seen, [None])
 
     def test_after_the_wait_the_page_says_so_with_try_again(self):
@@ -1015,7 +1015,7 @@ class UploadWaitTests(unittest.TestCase):
         master = self.Master([{}])
         with mock.patch.object(netjoin, 'UPLOAD_WAIT_S', 0):
             with self.assertRaises(netplay.JobFailed) as failed:
-                joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(master, 'g', 'K7QX-3FNA')
+                joiner_job(netplay.FlowConfig(kit=None, release='r')).master_join(master, 'g', 'ABCD-EFGH')
         self.assertIn('did not arrive', failed.exception.lines[0])
         self.assertIn('Try again', failed.exception.lines[1])
         self.assertEqual((master.joins, master.leaves), (1, 1))
@@ -1029,10 +1029,10 @@ class UploadWaitTests(unittest.TestCase):
         config = netplay.FlowConfig(kit=None, release='r', rejoin={'role': 'join', 'game_id': 'oldgame', 'slot': 2,
                                                                    'began': -1e9})
         with self.assertRaises(netplay.JobFailed) as failed:
-            joiner_job(config).look_up(Master(), 'K7QX-3FNA', None, None)
+            joiner_job(config).look_up(Master(), 'ABCD-EFGH', None, None)
         self.assertIn('did not open in time', failed.exception.lines[0])
         # a first round: the same answer is the game to join
-        self.assertEqual(joiner_job(netplay.FlowConfig(kit=None, release='r')).look_up(Master(), 'K7QX-3FNA', None, None)
+        self.assertEqual(joiner_job(netplay.FlowConfig(kit=None, release='r')).look_up(Master(), 'ABCD-EFGH', None, None)
                          ['game_id'], 'oldgame')
 
     def test_the_round_keeps_the_session_save_it_played(self):
@@ -1041,7 +1041,7 @@ class UploadWaitTests(unittest.TestCase):
         start = netplay.SessionStart(slot=2, clients=2, relay_host='203.0.113.5', port=47200, token='a' * 32, arm_at=1,
                                      overlay=Path('o'), snapshot=Path('s'), mode='relay')
         files = netkit.SessionFiles(overlay=Path('o'), snapshot=Path('s'), recipe={}, players=2, sha256='c' * 64)
-        info = job.rejoin_info(start, {'code': 'K7QX-3FNA', 'game_id': 'g1'}, files)
+        info = job.rejoin_info(start, {'code': 'ABCD-EFGH', 'game_id': 'g1'}, files)
         self.assertEqual(info['save_sha256'], 'c' * 64)
         self.assertEqual(info['game_id'], 'g1')
 
@@ -1235,7 +1235,7 @@ def real_save(folder, name, tick, client=None, collected='2026-12-10 18:35:55', 
             'name': name, 'milestone': None, 'tick': tick, 'collected': collected, 'verified': True, 'prepared': True,
             'session': {'players': 2, 'mode': 'coop', 'base_start': 'x4ep1_gamestart_terran1'},
             'recipe': {'kind': 'x4ls-play-recipe', 'open': [], 'players': 2}, 'names': {},
-            'game': {'id': 'cfefc0bc21689f00', 'name': 'X4 game', 'tick_hz': 30},
+            'game': {'id': '0' * 15 + '2', 'name': 'X4 game', 'tick_hz': 30},
             'slots': {'1': {'walking': True}, '2': {'walking': False}}}
     if client is not None:
         data['client'] = client

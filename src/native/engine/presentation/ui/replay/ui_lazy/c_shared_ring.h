@@ -6,5 +6,6 @@ static volatile LONG64 ul_rows;
 static inline void ul_ring_alloc(void) {
     if (!ul_ring) {
         ul_ring = VirtualAlloc(NULL, sizeof(ul_row_t) * UL_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ul_ring);
     }
 }

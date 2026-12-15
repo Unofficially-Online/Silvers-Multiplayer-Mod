@@ -1019,6 +1019,23 @@ A release ships no session. What a player's PC does instead (`src/lockstep/launc
 
 ## Sync view (1 Dec)
 
+During play, if the next permit is still missing after two seconds, the Windows HUD shows
+**Waiting for Player 2 (busy)** with the missing player's session name. When more than one
+report is missing it shows the first missing slot. A relay without a fresh waiting list gets
+the neutral **Waiting for the session** message. The notice clears on the next admitted step.
+
+A click while waiting briefly lights up a label beside the pointer. Esc, Enter and the menu
+key also flash a label. This confirms the local press only. The game still handles the input
+through the usual lockstep path. These effects use the session's render-only frames and
+`native_gate_ui_frames`. They work with the sync box closed and give way to menus that need
+its layer. Set `native_gate_stall_notice = false` or `native_gate_stall_echo = false` to
+disable either effect independently.
+
+Once a report has been missing for a second, the relay can append `|b,<report>,<slot>[,<slot>...]`
+to its normal sync view. The list excludes stand-ins and clients that left the active roster.
+It never displaces a restart message. The HUD ignores hints older than the current wait,
+more than 2.5 seconds old or outside the client's report window.
+
 A player (and a video of the game) can see that every PC runs the same world: Escape -> Multiplayer session has a
 "Sync & network" section, and **Ctrl+Shift+S** toggles a small box at the top right of the HUD with the same lines in
 X4's fixed-width font (off by default; `native_gate_sync_view = {overlay = true}` shows it from the start, for showcase
@@ -1112,9 +1129,15 @@ word and no save. Now a netplay game ends with its host, after the others saved 
   `saves.py` hashes itself once X4 has finished writing the file: `RUN/saves/player/connection-lost-t<T>`) and ends its
   session ("No word from the host for 60 s: the connection was lost."). With reconnect on (`gate.reconnect_status`
   says `reconnect=1`: resync games) the limit is 660 s, past reconnect's own 600 s, and a client catching up is left alone.
-- **At the first desync** (item 19; `native_gate_desync_save`, on unless `false`): once the host's sync view names the
-  relay's first differing step (`X4LAN_SYNCVIEW.out_first`), the host asks for a save of the session at once
-  (`ticklog.desync_save`: a person's save named `desync`, row `DESYNC_SAVE asked first=<step>`). Every client saves at one
+- **At the first desync** the host asks once for a save when the split verdict is `apart`. A split that heals
+  leaves this save available for a later desync. Set `native_gate_desync_save_apart=false` to ask immediately at the
+  first difference, or `native_gate_desync_save=false` to disable automatic desync saves. A manual Resync still asks
+  for its own save. The split stays under review until the digests match for 60 compared steps or the game
+  classifies it as `apart`. It is apart if it still differs 60 steps from the start, has not healed after
+  600 steps, starts on a census step, or is the third healed split in 1800 steps.
+  The adaptive relay sends the latest split's first and last step in `NGSYNC|1` field 14
+  (counting from zero). Set `X4LS_SYNC_NEWEST_SPLIT=0` on the relay to restore its old first-difference timestamp.
+  The host logs `DESYNC_SAVE asked first=<step>` for the split it saves. Every client saves at one
   tick and each PC keeps its own world's file, so the host's PC has the host's world from right after the split
   (`RUN/saves/player/desync-t<T>`), a game to continue from. Resync's own save (a hot join's) is not a continuable save.
 - **Who continues these saves:** they are on the other players' PCs. Continue a game there hosts the save with that PC's
@@ -1289,7 +1312,8 @@ or a pause inside the running session) is "Full resync" on the resync branch.
   before's `rejoin` (`parts_s`: seconds from the desync to the save, the word and the relay's end).
 - **Tests:** `tests/test_launcher_rejoin.py` (the word, the guard, both roles' watch, the next round's request),
   `tests/test_native_gate_adaptive.py` (the relay's word and end). Rigs: `X4LS_TEST_DESYNC` applies to a launcher's
-  first session only (`X4LS_TEST_DESYNC_KEEP=1` keeps it).
+  first session only (`X4LS_TEST_DESYNC_KEEP=1` keeps it). Use `K:T:once` to change only client K's digest at step T,
+  `K:T` to keep it different, or `K:T:world` to split the world as well.
 
 ## Continuing with a new player (9 Dec)
 

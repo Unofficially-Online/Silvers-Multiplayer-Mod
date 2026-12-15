@@ -1,9 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the PATH and REGION savers (version 4) and the FLIGHT capture's scratch. Included by
  * session/join/join_world.h only. */
 
 /* ---- The PATH saver ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/path_capture.rs */
+/* in Rust: session/join/join_world/path_capture.rs */
 /* The nodes of a ring list from its sentinel, every link checked both ways, and their count. 0 with
  * join_fault. */
 static int join_path_ring(uintptr_t sentinel, uint64_t count, uintptr_t **out, const char *what) {
@@ -69,18 +70,16 @@ static int join_path_vector(const unsigned char *manager, unsigned v, uintptr_t 
     *count = (uint32_t)((bounds[1] - bounds[0]) / JOIN_PATH_BATCH);
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 typedef struct {
     unsigned char flag;
     uint64_t count;
     uintptr_t sentinel, cursor;
 } join_path_batch;
-/* Kept C (the admission's; the Rust saver reads a batch itself): join_path_batch is not in rust.h's view. */
+/* A batch's fields in order, each read in place up to the first failure (Rust: path_capture.rs). */
 static int join_path_batch_read(uintptr_t at, join_path_batch *b) {
     return join_read((void *)at, &b->flag, 1) && join_read((void *)(at + 8), &b->count, 8) &&
            join_read((void *)(at + 0x10), &b->sentinel, 8) && join_read((void *)(at + 0x18), &b->cursor, 8);
 }
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/path_capture.rs */
 /* The saver: PATH. 0 with join_fault. */
 static int join_capture_path(join_tables *t) {
     unsigned char *manager = join_path_manager();
@@ -221,10 +220,10 @@ static int join_capture_region(join_tables *t, const unsigned char *region, uint
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- The FLIGHT capture's scratch ---- */
 
+/* in Rust: session/join/join_world/state.rs */
 /* The object walk (join_capture_objects, in the second half) runs after the tables and identities: HEALTH,
  * POSE, SHIELD, NAV and ATTN of every present object, REGION of every hazard region, then KEYS and PATH. */
 /* join_capture_flight's buffers: a navigation Agent's flight model goes into FLIGHT, a linear model's spline
@@ -232,3 +231,4 @@ static int join_capture_region(join_tables *t, const unsigned char *region, uint
  * refused; a layout that is not the pinned one is refused (0 with join_fault). */
 static unsigned char join_flight_segments[JOIN_FLIGHT_SEGMENTS * JOIN_FLIGHT_SEGMENT];
 static unsigned char join_flight_pairs[JOIN_FLIGHT_PAIRS * 8u];
+#endif

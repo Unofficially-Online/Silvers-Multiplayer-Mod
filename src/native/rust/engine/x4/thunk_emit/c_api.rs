@@ -7,8 +7,7 @@ use ::x4::c::{flag, refer, refer_slice};
 
 use super::super::thunk_unwind::UnwindRecipe;
 use super::types::{
-    DEADLINE, JUMP, NESTED, PAIR, POINTER, READY, ROTATION_FORWARD, Recipe, TRAMPOLINE, UNWIND_PAIR,
-    UNWIND_TRAMPOLINE,
+    DEADLINE, JUMP, NESTED, PAIR, POINTER, READY, Recipe, TRAMPOLINE, UNWIND_PAIR, UNWIND_TRAMPOLINE,
 };
 use super::{recipe_check, slots_prepare};
 
@@ -66,7 +65,6 @@ pub fn matches(offset: u32, expected: &[u8], size: u32) -> bool {
         THUNK_READY = READY;
         THUNK_UNWIND_TRAMPOLINE = UNWIND_TRAMPOLINE;
         THUNK_UNWIND_PAIR = UNWIND_PAIR;
-        THUNK_ROTATION_FORWARD = ROTATION_FORWARD;
     }
     layouts {
         type thunk_recipe = Recipe {

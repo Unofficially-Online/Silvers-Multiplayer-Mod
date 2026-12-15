@@ -17,6 +17,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_exec_owned), i
 _Static_assert(_Generic(&(script_rng_exec_owned), volatile int *: 1, default: 0) == 0, "c_api.rs state script_rng_exec_owned: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_rows), int), "c_api.rs state script_rng_rows: not the C type");
 _Static_assert(_Generic(&(script_rng_rows), volatile int *: 1, default: 0) == 0, "c_api.rs state script_rng_rows: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_draw_ring), int), "c_api.rs state script_rng_draw_ring: not the C type");
+_Static_assert(_Generic(&(script_rng_draw_ring), volatile int *: 1, default: 0) == 0, "c_api.rs state script_rng_draw_ring: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_mask), unsigned), "c_api.rs state script_rng_mask: not the C type");
 _Static_assert(_Generic(&(script_rng_mask), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state script_rng_mask: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_depth_max), unsigned), "c_api.rs state script_rng_depth_max: not the C type");
@@ -47,6 +49,18 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_now), script_r
 _Static_assert(_Generic(&(script_rng_now), volatile script_rng_tally *: 1, default: 0) == 0, "c_api.rs state script_rng_now: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_last), script_rng_tally), "c_api.rs state script_rng_last: not the C type");
 _Static_assert(_Generic(&(script_rng_last), volatile script_rng_tally *: 1, default: 0) == 0, "c_api.rs state script_rng_last: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_wake_digest), uint64_t), "c_api.rs state script_rng_wake_digest: not the C type");
+_Static_assert(_Generic(&(script_rng_wake_digest), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state script_rng_wake_digest: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_wake_steps), uint64_t), "c_api.rs state script_rng_wake_steps: not the C type");
+_Static_assert(_Generic(&(script_rng_wake_steps), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state script_rng_wake_steps: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_ai_digest), uint64_t), "c_api.rs state script_rng_ai_digest: not the C type");
+_Static_assert(_Generic(&(script_rng_ai_digest), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state script_rng_ai_digest: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_ai_steps), uint64_t), "c_api.rs state script_rng_ai_steps: not the C type");
+_Static_assert(_Generic(&(script_rng_ai_steps), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state script_rng_ai_steps: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_wake_last), script_rng_tally), "c_api.rs state script_rng_wake_last: not the C type");
+_Static_assert(_Generic(&(script_rng_wake_last), volatile script_rng_tally *: 1, default: 0) == 0, "c_api.rs state script_rng_wake_last: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_ai_last), script_rng_tally), "c_api.rs state script_rng_ai_last: not the C type");
+_Static_assert(_Generic(&(script_rng_ai_last), volatile script_rng_tally *: 1, default: 0) == 0, "c_api.rs state script_rng_ai_last: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_cursor), volatile int64_t), "c_api.rs state script_rng_cursor: not the C type");
 _Static_assert(_Generic(&(script_rng_cursor), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state script_rng_cursor: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_failures), volatile int64_t), "c_api.rs state script_rng_failures: not the C type");
@@ -81,6 +95,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_guidance_frame
 _Static_assert(_Generic(&(script_rng_guidance_frames), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state script_rng_guidance_frames: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_watch), void (*)(const script_rng_frame *, unsigned, size_t)), "c_api.rs state script_rng_watch: not the C type");
 _Static_assert(_Generic(&(script_rng_watch), void (*volatile (*))(const script_rng_frame *, unsigned, size_t): 1, default: 0) == 0, "c_api.rs state script_rng_watch: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_wake_fold), void (const script_rng_tally *t)), "c_api.rs function script_rng_wake_fold: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_roll), void (uint64_t tick)), "c_api.rs function script_rng_roll: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_enter), int (script_rng_frame *f, unsigned source, void *object, void *program, uint64_t begin, uint64_t end, unsigned mode, uint64_t *rng)), "c_api.rs function script_rng_enter: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_leave), void (script_rng_frame *f, int entered, uint64_t *rng, int abnormal)), "c_api.rs function script_rng_leave: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(script_rng_row), int (uint64_t index, char *out, size_t cap)), "c_api.rs function script_rng_row: not the C prototype");

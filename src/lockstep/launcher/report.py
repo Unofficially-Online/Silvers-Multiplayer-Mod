@@ -61,6 +61,9 @@ CUT_MARK = '\n[... X4 Online report: {left} bytes of the middle are left out ...
 # The order in a run folder: what tells most first, so the cap cuts the least useful.
 FIRST = ('summary.json', 'launcher.log', 'desync-status.json', 'desyncs.log', 'errors.log', 'x4lan-crash.txt',
          'relay.log', 'native-barrier.json')
+# The gate's desync rings (log-1, 12 Dec): written beside a running X4's log only at a desync (diagnostics/damage_ring.h), each
+# under DESYNC_FILE_MAX; a desync report and the game's report take them with the log.
+RING_FILES = ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.txt', 'x4lan-script-ring.txt')
 
 
 # ---- what is taken out ----
@@ -379,8 +382,11 @@ class ZipWriter:
 
 
 # ---- census records (native_gate_world_record, session/world_hash.h; tools/dev/census_record_diff.py) ----
-CENSUS_HEAD = re.compile(rb'WORLD_RECORD_1 tick=(\d+) objects=\d+ changed=\d+ rows=(\d+) state=\S+\n')
-CENSUS_ROW = 120                  # bytes per object row (WORLD_RECORD_ROW: fixed width, newline included)
+CENSUS_HEAD = re.compile(rb'WORLD_RECORD_([12]) tick=(\d+) objects=\d+ changed=\d+ rows=(\d+) state=\S+\n')
+# bytes per object row (WORLD_RECORD_ROW: fixed width, newline included) by the record's version: 2 (12 Dec) adds the raw
+# hull, shield value and shield changed-time bits to each row
+CENSUS_ROWS = {b'1': 120, b'2': 171}
+CENSUS_ROW = CENSUS_ROWS[b'2']
 CENSUS_BEFORE = 2                 # a desync report takes the last records before the first differing step ...
 CENSUS_AFTER = 2                  # ... and the first ones at or after it (the capture that names the split, and the next)
 
@@ -398,7 +404,7 @@ def census_record(path):
     match = CENSUS_HEAD.match(head)
     if not match:
         return None
-    return int(match.group(1)), size == match.end() + int(match.group(2)) * CENSUS_ROW
+    return int(match.group(2)), size == match.end() + int(match.group(3)) * CENSUS_ROWS[match.group(1)]
 
 
 def census_files(folder, since=0.0):

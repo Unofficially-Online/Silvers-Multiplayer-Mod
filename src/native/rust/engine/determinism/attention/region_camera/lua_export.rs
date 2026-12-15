@@ -53,6 +53,7 @@ fn traffic_pass(wanted: i32) -> bool {
     {
         return false;
     }
+    c_api::set_hook_only(u32::from(wanted == VIEW));
     c_api::set_pass_mode(wanted);
     true
 }

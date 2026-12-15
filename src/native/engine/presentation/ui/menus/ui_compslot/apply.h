@@ -29,8 +29,40 @@ static int uics_event_ok(unsigned slot, unsigned op, const unsigned char *data, 
     } /* a class this build does not let the slot use */
     return 1;
 }
-/* A placed bomb's action of slot k: X4's own perform as slot k's player, in its scope only; outside it
- * nothing anywhere. */
+/* Open for the acting slot. Its camera was consulted only when the event was captured. */
+static const char *uics_crate_run(unsigned slot, unsigned char *crate) {
+    unsigned char *vtable = NULL, *open = NULL, *player = NULL, *data[2] = {NULL, NULL};
+    uint64_t wares = 0, money = 0;
+    const char *why = NULL;
+    if (slot < 1 || slot > PILOT_SLOTS ||
+        (slot >= 2 && (pstk_scope_slot != slot || !pfslot_walking_fpc(slot)))) {
+        why = "scope";
+    } else if (!crate || !pnat_base || !x4_component_read_vtable_at(crate, &vtable, 8) || !vtable ||
+               !read_local(vtable + 8u * UICS_CRATE_OPEN_SLOT, &open, 8) || open < pnat_base ||
+               X4RB(pnat_base, open) != UICS_CRATE_OPEN) {
+        why = "crate";   /* gone, or no crate now */
+    } else if (!read_local(crate + UICS_CRATE_WARES, &wares, 8) ||
+               !read_local(crate + UICS_CRATE_MONEY, &money, 8) ||
+               !read_local(crate + UICS_CRATE_DATA, data, 16) || (!wares && !money && data[0] == data[1])) {
+        why = "empty";   /* opened before */
+    } else if (!(player = uics_slot_player(slot))) {
+        why = "player";
+    }
+    if (why) {
+        InterlockedIncrement64(&uics_stale);
+        InterlockedIncrement64(&uics_crate_stale);
+        return why;
+    }
+    if (!uics_crate_call(open, crate, player)) {
+        InterlockedIncrement64(&uics_faults);
+        InterlockedIncrement64(&uics_crate_stale);
+        return "fault";
+    }
+    InterlockedIncrement64(&uics_applied);
+    InterlockedIncrement64(&uics_crate_applied);
+    return NULL;
+}
+/* Lockboxes and placed devices use the acting player's normal scoped perform. */
 static int uics_bomb_run(unsigned slot, uint64_t runtime, const char *name, unsigned action, uint32_t klass,
                          const char **why) {
     if (pstk_scope_slot != slot) {
@@ -122,13 +154,15 @@ static int uics_run(unsigned slot, const unsigned char *data, const char **why) 
             InterlockedIncrement64(&uics_stale);
             return 1;
         }
-        pftr_note(slot, runtime);
+        pftr_wait *const wait = pftr_note(slot, runtime);
+        const pftr_press press = pftr_before(slot, component, name);
         __try {
             transport(&target);
         } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                      : EXCEPTION_CONTINUE_SEARCH) {
             fault = 1;
         }
+        pftr_after(slot, &press, fault ? NULL : wait);
         if (fault) {
             InterlockedIncrement64(&uics_faults);
             *why = "ui_compslot_fault";
@@ -137,8 +171,16 @@ static int uics_run(unsigned slot, const unsigned char *data, const char **why) 
         InterlockedIncrement64(&uics_applied);
         return 1;
     }
-    if (slot >= 2 && uics_is_bomb(klass)) {
+    if (slot >= 2 && uics_slot_performs(klass)) {
         return uics_bomb_run(slot, runtime, name, data[UIREP_REF], klass, why);
+    }
+    if (klass == UICS_CLASS_CRATE) {
+        (void)uics_crate_run(slot, component);
+        return 1;
+    }
+    if (uics_is_part(klass)) {
+        (void)uics_part_run(slot, component, name);
+        return 1;
     }
     /* Never X4's action for another player than its own: the slot's way out is the death module's. */
     if (slot >= 2) {
@@ -162,15 +204,20 @@ static int uics_run(unsigned slot, const unsigned char *data, const char **why) 
             InterlockedIncrement64(&uics_stale);
             return 1;
         }
+        pftr_press press = {0};
         if (!zone) {
             /* Slot 1's own travel: its event is not a slot's (players/on_foot/pilot_foot_transport.h). */
-            pftr_note(1, runtime);
+            (void)pftr_note(1, runtime);
+            press = pftr_before(1, component, name);
         }
         __try {
             transport(&target);
         } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                      : EXCEPTION_CONTINUE_SEARCH) {
             fault = 1;
+        }
+        if (!zone) {
+            pftr_after(1, &press, NULL);
         }
         if (fault) {
             InterlockedIncrement64(&uics_faults);

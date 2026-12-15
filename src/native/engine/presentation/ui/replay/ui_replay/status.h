@@ -110,6 +110,9 @@ static int uirep_status(char *out, size_t capacity) {
     if (status_fits(&row) && uirh_armed) { /* players/ui_reload_hold.h, at the row's end */
         status_counted(&row, uirh_status(status_at(&row), status_room(&row)));
     }
+    if (status_fits(&row)) {
+        status_counted(&row, uipev_status(status_at(&row), status_room(&row)));
+    }
     if (status_fits(&row)) { /* the last activity starts/stops' callers (diagnostics), when they fit */
         char act[UIREP_ACT_ROWS * (48 + 9 * UIREP_ACT_FRAMES)];
         const int more = uirep_act_text(act, sizeof(act));

@@ -339,17 +339,10 @@ static int dclk_sites(int on) {
 /* X4's draw and the swapped entry. */
 static fxc_draw_fn fxc_draw_original;
 #include "presentation/render/display_clock/c_shared.h"
-/* The fx clock diagnostic's arming (UI thread); the counter reads it. */
-static int fxc_armed;
-/* The diagnostic's count of one effect draw, in diagnostics/watches/fx_clock.h. */
-static void fxc_draw_note(void *self);
-/* The effect's draw: the display clock's time for the call, the counter when armed, then X4's draw. */
+/* The effect's draw: the display clock's time for the call, then X4's draw. */
 static void fxc_draw_counter(void *self, uint64_t a2, uint64_t a3, float a4, float a5, uint64_t a6) {
     double *slot = NULL, saved = 0;
     const int given = dclk_enter_call(DCLK_EFFECT, &slot, &saved);
-    if (fxc_armed) {
-        fxc_draw_note(self);
-    }
     fxc_draw_original(self, a2, a3, a4, a5, a6);
     if (given) {
         dclk_leave_call(slot, saved);

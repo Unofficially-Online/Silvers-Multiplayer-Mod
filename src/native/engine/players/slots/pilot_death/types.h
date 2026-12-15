@@ -1,10 +1,13 @@
 /* Pilot death, part: the numbers X4 and the parts share, the slot states and one slot's death record
  * (types and numbers only; both builds). */
 
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PDEATH_STOP_REASON 163u
 #define PDEATH_LIFECYCLE 0xd3u /* Component+0xd3: 1 dying, 2 dead (KillRecursive) */
 #define PDEATH_SEAT_LAG 15u /* past the identity's FOLD_LAG (10): the MD answer is back by then */
 #define PDEATH_GAME_OVER 0x5c3660u
+#define PVEHK_PLACE_SITES 8u /* the place sites (place.h); a Rust state array's length */
+#define PVEHK_SCAN_POSTS 5u /* the scan's post sites (scan.h); a Rust state array's length */
 #define PDEATH_GAME_OVER_CALL 0x70498au /* in U::Player::vfunc9 */
 #define PDEATH_STUB 0x80u /* on the slots' near page, after the presentation's */
 #define PDEATH_PLAYER_KILLED_SLOT 9u
@@ -16,8 +19,10 @@ enum {
     PDEATH_DEAD,
     PDEATH_CREATING
 };
+#endif
 /* One slot's death state: written by the pass, and by the probe's calls for suit, ship and range (both on
  * X4's UI thread). */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines it from the Rust layout */
 typedef struct {
     unsigned state, deaths, respawns;
     uint64_t dead_tick, create_tick, seat_tick, ship, suit_tick, suit;
@@ -32,19 +37,25 @@ typedef struct {
     unsigned arrive;
     unsigned char *arrive_room; /* in its suit: X4 asked to put its player into a ship (this room, or none) */
 } pdeath_slot;
+#endif
 /* The last kill of a slot's ship as X4's KillEvent named it (the cause's part; the chat's death lines). */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines it from the Rust layout */
 typedef struct {
     uint64_t tick, ship, killer;
     unsigned method, count;
 } pdeath_cause_t;
+#endif
 
 /* The suit map and the list the probe asks for. */
 #define PSUIT_WARES 32u
 #define PSUIT_ID 64u
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines it from the Rust layout */
 typedef struct {
     unsigned char storage[0x20];
     uint64_t capacity, count;
 } psuit_map; /* X4's ware map, as the eject keeps L1 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines them from the Rust layouts (suit_wares.rs) */
 typedef struct {
     const void *ware;
     uint32_t count;
@@ -56,3 +67,63 @@ typedef struct {
     char macro[PSUIT_ID];
     psuit_ware w[PSUIT_WARES];
 } psuit_list;
+#endif
+
+/* X4's functions the suit's equipment and start use (loaded at the arming; C tests fill fakes). */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines them from the Rust layouts (C views of their pointers) */
+typedef struct {
+    void (*place)(void *ship, float *pose, float *velocity, float push, void *zone, double time);
+    void (*velocity)(void *component, float *out, double time, void *space, unsigned char a, unsigned char b,
+                     void *c);
+    void *(*linear)(void *memory, const float *pose, const float *velocity, double time, int flag);
+    void *(*allocate)(size_t size, uintptr_t a, uintptr_t b, uintptr_t c, unsigned alignment);
+} pvehk_launch_fns;
+typedef struct {
+    void (*install)(void *ship, void **weapon,
+                    void *description); /* 4d08a0: the ship's weapon of the macro, or none */
+    void (*group)(void *ship, void *weapon, unsigned group, unsigned char primary); /* 4e54c0 */
+    void (*activate)(void *ship, unsigned group, unsigned char primary); /* 4e4a70 */
+    unsigned char *(*macro_data)(void *macro); /* 59bdb0 */
+    void (*description_end)(void *description); /* 11ded0 */
+} pvehk_functions;
+
+typedef struct {
+    void *(*character)(void *macro); /* 7ab730 */
+    void *(*suit_macro)(void *properties); /* 55fb00 */
+    void **(*built_in)(void *macro, unsigned char flag); /* a2c820: {begin, end} of macro pointers */
+    unsigned char *(*component)(void *macro); /* 490430 */
+    void (*fill)(void *inventory, psuit_map *map, void *filter, unsigned char add); /* 8eff70 */
+    void *(*tag_filter)(uint32_t tag, unsigned char flag); /* 8ee1d0 */
+    void *(*ammo)(void *weapon, psuit_map *map, void *ware); /* 81e0d0 */
+    void *(*first)(void *walk, void *list, void *unused, const unsigned char *mask); /* 5b2450 */
+    void (*next)(void *walk); /* 126410 */
+    void (*release)(void *memory, size_t bytes, unsigned alignment); /* 174f74c */
+    void *filter;
+    const uint32_t *bomb_tag;
+    unsigned char **empty;
+    const unsigned char *mask; /* the eject's operands */
+} psuit_functions;
+#endif
+
+/* A suit's first second after its exit: its velocity row (suitv) and its movement controller as set. */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines it from the Rust layout */
+typedef struct {
+    unsigned char *suit;
+    uint64_t id, until;
+    void *movement;
+} pvehk_watch_slot;
+#endif
+
+#define PVEHK_MENU_UNDOCK X4_RVA_PLAYER_HANDLE_ACTION_WHOLE
+#define PVEHK_MENU_UNDOCK_END (PVEHK_MENU_UNDOCK + x4_pin_player_handle_action_whole.size)
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: the shell defines it from the Rust layout */
+typedef struct {
+    /* the call, what it calls, the pinned 0x100 bytes, the stub on the slots' near page, the event's vtable
+     * and size */
+    unsigned site, target, block, stub, vtable, size;
+    const char *sha;
+    int installed;
+    unsigned char patched[5];
+    volatile LONG64 told, seen; /* seen: notices of this kind that came by, anybody's */
+} pvehk_did_site;
+#endif

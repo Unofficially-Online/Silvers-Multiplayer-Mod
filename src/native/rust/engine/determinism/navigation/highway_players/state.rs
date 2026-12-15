@@ -1,7 +1,7 @@
 //! What Highway players keeps. The arming (kept C, UI thread) sets `armed` and `installed`; the uninstall clears
 //! `installed` first. The records under `lock` (any thread that runs a rule); the counters interlocked.
 use x4::sync::SrwLock;
-use x4::{AtomicI64, Cell, Flag};
+use x4::{AtomicI32, AtomicI64, Cell, Flag};
 
 use super::c_api::{Functions, NO_FUNCTIONS, SlotShipFn};
 use super::types::{KINDS, RECORDS, Record};
@@ -34,6 +34,16 @@ pub struct State {
     pub full: AtomicI64,
     /// Context calls whose object is in no highway.
     pub no_highway: AtomicI64,
+    /// Number of camera answers that differ from the selected rider.
+    pub camera_local: AtomicI64,
+    /// Bit per site that observed a local answer.
+    pub local_mask: AtomicI32,
+    /// Most recent divergent camera site.
+    pub last_local_site: AtomicI32,
+    /// Tick of the last divergent camera answer.
+    pub last_local_tick: AtomicI64,
+    /// Highway ID, local ID and simulation rider ID at the last such site.
+    pub last_local_ids: [Cell<u64>; 3],
     /// Stale records replaced.
     pub stale: AtomicI64,
     /// Adds beside X4's player or another slot's recorded one (or the table full).
@@ -58,6 +68,11 @@ pub static STATE: State = State {
     released: AtomicI64::new(0),
     full: AtomicI64::new(0),
     no_highway: AtomicI64::new(0),
+    camera_local: AtomicI64::new(0),
+    local_mask: AtomicI32::new(0),
+    last_local_site: AtomicI32::new(-1),
+    last_local_tick: AtomicI64::new(-1),
+    last_local_ids: [const { Cell::new(0) }; 3],
     stale: AtomicI64::new(0),
     shared: AtomicI64::new(0),
     functions: Cell::new(NO_FUNCTIONS),

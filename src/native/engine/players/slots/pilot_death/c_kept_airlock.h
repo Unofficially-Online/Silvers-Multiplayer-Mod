@@ -8,20 +8,36 @@
  * scope. The pass notices what X4 did (the suit docked, or P_k taken in) and seats the slot in its home, or
  * aboard a ship of its own faction. Needs native_gate_pilot_death_suit.
  * Status: airlock=outs/homes/dock keys/weapons/faults, taken=, d<k>=.../out1 or /out2. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_HOME_RANGE 1000.0
+#endif
 /* ticks after a suited slot's dock key in which X4 taking its player in is looked for */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_DOCK_WINDOW 900u
+#endif
+/* C users before its owner: this module and players/on_foot/pilot_foot_slots (take.h) */
+#if !defined(X4MP_RUST_PILOT_DEATH) || !defined(X4MP_RUST_PILOT_FOOT_SLOTS)
 static int uics_under(const unsigned char *component,
                       const unsigned char *ship); /* presentation/ui/menus/ui_compslot.h */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls it before its owner */
 static void pfbody_place_seat(unsigned k); /* players/on_foot/pilot_foot_body.h: P_k's place for MD */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static uint64_t pvehk_outs, pvehk_homes, pvehk_far;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (airlock.rs) */
 static int pvehk_suited(unsigned k) {
     return pdeath_armed && k >= 2 && k <= pilot_slot_count && pdeath_slots[k - 1].out == 2 &&
            !pilot_slots[k - 1].dead;
 }
 static int pvehk_may(unsigned k);
 static int pvehk_ask(unsigned k, uint64_t tick);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls it before its owner */
 static int ptele_undock_key(unsigned k); /* players/slots/pilot_teleport.h: UNDOCK on foot, as X4's 71b190 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (airlock.rs) */
 /* Slot k's replayed action key or dock request: 1 = it is this module's (the caller leaves X4's handler out).
  * In its suit GET_UP is void and the dock keys are X4's (0; the tick is noted). Walking, UNDOCK is X4's own
  * on-foot undock (players/slots/pilot_teleport.h) and DOCK_ACTION nothing: a walking player controls no
@@ -110,10 +126,19 @@ static int pvehk_seat_as(unsigned k, uint64_t runtime, const char *event, int st
 static int pvehk_seat(unsigned k, uint64_t runtime, const char *event) {
     return pvehk_seat_as(k, runtime, event, 0);
 }
+#endif
+/* C users before its owner: this module and players/on_foot/pilot_foot_slots (take.h, posts.h) */
+#if !defined(X4MP_RUST_PILOT_DEATH) || !defined(X4MP_RUST_PILOT_FOOT_SLOTS)
 static void *uitrade_owner(void *object); /* presentation/ui/menus/ui_trade.h */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static int (*pvehk_owner_test)(unsigned char *ship); /* tests: 1 = the slot's faction owns it */
+#endif
 /* Only a pilot at the controls prevents boarding. A walker aboard still leaves the seat free. */
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls it before its owner */
 static int pfslot_at_controls(unsigned j, unsigned char *ship);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (airlock.rs) */
 static int pvehk_others_ship(unsigned k, unsigned char *ship) {
     uint64_t id = 0;
     if (!ship || !read_local(ship + 8, &id, 8) || !id) {
@@ -150,8 +175,12 @@ static unsigned char *pvehk_aboard_of(unsigned k, unsigned char *ship, const uns
     }
     return ship;
 }
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static unsigned char *(*pvehk_aboard_test)(unsigned k,
                                            unsigned char *room); /* tests: in place of the answer */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (airlock_pass.rs) */
 static unsigned char *pvehk_aboard(unsigned k, unsigned char *room, const unsigned char *home) {
     if (pvehk_aboard_test) {
         return pvehk_aboard_test(k, room);
@@ -297,10 +326,14 @@ static int pvehk_pass(unsigned k, uint64_t tick) {
     }
     return 1;
 }
+#endif
 /* X4 took slot k's player out of its suit into the ship it left: after a dock key, P_k alive, its parent
  * chain at that ship and not at the suit. Asked before the death test: the suit X4 removes after the take is
  * no death. 1 handled (home), 0 not this, -1 failed. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static uint64_t pvehk_taken_in;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (airlock_pass.rs) */
 static int pvehk_taken(unsigned k, uint64_t tick) {
     pslot_slot *x = &pslots[k];
     pilot_slot *s = &pilot_slots[k - 1];
@@ -358,3 +391,4 @@ static int pvehk_taken(unsigned k, uint64_t tick) {
     ++pvehk_taken_in;
     return 1;
 }
+#endif

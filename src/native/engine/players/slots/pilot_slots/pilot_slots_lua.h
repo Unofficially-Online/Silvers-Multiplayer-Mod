@@ -73,6 +73,27 @@ static int lua_pilot_slots_post(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+/* Restore the seat vector on take. A UI reload may repeat the same setting. */
+static int lua_pilot_seat_vector(lua_State *L) {
+    double on = p_lua_tonumber(L, 1);
+    const int ok = (on == 0.0 || on == 1.0) && (!stats.issued || pslot_vector_on == (int)on);
+    if (ok) {
+        pslot_vector_on = (int)on;
+    }
+    p_lua_pushnumber(L, ok);
+    return 1;
+}
+/* Settle the ship and take its live pose on the starting seat. The session enables this by default.
+ * A UI reload can only repeat the setting after the first tick. */
+static int lua_pilot_seat_settle(lua_State *L) {
+    double on = p_lua_tonumber(L, 1);
+    const int ok = (on == 0.0 || on == 1.0) && (!stats.issued || pslot_seat_settle == (int)on);
+    if (ok) {
+        pslot_seat_settle = (int)on;
+    }
+    p_lua_pushnumber(L, ok);
+    return 1;
+}
 /* gate.pilot_seat_live_pose(on) (native_gate_pilot_seat_live_pose): a late seat clears the slot ship's view
  * parents around its take, so every client reads the live pose (pslot_seat_live). Armed by every client
  * before the HANDOVER it applies to. */

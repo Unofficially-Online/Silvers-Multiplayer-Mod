@@ -116,7 +116,7 @@ static int uicons_gplan(uibuild_reader *r) {
     }
     uint32_t bookmark = uibuild_g32(r);
     unsigned flag = uibuild_g8(r), count = uibuild_g16(r);
-    if (count > UICONS_ENTRIES_MAX && !r->why) {
+    if (count > uicons_entries_limit() && !r->why) {
         r->why = "entries";
     }
     if (r->run) {

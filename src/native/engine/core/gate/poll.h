@@ -9,57 +9,6 @@ static int lua_poll(lua_State *L) {
         return 1;
     }
     p_lua_createtable(L, 0, 12);
-    p_lua_pushnumber(L, 2);
-    p_lua_setfield(L, -2, "creation_trace_schema");
-    p_lua_pushnumber(L, 1);
-    p_lua_setfield(L, -2, "creation_rng_schema");
-    p_lua_pushnumber(L, 1);
-    p_lua_setfield(L, -2, "creation_rng_ack_schema");
-    p_lua_pushnumber(L, 2);
-    p_lua_setfield(L, -2, "creation_rng_ack2_schema");
-    p_lua_pushnumber(L, 1);
-    p_lua_setfield(L, -2, "registry_creation_schema");
-    p_lua_pushnumber(L, 1);
-    p_lua_setfield(L, -2, "registry_origin_schema");
-    p_lua_pushnumber(L, 1);
-    p_lua_setfield(L, -2, "registry_origin_identity_schema");
-    AcquireSRWLockShared(&registry_lock);
-    int origin_enabled = registry_origin_enabled, origin_closed = registry_origin_closing;
-    LONG64 origin_open = registry_origin_open, origin_restore_open = registry_origin_restore_open,
-           origin_failures = registry_origin_failures, origin_peak = registry_origin_peak;
-    ReleaseSRWLockShared(&registry_lock);
-    p_lua_pushnumber(L, origin_enabled);
-    p_lua_setfield(L, -2, "registry_origin_enabled");
-    p_lua_pushnumber(L, origin_closed);
-    p_lua_setfield(L, -2, "registry_origin_closed");
-    p_lua_pushnumber(L, (double)origin_open);
-    p_lua_setfield(L, -2, "registry_origin_open");
-    p_lua_pushnumber(L, (double)origin_restore_open);
-    p_lua_setfield(L, -2, "registry_origin_restore_open");
-    p_lua_pushnumber(L, (double)origin_failures);
-    p_lua_setfield(L, -2, "registry_origin_failures");
-    p_lua_pushnumber(L, (double)origin_peak);
-    p_lua_setfield(L, -2, "registry_origin_peak");
-    p_lua_pushnumber(L, 2);
-    p_lua_setfield(L, -2, "registry_md_schema");
-    p_lua_pushnumber(L, registry_pending_count);
-    p_lua_setfield(L, -2, "registry_pending_count");
-    p_lua_pushnumber(L, registry_md_installed);
-    p_lua_setfield(L, -2, "registry_md_installed");
-    p_lua_pushnumber(L, registry_md_restored);
-    p_lua_setfield(L, -2, "registry_md_restored");
-    p_lua_pushnumber(L, registry_md_count);
-    p_lua_setfield(L, -2, "registry_md_count");
-    p_lua_pushnumber(L, (double)registry_md_failures);
-    p_lua_setfield(L, -2, "registry_md_failures");
-    p_lua_pushnumber(L, (double)registry_md_order);
-    p_lua_setfield(L, -2, "registry_md_order");
-    p_lua_pushnumber(L, (double)InterlockedCompareExchange64(&registry_md_open, 0, 0));
-    p_lua_setfield(L, -2, "registry_md_open");
-    p_lua_pushnumber(L, (double)registry_md_restore_open);
-    p_lua_setfield(L, -2, "registry_md_restore_open");
-    p_lua_pushnumber(L, (double)registry_md_peak);
-    p_lua_setfield(L, -2, "registry_md_peak");
     push_inputs(L);
 #define FIELD(name)                      \
     p_lua_pushnumber(L, (double)s.name); \
@@ -70,44 +19,6 @@ static int lua_poll(lua_State *L) {
     FIELD(report_tick);
     FIELD(game);
     FIELD(real);
-    p_lua_pushnumber(L, dynamic_ship_count);
-    p_lua_setfield(L, -2, "registry_count");
-    p_lua_pushnumber(L, (double)registry_failures);
-    p_lua_setfield(L, -2, "registry_failures");
-    char registry_manifest[2048], registry_evidence[2048];
-    int rm = 0, re = 0;
-    for (unsigned i = 0; i < dynamic_ship_count; i++) {
-        dynamic_ship *d = &dynamic_ships[i];
-        rm += snprintf(registry_manifest + rm, sizeof(registry_manifest) - (size_t)rm, "%s%u/%016llx/%s/%s",
-                       i ? "," : "", i + ACTOR_DYNAMIC_FIRST, (unsigned long long)d->handle, d->macro,
-                       d->owner);
-        re += snprintf(registry_evidence + re, sizeof(registry_evidence) - (size_t)re,
-                       "%s%u/%016llx/%llu/%llu/%llu/%llu/%u/%u", i ? "," : "", i + ACTOR_DYNAMIC_FIRST,
-                       (unsigned long long)d->handle, (unsigned long long)d->reserved_tick,
-                       (unsigned long long)d->bound_tick, (unsigned long long)d->prepared_tick,
-                       (unsigned long long)d->first_update_tick, d->first_update_kind, d->late_updates);
-    }
-    p_lua_pushlstring(L, registry_manifest, (size_t)rm);
-    p_lua_setfield(L, -2, "registry_manifest");
-    p_lua_pushlstring(L, registry_evidence, (size_t)re);
-    p_lua_setfield(L, -2, "registry_evidence");
-    char registry_navigation[4096];
-    int rn = 0;
-    for (unsigned i = 0; i < dynamic_ship_count; i++) {
-        nav_sample *v = &registry_first_nav[i];
-        if (!v->calls) {
-            continue;
-        }
-        rn += snprintf(registry_navigation + rn, sizeof(registry_navigation) - (size_t)rn,
-                       "%s%u/%016llx/%llu/%llu/%u/%016llx/%016llx/%016llx/%016llx/%016llx", rn ? "," : "",
-                       i + ACTOR_DYNAMIC_FIRST, (unsigned long long)dynamic_ships[i].handle,
-                       (unsigned long long)v->tick, (unsigned long long)v->calls, v->initialized,
-                       (unsigned long long)v->time, (unsigned long long)v->deadline_before,
-                       (unsigned long long)v->deadline_after, (unsigned long long)v->rng_before,
-                       (unsigned long long)v->rng_after);
-    }
-    p_lua_pushlstring(L, registry_navigation, (size_t)rn);
-    p_lua_setfield(L, -2, "registry_navigation");
     p_lua_pushnumber(L, snapshot_bound);
     p_lua_setfield(L, -2, "snapshot_bound");
     p_lua_pushnumber(L, snapshot_prepared);
@@ -364,22 +275,6 @@ static int lua_poll(lua_State *L) {
     p_lua_setfield(L, -2, "world_identity_restored");
     p_lua_pushnumber(L, interrupt_step_restored);
     p_lua_setfield(L, -2, "interrupt_step_restored");
-    p_lua_pushnumber(L, damage_restored);
-    p_lua_setfield(L, -2, "damage_restored");
-    p_lua_pushnumber(L, (double)damage_calls);
-    p_lua_setfield(L, -2, "damage_calls");
-    p_lua_pushnumber(L, (double)damage_failures);
-    p_lua_setfield(L, -2, "damage_failures");
-    p_lua_pushnumber(L, contact_restored);
-    p_lua_setfield(L, -2, "contact_restored");
-    p_lua_pushnumber(L, (double)contact_calls);
-    p_lua_setfield(L, -2, "contact_calls");
-    p_lua_pushnumber(L, (double)contact_failures);
-    p_lua_setfield(L, -2, "contact_failures");
-    p_lua_pushnumber(L, (double)contact_properties_calls);
-    p_lua_setfield(L, -2, "contact_properties_calls");
-    p_lua_pushnumber(L, contact_properties_restored);
-    p_lua_setfield(L, -2, "contact_properties_restored");
     p_lua_pushnumber(L, (double)shape_lifetime_calls);
     p_lua_setfield(L, -2, "shape_lifetime_calls");
     p_lua_pushnumber(L, agent_restored);
@@ -432,12 +327,6 @@ static int lua_poll(lua_State *L) {
     p_lua_setfield(L, -2, "attention_failures");
     p_lua_pushnumber(L, attention_inits);
     p_lua_setfield(L, -2, "attention_inits");
-    p_lua_pushnumber(L, mass_restored);
-    p_lua_setfield(L, -2, "mass_restored");
-    p_lua_pushnumber(L, (double)mass_calls);
-    p_lua_setfield(L, -2, "mass_calls");
-    p_lua_pushnumber(L, (double)mass_failures);
-    p_lua_setfield(L, -2, "mass_failures");
     p_lua_pushnumber(L, death_restored);
     p_lua_setfield(L, -2, "death_restored");
     p_lua_pushnumber(L, (double)death_calls);

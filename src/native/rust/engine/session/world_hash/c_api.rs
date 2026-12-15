@@ -29,7 +29,7 @@ pub type ReaderFn = Option<extern "C" fn(*const void, *mut void, usize) -> c_int
 pub type SinkFn = Option<extern "C" fn(*const c_char, c_int)>;
 /// An object find of X4's shape (C: world_hash_find_fn): (map, runtime ID, mode) -> the object or NULL.
 pub type FindFn = Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void>;
-/// A per-item observer of a capture (C: world_hash_member_note / world_hash_after_item).
+/// A per-item observer of a capture (C: world_hash_member_note).
 pub type ItemNote = Option<extern "C" fn(u64, *const Item, *mut u8)>;
 /// X4's find as a C function.
 type FindCall = extern "C" fn(*mut void, u64, c_uint) -> *mut void;
@@ -483,7 +483,6 @@ x4::c_api! {
         world_classes: [ClassCache; 512] = STATE.classes.cache;
         world_class_count: c_uint = STATE.classes.count;
         world_hash_member_note: Option<extern "C" fn(u64, *const Item, *mut u8)> = STATE.hooks.member_note;
-        world_hash_after_item: Option<extern "C" fn(u64, *const Item, *mut u8)> = STATE.hooks.after_item;
         world_hash_find_raw: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void> = STATE.hooks.find_raw;
         world_health_find: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void> = STATE.hooks.health_find;
         world_capture_find: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void> = STATE.capture.find;
@@ -534,6 +533,7 @@ x4::c_api! {
         world_record_prefix: [u16; 260] = STATE.record.prefix;
         world_record_prefix_length: c_uint = STATE.record.prefix_length;
         world_record_keep: c_uint = STATE.record.keep;
+        world_record_writes: u64 = STATE.record.writes;
         world_record_last_rows: u64 = STATE.record.last_rows;
         world_record_last_bytes: u64 = STATE.record.last_bytes;
         world_record_stage: CText = STATE.record.stage;
@@ -556,6 +556,7 @@ x4::c_api! {
             statics_write::banks_write(Address::new(object as usize), slice_mut(out.cast::<u8>(), capacity));
         fn world_record_arm(prefix: *const c_char, keep: c_uint) -> c_int = record_arm_c(prefix, keep);
         fn world_record_write(tick: u64) -> c_int = flag(records_write::write(tick));
+        fn world_record_first_whole() -> c_int = flag(records_write::first_whole());
         fn world_record_status(out: *mut c_char, capacity: usize) -> c_int =
             records_write::status(slice_mut(out.cast::<u8>(), capacity));
         fn world_record_text(out: *mut c_char, capacity: usize, rows: *mut c_uint) -> usize =
@@ -615,6 +616,7 @@ x4::c_api! {
         lua_world_spread_status = lua_export::spread_status_row;
         lua_world_record = lua_export::record;
         lua_world_record_write = lua_export::record_write_row;
+        lua_world_record_first_whole = lua_export::record_first_whole;
         lua_world_record_status = lua_export::record_status_row;
         lua_world_capture_nav_v2 = lua_export::capture_nav_v2;
         lua_world_nav_hash = lua_export::nav_hash_row;
@@ -686,7 +688,8 @@ x4::c_api! {
     layouts {
         type world_hash_item = Item { runtime: runtime, saved: saved, parent: parent, type: r#type, flags: flags,
             ctl: ctl, hash: hash, timing: timing, timing_length: timing_length, nav_raw: nav_raw,
-            nav_raw_length: nav_raw_length };
+            nav_raw_length: nav_raw_length, raw_hull: raw_hull, raw_shield: raw_shield,
+            raw_shield_changed: raw_shield_changed, raw: raw };
         type world_hash_data = Data { data: data, length: length };
         type world_hash_watch = Watch { saved: saved, runtime: runtime, object: object, data: data };
         type world_class_cache = ClassCache { vtable: vtable, flags: flags };

@@ -37,6 +37,13 @@ pub fn status(row: &mut Row) {
         row.append_i64(STATE.skips[i].load(Ordering::SeqCst));
         i += 1;
     }
+    row.i64("talk", STATE.menu_talk_held.load(Ordering::SeqCst));
+    row.key("signals");
+    row.append_int(c_api::signal_installed());
+    row.append_text("/");
+    row.append_i64(c_api::signal_noted());
+    row.append_text("/");
+    row.append_i64(c_api::signal_shown());
 }
 
 /// armed= site= why= (C: mdm_status; the site's bytes 0 before the gate's start finds the image).

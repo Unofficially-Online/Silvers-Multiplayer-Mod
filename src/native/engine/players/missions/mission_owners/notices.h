@@ -70,7 +70,18 @@ static unsigned mpp_slot_by_id(uint64_t id) {
     }
     return pvehk_computer_slot_by_id(id);
 }
-static volatile LONG64 mpp_notice_scoped, mpp_notice_param;
+static struct {
+    volatile LONG64 scoped, param, deeds1;
+} mpp_notice_counts;
+#define mpp_notice_scoped mpp_notice_counts.scoped
+#define mpp_notice_param mpp_notice_counts.param
+#define mpp_notice_deeds1 mpp_notice_counts.deeds1
+#include "x4/ui/collection.h"
+
+static int mpp_deed1_now(void) {
+    return pslot_p1 && event_order_now_event && event_order_now_source == pslot_p1 && !pvehk_forward_slot &&
+           mpp_collect_event(event_order_now_event);
+}
 /* A frame of another script than the notices': slot k >= 2 whose ship or player its event's object is, 0 none. */
 static unsigned mpp_group_slot(const unsigned char *cue, uint64_t id) {
     const unsigned k = mpp_slot_by_id(id);
@@ -98,7 +109,8 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
     const int by_param = sample_read(cue + MPP_EVENT_PARAM_KIND, &param_kind, 4) &&
                          param_kind == MPP_VALUE_COMPONENT && sample_read(cue + MPP_EVENT_PARAM, &param, 8) &&
                          param;
-    if (!named && !by_param && (scope < 2 || scope > PILOT_SLOTS)) {
+    const int deed1 = scope < 2 && mpp_notices_on && mpp_deed1_now();
+    if (!named && !by_param && !deed1 && (scope < 2 || scope > PILOT_SLOTS)) {
         return 0;
     }
     if (!mpp_notices_on || !mpp_notice_script(cue)) {
@@ -116,6 +128,10 @@ static unsigned mpp_notice_slot(const unsigned char *cue) {
     if (!k && scope >= 2 && scope <= PILOT_SLOTS) {
         k = scope;
         InterlockedIncrement64(&mpp_notice_scoped);
+    }
+    if (!k && deed1) {
+        k = 1;
+        InterlockedIncrement64(&mpp_notice_deeds1);
     }
     return k;
 }

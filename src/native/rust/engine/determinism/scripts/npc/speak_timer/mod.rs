@@ -3,6 +3,7 @@
 //! the duration becomes a jmp; both by a 16-bit compare-and-swap, checked every tick, taken back at the stop.
 //! C: determinism/scripts/npc/speak_timer.h; card RESHAPE/inventory/port/cards/determinism-scripts-npc-speak_timer.md.
 mod c_api;
+mod duration;
 mod lua_export;
 mod pins_verify;
 mod sites_arm;

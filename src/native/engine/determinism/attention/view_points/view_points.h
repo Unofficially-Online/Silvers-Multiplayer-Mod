@@ -82,6 +82,7 @@ static struct view_points_counts view_points_counts;
 static unsigned char *view_page;
 static struct view_points_sites view_points_sites = {.connect_on = 1};
 
+#include "determinism/attention/view_points/slot_parent.h"
 #include "determinism/attention/view_points/sites.h"
 #else
 #include "determinism/attention/view_points/rust.h"

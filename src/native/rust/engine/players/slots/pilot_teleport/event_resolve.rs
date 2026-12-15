@@ -60,7 +60,14 @@ pub fn handle(entity: Address, event: &Teleport) {
     let suited = c_api::death_armed() != 0 && c_api::death_out(slot) == 2 && board_apply::board_on();
     let held = if suited { board_apply::note(slot, event) } else { move_apply::apply(slot, event) };
     let Some(why) = held else {
-        rows_write::write_row(&row_event(slot, old, event), &[if suited { "board" } else { "applied" }]);
+        let what = if suited {
+            "board"
+        } else if STATE.room_entry.get() != 0 {
+            "applied entry"
+        } else {
+            "applied"
+        };
+        rows_write::write_row(&row_event(slot, old, event), &[what]);
         return;
     };
     STATE.counts.held.fetch_add(1, Ordering::SeqCst);

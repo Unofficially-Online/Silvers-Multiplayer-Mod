@@ -11,6 +11,7 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 #include "players/ui_reload_hold/types.h"
+#include "players/ui_reload_hold/c_shared.h"
 
 /* ---- State: the Rust fields under the C names ---- */
 
@@ -20,6 +21,12 @@ int *x4uirh_state_uirh_patched(void);
 #define uirh_patched (*x4uirh_state_uirh_patched())
 int *x4uirh_state_uirh_held(void);
 #define uirh_held (*x4uirh_state_uirh_held())
+int *x4uirh_state_uirh_leave(void);
+#define uirh_leave (*x4uirh_state_uirh_leave())
+int *x4uirh_state_uirh_dropped(void);
+#define uirh_dropped (*x4uirh_state_uirh_dropped())
+uint64_t *x4uirh_state_uirh_dropped_since(void);
+#define uirh_dropped_since (*x4uirh_state_uirh_dropped_since())
 unsigned char **x4uirh_state_uirh_site(void);
 #define uirh_site (*x4uirh_state_uirh_site())
 const volatile uint8_t **x4uirh_state_uirh_flag(void);
@@ -44,6 +51,10 @@ static inline int uirh_uninstall(void) {
 int x4uirh_uirh_arm(void);
 static inline int uirh_arm(void) {
     return x4uirh_uirh_arm();
+}
+int x4uirh_uirh_leave_now(char *out, size_t capacity);
+static inline int uirh_leave_now(char *out, size_t capacity) {
+    return x4uirh_uirh_leave_now(out, capacity);
 }
 int x4uirh_uirh_status(char *out, size_t capacity);
 static inline int uirh_status(char *out, size_t capacity) {

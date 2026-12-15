@@ -1,5 +1,7 @@
 /* Field RVAs needed by neighbouring modules and the C tests, including static initializers.
- * Keep the literal definitions visible to the build-table scanner. The Rust facts are in x4_needs.rs. */
+ * Keep the literal definitions visible to the build-table scanner. The Rust facts are in x4_needs.rs; while the
+ * module is Rust these names are c_api.rs #[c_define] constants (the generated shell defines them). */
+#ifndef X4MP_RUST_REGION_CAMERA
 #define RCF_MANAGER 0x6cf21e0u
 #define RCF_RADII 0x6cf2980u
 #define RCF_VIEW_INDEX 0x38f4eb4u
@@ -50,8 +52,6 @@
 #define RCF_FIELD_OFFSET_CLOUD 0xedaac0u
 #define RCF_FIELD_TRUE 0x09c980u
 #define RCF_FIELD_FALSE 0x0b38c0u
-
-#ifndef X4MP_RUST_REGION_CAMERA
 #define RCF_REGION_PASS 0xeea8a0u
 #define RCF_CACHED_SECTOR 0x0cd350u
 #define RCF_CACHED_POSITION 0x9fcc10u

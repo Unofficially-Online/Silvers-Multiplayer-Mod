@@ -35,6 +35,8 @@ static uint64_t rid_remove_call(rid_remove_fn original, void *map, uint64_t id) 
                 *(volatile uint32_t *)((unsigned char *)map + RID_F_TAIL) = prev;
                 *(volatile uint32_t *)((unsigned char *)map + RID_F_FREE) -= 1u;
                 InterlockedIncrement64(&rid_dropped);
+                rid_free_note((unsigned char *)map, slot);
+                rrc_note(rrc, (unsigned char *)map, slot);
             } else {
                 rid_fail("remove_tail");
             }

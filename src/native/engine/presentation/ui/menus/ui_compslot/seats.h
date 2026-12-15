@@ -14,7 +14,7 @@ static int uics_hooks_wanted(void) {
 }
 /* The slots that may use this class, 0 none: its verdict row for this slot. */
 static unsigned uics_verdict(unsigned slot, uint32_t klass) {
-    if (!klass) {
+    if (!klass || (uics_is_part(klass) && !uics_parts_on)) {
         return 0;
     }
     for (unsigned i = 0; i < UICS_VERDICTS; i++) {
@@ -30,11 +30,14 @@ static int uics_under(const unsigned char *component, const unsigned char *ship)
         if (component == ship) {
             return 1;
         }
-        if (!read_local(component + 0x70, &component, 8)) {
+        if (!x4_component_read_parent_at(component, &component, 8)) {
             return 0;
         }
     }
     return 0;
+}
+static int uics_pilot_position(int *pilot) {
+    return read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), pilot, sizeof(*pilot));
 }
 /* Slot k's click is on a seat of its own ship while it walks: its sit-down (header, seat). Or on a seat of
  * another ship of its faction it stands in: a secondary post's (players/on_foot/pilot_foot_slots.h
@@ -58,7 +61,7 @@ static const char *uics_seat_term(unsigned k, uint32_t klass, const unsigned cha
     if (!uics_under(component, here)) {
         return "elsewhere";
     }
-    if (!read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), &pilot, 4) || !pilot) {
+    if (!uics_pilot_position(&pilot) || !pilot) {
         return "pilot_position";
     }
     if (!uics_seen_position || uics_seen_position == pilot) {
@@ -78,13 +81,13 @@ static void uics_seat_note(const char *term, unsigned k, const unsigned char *co
     uint64_t here = 0, at = 0;
     unsigned char *ship = k >= 2 && k <= PILOT_SLOTS ? pfslot_ship_here(k) : NULL;
     if (pnat_base) {
-        (void)read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), &pilot, 4);
+        (void)uics_pilot_position(&pilot);
     }
     if (ship) {
-        (void)read_local(ship + 8, &here, 8);
+        (void)x4_component_read_runtime_id_at(ship, &here, 8);
     }
     if (component) {
-        (void)read_local(component + 8, &at, 8);
+        (void)x4_component_read_runtime_id_at(component, &at, 8);
     }
     snprintf(uiguard_detail, sizeof(uiguard_detail), "seat/%s/pos%d.%d/here%llx/at%llx", term,
              uics_seen_position, pilot, (unsigned long long)here, (unsigned long long)at);
@@ -107,7 +110,7 @@ static int uics_other_slot_seat(const unsigned char *component) {
  * secondary post, not the pilot's, and X4's player is on foot. */
 static int uics_post_aboard_ok(void) {
     int pilot = uics_pilot_position_test;
-    if (!pilot && (!pnat_base || !read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), &pilot, 4))) {
+    if (!pilot && (!pnat_base || !uics_pilot_position(&pilot))) {
         return 0;
     }
     if (!uics_seen_position || !pilot || uics_seen_position == pilot) {

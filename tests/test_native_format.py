@@ -76,9 +76,13 @@ class FileTests(unittest.TestCase):
         self.assertTrue(F.ignored(F.NATIVE / 'engine/x4/build_table.h', patterns))
         self.assertTrue(F.ignored(F.NATIVE / 'portable_math/musl/pm_exp.h', patterns))
         self.assertFalse(F.ignored(F.NATIVE / 'engine/core/gate.c', patterns))
+        # Each pattern names a file as the formatter matches it (fnmatch: a * spans folders, so engine/*/rust.h
+        # holds every Rust shell header in the engine's purpose folders).
+        files = [path.relative_to(F.NATIVE).as_posix() for path in F.NATIVE.rglob('*') if path.is_file()]
         for pattern in patterns:
             with self.subTest(pattern=pattern):
-                self.assertTrue(list(F.NATIVE.glob(pattern)), f'{pattern} names no file')
+                named = [name for name in files if F.ignored(F.NATIVE / name, [pattern])]
+                self.assertTrue(named, f'{pattern} names no file')
 
     def test_the_pin_is_one_version_with_its_wheels(self):
         self.assertRegex(F.VERSION, r'^\d+\.\d+\.\d+$')

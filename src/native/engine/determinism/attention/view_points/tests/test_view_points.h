@@ -5,7 +5,7 @@ typedef struct {
     uint64_t id;
     unsigned char pad[0x60];
     void *parent;
-    unsigned char rest[0x100];
+    unsigned char rest[0x180]; /* include attention at +0x1ec */
 } test_vp_object;
 static void *test_vp_vtable[704];
 static unsigned char test_vp_universe[0x400];
@@ -33,24 +33,32 @@ static int test_vp_native(void *object) {
     ++test_vp_shadow_seen;
     return player == &test_vp_a ? 9 : player == &test_vp_b ? 7 : player == NULL ? 2 : 4;
 }
+static struct {
+    test_vp_object far_object, room, walker;
+} test_vp_guest;
 static int test_vp_is_a(void *object, int cls) {
+    if (cls == X4_CLASS_ID_CONTAINER) {
+        return object == &test_vp_guest.far_object || object == &test_vp_a || object == &test_vp_b;
+    }
     if (cls == 0x58) {
         return object == &test_vp_root || object == &test_vp_sector2;
     }
     return cls == 0x6d && (object == &test_vp_zone || object == &test_vp_zone2);
 }
 /* The scenes' function as the latch calls it: when, and how many refreshes had run by then. */
-static unsigned test_vp_before_calls, test_vp_before_refreshed;
-static uint64_t test_vp_before_tick;
+static struct {
+    unsigned calls, refreshed;
+    uint64_t tick;
+    int hold_on;
+} test_vp_scene;
 static void test_vp_before(uint64_t tick) {
-    ++test_vp_before_calls;
-    test_vp_before_tick = tick;
-    test_vp_before_refreshed = test_vp_refreshed;
+    ++test_vp_scene.calls;
+    test_vp_scene.tick = tick;
+    test_vp_scene.refreshed = test_vp_refreshed;
 }
 /* The refresh hold as the scenes' group answers it (1: its zone slot not ours yet). */
-static int test_vp_hold_on;
 static int test_vp_hold(void) {
-    return test_vp_hold_on;
+    return test_vp_scene.hold_on;
 }
 static void test_vp_set_attention(x4_component handle, int level) {
     void *object = x4_component_pointer(handle);
@@ -253,14 +261,14 @@ static void test_view_points(void) {
         test_vp_zone2.parent = &test_vp_sector2;
         view_before_refresh = test_vp_before;
         test_vp_refreshed = 0;
-        test_vp_before_calls = 0;
+        test_vp_scene.calls = 0;
         test_vp_a.parent = &test_vp_zone2;
         assert(view_frame(8)); /* into sector 2 */
-        assert(test_vp_before_calls == 1 && test_vp_before_tick == 8 && !test_vp_before_refreshed &&
+        assert(test_vp_scene.calls == 1 && test_vp_scene.tick == 8 && !test_vp_scene.refreshed &&
                view_points_refresh.sector_moves == 1);
         assert(test_vp_refresh_log[0] == &test_vp_zone && test_vp_refresh_log[1] == &test_vp_a &&
                test_vp_refresh_log[2] == &test_vp_zone2);
-        assert(view_frame(8) && test_vp_before_calls == 1 &&
+        assert(view_frame(8) && test_vp_scene.calls == 1 &&
                view_points_refresh.sector_moves == 1); /* unchanged: nothing */
         view_before_refresh = NULL;
         test_vp_refreshed = 0;
@@ -272,7 +280,7 @@ static void test_view_points(void) {
         test_vp_zone.id += 0x1000;
         test_vp_refreshed = 0;
         test_vp_a.parent = &test_vp_zone2;
-        assert(view_frame(8) && test_vp_before_calls == 2 && view_points_refresh.sector_moves == 1 &&
+        assert(view_frame(8) && test_vp_scene.calls == 2 && view_points_refresh.sector_moves == 1 &&
                test_vp_refresh_log[0] == &test_vp_a);
         test_vp_zone.id -= 0x1000;
         view_before_refresh = NULL;
@@ -393,6 +401,110 @@ static void test_view_points(void) {
         pilot_slots[0].runtime = test_vp_a.id;
         pilot_slots[1].runtime = test_vp_b.id;
         assert(view_frame(9) && view_count == 1 && !view_points_latched.suits);
+    }
+    /* A walker leaves the ship's zone. Both clients must move the view point to the new container. */
+    {
+        static pslot_slot saved[PILOT_SLOTS + 1];
+        memcpy(saved, pslots, sizeof(saved));
+        unsigned char *const first = pslot_p1, *const saved_parent = pres_parent_saved;
+        const LONG swapped = pres_parent_swapped;
+        const unsigned local = stats.slot;
+        void *const old_zone = test_vp_a.parent;
+        test_vp_a.parent = &test_vp_zone;
+        pres_parent_swapped = 0;
+        pres_parent_saved = NULL;
+        test_vp_object *objects[] = {&test_vp_guest.far_object, &test_vp_guest.room, &test_vp_guest.walker};
+        for (unsigned i = 0; i < 3; ++i) {
+            memset(objects[i], 0, sizeof(*objects[i]));
+            objects[i]->vtable = test_vp_vtable;
+            objects[i]->id = 0x200 + i;
+        }
+        test_vp_guest.far_object.parent = &test_vp_zone2;
+        test_vp_guest.room.parent = &test_vp_guest.far_object;
+        test_vp_guest.walker.parent = &test_vp_guest.room;
+        memset(pslots, 0, sizeof(pslots));
+        pslot_p1 = NULL;
+        pilot_slots[1].resolved = 1;
+        pilot_slots[1].object = (unsigned char *)&test_vp_b;
+        pslots[2].seated = 1;
+        pslots[2].player = (unsigned char *)&test_vp_guest.walker;
+        stats.slot = 2;
+        assert(view_frame(9) && view_count == 2);
+        assert(x4_component_pointer(view_points[0]) == &test_vp_a);
+        assert(x4_component_pointer(view_points[1]) == &test_vp_guest.far_object &&
+               view_ids[1] == test_vp_guest.far_object.id);
+        assert(view_points_latched.followed == 1);
+#ifdef PTELE_ROOM_SUPPORT
+        {
+            const int old = ptele_room_entry, installed = ptele_installed, failed = ptele_failed;
+            const uint64_t was = ptele_slots[2].room;
+            const x4_component room = x4_component_from_pointer(&test_vp_guest.room);
+            const x4_component walker = x4_component_from_pointer(&test_vp_guest.walker);
+            const x4_component far_zone = x4_component_from_pointer(&test_vp_guest.far_object);
+            pslots[2].walking = 1;
+            pslots[2].walk_room = (unsigned char *)&test_vp_guest.room;
+            ptele_slots[2].room = test_vp_guest.room.id;
+            ptele_room_entry = 1;
+            ptele_installed = 1;
+            ptele_failed = 0;
+            assert(x4_same(view_arrival_player(1, room), walker));
+            assert(x4_same(view_arrival_player(1, far_zone), walker));
+            assert(x4_is_null(view_arrival_player(1, x4_component_from_pointer(&test_vp_b))));
+            assert(x4_is_null(view_arrival_player(0, room)));
+            assert(view_arrival_compute((view_attention_fn)X4P(X4_RVA_ROOM_COMPUTE_ATTENTION)));
+            assert(view_arrival_compute((view_attention_fn)X4P(X4_RVA_WALKABLE_MODULE_COMPUTE_ATTENTION)));
+            assert(!view_arrival_compute((view_attention_fn)X4P(X4_RVA_POSITIONAL_COMPUTE_ATTENTION)));
+            ptele_room_entry = 0;
+            assert(x4_is_null(view_arrival_player(1, room)));
+            ptele_room_entry = 1;
+            ++ptele_slots[2].room;
+            assert(x4_is_null(view_arrival_player(1, room)));
+            ptele_room_entry = old;
+            ptele_installed = installed;
+            ptele_failed = failed;
+            ptele_slots[2].room = was;
+            pslots[2].walking = 0;
+            pslots[2].walk_room = NULL;
+        }
+#endif
+        char text[1600], here[80];
+        snprintf(here, sizeof(here), " here=2:%llx:0:1", (unsigned long long)test_vp_zone2.id);
+        assert(view_status(text, sizeof(text)) && strstr(text, " follow=1/") && strstr(text, here));
+        const size_t base = (size_t)(strstr(text, " follow=") - text);
+        assert(view_status(text, base + 2) == (int)base && !text[base]);
+        test_vp_guest.far_object.parent = &test_vp_zone;
+        assert(view_frame(9) && !view_points_latched.followed);
+        assert(x4_component_pointer(view_points[1]) == &test_vp_b);
+        test_vp_guest.far_object.parent = &test_vp_zone2;
+        test_vp_guest.room.parent = &test_vp_b;
+        assert(view_frame(9) && !view_points_latched.followed);
+        assert(x4_component_pointer(view_points[1]) == &test_vp_b);
+        test_vp_guest.room.parent = &test_vp_guest.far_object;
+        pslots[2].seated = 0;
+        assert(view_frame(9) && x4_component_pointer(view_points[1]) == &test_vp_b);
+        pslots[2].seated = 1;
+        pslot_p1 = (unsigned char *)&test_vp_player;
+        test_vp_player.parent = &test_vp_guest.room;
+        assert(x4_component_pointer(view_slot_parent(1)) == &test_vp_guest.room);
+        assert(view_frame(9) && view_points_latched.followed == 2);
+        assert(x4_component_pointer(view_points[0]) == &test_vp_guest.far_object &&
+               view_ids[0] == test_vp_guest.far_object.id);
+        assert(x4_component_pointer(view_points[1]) == &test_vp_guest.far_object);
+        pres_parent_swapped = 1;
+        pres_parent_saved = (unsigned char *)&test_vp_a;
+        assert(view_frame(9) && view_points_latched.followed == 1);
+        assert(x4_component_pointer(view_points[0]) == &test_vp_a);
+        assert(x4_component_pointer(view_points[1]) == &test_vp_guest.far_object);
+        pres_parent_swapped = swapped;
+        pres_parent_saved = saved_parent;
+        test_vp_player.parent = NULL;
+        pslot_p1 = first;
+        stats.slot = local;
+        test_vp_a.parent = old_zone;
+        memcpy(pslots, saved, sizeof(saved));
+        pilot_slots[1].object = NULL;
+        pilot_slots[1].resolved = 0;
+        assert(view_frame(9) && view_count == 1 && !view_points_latched.followed);
     }
     view_mode = VIEW_OBSERVE;
     pilot_slot_count = 0;
@@ -536,25 +648,27 @@ static void test_view_points(void) {
 static test_vp_object test_vcn_cluster, test_vcn_sector, test_vcn_zone, test_vcn_zone_plain, test_vcn_carrier,
         test_vcn_other;
 static test_vp_object test_vcn_ships[VIEW_MAX], test_vcn_phantom;
-static void *test_vcn_log[24];
-static int test_vcn_levels[24];
-static unsigned test_vcn_logged;
-static unsigned test_vcn_after_n;
-static void *test_vcn_after_on;
+static struct {
+    void *log[24];
+    int levels[24];
+    unsigned logged, after_n;
+    void *after_on;
+} test_vcn_trace;
 static void test_vcn_after(void *object) {
-    test_vcn_after_n++;
-    test_vcn_after_on = object;
+    test_vcn_trace.after_n++;
+    test_vcn_trace.after_on = object;
 }
 static void test_vcn_set(x4_component handle, int level) {
     void *object = x4_component_pointer(handle);
-    if (test_vcn_logged < 24) {
-        test_vcn_log[test_vcn_logged] = object;
-        test_vcn_levels[test_vcn_logged] = level;
+    if (test_vcn_trace.logged < 24) {
+        test_vcn_trace.log[test_vcn_trace.logged] = object;
+        test_vcn_trace.levels[test_vcn_trace.logged] = level;
     }
-    ++test_vcn_logged;
+    ++test_vcn_trace.logged;
 }
 static int test_vcn_is(unsigned at, const void *object, int level) {
-    return at < test_vcn_logged && test_vcn_log[at] == object && test_vcn_levels[at] == level;
+    return at < test_vcn_trace.logged && test_vcn_trace.log[at] == object &&
+           test_vcn_trace.levels[at] == level;
 }
 static void test_view_connect(void) {
     const uint64_t saved_issued = stats.issued;
@@ -603,79 +717,79 @@ static void test_view_connect(void) {
     }
     const LONG64 raises = view_points_sites.connect_raises, calls = view_points_sites.connect_calls;
     /* Slot 2's ship into the zone: cluster, sector, zone, then the ship (X4's player order). */
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 4 && test_vcn_is(0, &test_vcn_cluster, 1) &&
+    assert(test_vcn_trace.logged == 4 && test_vcn_is(0, &test_vcn_cluster, 1) &&
            test_vcn_is(1, &test_vcn_sector, 1) && test_vcn_is(2, &test_vcn_zone, 1) &&
            test_vcn_is(3, &test_vcn_ships[1], 1) && view_points_sites.connect_raises == raises + 1 &&
            view_points_sites.connect_calls == calls + 1 && !view_points_counts.refreshing);
     /* Slot 3: its carrier moves (an ancestor of the view point), then the ship itself into the carrier (no own attention:
      * skipped in the chain). */
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_carrier), 1);
-    assert(test_vcn_logged == 4 && test_vcn_is(2, &test_vcn_zone, 1) &&
+    assert(test_vcn_trace.logged == 4 && test_vcn_is(2, &test_vcn_zone, 1) &&
            test_vcn_is(3, &test_vcn_carrier, 1) && view_points_sites.connect_raises == raises + 2);
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[2]), 1);
-    assert(test_vcn_logged == 4 && test_vcn_is(0, &test_vcn_cluster, 1) &&
+    assert(test_vcn_trace.logged == 4 && test_vcn_is(0, &test_vcn_cluster, 1) &&
            test_vcn_is(2, &test_vcn_zone, 1) && test_vcn_is(3, &test_vcn_ships[2], 1));
     /* Slot 8 in a zone without its own attention: the sector and the cluster, then the ship. */
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[7]), 1);
-    assert(test_vcn_logged == 3 && test_vcn_is(0, &test_vcn_cluster, 1) &&
+    assert(test_vcn_trace.logged == 3 && test_vcn_is(0, &test_vcn_cluster, 1) &&
            test_vcn_is(1, &test_vcn_sector, 1) && test_vcn_is(2, &test_vcn_ships[7], 1) &&
            view_points_sites.connect_raises == raises + 4);
     /* Slot 1 the same (X4 raised the parent already when its player sits in it; once more changes nothing). */
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[0]), 1);
-    assert(test_vcn_logged == 4 && test_vcn_is(3, &test_vcn_ships[0], 1));
+    assert(test_vcn_trace.logged == 4 && test_vcn_is(3, &test_vcn_ships[0], 1));
     /* Anything else, another level, no latch, not active, observe, switched off: the object alone, as X4 calls it. */
     const LONG64 kept = view_points_sites.connect_raises;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_other), 1);
-    assert(test_vcn_logged == 1 && test_vcn_is(0, &test_vcn_other, 1));
-    test_vcn_logged = 0;
+    assert(test_vcn_trace.logged == 1 && test_vcn_is(0, &test_vcn_other, 1));
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_zone), 1);
-    assert(test_vcn_logged == 3); /* the zone holds view points */
-    test_vcn_logged = 0;
+    assert(test_vcn_trace.logged == 3); /* the zone holds view points */
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 6);
-    assert(test_vcn_logged == 1 && test_vcn_is(0, &test_vcn_ships[1], 6));
+    assert(test_vcn_trace.logged == 1 && test_vcn_is(0, &test_vcn_ships[1], 6));
     view_latched = 0;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 1);
+    assert(test_vcn_trace.logged == 1);
     view_latched = 1;
     view_active = 0;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 1);
+    assert(test_vcn_trace.logged == 1);
     view_active = 1;
     view_mode = VIEW_OBSERVE;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 1);
+    assert(test_vcn_trace.logged == 1);
     view_mode = VIEW_PLAYERS;
     view_points_sites.connect_on = 0;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 1);
+    assert(test_vcn_trace.logged == 1);
     view_points_sites.connect_on = 1;
     view_count = 1;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-    assert(test_vcn_logged == 1); /* slot 2 not latched */
+    assert(test_vcn_trace.logged == 1); /* slot 2 not latched */
     assert(view_points_sites.connect_raises == kept + 1);
     /* A phantom player's ship, while it is the one latched (its ID). */
     view_points_phantom_set.count = 1;
     view_points_phantom_set.points[0] = x4_component_from_pointer(&test_vcn_phantom);
     view_points_phantom_set.ids[0] = test_vcn_phantom.id;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_phantom), 1);
-    assert(test_vcn_logged == 4 && test_vcn_is(3, &test_vcn_phantom, 1));
+    assert(test_vcn_trace.logged == 4 && test_vcn_is(3, &test_vcn_phantom, 1));
     view_points_phantom_set.ids[0] = 0x999;
-    test_vcn_logged = 0;
+    test_vcn_trace.logged = 0;
     view_connect_attention(x4_component_from_pointer(&test_vcn_phantom), 1);
-    assert(test_vcn_logged == 1);
+    assert(test_vcn_trace.logged == 1);
     view_points_phantom_set.count = 0;
     view_points_phantom_set.points[0] = x4_component_none();
     view_points_phantom_set.ids[0] = 0;
@@ -684,13 +798,13 @@ static void test_view_connect(void) {
         const unsigned saved_count = view_count;
         view_count = VIEW_MAX;
         view_after_connect = test_vcn_after;
-        test_vcn_after_n = 0;
-        test_vcn_after_on = NULL;
+        test_vcn_trace.after_n = 0;
+        test_vcn_trace.after_on = NULL;
         view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 1);
-        assert(test_vcn_after_n == 1 && test_vcn_after_on == &test_vcn_ships[1]);
+        assert(test_vcn_trace.after_n == 1 && test_vcn_trace.after_on == &test_vcn_ships[1]);
         view_connect_attention(x4_component_from_pointer(&test_vcn_other), 1);
         view_connect_attention(x4_component_from_pointer(&test_vcn_ships[1]), 6);
-        assert(test_vcn_after_n == 1);
+        assert(test_vcn_trace.after_n == 1);
         view_after_connect = NULL;
         view_count = saved_count;
     }
@@ -1559,20 +1673,20 @@ static void test_view_mask(void) {
         test_vp_refreshed = 0;
         view_points_refresh.owed = 0;
         view_refresh_holds = 0;
-        test_vp_before_calls = 0;
+        test_vp_scene.calls = 0;
         view_before_refresh = test_vp_before;
         view_refresh_hold = test_vp_hold;
-        test_vp_hold_on = 1;
-        assert(view_frame(7) && view_latched && !test_vp_refreshed && !test_vp_before_calls &&
+        test_vp_scene.hold_on = 1;
+        assert(view_frame(7) && view_latched && !test_vp_refreshed && !test_vp_scene.calls &&
                view_points_refresh.owed == 3u && view_refresh_holds == 1);
         assert(view_frame(7) && !test_vp_refreshed && view_points_refresh.owed == 3u &&
                view_refresh_holds == 2); /* still held */
-        test_vp_hold_on = 0;
-        assert(view_frame(7) && test_vp_before_calls == 1 && !test_vp_before_refreshed &&
+        test_vp_scene.hold_on = 0;
+        assert(view_frame(7) && test_vp_scene.calls == 1 && !test_vp_scene.refreshed &&
                test_vp_refreshed == 1);
         assert(test_vp_refresh_log[0] == &test_vp_zone2 && !view_points_refresh.owed &&
                view_refresh_holds == 2);
-        assert(view_frame(7) && test_vp_refreshed == 1 && test_vp_before_calls == 1); /* paid */
+        assert(view_frame(7) && test_vp_refreshed == 1 && test_vp_scene.calls == 1); /* paid */
         view_before_refresh = NULL;
         view_refresh_hold = NULL;
         view_points_source.masked = masked;

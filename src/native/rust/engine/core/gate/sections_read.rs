@@ -37,8 +37,6 @@ pub(super) const SECTION_VIRTUAL_SIZE: usize = 8;
 pub(super) const SECTION_START: usize = 12;
 /// A section header's SizeOfRawData.
 pub(super) const SECTION_RAW_SIZE: usize = 16;
-/// A section header's PointerToRawData: where its bytes start in the file.
-pub(super) const SECTION_RAW_START: usize = 20;
 /// A section header's Characteristics.
 const SECTION_FLAGS: usize = 36;
 /// IMAGE_SCN_MEM_EXECUTE.

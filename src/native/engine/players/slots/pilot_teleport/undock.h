@@ -7,6 +7,21 @@ static ptele_teleport_fn ptele_teleport_to; /* the image's at the arming, a test
 static ptele_may_fn ptele_may;
 static ptele_notice_fn ptele_notice;
 static volatile LONG64 ptele_keys, ptele_keys_moved, ptele_keys_none, ptele_keys_refused, ptele_keys_busy;
+/* A local request only. Replaying somebody else's key must never open our menu. */
+static unsigned ptele_picker_slot;
+static uint64_t ptele_picker_tick;
+static void ptele_picker_request(unsigned k) {
+    if (k >= 2 && k <= PILOT_SLOTS && k == pstk_capture_slot) {
+        ptele_picker_slot = k;
+        ptele_picker_tick = stats.issued;
+    }
+}
+static int ptele_picker_take(void) {
+    const unsigned k = ptele_picker_slot;
+    ptele_picker_slot = 0;
+    return k && k == pstk_capture_slot && ptele_armed && !ptele_failed && pslots[k].walking &&
+           (uint64_t)stats.issued - ptele_picker_tick <= 1;
+}
 /* The first container (class 0x6f) from a component up, the component itself included. */
 static unsigned char *ptele_container(unsigned char *c) {
     for (unsigned depth = 0; c && depth < 16; depth++) {
@@ -60,13 +75,19 @@ static int ptele_undock_key(unsigned k) {
     }
     if (read_local(X4B(pnat_base, PFSLOT_CONVERSATION), &conversation, 8) && conversation &&
         read_local(conversation + 0x1a0, &state, 4) && state != 1) {
+        if (cvo_other_speaking(k)) {
+            ptele_picker_request(k);
+        }
         InterlockedIncrement64(&ptele_keys_busy);
         return 1;
     }
     unsigned char *container = ptele_container(pslot_at(s)), *ship = s->ship;
     if (!container || !ship || !ptele_below(ship, container)) {
+        if (container) {
+            ptele_picker_request(k);
+        }
         InterlockedIncrement64(&ptele_keys_none);
-        return 1; /* X4: nothing */
+        return 1;
     }
     const int own = pstk_scope_slot == k;
     if (!own && (pstk_scope_slot || !pslot_enter(k))) {

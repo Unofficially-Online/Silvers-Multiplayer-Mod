@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: BCLK and DEFR: the gate's body clock notes and the events posted deferred at T. Included
  * by session/join/join_world.h only. */
 
@@ -11,9 +12,10 @@
  * JOIN_BCLK_OBSERVED in its slot word, stays observed and is never refined. Counted in the JOIN status row
  * (bclk=, bclk_cap=). */
 #define JOIN_BCLK_OBSERVED 0x80000000u
+/* in Rust: session/join/join_world/state.rs */
 static int join_bclk_on;
 static uint64_t join_bclk_written, join_bclk_own;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/deferred_posts.rs */
+/* in Rust: session/join/join_world/deferred_posts.rs */
 static void join_capture_bclk(join_tables *t) {
     uint32_t cap = 0;
     for (uint32_t i = 0; i < BCLK_ENTRIES; i++) {
@@ -60,7 +62,6 @@ static void join_admit_bclk(const join_tables *s) {
         ++join_bclk_written;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- DEFR: events posted deferred at T ---- */
 
@@ -73,11 +74,13 @@ static void join_admit_bclk(const join_tables *s) {
  * through the same call, so its next drain moves the same events. Counted in the JOIN status row (defr=,
  * defr_cap=). */
 #define JOIN_DEFR_LIST 0x39943a8u
+/* the C twin's only */
 #define JOIN_DEFR_POST 0x99a720u
 #define JOIN_DEFR_REGISTRY 0x6cf1750u
 #define JOIN_DEFR_TRADE_VT 0x2b97240u
 #define JOIN_DEFR_MAX 4096u
 #define JOIN_DEFR_TRADES_MAX 262144u
+/* in Rust: session/join/join_world/state.rs */
 static void *(*join_flight_alloc)(size_t); /* defined with the FLIGHT admission */
 static int join_defr_on;
 static uint64_t join_defr_posted, join_defr_unmatched, join_defr_missing, join_defr_alloc;
@@ -85,22 +88,23 @@ static uint32_t join_defr_cap_other, join_defr_cap_unkeyed, join_defr_cap_class;
 /* tests: a synthetic list header and registry */
 static unsigned char *join_defr_list_test, *join_defr_registry_test;
 static uintptr_t join_defr_vt_test[3]; /* tests: synthetic arrival, return and trade vtables */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/deferred_posts.rs */
+/* in Rust: session/join/join_world/deferred_posts.rs */
 static uintptr_t join_defr_vt(unsigned k) {
     static const uint32_t rva[3] = {JOIN_DEFR_ARRIVED, JOIN_DEFR_RETURN, JOIN_DEFR_TRADE_VT};
     return join_defr_vt_test[k] ? join_defr_vt_test[k] : (uintptr_t)X4P(rva[k]);
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_defr_post_native(void *listener, void *event, double time) {
 #ifdef JW_PLANT_R10_DEFER
     time = 0.0;
 #endif
     ((void (*)(void *, void *, double))(void *)(X4P(JOIN_DEFR_POST)))(listener, event, time);
 }
-#endif
 typedef void (*join_defr_post_fn)(void *, void *, double);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_defr_post_fn join_defr_post = join_defr_post_native; /* tests replace it */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/deferred_posts.rs */
 static unsigned char *join_defr_registry(void) {
     unsigned char *m = NULL;

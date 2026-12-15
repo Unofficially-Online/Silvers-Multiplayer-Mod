@@ -64,22 +64,8 @@ static void join_ids_restore(void) {
         }
     }
 }
-/* join_load (UI thread, before LoadGame, after a set rid_arm): the session's next slot from the package.
- * 1 armed or off. */
-static int join_ids_arm(uint64_t next) {
-    if (!join_ids_on || InterlockedCompareExchange(&join_ids_active, 0, 0)) {
-        return 1;
-    }
-    const uint32_t want = (uint32_t)next & 0x1ffffffu;
-    if (rid_mode != RID_SET || !InterlockedCompareExchange(&rid_active, 0, 0) || rid_sealed) {
-        return join_ids_fail("rid");
-    }
-    if (next >> 25 || want <= rid_base || ((want - 1u) >> 20) >= RID_JOIN_BLOCK - 1u) {
-        return join_ids_fail("next");
-    }
-    if (!created_installed || !world_identity_installed) {
-        return join_ids_fail("hooks");
-    }
+
+static int join_ids_check_pins(void) {
     for (unsigned i = 0; i < 3; i++) {
         if (!thunk || !thunk_slot_ready(join_ids_thunks[i])) {
             return join_ids_fail("thunk");
@@ -90,6 +76,31 @@ static int join_ids_arm(uint64_t next) {
     }
     if (join_cue_ids_on && !join_cue_ids_pins()) {
         return join_ids_fail("cue_pins");
+    }
+    return 1;
+}
+
+/* join_load (UI thread, before LoadGame, after a set rid_arm): the session's next slot from the package.
+ * 1 armed or off. */
+static int join_ids_arm(uint64_t next) {
+    if (!join_ids_on || InterlockedCompareExchange(&join_ids_active, 0, 0)) {
+        return 1;
+    }
+    const uint32_t last = join_ids_recycle_blocks * RID_BLOCK_LAST;
+    const uint32_t want = join_ids_recycle_blocks ? last + 1u : (uint32_t)next & 0x1ffffffu;
+    if (rid_mode != RID_SET || !InterlockedCompareExchange(&rid_active, 0, 0) || rid_sealed) {
+        return join_ids_fail("rid");
+    }
+    if (join_ids_recycle_blocks
+                ? join_ids_recycle_blocks >= RID_JOIN_BLOCK
+                : (next >> 25 || want <= rid_base || ((want - 1u) >> 20) >= RID_JOIN_BLOCK - 1u)) {
+        return join_ids_fail("next");
+    }
+    if (!created_installed || !world_identity_installed) {
+        return join_ids_fail("hooks");
+    }
+    if (!join_ids_check_pins()) {
+        return 0;
     }
     unsigned char *map = rid_map();
     if (!map) {
@@ -106,7 +117,7 @@ static int join_ids_arm(uint64_t next) {
         memset(block, 0, RID_BLOCK_BYTES);
         CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
         EnterCriticalSection(lock);
-        const int ok = join_ids_prepare(map, want, block);
+        const int ok = join_ids_prepare(map, join_ids_recycle_blocks ? last : want, block);
         LeaveCriticalSection(lock);
         if (!ok) {
             return 0;

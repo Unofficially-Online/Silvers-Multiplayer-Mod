@@ -1,0 +1,60 @@
+#!/bin/sh
+# X4 Online for Linux (Proton): the installed command (install.sh puts it into the install folder and links it from
+# ~/.local/bin). X4 opens in its multiplayer profile on the Multiplayer page; Steam must be running.
+#
+#   x4-online [play [OPTIONS]] play (the menu entry runs this); OPTIONS go to x4ls lobby, e.g. --port 47100
+#   x4-online check           what X4 Online found: Steam, X4, Proton, the prefix, where X4's profiles are
+#   x4-online steam-entry add|remove PROGRAM   the Steam library entry (Steam closed)
+#   x4-online x4ls ARGS       the launcher's own command line (for tests and support)
+#   x4-online uninstall       remove X4 Online
+set -eu
+
+self=$(readlink -f -- "$0")
+data=$(dirname -- "$self")
+kit="$data/current/kit"
+PYTHON=${X4ONLINE_PYTHON:-python3}
+export X4ONLINE_PLATFORM=linux-proton X4ONLINE_HOME="$data" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$kit/repo/src"
+# linuxplat.main through the package (its __init__ has put the Linux functions in place), not python -m: the package
+# has imported the module already, and runpy would warn about running it a second time
+MAIN='import sys; from lockstep.launcher import linuxplat; sys.exit(linuxplat.main())'
+
+tell() {   # a message the player sees without a terminal (the menu entry): a desktop notice when one can be shown
+  if [ -t 2 ]; then
+    printf 'X4 Online: %s\n' "$1" >&2
+  elif command -v notify-send >/dev/null 2>&1; then
+    notify-send -a 'X4 Online' 'X4 Online' "$1" || true
+  elif command -v zenity >/dev/null 2>&1; then
+    zenity --error --title='X4 Online' --text="$1" || true
+  elif command -v kdialog >/dev/null 2>&1; then
+    kdialog --title 'X4 Online' --error "$1" || true
+  fi
+}
+
+[ -d "$kit/repo/src" ] || { tell "X4 Online is not installed completely in $data: install it again."; exit 1; }
+command -v "$PYTHON" >/dev/null 2>&1 || { tell 'python3 was not found (X4 Online needs Python 3.10 or newer).'; exit 2; }
+
+command=${1:-play}
+case $command in
+  play)
+    [ $# -gt 0 ] && shift
+    mkdir -p "$data/logs"
+    log="$data/logs/x4-online.log"
+    if [ -t 1 ]; then
+      exec "$PYTHON" -c "$MAIN" play "$@"
+    fi
+    status=0
+    "$PYTHON" -c "$MAIN" play "$@" > "$log" 2>&1 || status=$?
+    if [ "$status" -ne 0 ]; then
+      tell "$(tail -n 4 "$log")
+(the whole log: $log)"
+    fi
+    exit "$status"
+    ;;
+  uninstall)
+    shift
+    exec "$data/uninstall.sh" --data "$data" "$@"
+    ;;
+  *)
+    exec "$PYTHON" -c "$MAIN" "$@"
+    ;;
+esac

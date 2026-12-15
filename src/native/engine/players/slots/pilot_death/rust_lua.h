@@ -37,6 +37,10 @@ int x4pdeath_lua_pilot_death_ship(lua_State *L);
 static int lua_pilot_death_ship(lua_State *L) {
     return x4pdeath_lua_pilot_death_ship(L);
 }
+int x4pdeath_lua_pilot_slot_made(lua_State *L);
+static int lua_pilot_slot_made(lua_State *L) {
+    return x4pdeath_lua_pilot_slot_made(L);
+}
 int x4pdeath_lua_pilot_death_suit(lua_State *L);
 static int lua_pilot_death_suit(lua_State *L) {
     return x4pdeath_lua_pilot_death_suit(L);

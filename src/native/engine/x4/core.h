@@ -47,6 +47,17 @@ typedef struct {
     uint8_t modrm;
 } x4_rip_load;
 
+/* A byte range of an X4 object: its offset and its length (a facts table's row). */
+typedef struct {
+    uint32_t offset, size;
+} x4_byte_range;
+
+/* A byte range whose 16-byte groups each hold an x, y, z vector when vectors is 1 (a facts table's row). */
+typedef struct {
+    uint32_t offset, size;
+    uint8_t vectors;
+} x4_lane_range;
+
 /* ---- Read results ---- */
 
 /* A scalar read: ok is 0 when the object could not be read (X4 objects can die under us). */

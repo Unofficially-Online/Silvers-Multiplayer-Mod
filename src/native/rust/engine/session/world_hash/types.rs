@@ -20,7 +20,7 @@ pub const PAGE_ROWS: u32 = 12;
 /// Record files kept at most.
 pub const RECORD_KEEP_MAX: u32 = 16;
 /// Bytes of one record row, newline included (C: WORLD_RECORD_ROW).
-pub const RECORD_ROW: usize = 120;
+pub const RECORD_ROW: usize = 171;
 /// Changed rows a record file keeps at most (C: WORLD_RECORD_ROWS_MAX).
 pub const RECORD_ROWS_MAX: u32 = 131_072;
 /// WORLD_STATIC ticks listed at most.
@@ -90,6 +90,16 @@ pub struct Item {
     pub nav_raw: [u8; RAW_BYTES],
     /// Bytes used in `nav_raw` (0 or RAW_BYTES).
     pub nav_raw_length: u8,
+    /// Alignment before the raw health fields.
+    pub align_health: [u8; 7],
+    /// Hull double bits from the health input.
+    pub raw_hull: u64,
+    /// Shield value bits from the shield text.
+    pub raw_shield: u64,
+    /// Last shield change time bits from the shield text.
+    pub raw_shield_changed: u64,
+    /// Bit 0 marks hull, bit 1 marks both shield fields.
+    pub raw: u8,
     /// C's tail padding (the row is 8-aligned).
     pub pad: [u8; 7],
 }
@@ -105,6 +115,11 @@ x4::plain_struct!(Item {
     timing_length,
     nav_raw,
     nav_raw_length,
+    align_health,
+    raw_hull,
+    raw_shield,
+    raw_shield_changed,
+    raw,
     pad
 });
 
@@ -123,6 +138,11 @@ impl Item {
             timing_length: 0,
             nav_raw: [0; RAW_BYTES],
             nav_raw_length: 0,
+            align_health: [0; 7],
+            raw_hull: 0,
+            raw_shield: 0,
+            raw_shield_changed: 0,
+            raw: 0,
             pad: [0; 7],
         }
     }

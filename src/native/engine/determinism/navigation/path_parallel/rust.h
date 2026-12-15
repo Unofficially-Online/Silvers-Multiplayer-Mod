@@ -310,6 +310,10 @@ void x4ppar_ppar_make_schedule(int order);
 static inline void ppar_make_schedule(int order) {
     x4ppar_ppar_make_schedule(order);
 }
+uint32_t x4ppar_ppar_find(uint32_t i);
+static inline uint32_t ppar_find(uint32_t i) {
+    return x4ppar_ppar_find(i);
+}
 int x4ppar_ppar_map_get(const uint8_t *agent, uint32_t *task);
 static inline int ppar_map_get(const uint8_t *agent, uint32_t *task) {
     return x4ppar_ppar_map_get(agent, task);
@@ -358,4 +362,8 @@ unsigned long x4ppar_ppar_wait(void *handle, unsigned long milliseconds);
 static inline unsigned long ppar_wait(void *handle, unsigned long milliseconds) {
     return x4ppar_ppar_wait(handle, milliseconds);
 }
+
+/* ---- C headers the Rust module still needs, in this order ---- */
+
+#include "determinism/navigation/path_parallel/c_kept_dock.h"
 #endif /* X4_RUST_SHELL_PATH_PARALLEL_H */

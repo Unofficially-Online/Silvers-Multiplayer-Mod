@@ -1,5 +1,5 @@
-/* Pilot native, kept C (both builds): the refused ids' table, the routed vtable slots' tables, pilot_device's
- * tentative definition and the whole module state: the kept C parts and about 25 C neighbours read and write
+/* Pilot native, kept C (both builds): the refused ids' table, the routed vtable slots' tables
+ * and the whole module state: the kept C parts and about 25 C neighbours read and write
  * it in place (the routers' assembly by name). */
 
 /* Refused while live (every handler of the id). */
@@ -86,7 +86,6 @@ static const pnat_id pnat_blocked_ids[] = {
 static const unsigned pnat_vf_slots[PNAT_SLOTS_ROUTED] = {6, 7, 10};
 static const unsigned pnat_vf_originals[PNAT_SLOTS_ROUTED] = {0xd8a680, 0xd8b3e0, 0xd8b790};
 static const unsigned pnat_vf_bases[PNAT_SLOTS_ROUTED] = {0xea5a70, 0xea6280, 0xea66c0};
-static int pilot_device_armed; /* players/input/pilot_device.h (tentative definition) */
 
 /* ---- State ---- */
 

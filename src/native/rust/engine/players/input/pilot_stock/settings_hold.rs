@@ -61,8 +61,7 @@ const OPTION_GROUPS: [(u32, u32); 7] = [
 
 /// The input object's fields held, each with its length in bytes; every byte is held on its own (C:
 /// pstk_input_fields). Inverted steering is two bytes (one per axis), yaw into roll X4's int mode.
-const INPUT_GROUPS: [(usize, usize); 3] = [
-    (input::proposed::THROTTLE_AXIS_MODE, size_of::<u8>()),
+const INPUT_GROUPS: [(usize, usize); 2] = [
     (input::proposed::INVERTED_STEERING, 2 * size_of::<u8>()),
     (input::proposed::YAW_INTO_ROLL, size_of::<i32>()),
 ];
@@ -261,4 +260,17 @@ pub fn settings_using(base: Address) -> u64 {
         h = fnv(&c_api::curve(curve, x).to_ne_bytes(), h);
     }
     h | 1
+}
+
+/// X4's range handler maps a one-way throttle onto the forward half of a two-way axis.
+pub fn one_way_bits(value: u32) -> u32 {
+    ((f32::from_bits(value) + 1.0) * 0.5).to_bits()
+}
+
+/// Full travel of a one-way lever covers only the forward half of the replay axis.
+#[test]
+fn one_way_lever_has_no_reverse_range() {
+    for (raw, expected) in [(-1.0_f32, 0.0_f32), (-0.5, 0.25), (0.0, 0.5), (1.0, 1.0)] {
+        assert_eq!(one_way_bits(raw.to_bits()), expected.to_bits());
+    }
 }

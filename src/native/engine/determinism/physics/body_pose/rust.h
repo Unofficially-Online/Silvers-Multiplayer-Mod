@@ -62,9 +62,9 @@ volatile int64_t *x4bpose_state_bpose_tick_rows(void);
 #define bpose_tick_rows (*x4bpose_state_bpose_tick_rows())
 volatile int64_t *x4bpose_state_bpose_active_differs(void);
 #define bpose_active_differs (*x4bpose_state_bpose_active_differs())
-volatile int64_t (*x4bpose_state_bpose_site_diverted(void))[3];
+volatile int64_t (*x4bpose_state_bpose_site_diverted(void))[4];
 #define bpose_site_diverted (*x4bpose_state_bpose_site_diverted())
-volatile int64_t (*x4bpose_state_bpose_site_differs(void))[3];
+volatile int64_t (*x4bpose_state_bpose_site_differs(void))[4];
 #define bpose_site_differs (*x4bpose_state_bpose_site_differs())
 double *x4bpose_state_bpose_last_time(void);
 #define bpose_last_time (*x4bpose_state_bpose_last_time())
@@ -76,6 +76,10 @@ bpose_row_t **x4bpose_state_bpose_ring(void);
 int x4bpose_bpose_on(void);
 static inline int bpose_on(void) {
     return x4bpose_bpose_on();
+}
+int x4bpose_bpose_departing(uint64_t id, uint64_t tick, int undock);
+static inline int bpose_departing(uint64_t id, uint64_t tick, int undock) {
+    return x4bpose_bpose_departing(id, tick, undock);
 }
 int x4bpose_bpose_arm(int mode);
 static inline int bpose_arm(int mode) {
@@ -129,4 +133,8 @@ int x4bpose_bpose_status(char *out, size_t capacity);
 static inline int bpose_status(char *out, size_t capacity) {
     return x4bpose_bpose_status(out, capacity);
 }
+
+/* ---- C headers the Rust module still needs, in this order ---- */
+
+#include "determinism/physics/body_pose/dock_contact.h"
 #endif /* X4_RUST_SHELL_BODY_POSE_H */

@@ -385,6 +385,7 @@ static unsigned adapt_adopt(const adapt_entry *e, uint64_t completed) {
     if (adapt_epoch && e->pilot != adapt_e(adapt_epoch - 1)->pilot) {
         adapt_follows = 1;
 #ifdef ADAPT_WITH_PILOT
+        pilot_quiet_of = adapt_quiet;
         pilot_delay_of = adapt_lag; /* from here a record's delay is its proposal's lag */
 #endif
     }

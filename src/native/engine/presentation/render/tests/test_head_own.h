@@ -296,6 +296,8 @@ static void test_head_own(void) {
          "the sweep takes them off outside every scope; observe lets "
          "X4 do it; arming refuses another mode and a late call PASS");
 }
+#include "x4/head_own/test_camera_image.h"
+
 /* On X4 9.00's own image: the pins, the two entries' first instructions, the walk's slots in 0xd89840, the head's callers
  * (a take of control's two) and the destructor's call, and the pins of other modules through the hooks. */
 static void test_head_own_native_image(const char *path) {
@@ -360,7 +362,10 @@ static void test_head_own_native_image(const char *path) {
         pnat_base = base;
         hown_installed = installed;
     }
+    test_hown_camera_image(m);
     VirtualFree(m, 0, MEM_RELEASE);
     puts("head own native image: the pins and the two entries' first instructions, 0xd89840's walk and unlink, the head's IsOfClass, "
          "the destructor's call and the two takes of control, the walk and seat cameras' pin through the hooks PASS");
 }
+
+#include "x4/head_own/test_camera_moves.h"

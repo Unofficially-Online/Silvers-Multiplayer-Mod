@@ -3,7 +3,7 @@
 //! file are made on a writer thread (C: session/world_hash/record.h).
 use x4::crt::CBlock;
 use x4::os::{self, File};
-use x4::thread::{self, WAIT_FOREVER, WAIT_SIGNALLED};
+use x4::thread::{WAIT_FOREVER, WAIT_SIGNALLED};
 use x4::{Address, CText, Ordering, Row};
 
 use super::items_read::{changed_at, fault_at, item_at};
@@ -33,7 +33,7 @@ fn hex_write(out: &mut [u8], value: u64, digits: usize) {
 }
 
 /// One object's row (RECORD_ROW bytes, newline included): saved key, type, flags, parent and the first 8 bytes of
-/// each domain hash (C: world_record_row).
+/// each domain hash followed by the raw health fields (C: world_record_row).
 pub fn row_write(item: &Item, out: &mut [u8]) {
     hex_write(out, item.saved, 16);
     out[16] = b' ';
@@ -52,14 +52,38 @@ pub fn row_write(item: &Item, out: &mut [u8]) {
             at += 2;
         }
     }
+    for (mask, value) in [(1, item.raw_hull), (2, item.raw_shield), (2, item.raw_shield_changed)] {
+        out[at] = b' ';
+        at += 1;
+        if item.raw & mask != 0 {
+            hex_write(&mut out[at..], value, 16);
+        } else {
+            out[at..at + 16].fill(b'-');
+        }
+        at += 16;
+    }
     out[at] = b'\n';
+}
+
+/// Missing shield words occupy the same columns as captured values.
+#[test]
+fn record_two_has_fixed_width_even_without_shields() {
+    let mut item = Item::row(1, 1);
+    item.raw = 1;
+    item.raw_hull = 0xface;
+    let mut out = [0; RECORD_ROW];
+    row_write(&item, &mut out);
+    assert_eq!(&out[119..], b" 000000000000face ---------------- ----------------\n");
+    item.raw = 3;
+    row_write(&item, &mut out);
+    assert_eq!(&out[119..], b" 000000000000face 0000000000000000 0000000000000000\n");
 }
 
 /// The header line into `out`: tick, objects, changed rows, rows kept and the state text; snprintf's count.
 fn head_write(out: &mut [u8], total: u32, rows: u32) -> i32 {
     let state = text_bytes(&STATE.tables.state_text);
     let mut row = Row::begin(out);
-    row.append_text("WORLD_RECORD_1 tick=").append_u64(STATE.census.tick.get());
+    row.append_text("WORLD_RECORD_2 tick=").append_u64(STATE.census.tick.get());
     row.append_text(" objects=").append_uint(total);
     row.append_text(" changed=").append_uint(STATE.census.changes.get());
     row.append_text(" rows=").append_uint(rows);
@@ -297,7 +321,7 @@ pub fn write(tick: u64) -> bool {
     if full {
         record.full_writes.set(record.full_writes.get() + 1);
     }
-    let started = thread::start(0, worker, Address::NULL, 0);
+    let started = crate::diagnostics::mem_count::start(0, worker, Address::NULL, 0);
     record.thread.set(started);
     if started.is_none() {
         job_run();
@@ -322,6 +346,34 @@ pub fn write(tick: u64) -> bool {
         record.max_us.set(record.last_us.get());
     }
     started.is_some() || record.stage.get().bytes().is_some_and(|text| text.first() == Some(&b'w'))
+}
+
+/// The first full census is only available before the second capture opens.
+fn first_ready(scans: u64, open: bool) -> bool {
+    scans == 1 && !open
+}
+
+/// Write the first complete census once it has closed.
+#[test]
+fn only_the_closed_first_census_is_eligible() {
+    assert!(!first_ready(0, false));
+    assert!(first_ready(1, false));
+    assert!(!first_ready(1, true));
+    assert!(!first_ready(2, false));
+}
+
+/// Request a full first capture for an early split. Clear the request on failure.
+pub fn first_whole() -> bool {
+    if !first_ready(STATE.census.scans.get(), STATE.capture.is_open.get() != 0) {
+        stage(c"not_first");
+        return false;
+    }
+    STATE.record.full_next.store(1, Ordering::SeqCst);
+    let ok = write(STATE.census.tick.get());
+    if !ok {
+        STATE.record.full_next.store(0, Ordering::SeqCst);
+    }
+    ok
 }
 
 /// The record files' status row into `out`: settles a finished record first (C: world_record_status); snprintf's

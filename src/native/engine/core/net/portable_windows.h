@@ -39,6 +39,7 @@ static int portable_native_clock_pins(void) {
     if (!portable_native_clock_owned() || !read_local(X4P(TICK_RVA), tick, sizeof(tick))) {
         return 0;
     }
+    foreign_unpatch_tick(tick, sizeof(tick));
     memcpy(&observed, tick + 0xfa3302 - TICK_RVA, 2);
     if (observed != 0x9066) {
         return 0;
@@ -185,6 +186,7 @@ static int portable_native_config(const char *manifest, size_t length, const cha
     if (!portable_native_inverse_ids) {
         return 0;
     }
+    SESSION_BUFFER(portable_native_inverse_ids);
     memcpy(portable_native_ids, ids, sizeof(ids));
     memcpy(portable_native_contract, digest_bytes, 32);
     memcpy(portable_native_manifest, manifest, 203);

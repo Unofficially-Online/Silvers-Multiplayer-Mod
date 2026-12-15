@@ -44,6 +44,9 @@ MACHINE = os.environ.get('X4MP_MATRIX_MACHINE') or 'second'
 SLOT, PROFILES, LANES, RELAY_PORT = MACHINE + '-a', '45863,45864', 'C:\\x4ls-lanes-mx1', 47760
 PAIR_NAME = 'mx1'
 # Another pair of the second PC (the gate's parallel runs): FM_PAIR='SLOT|PROFILES|LANES|RELAY_PORT|NAME' (main hands pairs out)
+# The head-shake test (laptop_run --head-shake, the second PC only): FM_HEAD_SHAKE='K[:AMP[:RATE[:ALT_MM]]],...' makes those
+# clients' cameras wobble every frame through X4's FreeTrack support (tools/dev/headshake); the key is restored after each job.
+HEAD_SHAKE = ['--head-shake', os.environ['FM_HEAD_SHAKE']] if os.environ.get('FM_HEAD_SHAKE') else []
 if os.environ.get('FM_PAIR'):
     SLOT, PROFILES, LANES, RELAY_PORT, PAIR_NAME = os.environ['FM_PAIR'].split('|')
     RELAY_PORT = int(RELAY_PORT)
@@ -79,6 +82,10 @@ RUNS = {
     # REAL INPUT kind: the click / key goes into the client's window (tools/dev/fm_input_driver.py beside the run)
     'dockseat_in': dict(scenario='dockseat', args=['--input'], minutes=12, input=True),
     'talkin': dict(scenario='talkinput', args=['--players', '1,2', '--delay', '2:3000'], minutes=12, input=True),
+    # benches on foot (13 Dec): the taking player alone at the wharf's corner, the other player in another cluster
+    'bench': dict(scenario='bench', args=['--players', '2'], minutes=10),
+    'bench_p1': dict(scenario='bench', args=['--players', '1'], minutes=10),
+    'bench_wa': dict(scenario='bench', args=['--players', '1', '--others', 'dock', '--benches', 'mod'], minutes=10),
 }
 
 # The REAL INPUT cell of a feature: cell id -> (run, check names). The table shows both kinds; the release gate needs both.
@@ -118,6 +125,13 @@ CELLS = [
     ('A8', 'A', "take the chair by talking to the NPC pilot in it ('take control' line)", None,
      'MANUAL: no scenario yet (needs a conversation-choice step: the number key on the main PC or a scripted choice)', (1, 2)),
     ('A5', 'A', "take the chair of another own-faction ship", None, 'MANUAL: no scenario yet (walk to another docked ship of the faction)', (1, 2)),
+    ('A15', 'A', "the ship modification workbench at a wharf's corner (player 2, player 1 far away): the crosshair names it, the "
+     "click opens its modify menu on the own docked ship, one mod installed from the own parts", 'bench',
+     ['mod_bench', 'mod_aimed', 'mod_menu', 'mod_own', 'mod_done', 'inv_modpart_nividiumcrystallite'], (2,)),
+    ('A16', 'A', "a crafting bench at a wharf's corner (player 2, player 1 far away): the crosshair names it, the click opens the "
+     "crafting menu, one item crafted into the own inventory", 'bench', ['craft_bench', 'craft_aimed', 'craft_menu', 'craft_done', 'inv_inv_neuralstimulator'], (2,)),
+    ('A17', 'A', 'A15 and A16 for player 1 (player 2 far away): the control', 'bench_p1', None, (1,)),
+    ('A18', 'A', "the workaround: player 1's workbench at the wharf offers player 2's docked ship", 'bench_wa', ['mod_menu', 'others_listed'], (1,)),
     ('B1', 'B', 'walk to the pad, ride to Trader\'s Corner, aim at a person (15 m) and click: the conversation is the player\'s', 'talk',
      ['at_pad', 'travelled', 'near', 'aimed', 'clicked', 'talk', 'talked'], (1, 2)),
     ('B2', 'B', 'item trader: comm, its wares, buy one piece (own inventory)', 'trader', None, (1, 2)),
@@ -138,6 +152,9 @@ CELLS = [
      'the last one arrived at; both players at the same booths', 'rooms3', ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
     ('C7', 'C', 'station transporter 3 trips in a row as C6, the players far apart (player 1 at another station)', 'rooms3apart',
      ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
+    ('E7', 'E', 'construction-built modules equal on both clients: every simulation equipment walk (SLOT_WALK_ROW ui=0) with the same '
+     'key, ordinal, draws and elements on both, in sync while one client\'s UI runs the walk', 'slotwalk', None, (1,)),
+    ('E7C', 'E', 'E7\'s control: the walk on the thread\'s word (native_gate_slot_walk=false)', 'slotwalk_c', None, (1,)),
 ]
 ROW_NAMES = {'A': 'ON FOOT', 'B': 'TALK', 'C': 'MOVE', 'D': 'FLY', 'E': 'WORLD', 'F': 'SESSION'}
 CHECK = re.compile(r'^(\w[\w ]*?)\s+(ok|FAIL|note) (.*)$')     # name (%-9s, 'in sync' has a space), state, detail
@@ -377,7 +394,7 @@ def run_one(info, key, label, work, log):
     secs = spec['minutes'] * 60 + 240
     rc = laptop(['x4ls', *common, '--clients', '2', '--game', GAME, '--env', 'X4LS_DLC_OFF=', '--full-render', '--tag', tag,
                  '--lock-name', ROOT.name, '--lock-what', 'feature matrix %s' % tag, '--timeout-min', JOB_MIN,
-                 '--poll-s', 15, '--fetch-max-mb', 90, '--fetch-pack', '--out', out, '--',
+                 '--poll-s', 15, '--fetch-max-mb', 90, '--fetch-pack', '--out', out, *HEAD_SHAKE, '--',
                  'play', '--overlay', remote + '/overlay', '--snapshot', remote + '/session-save.xml.gz', '--clients', '2',
                  '--net-delay', NET_DELAY, '--close-when-over', '--never-focus', '--size', '1280x720', '--timeout', secs],
                 log, (JOB_MIN + 8) * 60)

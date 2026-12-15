@@ -7,15 +7,18 @@
  * on every client at the tick it is seated, from P_k's tables or, while it keeps none, from slot 1's
  * player's.
  * Status: airlock=.../weapons grouped/faults. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_WEAPONS_PRIMARY 0x6a58u
 #define PVEHK_WEAPONS_SECONDARY 0x6a70u
 #define PVEHK_ACTIVE_PRIMARY 0x6a88u
 #define PVEHK_ACTIVE_SECONDARY 0x6a8cu
 #define PVEHK_DESCRIPTION_VTABLE 0x2ac18a0u
+#endif
 
 /* ---- X4's functions the suit's equipment and start use ---- */
 
 /* the eject's place and push: (ship, out PosRot, out velocity, push m/s, zone, time) */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_PLACE 0x4e7e50u
 #define PVEHK_PUSH 2.0f /* the transporter's "Use Spacesuit" (0xef3ca6: eject(player, 0, 1, 0, 0)) */
 #define PVEHK_VELOCITY 0x3dc040u /* (component, out velocity (8 floats), time, space, 0, 1, NULL) */
@@ -25,24 +28,13 @@
 #define PVEHK_SET_MOVEMENT 829u /* Positional slot 829 (+0x19e8): (object, controller, 1, 0) */
 #define PVEHK_MOVEMENT 0x200u /* ...where the setter keeps it (0x745fd9) */
 #define PVEHK_ZONE_CLASS 0x6d
+#endif
 /* a second of the suit's velocity in PILOT_DEATH after an exit (suitv:k@x/y/z) */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_WATCH_TICKS 30u
-typedef struct {
-    void (*place)(void *ship, float *pose, float *velocity, float push, void *zone, double time);
-    void (*velocity)(void *component, float *out, double time, void *space, unsigned char a, unsigned char b,
-                     void *c);
-    void *(*linear)(void *memory, const float *pose, const float *velocity, double time, int flag);
-    void *(*allocate)(size_t size, uintptr_t a, uintptr_t b, uintptr_t c, unsigned alignment);
-} pvehk_launch_fns;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_state.rs) */
 static pvehk_launch_fns pvehk_lf;
-typedef struct {
-    void (*install)(void *ship, void **weapon,
-                    void *description); /* 4d08a0: the ship's weapon of the macro, or none */
-    void (*group)(void *ship, void *weapon, unsigned group, unsigned char primary); /* 4e54c0 */
-    void (*activate)(void *ship, unsigned group, unsigned char primary); /* 4e4a70 */
-    unsigned char *(*macro_data)(void *macro); /* 59bdb0 */
-    void (*description_end)(void *description); /* 11ded0 */
-} pvehk_functions;
 static pvehk_functions pvehk_fn;
 static uint64_t pvehk_weapons;
 static unsigned pvehk_equip_faults;
@@ -58,6 +50,7 @@ static void pvehk_use_image(void) {
     pvehk_lf.linear = (void *(*)(void *, const float *, const float *, double, int))(X4P(PVEHK_LINEAR));
     pvehk_lf.allocate = (void *(*)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned))(X4P(PVEHK_ALLOCATE));
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_kit) */
 static int pvehk_table_any(const unsigned char *player, unsigned at) {
     unsigned char *begin = NULL, *end = NULL;
@@ -111,6 +104,7 @@ static unsigned pvehk_equip_table(unsigned char *suit, const unsigned char *play
  * ammunition: psuit_ammo runs X4's step for slot k's suit at its seat. The eject's operands are read from its
  * own instructions (pinned whole).
  * Status: suitkit=lists/launchers/faults. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PSUIT_INVENTORY 0x398u /* Player: its inventory, a ware map */
 #define PSUIT_CHARACTER 0x60u /* Component: its macro (a player's: its character) */
 #define PSUIT_BOMB_CHOSEN 0x6a38u /* Player: the bomb ware chosen last */
@@ -122,22 +116,8 @@ static unsigned pvehk_equip_table(unsigned char *suit, const unsigned char *play
 #define PSUIT_IS_CLASS 572u /* Component vtable +0x11e0: IsClass(class) */
 #define PSUIT_LAUNCHER 7u /* ...the bomb launcher's (the eject's test before 81e0d0) */
 #define PSUIT_FILTER_TEST 0x8ee5b0u
-typedef struct {
-    void *(*character)(void *macro); /* 7ab730 */
-    void *(*suit_macro)(void *properties); /* 55fb00 */
-    void **(*built_in)(void *macro, unsigned char flag); /* a2c820: {begin, end} of macro pointers */
-    unsigned char *(*component)(void *macro); /* 490430 */
-    void (*fill)(void *inventory, psuit_map *map, void *filter, unsigned char add); /* 8eff70 */
-    void *(*tag_filter)(uint32_t tag, unsigned char flag); /* 8ee1d0 */
-    void *(*ammo)(void *weapon, psuit_map *map, void *ware); /* 81e0d0 */
-    void *(*first)(void *walk, void *list, void *unused, const unsigned char *mask); /* 5b2450 */
-    void (*next)(void *walk); /* 126410 */
-    void (*release)(void *memory, size_t bytes, unsigned alignment); /* 174f74c */
-    void *filter;
-    const uint32_t *bomb_tag;
-    unsigned char **empty;
-    const unsigned char *mask; /* the eject's operands */
-} psuit_functions;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_state.rs) */
 static psuit_functions psuit_fn;
 static uint64_t psuit_lists, psuit_launchers;
 static unsigned psuit_faults;
@@ -170,6 +150,7 @@ static void psuit_use_image(void) {
     psuit_fn.empty = (unsigned char **)psuit_operand(0x70f888u, 3, 7); /* mov rcx,[rip+d32] */
     psuit_fn.mask = (const unsigned char *)psuit_operand(0x70fd98u, 3, 7); /* lea r9,[rip+d32] */
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_kit) */
 /* An MSVC std::string (inline below 16 bytes of capacity, size +0x10, capacity +0x18) that reads as an
  * identifier. */
@@ -457,14 +438,12 @@ static void pvehk_equip(unsigned k, unsigned char *suit) {
  * MD's suit came out at rest. At the tick slot k is seated in its suit the same steps run for the ship it
  * leaves, on every client: the suit gets X4's exit pose and velocity.
  * Status: launch=launched/skipped/why/the last velocity. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_state.rs) */
 static uint64_t pvehk_launches, pvehk_launch_skips;
 static float pvehk_launch_velocity[3];
 static const char *pvehk_launch_why = "-";
-static struct {
-    unsigned char *suit;
-    uint64_t id, until;
-    void *movement;
-} pvehk_watch[PILOT_SLOTS];
+static pvehk_watch_slot pvehk_watch[PILOT_SLOTS];
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_launch) */
 static int pvehk_is(void *component, int cls) {
     void **vtable = NULL;

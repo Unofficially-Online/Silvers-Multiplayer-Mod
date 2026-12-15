@@ -1,6 +1,6 @@
 /* Pilot inputs, part: this client's capture of its own slot's record. */
 
-/* ---- The record from X4's input or from the device ---- */
+/* ---- The record from X4's input ---- */
 
 /* Soft target (read only): saved ID, or the unmapped bit for an object without one. */
 static void pilot_soft_target(pilot_record *r) {
@@ -68,27 +68,12 @@ static int pilot_capture_native(uint64_t tick, pilot_record *r, const char **why
     r->capture16 = (uint16_t)tick;
     return 1;
 }
-/* Parked controls: the mod-owned device sampler fills the same channels. */
-static int pilot_capture_device(uint64_t tick, pilot_record *r, const char **why) {
-    if (!pilot_device_capture(tick, r)) {
-        *why = "device";
-        return 0;
-    }
-    pilot_soft_target(r);
-    r->capture16 = (uint16_t)tick;
-    return 1;
-}
 /* While a menu, the map or another view holds controls on this client, keys
- * belong to that UI: the record is neutral (no steering, strafe or roll; the
- * throttle setpoint is held; flight assist on) and no device is sampled. */
+ * belong to that UI: the record is neutral (no steering, strafe or roll; flight assist on). */
 static void pilot_neutral_record(uint64_t tick, pilot_record *r) {
     memset(r, 0, sizeof(*r));
     r->mode = PILOT_MODE_ASSIST;
     r->capture16 = (uint16_t)tick;
-    if (pilot_device_armed) {
-        r->q[2] = pilot_quantize(pilot_device_mem.throttle);
-        r->q[6] = r->q[2];
-    }
     InterlockedIncrement64(&pilot_neutral);
 }
 /* Native controls (players/input/pilot_native.h): the stock channels. On the slot whose ship is the
@@ -146,8 +131,7 @@ static int pilot_capture(uint64_t tick, unsigned char out[PILOT_RECORD_BYTES], c
         return 0;
     } else if (pnat_armed ? pnat_ui_hold() : pilot_controls_ui_hold()) {
         pilot_neutral_record(tick, &r);
-    } else if (!(pilot_device_armed ? pilot_capture_device(tick, &r, why)
-                                    : pilot_capture_native(tick, &r, why))) {
+    } else if (!pilot_capture_native(tick, &r, why)) {
         return 0;
     }
     pilot_encode(&r, out);

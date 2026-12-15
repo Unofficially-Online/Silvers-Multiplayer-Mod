@@ -3,6 +3,7 @@ use x4::c::*;
 use x4::mem::Plain;
 use x4::{Address, CText, Row, image, os};
 
+use super::pivot;
 use super::types::{self, Bank, Item, Person, Pose, ROWS, RawPose, Trace, Vector};
 use super::{banks_apply, control_arm, frames_apply, pins_verify, players_read, rows_capture};
 use super::{rows_write, samples_read, status_write, x4_needs};
@@ -166,6 +167,7 @@ pub fn entry_pose(bytes: &Bank, i: u32) -> RawPose {
 pub fn allocate_ring() {
     let memory = os::alloc(ROWS as usize * size_of::<Trace>()).unwrap_or(Address::NULL);
     set_ring(memory);
+    keep_ring();
 }
 
 /// Index the shared ring only after checking it is present.
@@ -213,6 +215,25 @@ x4::c_api! {
         fn rfoot_mode_now() -> c_int = control_arm::now();
         fn rfoot_claims(id: u64) -> c_int = flag(control_arm::claims(id));
         fn rfoot_arm(mode: c_int, started: c_int) -> c_int = flag(control_arm::arm(mode, started != 0));
+        fn rfoot_pivot_arm(on: c_int, started: c_int) -> c_int = flag(pivot::arm(on != 0, started != 0));
+        fn rfoot_pivot_time(scene: f64, shift: f64, held: *mut c_int) -> f64 = {
+            let (time, clamped) = pivot::time(scene, shift);
+            put(held, flag(clamped));
+            time
+        };
+        fn rfoot_face(pose: *mut Pose, heading: f64) -> f64 = {
+            let mut d = get(pose);
+            let turn = pivot::face(&mut d, heading);
+            put(pose, d);
+            turn
+        };
+        fn rfoot_follow_place(item: *const Item, at: f64, on: c_int, pose: *mut Pose, turn: *mut f64) -> f64 = {
+            let mut d = get(pose);
+            let (t, angle) = pivot::place(refer(item).expect("rfoot_item"), at, on != 0, &mut d);
+            put(turn, angle);
+            put(pose, d);
+            t
+        };
         fn rfoot_rows_arm(started: c_int) -> c_int = control_arm::rows(started != 0);
         fn rfoot_figure(slot: c_uint, id: u64) -> c_int = flag(control_arm::figure(slot, id));
         fn rfoot_check() -> c_int = flag(control_arm::check());
@@ -277,6 +298,34 @@ x4::c_api! {
         fn set_ground_tick(value: u64) = "(void)(rfoot_own_ground_tick = value)";
         fn rows_on() -> c_int = "rfoot_rows_on";
         fn set_rows_on(value: c_int) = "(void)(rfoot_rows_on = value)";
+        fn ride_player(slot: c_uint) -> Address = "rfoot_ride_player(slot)";
+        fn ride_time(now: &mut f64) -> c_int = "rfoot_ride_time(now)";
+        fn ride_sample(player: Address, now: f64, frame: Address, out: *mut f32) -> c_int =
+            "rfoot_ride_sample(player, now, frame, out)";
+        fn ride_local(real: &Pose, inverse: &Pose, out: &mut Pose) = "rfoot_ride_local(real, inverse, out)";
+        fn part_fixed() -> u64 = "rfoot_part_fixed";
+        fn bump_part_fixed() = "(void)++rfoot_part_fixed";
+        fn part_tries() -> u64 = "rfoot_part_tries";
+        fn part_far() -> u64 = "rfoot_part_far";
+        fn bump_part_far() = "(void)++rfoot_part_far";
+        fn part_max() -> f64 = "rfoot_part_max";
+        fn set_part_max(value: f64) = "(void)(rfoot_part_max = value)";
+        fn pivot_on() -> c_int = "rfoot_pivot";
+        fn set_pivot(value: c_int) = "(void)(rfoot_pivot = value)";
+        fn pivot_time() -> f64 = "rfoot_tp";
+        fn set_pivot_time(value: f64) = "(void)(rfoot_tp = value)";
+        fn pivot_frames() -> u64 = "rfoot_pivot_frames";
+        fn set_pivot_frames(value: u64) = "(void)(rfoot_pivot_frames = value)";
+        fn pivot_held() -> u64 = "rfoot_pivot_held";
+        fn set_pivot_held(value: u64) = "(void)(rfoot_pivot_held = value)";
+        fn pivot_max() -> f64 = "rfoot_pivot_turn_max";
+        fn set_pivot_max(value: f64) = "(void)(rfoot_pivot_turn_max = value)";
+        fn display_time() -> f64 = "rdisp_s_time";
+        fn eye_shift() -> f64 = "fpred_shift";
+        fn carried() -> u64 = "rfoot_carried";
+        fn bump_carried() = "(void)++rfoot_carried";
+        fn carry_max() -> f64 = "rfoot_carry_max";
+        fn set_carry_max(value: f64) = "(void)(rfoot_carry_max = value)";
         fn lift_max() -> f64 = "rfoot_lift_max";
         fn set_lift_max(value: f64) = "(void)(rfoot_lift_max = value)";
         fn floor(i: c_uint) -> f64 = "rfoot_floor[i]";
@@ -297,6 +346,7 @@ x4::c_api! {
         fn replace_id(i: c_uint, id: u64) = "(void)InterlockedExchange64(&rfoot_ids[i], (LONG64)id)";
         fn has_ring() -> c_int = "(rfoot_ring != NULL)";
         fn set_ring(at: Address) = "(void)(rfoot_ring = (rfoot_row *)at)";
+        fn keep_ring() = "SESSION_BUFFER(rfoot_ring)";
         fn row_ptr(i: u64) -> *mut Trace = "&rfoot_ring[i]";
         fn clear_row(at: *mut Trace) = "(void)memset(at, 0, sizeof(*at))";
         fn row_seq() -> i64 = "rfoot_row_seq";
@@ -457,12 +507,15 @@ x4::c_api! {
         RFOOT_OBSERVE = types::OBSERVE;
         RFOOT_FOLLOW = types::FOLLOW;
         RFOOT_CYCLE = types::CYCLE;
+        RFOOT_CARRY = types::CARRY;
+        RFOOT_EYE = types::EYE;
     }
     layouts {
         type rdisp_xf = Pose { r: r, t: t };
         type rfoot_item = Item { object: object, block: block, parent: parent, id: id, tick: tick,
             pose: pose, dp: dp, w: w, valid: valid, motion: motion, snap: snap, place_ok: place_ok,
             place_motion: place_motion, place_room: place_room, place: place, place_d: place_d,
+            place_y: place_y, place_dy: place_dy,
             ground: ground, lift: lift, lift_d: lift_d };
         type rfoot_person_row = Person { id: id, ok: ok, drawn: drawn, player_ok: player_ok, anims: anims,
             current: current, ground: ground, local: local, yaw: yaw, zone: zone, player: player,

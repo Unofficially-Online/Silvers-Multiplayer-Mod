@@ -5,32 +5,56 @@ use x4::os;
 
 use super::c_api;
 use super::state::{STATE, bump};
-use super::types::{CancelFn, RULE_KEPT, RULE_PASSED, RULE_REFUSED, SITES, TRAMPOLINE};
+use super::types::{CancelFn, RULE_KEPT, RULE_OWNER, RULE_PASSED, SITES, TRAMPOLINE};
 
-/// 1 a menu open that keeps another player's conversation, 0 refused (this client's own), -1 X4's own call
-/// (cvc_rule; the return address's 9.00 RVA tells the call sites).
+/// The menu site of this cancel, if any.
+fn site_of(ret_rva: usize) -> Option<usize> {
+    (0..SITES).find(|&i| ret_rva == c_api::site_rva(i as u32) as usize)
+}
+
+/// A local cancel or menu open belongs to the current conversation's owner.
 pub fn resolve_rule(ret_rva: usize) -> i32 {
-    let mut site = false;
-    for i in 0..SITES {
-        site |= ret_rva == c_api::site_rva(i as u32) as usize;
-    }
-    if !site || c_api::session_active() == 0 || os::thread_id() != c_api::ui_thread() {
+    if c_api::session_active() == 0 || os::thread_id() != c_api::ui_thread() {
         return RULE_PASSED;
     }
+    if site_of(ret_rva).is_none() && super::dialog_apply::phase().is_none() {
+        return RULE_PASSED;
+    }
+    i32::from(owned_elsewhere())
+}
+
+/// An unknown conversation or client slot falls back to slot one.
+pub fn owned_elsewhere() -> bool {
     // C's `cvo_owner_now() ? cvo_owner_now() : 1u` asks the owner twice.
     let owner = if c_api::owner_now() != 0 { c_api::owner_now() } else { 1 };
     let own = if c_api::own_slot() != 0 { c_api::own_slot() } else { 1 };
-    i32::from(owner != own)
+    owner != own
+}
+
+/// The owner's menu can open only after its cancel has entered replay.
+fn queue_cancel(rule: i32, send: impl FnOnce() -> i32) -> bool {
+    rule == RULE_OWNER && send() != 0
 }
 
 /// Kept and refused calls answer without X4's cancel; every other call runs X4's code (cvc_dispatch).
 pub fn resolve_cancel(ret_rva: usize, manager: Opaque, force: u8) -> u8 {
     let rule = resolve_rule(ret_rva);
+    if rule >= 0 {
+        if let Some(site) = site_of(ret_rva) {
+            bump(&STATE.sites[site]);
+        } else if let Some(phase) = super::dialog_apply::phase() {
+            bump(&STATE.phases[phase]);
+        }
+    }
     if rule == RULE_KEPT {
         bump(&STATE.kept);
         return 1;
     }
-    if rule == RULE_REFUSED {
+    if queue_cancel(rule, || c_api::send_kind(super::types::KINDS[1])) {
+        bump(&STATE.sent);
+        return 1;
+    }
+    if rule == RULE_OWNER {
         bump(&STATE.refused);
         return 0;
     }
@@ -47,4 +71,18 @@ fn trampoline() -> CancelFn {
         .and_then(|page| page.address_at(TRAMPOLINE))
         .and_then(|at| at.as_c_fn::<CancelFn>())
         .expect("cvc_page")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RULE_KEPT, RULE_OWNER, RULE_PASSED, queue_cancel};
+
+    /// The other menu paths must never attempt to send a cancel.
+    #[test]
+    fn only_the_owner_sends_and_a_refusal_stays_refused() {
+        assert!(!queue_cancel(RULE_KEPT, || panic!()));
+        assert!(!queue_cancel(RULE_PASSED, || panic!()));
+        assert!(!queue_cancel(RULE_OWNER, || 0));
+        assert!(queue_cancel(RULE_OWNER, || 1));
+    }
 }

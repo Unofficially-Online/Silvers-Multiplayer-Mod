@@ -57,6 +57,9 @@ pub fn enter(camera: Address, slot_walking: impl FnOnce() -> bool) {
     STATE.saved.set(head);
     STATE.put.set(put);
     STATE.open.set(true);
+    if put.is_null() {
+        super::offset_hold::enter(camera);
+    }
     let counter = if longer {
         &STATE.long
     } else if !seat {

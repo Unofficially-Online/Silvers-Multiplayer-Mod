@@ -16,6 +16,8 @@ pub fn scan_off() {
 
 /// At the stop: the sites back, the mode unarmed, no ship per slot (C: scm_stop).
 pub fn stop() {
+    c_api::level_restore_c();
+    c_api::hud_uninstall_c();
     scan_off();
     c_api::set_armed(0);
     c_api::ships_clear();

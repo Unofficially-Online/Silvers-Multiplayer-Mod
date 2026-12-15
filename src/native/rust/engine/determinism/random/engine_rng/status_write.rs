@@ -15,4 +15,10 @@ pub fn status_write(row: &mut Row<'_>) {
     row.ctext("stage", STATE.stage.get());
     row.i64("failures", STATE.failures.load(Ordering::SeqCst));
     row.u64("load", STATE.load.get());
+    row.key("attach");
+    row.append_int(STATE.attach_installed.get());
+    row.append_text("/");
+    row.append_ctext(STATE.attach_stage.get());
+    row.append_text("/");
+    row.append_u64(STATE.attach_keyed.get());
 }

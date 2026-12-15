@@ -11,11 +11,14 @@
 /* ---- Lua bindings ---- */
 
 static int lua_local_audio(lua_State *L) {
+    if (!laud_installed) {
+        laud_alert_on = p_lua_tonumber(L, 2) == 1.0;
+    }
     p_lua_pushnumber(L, p_lua_tonumber(L, 1) == 1.0 && accept_ui() && laud_arm());
     return 1;
 }
 static int lua_local_audio_status(lua_State *L) {
-    char out[320];
+    char out[512];
     out[0] = 0;
     int n = srow_done("local_audio_status", out, sizeof(out),
                       accept_ui() ? laud_status(out, sizeof(out)) : 0);

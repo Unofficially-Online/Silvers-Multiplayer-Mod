@@ -51,7 +51,9 @@ static void test_pstk_action(int id) {
 static void test_pstk_state(int id, unsigned char active) {
     test_pstk_log('s', id, active, NULL);
 }
+static unsigned char test_pstk_range_switch = 9;
 static void test_pstk_range(int id, float value) {
+    test_pstk_range_switch = test_pnat_input[PSTK_THROTTLE_TWO_WAY];
     test_pstk_log('g', id, value, NULL);
 }
 static void test_pstk_foreign(int id, unsigned char active) {
@@ -75,6 +77,7 @@ static uint32_t test_pstk_bits(float f) {
     memcpy(&v, &f, 4);
     return v;
 }
+#include "x4/tests/input/adaptive.h"
 /* Aim fixtures: the ship sits at +10/+20/+30 in its zone, axes aligned; the cursor
  * ray point is 1/2/3 in the ship's frame; the stock aim reports what it read. */
 static unsigned char test_pstk_zone[64];
@@ -353,6 +356,9 @@ static void test_pstk_codec(void) {
                        : pstk_verdict(b2->kind, b2->id) == PSTK_REFUSE);
     }
 }
+static int test_pstk_quiet_8(uint64_t capture) {
+    return capture == 8;
+}
 static int test_pstk_travel;   /* uirep_menu_hold_travel's answer in the menu tests */
 static int test_pstk_menu_travel(unsigned k) {
     (void)k;
@@ -363,6 +369,34 @@ static void test_pmag_feedback(int state) {
     ++test_pmag_feedback_n;
     test_pmag_feedback_state = state;
 }   /* the magnet's X4 feedback call */
+static void test_pstk_lever(unsigned char *input, unsigned char *map, unsigned two, float value,
+                            int release) {
+    const float want = two ? value : (value + 1.0f) * 0.5f;
+    unsigned char *header = map + 0x40 * PSTK_RANGE;
+    input[PSTK_THROTTLE_TWO_WAY] = (unsigned char)two;
+    memset(&pstk_build, 0, sizeof(pstk_build));
+    test_pstk_call_count = 0;
+    pnat_dispatch_range(map, 4, value);
+    assert(pstk_build.count == 1 && pstk_build.events[0].kind == PSTK_RANGE && pstk_build.events[0].id == 4 &&
+           pstk_build.events[0].value == test_pstk_bits(want));
+    assert(!test_pstk_call_count && input[PSTK_THROTTLE_TWO_WAY] == two);
+    for (unsigned sw = 0; sw < 2; sw++) {
+        input[PSTK_THROTTLE_TWO_WAY] = (unsigned char)sw;
+        test_pstk_call_count = 0;
+        test_pstk_range_switch = 9;
+        pstk_replay_walk(header, PSTK_RANGE, 4, pstk_build.events[0].value);
+        assert(test_pstk_call_count >= 1 && test_pstk_calls[0].what == 'g' && test_pstk_calls[0].id == 4 &&
+               test_pstk_calls[0].value == want && test_pstk_range_switch == 1 &&
+               input[PSTK_THROTTLE_TWO_WAY] == sw);
+        if (release) {
+            test_pstk_call_count = 0;
+            test_pstk_range_switch = 9;
+            pstk_walk(header, PSTK_RANGE, 4, 0);
+            assert(test_pstk_call_count >= 1 && test_pstk_calls[0].value == 0.0f &&
+                   test_pstk_range_switch == 1 && input[PSTK_THROTTLE_TWO_WAY] == sw);
+        }
+    }
+}
 static void test_pilot_stock(void) {
     pstk_focus_forced = 1;
     test_pstk_codec();
@@ -395,6 +429,13 @@ static void test_pilot_stock(void) {
     }
     test_pview_floating_value = 0;
     *(uint64_t *)(test_pnat_player + 0x6dd0) = 0x55;
+    /* No registry map here (an earlier synthetic test can leave one at image+0x6cf1500): the soft target
+     * above stays unresolved, as it did while the retired tests ran in between. */
+    void *saved_registry_map = NULL;
+    if (image) {
+        memcpy(&saved_registry_map, X4P(0x6cf1500), 8);
+        memset(X4P(0x6cf1500), 0, 8);
+    }
     DWORD saved_ui_thread = ui_thread;
     ui_thread = GetCurrentThreadId();
     memset(test_pnat_player + 0x6c60, 0, 0x40);
@@ -405,6 +446,7 @@ static void test_pilot_stock(void) {
     pstk_handler_ptrs[4] = (void *)test_pstk_state;
     unsigned char *input = test_pnat_input, *controller = test_pnat_controller, *map = input + 0x63e0;
     memset(test_pnat_input, 0, sizeof(test_pnat_input));
+    input[PSTK_THROTTLE_TWO_WAY] = 1;
     memset(test_pnat_universe, 0, sizeof(test_pnat_universe));
     void *p = input;
     memcpy(region + PNAT_INPUT, &p, 8);
@@ -467,16 +509,12 @@ static void test_pilot_stock(void) {
     pilot_source = PILOT_SOURCE_WIRE;
     pilot_slot_count = 2;
     pilot_delay = 3;
-    pilot_device_armed = 0;
     /* Every refusal names itself (gate.pilot_stock returns it to the probe). */
     pnat_armed = 0;
     pnat_mode = 0;
     stats.slot = 2;
     assert(!pnat_arm_stock_using(1, 1) && !strcmp(pstk_arm_why, "capture_not_a_stock_slot"));
     stats.slot = 1;
-    pilot_device_armed = 1;
-    assert(!pnat_arm_stock_using(1, 1) && !strcmp(pstk_arm_why, "capture_with_device"));
-    pilot_device_armed = 0;
     pilot_source = PILOT_SOURCE_SCRIPT;
     assert(!pnat_arm_stock_using(1, 1) && !strcmp(pstk_arm_why, "not_wire"));
     pilot_source = PILOT_SOURCE_WIRE;
@@ -690,6 +728,22 @@ static void test_pilot_stock(void) {
     stats.issued = 38;
     assert(!pstk_capture(38, rec, &length, &why) && !strcmp(why, "not_live") &&
            !pstk_locals[38 % PSTK_RING].used);
+    test_pview_floating_value = 1;
+    /* A shorter delay can leave a proposal tick empty. Keep the events and cursor until the
+     * next record and leave the local ring alone. */
+    {
+        const unsigned events = pstk_build.count;
+        const LONG64 kept = pstk_quiet_kept;
+        const pstk_local local = pstk_locals[8 % PSTK_RING];
+        assert(events == 5 && pstk_cursor_live_set);
+        pilot_quiet_of = test_pstk_quiet_8;
+        why = "";
+        stats.issued = 8;
+        assert(!pstk_capture(8, rec, &length, &why) && !strcmp(why, "quiet") && pstk_build.count == events &&
+               pstk_cursor_live_set && !memcmp(&local, &pstk_locals[8 % PSTK_RING], sizeof(local)) &&
+               pstk_quiet_kept == kept + 1);
+        pilot_quiet_of = NULL;
+    }
     /* Slot 1's aim of this frame: the camera pick (zone frame) as a point in the ship's frame, and +0x9053. */
     {
         float pick[4] = {100.0f, 0.0f, 50.0f, 0.0f}, distance = 5.0f;
@@ -919,6 +973,9 @@ static void test_pilot_stock(void) {
     memset(&pstk_build, 0, sizeof(pstk_build));
     uint64_t fp = pstk_settings_using(region);
     assert(fp && fp == pstk_settings_using(region));
+    input[PSTK_THROTTLE_TWO_WAY] ^= 1;
+    assert(pstk_settings_using(region) == fp);
+    input[PSTK_THROTTLE_TWO_WAY] ^= 1;
     region[0x2f4b9bf] ^= 1;
     assert(pstk_settings_using(region) != fp);
     region[0x2f4b9bf] ^= 1;
@@ -929,6 +986,7 @@ static void test_pilot_stock(void) {
     assert(pstk_settings_using(region) != fp);
     input[0x912c] = 0;
     assert(pstk_settings_using(region) == fp);
+    test_pstk_preferences(region, input, fp);
     /* Every one of them held: a changed value goes back to the session's, with its name; the same again nothing. */
     {
         const LONG live = pnat_live;
@@ -943,6 +1001,11 @@ static void test_pilot_stock(void) {
         assert(!pstk_held_set); /* nothing to hold before the first step */
         pstk_settings_hold(region);
         assert(pstk_held_set && !pstk_held_back && pstk_settings_using(region) == fp);
+        input[PSTK_THROTTLE_TWO_WAY] = 0;
+        pstk_settings_after_ui();
+        pstk_settings_hold(region);
+        assert(!input[PSTK_THROTTLE_TWO_WAY] && !pstk_held_back);
+        input[PSTK_THROTTLE_TWO_WAY] = 1;
         for (unsigned i = 0; i < PSTK_HELD; i++) {
             const char *name = pstk_settings_poke(i);
             assert(name && !strcmp(name, pstk_held_names[i]) && pstk_settings_using(region) != fp);
@@ -957,6 +1020,7 @@ static void test_pilot_stock(void) {
             assert(pstk_held_back == (LONG64)i + 1);
         }
         assert(!pstk_settings_poke(PSTK_HELD));
+        test_pstk_preferences_in_menu(region, input, fp);
         pnat_live = 0;
         region[0x2f4b9bf] ^= 1;
         pstk_settings_after_ui();
@@ -1009,9 +1073,11 @@ static void test_pilot_stock(void) {
                pstk_build.events[1].id == 3 && pstk_build.events[1].value == test_pstk_bits(-0.25f));
         assert(!test_pstk_call_count &&
                !memcmp(bank, region + 0x2f4b720, sizeof(bank))); /* no handler ran, the bank is as it was */
+        test_pstk_adaptive_replay(map, input, region, player);
         /* adaptive, the ship's mode changes under the held stick: the axis it left gets a 0, the other one the value */
         input[0x9129] = 1;
         memset(&pstk_build, 0, sizeof(pstk_build));
+        pstk_axis_drives[0] = 1; /* the primary range had been driving yaw */
         pstk_axis_drives[1] = 0;
         pnat_dispatch_range(map, 0x15, 0.5f);
         assert(pstk_build.count == 2 && pstk_build.events[0].id == 1 && !pstk_build.events[0].value &&
@@ -1054,6 +1120,25 @@ static void test_pilot_stock(void) {
                    pstk_build.events[0].value == test_pstk_bits(0.5f));
             *(void **)(input + 0x6348) = NULL;
             input[0x912b] = 0;
+        }
+        /* Every capture mode must replay identically with both local throttle settings. */
+        {
+            static const float lever[] = {-1.0f, -0.5f, 0.0f, 0.6f, 1.0f};
+            const LONG64 one_way = pstk_throttle_one_way;
+            for (unsigned two = 0; two < 2; two++) {
+                for (unsigned i = 0; i < 5; i++) {
+                    test_pstk_lever(input, map, two, lever[i], 1);
+                }
+            }
+            assert(pstk_throttle_one_way == one_way + 5);
+            input[PSTK_THROTTLE_TWO_WAY] = 0;
+            memset(&pstk_build, 0, sizeof(pstk_build));
+            assert(pstk_inject(PSTK_RANGE, 4, test_pstk_bits(0.0f)) && pstk_build.count == 1 &&
+                   pstk_build.events[0].value == test_pstk_bits(0.5f));
+            input[PSTK_THROTTLE_TWO_WAY] = 1;
+            memset(&pstk_build, 0, sizeof(pstk_build));
+            test_pstk_call_count = 0;
+            test_pstk_range_switch = 9;
         }
         /* without the focus only a release goes out; a client that does not capture records nothing */
         pstk_focus_forced = -1;
@@ -1101,6 +1186,10 @@ static void test_pilot_stock(void) {
                     at += vpl_regions[j].size;
                 }
             }
+            /* A half-travel one-way lever with a seated guest. */
+            test_pstk_lever(input, map, 0, 0.0f, 0);
+            input[PSTK_THROTTLE_TWO_WAY] = 1;
+            memset(&pstk_build, 0, sizeof(pstk_build));
             pslots[k].store[at] = 1;
             pslots[k].player = NULL;
             pstk_capture_slot = k;
@@ -1113,6 +1202,7 @@ static void test_pilot_stock(void) {
             pnat_dispatch_range(map, 0x15, 0.5f);
             assert(pstk_build.count == 1 &&
                    pstk_build.events[0].id == 1); /* player 1's mode would say roll */
+            test_pstk_adaptive_slot(map, input, k, at);
             if (player) {
                 void (*original)(void *) = pnat_fn.cursor_original;
                 const LONG64 own = pstk_cursor_own;
@@ -1441,6 +1531,9 @@ static void test_pilot_stock(void) {
     }
     memset(test_pnat_universe + 0x3d0, 0, 8);
     *(uint64_t *)(test_pnat_player + 0x6dd0) = 0;
+    if (image) {
+        memcpy(X4P(0x6cf1500), &saved_registry_map, 8);
+    }
     pnat_base = saved_image_base;
     pnat_fn = saved_fns;
     VirtualFree(region, 0, MEM_RELEASE);

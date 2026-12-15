@@ -37,6 +37,7 @@ static int oc_arm(int mode) {
     }
     if (!oc_ring) {
         oc_ring = VirtualAlloc(NULL, sizeof(oc_row_t) * OC_RING, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(oc_ring);
     }
     if (!oc_page) {
         oc_page = oc_alloc_page();

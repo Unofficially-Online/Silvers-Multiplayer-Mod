@@ -51,6 +51,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_restored), int),
 _Static_assert(_Generic(&(gravidar_restored), volatile int *: 1, default: 0) == 0, "c_api.rs state gravidar_restored: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_seeded), int), "c_api.rs state gravidar_seeded: not the C type");
 _Static_assert(_Generic(&(gravidar_seeded), volatile int *: 1, default: 0) == 0, "c_api.rs state gravidar_seeded: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_again_reused), int), "c_api.rs state gravidar_again_reused: not the C type");
+_Static_assert(_Generic(&(gravidar_again_reused), volatile int *: 1, default: 0) == 0, "c_api.rs state gravidar_again_reused: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_time_again), uint64_t), "c_api.rs state gravidar_time_again: not the C type");
+_Static_assert(_Generic(&(gravidar_time_again), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state gravidar_time_again: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_time_syncs), uint64_t), "c_api.rs state gravidar_time_syncs: not the C type");
+_Static_assert(_Generic(&(gravidar_time_syncs), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state gravidar_time_syncs: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_time_stale), uint64_t), "c_api.rs state gravidar_time_stale: not the C type");
+_Static_assert(_Generic(&(gravidar_time_stale), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state gravidar_time_stale: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_thread_slot), unsigned char *), "c_api.rs state gravidar_thread_slot: not the C type");
 _Static_assert(_Generic(&(gravidar_thread_slot), volatile unsigned char **: 1, default: 0) == 0, "c_api.rs state gravidar_thread_slot: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_time_failures), volatile int64_t), "c_api.rs state gravidar_time_failures: not the C type");
@@ -82,6 +90,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_initialize_unit_
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_initialize_unit), int (unsigned actor, void *unit, double time)), "c_api.rs function gravidar_initialize_unit: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_install), int (int seed, int initial)), "c_api.rs function gravidar_install: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_join), int (void *worker, unsigned timeout)), "c_api.rs function gravidar_join: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_thread_prepare), int (void)), "c_api.rs function gravidar_thread_prepare: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_key_status), int (char *out, size_t capacity)), "c_api.rs function gravidar_key_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_key_unit), void (void (*original)(void *, void *, void *), void *unit, void *queue, void *result)), "c_api.rs function gravidar_key_unit: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(gravidar_kick), int (void (*original)(void *, uint8_t), void *worker, unsigned timeout)), "c_api.rs function gravidar_kick: not the C prototype");

@@ -21,11 +21,16 @@ static int lua_pilot_present_hud_zone(lua_State *L) {
         }
         if (ok) {
             phz_reset();
+            phr_reset();
+            phr_on = on == 1.0 && phr_pins();
         }
     }
     if (ok) {
         phz_asked = (int)on;
         phz_on = (int)on && stats.slot >= 2;
+        if (!phz_on) {
+            phr_on = 0;
+        }
     }
     p_lua_pushnumber(L, ok);
     return 1;

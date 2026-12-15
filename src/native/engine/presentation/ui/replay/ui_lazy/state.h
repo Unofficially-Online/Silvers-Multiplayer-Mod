@@ -21,4 +21,4 @@ static uint64_t ul_replayed;   /* forced updates of replayed calls: run, not blo
 static uint64_t *(*ul_tls_word_fn)(void); /* tests substitute */
 static uintptr_t ul_lua_base, ul_lua_end; /* lua51_64.dll in memory */
 static const char *ul_stage = "idle";
-static int (*ul_from_lua_fn)(uint32_t *chain); /* tests substitute */
+static int (*ul_from_lua_fn)(uint32_t *chain, int *display); /* tests substitute */

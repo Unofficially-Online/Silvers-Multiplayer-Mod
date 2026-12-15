@@ -37,8 +37,15 @@ static const char *eev_why = "off";
 static volatile LONG64 eev_kept, eev_removed;
 static uint64_t eev_ships, eev_missing, eev_posted, eev_repair_tick, eev_passes, eev_all, eev_us;
 static eev_remove_fn eev_remove_test; /* tests: in place of X4's removal */
-static void *(*join_flight_alloc)(size_t); /* session/join/join_world.h: X4's allocator */
-static void (*join_evqt_post)(void *, void *, double, char); /* session/join/join_world.h: PostEvent */
+/* This header precedes join_world. A static declaration here would hide the Rust call slots. */
+#ifdef X4MP_RUST_JOIN_WORLD
+#define EEV_JOIN_SLOT extern _Alignas(16)
+#else
+#define EEV_JOIN_SLOT static
+#endif
+EEV_JOIN_SLOT void *(*join_flight_alloc)(size_t); /* X4's allocator */
+EEV_JOIN_SLOT void (*join_evqt_post)(void *, void *, double, char); /* PostEvent */
+#undef EEV_JOIN_SLOT
 
 /* ---- Keep the event at a handover ---- */
 

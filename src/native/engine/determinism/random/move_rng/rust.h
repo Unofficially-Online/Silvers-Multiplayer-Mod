@@ -69,6 +69,24 @@ volatile int64_t *x4mrng_state_bclk_pending_taken(void);
 #define bclk_pending_taken (*x4mrng_state_bclk_pending_taken())
 volatile int64_t *x4mrng_state_bclk_pending_expired(void);
 #define bclk_pending_expired (*x4mrng_state_bclk_pending_expired())
+int *x4mrng_state_bclk_installed(void);
+#define bclk_installed (*x4mrng_state_bclk_installed())
+volatile long *x4mrng_state_bclk_load_mode(void);
+#define bclk_load_mode (*x4mrng_state_bclk_load_mode())
+double *x4mrng_state_bclk_load_t0(void);
+#define bclk_load_t0 (*x4mrng_state_bclk_load_t0())
+int *x4mrng_state_bclk_load_t0_set(void);
+#define bclk_load_t0_set (*x4mrng_state_bclk_load_t0_set())
+volatile int64_t *x4mrng_state_bclk_load_notes(void);
+#define bclk_load_notes (*x4mrng_state_bclk_load_notes())
+volatile int64_t *x4mrng_state_bclk_load_applied(void);
+#define bclk_load_applied (*x4mrng_state_bclk_load_applied())
+volatile int64_t *x4mrng_state_bclk_load_boot(void);
+#define bclk_load_boot (*x4mrng_state_bclk_load_boot())
+uint64_t *x4mrng_state_bclk_load_digest(void);
+#define bclk_load_digest (*x4mrng_state_bclk_load_digest())
+uint64_t *x4mrng_state_bclk_load_x4_digest(void);
+#define bclk_load_x4_digest (*x4mrng_state_bclk_load_x4_digest())
 double (*(*x4mrng_state_bclk_now_override(void)))(void);
 #define bclk_now_override (*x4mrng_state_bclk_now_override())
 double (*(*x4mrng_state_bclk_x4_override(void)))(unsigned, void *, uint64_t, uint64_t);
@@ -107,6 +125,14 @@ static inline int mrng_row_text(uint64_t index, char *out, size_t capacity) {
 int x4mrng_bclk_row_text(uint64_t index, char *out, size_t capacity);
 static inline int bclk_row_text(uint64_t index, char *out, size_t capacity) {
     return x4mrng_bclk_row_text(index, out, capacity);
+}
+int x4mrng_bclk_load_arm(int mode);
+static inline int bclk_load_arm(int mode) {
+    return x4mrng_bclk_load_arm(mode);
+}
+void x4mrng_bclk_load_reset(void);
+static inline void bclk_load_reset(void) {
+    x4mrng_bclk_load_reset();
 }
 int x4mrng_bclk_arm(int rows, int clock);
 static inline int bclk_arm(int rows, int clock) {

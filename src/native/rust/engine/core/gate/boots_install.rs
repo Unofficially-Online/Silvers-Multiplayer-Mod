@@ -88,7 +88,7 @@ fn on(options: u64, mask: u64) -> c_int {
 }
 
 /// The installs, in C's fixed order.
-const INSTALLS: [Install; 24] = [
+const INSTALLS: [Install; 19] = [
     Install { when: bit(46), install: |_| c_api::world_identity_install_c() != 0, stop: 71 },
     Install { when: 3, install: |o| enable_path_experiment((o & 3) as u32), stop: 21 },
     Install {
@@ -97,17 +97,13 @@ const INSTALLS: [Install; 24] = [
         stop: 28,
     },
     Install { when: 96, install: |o| c_api::ai_install_c(on(o, 64)) != 0, stop: 29 },
-    Install { when: REGISTRY_MD_BIT, install: |_| c_api::registry_md_install_c() != 0, stop: 75 },
     Install { when: bit(41), install: |o| c_api::interrupt_install_c(on(o, bit(42))) != 0, stop: 67 },
-    Install { when: REGISTRY_MD_BIT, install: |_| c_api::registry_origin_enable_c() != 0, stop: 75 },
     Install { when: bit(36), install: |_| c_api::radar_install_c() != 0, stop: 59 },
     Install {
         when: bit(37),
         install: |o| c_api::gravidar_install_c(on(o, bit(38)), on(o, bit(39))) != 0,
         stop: 61,
     },
-    Install { when: bit(40), install: |_| c_api::damage_install_c() != 0, stop: 65 },
-    Install { when: bit(43), install: |_| c_api::contact_install_c() != 0, stop: 69 },
     Install { when: 896, install: |o| c_api::agent_install_c(on(o, 256), on(o, 512)) != 0, stop: 31 },
     Install {
         when: bit(33),
@@ -127,7 +123,6 @@ const INSTALLS: [Install; 24] = [
     Install { when: 7_340_032, install: shape_install, stop: 45 },
     Install { when: 25_165_824, install: |o| c_api::bullet_install_c(on(o, bit(24))) != 0, stop: 47 },
     Install { when: 100_663_296, install: |o| c_api::death_install_c(on(o, bit(26))) != 0, stop: 49 },
-    Install { when: bit(27), install: |_| c_api::mass_install_c() != 0, stop: 51 },
     Install {
         when: 1_879_048_192,
         install: |o| c_api::attention_install_c(on(o, bit(29)), on(o, bit(30))) != 0,
@@ -225,6 +220,8 @@ pub fn load_requested(lua: &mut Lua) -> i32 {
     ok = ok && c_api::stats_active_c() != 0 && c_api::boot_phase.get() == 0;
     if ok {
         c_api::boot_phase.set(1);
+        // X4MP_LOAD_TRAFFIC_ONCE: the region camera's single traffic attempt starts at the load request.
+        c_api::load_traffic_begin_c();
     }
     lua.push_number(f64::from(u8::from(ok)));
     1

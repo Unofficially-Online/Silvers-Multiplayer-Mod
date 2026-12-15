@@ -6,8 +6,8 @@ use core::ffi::c_void;
 
 use x4::{Component, gate};
 
-use super::c_api::{self, CauseRecord};
-use super::types::PLAYER_SLOTS;
+use super::c_api;
+use super::types::{CauseRecord, PLAYER_SLOTS};
 
 /// A slot's last kill as the probe reads it.
 pub struct Cause {

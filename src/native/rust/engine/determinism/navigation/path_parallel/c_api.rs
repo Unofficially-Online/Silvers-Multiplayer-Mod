@@ -16,7 +16,7 @@ use super::keyed_turns::{alt_now, by_key, keyed_cheap, period, rank_order};
 use super::keys_stage::{keys_work, tail_work};
 use super::lists_walk::walk_lists;
 use super::lua_export;
-use super::map_find::map_get;
+use super::map_find::{find, map_get};
 use super::pass_drive::{pass, wait};
 use super::site_patch::{check, overlaps, owned, page_near, pins, prepare, restore, swap8, unpatch_copy};
 use super::state::STATE;
@@ -192,6 +192,7 @@ x4::c_api! {
         fn ppar_tail_work(t: *mut Token) = tail_work(Address::new(t as usize));
         fn ppar_walk_finish() -> c_int = flag(walk_finish());
         fn ppar_make_schedule(order: c_int) = make_schedule(order);
+        fn ppar_find(i: u32) -> u32 = find(i);
         fn ppar_map_get(agent: *const u8, task: *mut u32) -> c_int = map_get_c(agent, task);
         fn ppar_work(t: *mut Token) -> c_uint = work(Address::new(t as usize));
         fn ppar_helper(arg: *mut c_void) = helper(Address::new(arg as usize));
@@ -219,6 +220,21 @@ x4::c_api! {
         fn agent_installed() -> c_int = "agent_installed";
         fn agent_seeded() -> c_int = "agent_seeded";
         fn accept_ui() -> c_int = "accept_ui()";
+        fn dock_mode() -> c_int = "pdock_mode";
+        fn dock_model(agent: Address) -> Address = "pdock_model(agent)";
+        fn dock_active(model: Address) -> c_int = "pdock_model_behaviour(model) != NULL";
+        fn dock_asked(agent: Address) -> c_int = "pdock_asked(agent)";
+        fn dock_steer(i: u32, value: u8) = "(void)(pdock_steer[i] = value)";
+        fn dock_set(i: u32, value: u8) = "(void)(pdock_flag[i] = value)";
+        fn dock_flag(i: u32) -> u8 = "pdock_flag[i]";
+        fn dock_begin(i: u32) = "(void)(pdock_seq[i] = 0, pdock_asked_sum += pdock_flag[i] == PDOCK_FLAG_ASKED)";
+        fn dock_counts(count: u32, risk: u32, merged: u32) =
+            "(void)(pdock_flagged += count, pdock_at_risk += risk, pdock_merged += merged, ++pdock_passes)";
+        fn dock_enter(i: u32, agent: Address) = "pdock_enter(i, agent)";
+        fn dock_leave(i: u32, agent: Address) = "pdock_leave(i, agent)";
+        fn dock_thread(own: c_int) = "(void)(pdock_own_thread = own)";
+        fn dock_after(t: u32) = "pdock_after_pass(t)";
+        fn dock_status(out: *mut c_char, cap: usize) -> c_int = "pdock_status(out, cap)";
         fn lean_mode() -> c_int = "lean_mode";
         fn set_lean_mode(mode: c_int) -> c_int = "(lean_mode = mode)";
         fn lean_hint_bad() -> i64 = "lean_hint_bad";
@@ -302,6 +318,9 @@ x4::c_api! {
             tail_done: tail_done, tail_chunks: tail_chunks
         };
         type ppar_rank = Rank { id: id, task: task };
+    }
+    c_includes {
+        "determinism/navigation/path_parallel/c_kept_dock.h";
     }
 }
 

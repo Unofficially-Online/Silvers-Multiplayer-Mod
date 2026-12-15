@@ -16,6 +16,8 @@
 #define TP_PLACE_CALL 50u /* 50, 51: 0x8ac354, 0x8ac8fc: 0x6e59b0 */
 #define TP_FILTER_CALL 52u /* 0x8ac642: 0x8c0180 */
 #define TP_DRAW_CALL 53u /* 0x8acc2c: 0xfb36d0 */
+#define TP_RENDER_CALL 70u /* The zone render pass calls the network update. */
+#define TP_E8_HELD 1.0e300 /* Later than every member window. */
 #define TP_TRAFFIC 0x82f1e0u
 #define TP_HOOK_SITE 0x8abd6fu /* movaps xmm2,xmm12; mov rdx,rsi; then call [rax+0x80] at 0x8abd76 */
 #define TP_HOOK_CALL 0x8abd76u
@@ -31,16 +33,7 @@ enum {
 typedef struct {
     void *slot[0x13];
 } tp_view_t;
-typedef void (*tp_traffic_fn)(void *, void *, void *);
-typedef void *(*tp_relative_fn)(void *, float *, void *, unsigned char);
-typedef void (*tp_place_fn)(void *, void *, void *, void *);
-typedef void *(*tp_filter_fn)(void *, void *, double, double, double, void *);
-typedef void (*tp_draw_fn)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
-typedef void (*tq_sim_fn)(void *, void *);
-typedef char (*tq_check_fn)(void *);
-typedef void **(*tq_late_fn)(void *, void **, void *);
-typedef char (*tq_member_fn)(void *);
-typedef void (*tq_arrive_fn)(void *, float *, double, void *, unsigned char);
+#include "x4/ui/traffic_hook.h"
 #define TP_WATCH_OBJECTS 4u
 #define TP_WATCH_EVENTS 48u
 typedef struct {

@@ -8,6 +8,7 @@ mod c_api;
 mod chain_read;
 mod chain_restore;
 mod chain_set;
+mod offset_hold;
 mod pins_verify;
 mod state;
 mod status_write;
@@ -20,6 +21,11 @@ use state::STATE;
 /// Forgets the open scope and zeroes the counters and the ageing's stop (pwcam_reset, at pilot_present's arming).
 pub fn reset() {
     STATE.open.set(false);
+    STATE.foreign.set(false);
+    STATE.hold_open.set(false);
+    STATE.local.set(Address::new(0));
+    STATE.holds.store(0, Ordering::Relaxed);
+    STATE.hold_lost.store(0, Ordering::Relaxed);
     STATE.camera.set(Address::new(0));
     STATE.saved.set(Address::new(0));
     STATE.put.set(Address::new(0));

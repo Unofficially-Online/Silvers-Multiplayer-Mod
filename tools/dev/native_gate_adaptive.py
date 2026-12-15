@@ -15,6 +15,7 @@ Everything here is used only with native_gate_relay.py --adaptive. Protocols 1-4
 import collections
 import hmac
 import math
+import os
 import re
 import struct
 
@@ -236,6 +237,7 @@ class AdaptiveBarrier(Barrier):
         super().__init__(token, ticks, hold_tick, hold_seconds, compare=compare, relative_real=relative_real, observe=observe,
                          clients=clients, remote=remote, lookahead=kmax, tick_hz=tick_hz)
         self.kmin, self.kmax = kmin, kmax
+        self.report_latest_split = os.environ.get('X4LS_SYNC_NEWEST_SPLIT') != '0'
         self.frame_ms = 1000.0/tick_hz
         self.target_explicit = target_hz is not None   # without --adaptive-target-hz the target follows the step rate
         self.target_hz = target_hz or tick_hz
@@ -296,7 +298,7 @@ class AdaptiveBarrier(Barrier):
         self.plan_at = None
         self.announced = []                   # (epoch, at, released tick, highest permit, start, lag, pilot, rtt)
         self.next_policy, self.lower_runs = None, 0
-        self.stalls, self.stall_seen = [], set()
+        self.stalls, self.stall_seen, self.stall_ended = [], set(), set()
         self.kicked = set()                   # slots the host removed (kick): told so with each NGDROP
         # Stand-ins from tick 0 (--stand-in; a continued game without some of its saved players, x4ls play --solo): nobody plays
         # them, so they are dropped from proposal tick 0 before any client reports. Not active: no tick 0 report, no round trip
@@ -422,6 +424,11 @@ class AdaptiveBarrier(Barrier):
                 self.epochs[slot] = max(self.epochs[slot], epoch)
             self.arrivals.setdefault(tick, now)
             self.slot_arrivals.setdefault(tick, {}).setdefault(slot, now)
+            if (slot, tick) in self.stall_seen and (slot, tick) not in self.stall_ended:
+                # the slot the others were reported waiting for is here (14 Dec, load99-1: the load's board and the
+                # launcher's log could not say when each player finished loading, only who was late after 1 s)
+                self.stall_ended.add((slot, tick))
+                self.notices.append(f'NATIVE_GATE STALL_END slot={slot} tick={tick} at={self.wall_at()}')
             if self.failed or self.done:
                 return [(address, self.packet('NGSTOP', slot, tick))]
             if tick == 0 and self.measure_from is None and len(rows) == len(self.active()):
@@ -553,6 +560,9 @@ class AdaptiveBarrier(Barrier):
             if self.observe:
                 if tick not in self.mismatches:
                     self.mismatches.append(tick)
+                    if self.report_latest_split and not self.diverged:
+                        # NGSYNC field 14 times this split. Field 6 still names the session's first difference.
+                        self.split_start = tick
                     if not self.diverged or tick-self.last_notice >= 600:
                         self.notices.append(f'NATIVE_GATE DESYNC tick={tick} slots={",".join(map(str, differing))} '
                                             f'first={self.mismatches[0]} mismatches={len(self.mismatches)}')
@@ -1022,6 +1032,48 @@ def recorded_changes(relay_log):
     return out, follow
 
 
+RECORDED_STAND_IN = re.compile(r'NATIVE_GATE RELAY STAND_IN slots=([\d,]+) ')
+RECORDED_DROP = re.compile(r'NATIVE_GATE DROP slot=(\d+) tick=(\d+) ')
+
+
+def recorded_slots(relay_log):
+    """(stand_in, drops) of a game's relay log, for JournalReplayBarrier: the slots its relay stood in for from tick 0 (a
+    continued game without some of its saved players: 'RELAY STAND_IN slots=..'), and every later drop (a stall, a player
+    who left, the host's kick) as (slot, proposal tick), in order."""
+    stand_in, drops = [], []
+    for line in relay_log.splitlines():
+        m = RECORDED_STAND_IN.search(line)
+        if m:
+            stand_in = sorted(int(v) for v in m.group(1).split(',') if v)
+        m = RECORDED_DROP.search(line)
+        if m and (int(m.group(1)), int(m.group(2))) not in drops:
+            drops.append((int(m.group(1)), int(m.group(2))))
+    return stand_in, drops
+
+
+def replay_with_live_ids(recorded, current):
+    """Replay player inputs with the rerun's own offers to recycle shared runtime IDs.
+
+    A change to load-time allocation shifts later slots. Using the old offers to
+    decide which of today's pending slots to link can create a replay-only split.
+    Cells have last priority here. The gate retries any unadmitted ones (RRC_RESEND).
+    """
+    from native_gate_inputs import decode, encode, Refused
+    sections = decode(recorded)
+    live = decode(current).get('ids')
+    if sections.get('ids') == live:
+        return recorded
+    if live:
+        sections['ids'] = live
+        try:
+            return encode(sections)
+        except Refused as exc:
+            if str(exc) != 'too_long':
+                raise
+    sections.pop('ids', None)
+    return encode(sections)
+
+
 class JournalReplayBarrier(AdaptiveBarrier):
     """Test only (native_gate_relay.py --adaptive --replay-journal FILE --replay-plan K:PILOT): rerun a recorded protocol 5
     session from its own start. Every permit carries the journal's proposals of its source tick for every slot (the recorded
@@ -1032,17 +1084,35 @@ class JournalReplayBarrier(AdaptiveBarrier):
     not the recorded one (the rerun left the recorded session), REPLAY_EQUAL_TO the last tick it still was, every 1800 ticks.
     Clients compare with each other as in any session (DESYNC).
     recorded (--replay-log, recorded_changes): a game whose step rate and input delay changed; each change is announced again
-    in the permit it was announced in."""
+    in the permit it was announced in.
+    stand_in (--stand-in; --replay-log's 'RELAY STAND_IN slots=..', recorded_slots): the slots the live relay stood in for
+    from tick 0 (a continued game without some of its saved players: their ships stay parked). As live: no client, dropped
+    at proposal tick 0, every permit names them in its mask, so every client notes them dropped (seated and neutral) and
+    their pilot slots are silent; without that the clients take them for played slots whose records never come (stop 155
+    stock_missing_slot at the first pilot tick) and their digests leave the journal's from the pilot delay on.
+    drops (--replay-log's 'DROP slot=.. tick=..'): the live game's later drops (a stall, a player who left, a kick), each
+    made again at its recorded proposal tick: from it the slot is in the mask and no longer awaited, and its client hears
+    NGDROP."""
 
-    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, **kw):
+    def __init__(self, token, journal, plan, absent=(), recorded=(), follow=False, drops=(), live_ids=False, **kw):
         # never forwarding (extension 2): the permits carry the journal's proposals, and a forwarded copy would hold the live
         # one of its sender, so a client running on it would stop (114) at the permit
         super().__init__(token, **dict(kw, forward=False))
         # absent: slots no client plays in this replay (--replay-absent): their proposals still come from the journal and
         # every permit carries them as recorded (no drop mask), but no report of theirs is awaited or compared.
         self.absent = frozenset(absent)
-        if not self.absent < set(self.slots):
+        self.live_ids = live_ids
+        if live_ids and self.absent:
+            raise ValueError('--replay-live-ids needs a client for every played slot')
+        if not self.absent < set(self.slots) or not self.absent | set(self.stand_in) < set(self.slots):
             raise ValueError('replay absent slots must be slots of the session and leave one played')
+        self.drop_plan = sorted((int(t), int(s)) for s, t in drops)
+        if any(s not in self.slots or t < 0 for t, s in self.drop_plan):
+            raise ValueError('replay drops must be (slot, tick) of the session')
+        for t, s in self.drop_plan:
+            if t == 0 and s not in self.dropped:   # dropped at the common load: from tick 0, as a stand-in
+                self.dropped[s] = 0
+        self.drop_out = []                    # NGDROP of a recorded drop, sent with the next advance
         k, pilot = plan
         if type(k) is not int or type(pilot) is not int or not 1 <= k <= self.kmax or not k+1 <= pilot <= PILOT_DELAY_MAX:
             raise ValueError('replay plan must be K:PILOT with 1 <= K <= the window maximum and K+1 <= PILOT <= 30')
@@ -1059,6 +1129,25 @@ class JournalReplayBarrier(AdaptiveBarrier):
 
     def active(self, tick=None):
         return tuple(s for s in super().active(tick) if s not in self.absent)
+
+    def complete(self, tick):
+        # A recorded drop is made before its tick is first looked at (the next tick to release), as the live relay's stall
+        # drop made it at its first unreleased tick.
+        while self.drop_plan and self.drop_plan[0][0] <= tick and tick == self.released+1:
+            at, s = self.drop_plan.pop(0)
+            if s in self.dropped:
+                continue
+            self.dropped[s] = at
+            self.notices.append(f'NATIVE_GATE DROP slot={s} tick={at} waited_ms=0 '
+                                f'remaining={",".join(map(str, self.active())) or "none"} replay=journal')
+            if s in self.peers:
+                self.drop_out.append((self.peers[s], f'NGDROP|5|{self.token}|{s}|{at}'.encode('ascii')))
+        return super().complete(tick)
+
+    def advance(self, now):
+        out = super().advance(now)
+        drops, self.drop_out = self.drop_out, []
+        return drops+out
 
     def measured(self, now):
         return self.measure_from is not None  # no round trips: the plan is the recorded one
@@ -1100,6 +1189,11 @@ class JournalReplayBarrier(AdaptiveBarrier):
                 self.replay_missing += 1
                 recorded = {}
             blobs = [recorded[s].get('blob', '') if s in recorded and not (mask >> (s-1)) & 1 else '' for s in self.slots]
+            if self.live_ids:
+                rows = self.states[source]
+                for i, s in enumerate(self.slots):
+                    if s in recorded and not (mask >> (s-1)) & 1:
+                        blobs[i] = replay_with_live_ids(blobs[i], rows[s]['blob'])
         return (f'NGGO|5|{self.token}|{slot}|{tick}|{"-" if source is None else source}|{epoch}|{self.schedule.text(epoch-1)}|'
                 f'{mask:02x}{self.rate_field(tick)}|'+'|'.join(blobs)).encode('ascii')
 
@@ -1121,5 +1215,9 @@ class JournalReplayBarrier(AdaptiveBarrier):
     def summary(self, light=False):
         out = super().summary(light)
         out['replay'] = {'plan': list(self.replay_plan), 'first_differs': {str(s): t for s, t in self.replay_first.items()},
-                         'checked': self.replay_checked, 'missing': self.replay_missing}
+                         **({'live_ids': True} if self.live_ids else {}),
+                         'checked': self.replay_checked, 'missing': self.replay_missing,
+                         **({'stand_in': list(self.stand_in)} if self.stand_in else {}),
+                         **({'dropped': {str(s): t for s, t in sorted(self.dropped.items()) if s not in self.stand_in}}
+                            if set(self.dropped) - set(self.stand_in) else {})}
         return out

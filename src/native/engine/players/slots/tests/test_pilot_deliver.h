@@ -1,6 +1,10 @@
 /* A due event of a slot's player (players/slots/pilot_death.h): what the delivery answers for the scope, and that an event
  * delivered while the slot's scope is open already is forwarded to the cues nobody owns like any other. */
-static unsigned test_pdl_calls;
+static struct {
+    unsigned calls;
+    unsigned owner;
+} test_pdl;
+#define test_pdl_calls test_pdl.calls
 static void *test_pdl_sources[4];
 static unsigned char test_pdl_entry[0x18];
 static unsigned test_pdl_type(void *event) {
@@ -24,7 +28,7 @@ static unsigned char *test_pdl_lookup(void *source, unsigned type) {
 }
 static unsigned test_pdl_owner(const unsigned char *cue) {
     (void)cue;
-    return 0;
+    return test_pdl.owner;
 }
 /* The listeners of player 1's object and of the slot's player, as the due pass asks for them. */
 static unsigned char *test_pdl_first, *test_pdl_first_entry, *test_pdl_own_entry;
@@ -34,7 +38,7 @@ static unsigned char *test_pdl_lookup_due(void *source, unsigned type) {
 }
 static void test_pilot_deliver(void) {
     static unsigned char p1[0x40], p2[0x40], other[0x40];
-    static void *event_vt[2], *event[4], *cue[2], *listeners[1];
+    static void *event_vt[2], *event[4], *cue[6], *listeners[PVEHK_FWD_MAX + 1];
     const pslot_slot kept = pslots[2];
     unsigned char *const base = pnat_base, *const first = pslot_p1;
     const unsigned scope_was = pstk_scope_slot;
@@ -48,11 +52,36 @@ static void test_pilot_deliver(void) {
     pslots[2].player = p2;
     pvehk_events_more = 1;
     pstk_scope_slot = 0;
+    /* No image clears both pin groups. An unarmed event pass refuses lookup before a page is needed. */
+    {
+        const int was_on = pvehk_events_on, installed = pvehk_due_installed;
+        const char *why = pvehk_due_why;
+        const LONG armed = InterlockedExchange(&event_order_armed, 0);
+        pnat_base = NULL;
+        pvehk_events_on = 1;
+        pvehk_events_pins();
+        assert(!pvehk_events_on && !pvehk_events_more && !pvehk_deliver_enter(p2));
+        pvehk_due_installed = 0;
+        pvehk_due_install();
+        assert(!pvehk_due_installed && !strcmp(pvehk_due_why, "event_order"));
+        InterlockedExchange(&event_order_armed, armed);
+        pvehk_due_installed = installed;
+        pvehk_due_why = why;
+        pvehk_events_more = 1;
+        pvehk_events_on = was_on;
+        pnat_base = image;
+    }
     /* Nobody's player; a slot that is not in its seat: no scope, nothing forwarded. */
     assert(!pvehk_deliver_enter(other) && !pvehk_deliver_enter(NULL) && pvehk_delivered_unseated == unseated);
     assert(!pvehk_deliver_enter(p2) && pvehk_delivered_unseated == unseated + 1);
     /* Its scope is open already: minus the slot, and there is nothing to leave. */
     pslots[2].seated = 1;
+    {
+        const LONG64 plain = pvehk_delivered_plain, refused = pslots[2].refused;
+        assert(!pvehk_deliver_enter(p2) && pvehk_delivered_plain == plain + 1);
+        assert(pslots[2].refused == refused + 1 && !pstk_scope_slot);
+        InterlockedExchange64(&pvehk_delivered_plain, plain);
+    }
     pstk_scope_slot = 2;
     assert(pvehk_deliver_enter(p2) == -2 && pvehk_delivered_inside == inside + 1);
     pvehk_deliver_leave(-2);
@@ -82,6 +111,58 @@ static void test_pilot_deliver(void) {
     pvehk_deliver_forward(0, event, 1.0);
     pvehk_deliver_forward(-1, event, 1.0);
     assert(test_pdl_calls == 4);
+    /* Count a full snapshot only once. Null listeners count toward its limit without dispatching. */
+    {
+        const LONG64 over = pvehk_forward_over, events = pvehk_forward_events, calls = pvehk_forward_calls;
+        const unsigned outer = pvehk_forward_slot;
+        unsigned char *end = NULL;
+        memcpy(&end, test_pdl_entry + 16, 8);
+        listeners[PVEHK_FWD_MAX - 1] = cue;
+        listeners[PVEHK_FWD_MAX] = cue;
+        pvehk_forward_slot = 3;
+        test_pdl_calls = 0;
+        for (unsigned extra = 0; extra < 2; extra++) {
+            const uintptr_t until = (uintptr_t)(listeners + PVEHK_FWD_MAX + extra);
+            memcpy(test_pdl_entry + 16, &until, 8);
+            pvehk_deliver_forward(-2, event, 1.0);
+            assert(test_pdl_calls == 4 * (extra + 1) && pvehk_forward_over == over + extra);
+            assert(pvehk_forward_events == events + extra + 1 && pvehk_forward_slot == 3);
+        }
+        assert(pvehk_forward_calls == calls + 4);
+        listeners[PVEHK_FWD_MAX - 1] = listeners[PVEHK_FWD_MAX] = NULL;
+        memcpy(test_pdl_entry + 16, &end, 8);
+        pvehk_forward_slot = outer;
+        InterlockedExchange64(&pvehk_forward_over, over);
+        InterlockedExchange64(&pvehk_forward_events, events);
+        InterlockedExchange64(&pvehk_forward_calls, calls);
+        test_pdl_calls = 4;
+    }
+    /* A missing explicit twin uses the slot's player only for the first player's own event. */
+    {
+        const int installed = pvehk_objcond_installed;
+        unsigned char *const outer_event = pvehk_object_event;
+        const uint64_t from = pvehk_object_from, to = pvehk_object_to;
+        const uint64_t one = 401, two = 402;
+        unsigned char record[PVEHK_CUE_EVENT + 8] = {0};
+        pvehk_objcond_installed = 1;
+        memcpy(p1 + 8, &one, 8);
+        memcpy(p2 + 8, &two, 8);
+        pvehk_object_aim(2, record, p1, NULL);
+        assert(pvehk_object_event == record + PVEHK_CUE_EVENT && pvehk_object_from == one &&
+               pvehk_object_to == two);
+        pvehk_object_aim(2, record, other, NULL);
+        assert(!pvehk_object_event && !pvehk_object_from && !pvehk_object_to);
+        pvehk_object_aim(2, record, p2, p1);
+        assert(pvehk_object_from == two && pvehk_object_to == one);
+        pvehk_object_aim(2, record, p1, p1);
+        assert(!pvehk_object_event && !pvehk_object_from && !pvehk_object_to);
+        memset(p1 + 8, 0, 8);
+        memset(p2 + 8, 0, 8);
+        pvehk_objcond_installed = installed;
+        pvehk_object_event = outer_event;
+        pvehk_object_from = from;
+        pvehk_object_to = to;
+    }
     /* A UI event (by its class) is handed to the cue once, as the slot's player's. */
     {
         static void *ui_event[4];
@@ -114,6 +195,7 @@ static void test_pilot_deliver(void) {
         memcpy(X4P(PVEHK_FWD_OWNED_ATTACK_EVENT) + 8, &type_was, 8);
         test_pdl_calls = 4;
     }
+#include "x4/pilot_death/test_answer.h"
     /* The due pass's question about a slot's player: nobody on it listens and player 1's object has listeners of
      * the type: an entry that is not empty, with nothing behind it; counted. Everything else is X4's answer. */
     {
@@ -129,7 +211,14 @@ static void test_pilot_deliver(void) {
         test_pdl_first = p1;
         test_pdl_first_entry = test_pdl_entry;
         test_pdl_own_entry = NULL;
+        assert(sizeof(pvehk_due_fake) == 0x30 && ((uintptr_t)pvehk_due_fake & 15u) == 0);
+        memset(pvehk_due_fake, 1, sizeof(pvehk_due_fake));
         unsigned char *got = pvehk_due_lookup(p2, 77u, 0);
+        unsigned char *begin = NULL, *end = NULL;
+        assert(got == pvehk_due_fake);
+        memcpy(&begin, got + 8, 8);
+        memcpy(&end, got + 16, 8);
+        assert(begin == pvehk_due_fake && end == begin + 8 && !got[0] && !got[sizeof(pvehk_due_fake) - 1]);
         assert(got == pvehk_due_fake && pvehk_due_batched == batched + 1 && !pvehk_due_none(got) &&
                !*(void **)(got + 0x20));
         test_pdl_own_entry = empty;
@@ -154,6 +243,14 @@ static void test_pilot_deliver(void) {
         pvehk_forward_on = 1;
         assert(pvehk_due_batched == batched + 2);
         InterlockedExchange64(&pvehk_due_batched, batched);
+    }
+    {
+        const int chains = pvehk_chains_on;
+        const LONG64 calls = pvehk_chain_calls;
+        pnat_base = NULL;
+        assert(!pvehk_forward_arm() && !pvehk_forward_on);
+        assert(!pvehk_chains_arm() && pvehk_chains_on == chains && pvehk_chain_calls == calls);
+        pnat_base = image;
     }
     pvehk_forward_lookup_test = NULL;
     pvehk_forward_owner_test = NULL;

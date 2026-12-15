@@ -15,6 +15,20 @@ static uint64_t rid_caller_hash(const uint32_t *frames, unsigned phase, unsigned
     }
     return hash;
 }
+static void rid_caller_store(rid_caller_t *c, uint64_t hash, const uint32_t *frames, unsigned phase,
+                             unsigned thread, unsigned route, const char *cue) {
+    c->hash = hash;
+    c->phase = (unsigned char)phase;
+    c->thread = (unsigned char)thread;
+    c->route = (unsigned char)route;
+    memcpy(c->frames, frames, sizeof(c->frames));
+    c->count = 1;
+    c->cue[0] = 0;
+    if (cue) {
+        strncpy(c->cue, cue, RID_CUE - 1);
+        c->cue[RID_CUE - 1] = 0;
+    }
+}
 /* One table entry per (phase, thread class, route, X4 return addresses[, cue]); load phase: the direct caller
  * only. */
 static void rid_caller_add_cue(const uint32_t *frames, unsigned phase, unsigned thread, unsigned route,
@@ -28,18 +42,8 @@ static void rid_caller_add_cue(const uint32_t *frames, unsigned phase, unsigned 
             if (rid_caller_count >= RID_CALLERS / 2u) {
                 break;
             }
-            c->hash = hash;
-            c->phase = (unsigned char)phase;
-            c->thread = (unsigned char)thread;
-            c->route = (unsigned char)route;
-            memcpy(c->frames, frames, sizeof(c->frames));
-            c->count = 1;
+            rid_caller_store(c, hash, frames, phase, thread, route, cue);
             ++rid_caller_count;
-            c->cue[0] = 0;
-            if (cue) {
-                strncpy(c->cue, cue, RID_CUE - 1);
-                c->cue[RID_CUE - 1] = 0;
-            }
             ReleaseSRWLockExclusive(&rid_callers_lock);
             return;
         }
@@ -48,6 +52,18 @@ static void rid_caller_add_cue(const uint32_t *frames, unsigned phase, unsigned 
             ReleaseSRWLockExclusive(&rid_callers_lock);
             return;
         }
+    }
+    rid_caller_t *late = &rid_callers_late[(unsigned)(hash >> 32) & (RID_CALLERS_LATE - 1u)];
+    if (late->count && late->hash == hash) {
+        ++late->count;
+    } else if (!late->count || late->route != RID_ROUTE_SHARED || route == RID_ROUTE_SHARED) {
+        /* Only a shared stack can displace another shared stack. */
+        if (late->count) {
+            ++rid_caller_late_replaced;
+        } else {
+            ++rid_caller_late_count;
+        }
+        rid_caller_store(late, hash, frames, phase, thread, route, cue);
     }
     ReleaseSRWLockExclusive(&rid_callers_lock);
     InterlockedIncrement64(&rid_caller_overflow);
@@ -150,11 +166,14 @@ static void rid_ai_name(char out[RID_CUE]) {
 #endif
 #ifndef RID_OWN_PLATFORM
 /* The X4 return addresses of an allocation, innermost first (AssignNewID's caller is its return address);
- * before the seal, a million of them, only that one. */
+ * before sealing, walk the stack for effects, junctions and potential display instances. */
 static unsigned rid_frames_of(void *caller, uint32_t *frames) {
     const uintptr_t low = (uintptr_t)image, high = low + 0x6fa9000u;
     unsigned n = 0;
-    if (rid_sealed || rid_load_effect_depth) {
+    const int in_image = (uintptr_t)caller >= low && (uintptr_t)caller < high;
+    const uint32_t rva = in_image ? (uint32_t)X4R(caller) : 0;
+    if (rid_sealed || rid_load_effect_depth ||
+        (in_image && (rva == RID_LOAD_STACK_RVA || rva == RID_JUNCTION_RVA))) {
         void *stack[RID_STACK];
         const USHORT got = unwind_capture(0, RID_STACK, stack, NULL);
         for (USHORT i = 0; i < got; i++) {
@@ -162,7 +181,10 @@ static unsigned rid_frames_of(void *caller, uint32_t *frames) {
                 frames[n++] = (uint32_t)(X4R(stack[i])); /* 9.00 RVAs */
             }
         }
-    } else if ((uintptr_t)caller >= low && (uintptr_t)caller < high) {
+        if (!n && !rid_sealed && !rid_load_effect_depth) {
+            frames[n++] = (uint32_t)X4R(caller);
+        }
+    } else if (in_image) {
         frames[n++] = (uint32_t)(X4R(caller));
     }
     return n;

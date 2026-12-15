@@ -71,12 +71,12 @@ class TableTests(unittest.TestCase):
             self.assertEqual([row['id'] for row in rows], ['alpha_start', 'beta_start', 'war_start', 'gamma_start'])
             self.assertEqual(rows[1], {'id': 'beta_start', 'label': 'Beta Start', 'story': False, 'page': 1021, 'line': 77})
             self.assertEqual(rows[0], {'id': 'alpha_start', 'label': 'alpha_start', 'story': False})   # no name: its id
-            self.assertEqual(sorted(refused), ['station_start', 'suit_start'])   # on foot; a spacesuit (the tutorial: out)
+            self.assertEqual(sorted(refused), ['lesson_start', 'station_start', 'suit_start'])   # on foot; a spacesuit; the tutorial (listed greyed)
             self.assertIn('on_foot', refused['station_start'])
             # own companies (factions mode): the same starts; a start's map knowledge goes to the one shared map
             rows, refused = hoststarts.table(cat, {}, mode='factions')
             self.assertEqual([row['id'] for row in rows], ['alpha_start', 'beta_start', 'war_start', 'gamma_start'])
-            self.assertEqual(sorted(refused), ['station_start', 'suit_start'])
+            self.assertEqual(sorted(refused), ['lesson_start', 'station_start', 'suit_start'])
 
     @unittest.skipUnless(GAMEDATA, 'needs X4LAN_GAMEDATA (the unpacked game data of X4 9.00, read only)')
     def test_the_stock_starts_that_can_be_hosted(self):

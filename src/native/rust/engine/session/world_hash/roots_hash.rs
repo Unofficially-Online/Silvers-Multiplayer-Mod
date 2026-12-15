@@ -128,7 +128,6 @@ impl Part {
         if !self.digests_make(item, &data) {
             return false;
         }
-        note_call(STATE.hooks.after_item.get(), self.tick, item, object);
         let nav = &STATE.nav;
         if nav.build_ok.get() != 0 && item.nav_raw_length as usize == RAW_BYTES {
             nav.build.get().expect("world_nav_build").set_at(nav.build_count.get() as usize, i);

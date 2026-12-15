@@ -90,3 +90,18 @@ pub fn record_call(c: usize, frame: Address) -> bool {
     STATE.record_length.set((length + n + 1) as u32);
     true
 }
+
+/// Purchase limits shared with the Lua codec.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::players::inventory::ui_inventory::types::RECORD_ITEMS;
+
+    /// Keep the final NUL inside the record even with maximum length names.
+    #[test]
+    fn longest_purchase_leaves_room_for_the_terminator() {
+        let money = b"AddPlayerMoney\t-9223372036854775808\n".len();
+        let item = b"LearnBlueprint\t".len() + WARE_MAX + 1;
+        assert!(money + RECORD_ITEMS * item < RECORD_MAX);
+    }
+}

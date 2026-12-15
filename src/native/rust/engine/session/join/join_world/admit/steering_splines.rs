@@ -1,6 +1,7 @@
 //! Restore steering, solver blocks and spline models, then replace timed events by source and type.
 use x4::c::{c_int, slice, slice_mut};
 use x4::data::{composite_spline, event_queue, event_queue_node, event_source};
+use x4::global::Global;
 use x4::{Address, image};
 
 use super::super::agent_state::{AGENT_MODEL, AGENT_SOLVER, PSLOT_VTABLE, SPLINE_VTABLE, nav_agent};
@@ -15,11 +16,12 @@ use super::super::shapes_flight::STEER_VTABLE;
 use super::super::solver_capture::{PCSV_AT, SOLVER_ACTIVE, SOLVER_HEAP, pcsv_controller};
 use super::super::steer_capture::{
     STEER_BEHAVIOURS, STEER_IDS_AT0, STEER_IDS_AT1, STEER_JOB, STEER_LOCAL, STEER_LOCAL_LEN, STEER_PATH,
-    UNDK_VTABLE, steer_packed_at, steer_write, undk_write,
+    UNDK_DOCK, UNDK_VTABLE, note_class, steer_packed_at, steer_write, undk_write,
 };
 use super::super::steers_carry::{steer_class_of, steer_ranges};
 use super::super::x4_needs::{
-    COMPOSITE_BYTES, DEQUE_SPAN, EVQ_SOURCE, EVQT_BYTES, MODEL_OWNER, SPLM_BLOCK, SPLM_DEQUE, SPLM_EMBEDDED,
+    COMPOSITE_BYTES, DEQUE_SPAN, DOCKP_VTABLE, EVQ_SOURCE, EVQT_BYTES, MODEL_OWNER, SPLM_BLOCK, SPLM_DEQUE,
+    SPLM_EMBEDDED,
 };
 use super::flight_routes::{
     PutError, Update, flight_agent, lookup, map_points, pointer, push_point, rebase_segment, route_equal,
@@ -29,6 +31,10 @@ use super::{add, runtime_of};
 
 /// The largest set of distinct source and type pairs to remove.
 pub const PAIRS: usize = 65536;
+/// The sources of the pairs to remove before reposting (the admission's scratch, main thread).
+pub static EVQT_SOURCES: Global<[usize; PAIRS]> = Global::new([0; PAIRS]);
+/// The types of the pairs to remove, beside EVQT_SOURCES.
+pub static EVQT_TYPES: Global<[u32; PAIRS]> = Global::new([0; PAIRS]);
 
 /// A vtable's full relative address, including a partial failed read when the caller wants it.
 fn relative(vt: usize) -> u64 {
@@ -117,6 +123,11 @@ fn steer_state(model: Address, r: &SteerRecord, ids: Option<[u64; 2]>, mut other
         }
     }
     if other != 0 {
+        for (b, &vtable) in r.behaviour.iter().enumerate() {
+            if other & (2 << b) != 0 {
+                note_class(vtable);
+            }
+        }
         c_api::steer_other_c();
         sample(rows, source, r.portable, |row| {
             row.append_text(" why=other what=")
@@ -182,6 +193,7 @@ fn steering_model(object: Address, r: &SteerRecord, rows: &mut u32) -> Option<Ad
 
 /// A missing point reference rejects the model. A missing model ID leaves both IDs local.
 pub fn admit_steer(s: Tables, mine: Tables) -> c_int {
+    c_api::steer_class_reset_c();
     let mut rows = 0;
     let mut refs = [[0u64; 2]; ROUTE_POINTS as usize];
     let mut rest = s.steerpt();
@@ -698,8 +710,8 @@ pub fn admit_evqt(s: Tables, mine: Tables) {
     }
 }
 
-/// Resolve the active undock behaviour only after checking the object, agent and both vtables.
-fn undock_behaviour(mine: Tables, key: u64) -> Option<Address> {
+/// Resolve a docking or undocking path only after checking the object, agent and both vtables.
+fn path_behaviour(mine: Tables, key: u64, vtable: u32) -> Option<Address> {
     let object = c_api::object(runtime_of(mine, key));
     if object.is_null() {
         return None;
@@ -713,28 +725,38 @@ fn undock_behaviour(mine: Tables, key: u64) -> Option<Address> {
         return None;
     }
     let active = pointer(model.offset(STEER_BEHAVIOURS))?;
-    (pointer(active)? == image::address(UNDK_VTABLE)).then_some(active)
+    (pointer(active)? == image::address(vtable)).then_some(active)
 }
 
-/// Restore undocking after steering and publish each outcome to the shared JOIN counters.
+/// Restore both path classes after steering and count their outcomes separately.
 pub fn admit_undk(session: Tables, mine: Tables) {
     c_api::undk_unmapped.set(0);
     c_api::undk_missing.set(0);
     c_api::undk_equal.set(0);
     c_api::undk_written.set(0);
-    if c_api::undk_on.get() == 0 {
-        return;
-    }
-    let mut i = 0;
-    while i < session.undk_count() {
+    c_api::dockp_unmapped.set(0);
+    c_api::dockp_missing.set(0);
+    c_api::dockp_equal.set(0);
+    c_api::dockp_written.set(0);
+    for i in 0..session.undk_count() {
         let record = session.undk(i);
-        let outcome = undock_behaviour(mine, record.portable).map(|at| undk_write(at, &record, mine));
-        match outcome {
-            None => add(&c_api::undk_missing),
-            Some(..0) => add(&c_api::undk_unmapped),
-            Some(0) => add(&c_api::undk_equal),
-            Some(_) => add(&c_api::undk_written),
+        let dock = record.flags & UNDK_DOCK != 0;
+        let (enabled, vtable) =
+            if dock { (c_api::dockp_on.get(), DOCKP_VTABLE) } else { (c_api::undk_on.get(), UNDK_VTABLE) };
+        if enabled == 0 {
+            continue;
         }
-        i += 1;
+        let outcome = path_behaviour(mine, record.portable, vtable).map(|at| undk_write(at, &record, mine));
+        let counter = match (dock, outcome) {
+            (true, None) => &c_api::dockp_missing,
+            (true, Some(..0)) => &c_api::dockp_unmapped,
+            (true, Some(0)) => &c_api::dockp_equal,
+            (true, Some(_)) => &c_api::dockp_written,
+            (false, None) => &c_api::undk_missing,
+            (false, Some(..0)) => &c_api::undk_unmapped,
+            (false, Some(0)) => &c_api::undk_equal,
+            (false, Some(_)) => &c_api::undk_written,
+        };
+        add(counter);
     }
 }

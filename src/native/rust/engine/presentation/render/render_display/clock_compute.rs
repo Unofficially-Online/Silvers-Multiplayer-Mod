@@ -22,13 +22,14 @@ pub fn mode(text: &[u8]) -> i32 {
         b"steady" => types::STEADY,
         b"smooth" => types::SMOOTH,
         b"auto" => types::AUTO,
+        b"best" => types::BEST,
         _ => -1,
     }
 }
 
 /// Starting a new clock invalidates the previous history only before a session begins.
 pub fn arm(mode: i32, started: bool) -> bool {
-    if !matches!(mode, types::GAP | types::STEADY | types::SMOOTH | types::AUTO) {
+    if !matches!(mode, types::GAP | types::STEADY | types::SMOOTH | types::AUTO | types::BEST) {
         return false;
     }
     if started {
@@ -36,6 +37,9 @@ pub fn arm(mode: i32, started: bool) -> bool {
     }
     c::clock_mode.set(mode);
     c::clock_valid.set(0);
+    c::pace_lock();
+    super::best_clock::reset();
+    c::pace_unlock();
     true
 }
 

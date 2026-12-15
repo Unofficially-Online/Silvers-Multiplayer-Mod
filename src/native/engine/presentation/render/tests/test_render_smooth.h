@@ -205,11 +205,35 @@ static void test_rsm_flow(int motion) {
     TRSM_CHECK(rsm_cats[RSM_FAR].m_max == 0 && rsm_status(out, sizeof(out), RSM_SHOT + 1) &&
                !strncmp(out, "cat=shot n=0/0/0/0/0/0/0/0/0 hist=0,", 35));
     TRSM_CHECK(!rsm_status(out, 40, 1));
+    /* A short histogram must leave all three maxima for the next complete read. */
+    rsm_cat *shot = &rsm_cats[RSM_SHOT];
+    rsm_note(shot, 2.5, -0.25, 0.25, 1, 4, 0.125);
+    TRSM_CHECK(shot->hist[RSM_BINS] == 1 && shot->still == 1 && shot->back == 1 && shot->err2 == 0.25);
+    int written = rsm_status(out, sizeof(out), RSM_SHOT + 1);
+    TRSM_CHECK(written > 0 && (size_t)written == strlen(out) && strstr(out, "/250000/2500/4000/125 hist="));
+    shot->share_max = 2.5;
+    shot->m_max = 4;
+    shot->mrad_max = 0.125;
+    char exact[sizeof(out)];
+    TRSM_CHECK(written > 0 && (size_t)written < sizeof(exact) &&
+               !rsm_status(exact, (size_t)written, RSM_SHOT + 1));
+    TRSM_CHECK(shot->share_max == 2.5 && shot->m_max == 4 && shot->mrad_max == 0.125);
+    TRSM_CHECK(written > 0 && (size_t)written < sizeof(exact) &&
+               rsm_status(exact, (size_t)written + 1, RSM_SHOT + 1) == written && !strcmp(out, exact));
+    TRSM_CHECK(!shot->share_max && !shot->m_max && !shot->mrad_max && shot->hist[RSM_BINS] == 1);
+    /* A bank switch invalidates the interval but does not consume the step sample. */
+    uint64_t old_seq = rsm_seq, changed = rsm_bank_changed;
+    unsigned previous_bank = rsm_bank;
+    rsm_bank ^= 1;
+    rsm_frame();
+    TRSM_CHECK(rsm_seq == old_seq + 1 && rsm_bank_changed == changed + 1 && !rsm_have_last && rsm_valid);
+    rsm_bank = previous_bank;
     /* No camera bank: the sample fails, nothing is measured; not armed: nothing at all. */
     *(unsigned char **)(X4P(RDISP_UNIVERSE)) = NULL;
     stats.issued = 21;
     test_rd_slot10(0);
-    TRSM_CHECK(rsm_sample_fail == 1 && !rsm_valid);
+    TRSM_CHECK(rsm_sample_fail == 1 && !rsm_valid && !rsm_cam.valid && !rsm_cam.drawn_valid);
+    TRSM_CHECK(!rsm_count[0] && !rsm_count[1] && !rsm_have_last);
     *(unsigned char **)(X4P(RDISP_UNIVERSE)) = test_rd_universe;
     TRSM_CHECK(rsm_arm(0));
     uint64_t samples = rsm_samples, seq = rsm_seq;

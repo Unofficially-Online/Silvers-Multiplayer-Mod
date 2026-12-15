@@ -5,8 +5,9 @@
 /* A whole batch, walked without running anything (version, count, every record whole): 0 = malformed
  * (stop). */
 static int uibuild_batch_ok(uibuild_rx *x, const char **why) {
+    const unsigned head = uibuild_record_head();
     if (x->length < UIBUILD_HEAD || x->buf[0] != UIBUILD_VERSION || !x->buf[1] ||
-        x->buf[1] > UIBUILD_RECORDS_MAX) {
+        x->buf[1] > uibuild_records_limit()) {
         *why = "ui_build_batch";
         return 0;
     }
@@ -14,13 +15,15 @@ static int uibuild_batch_ok(uibuild_rx *x, const char **why) {
     x->strings = 0;
     x->pool_length = 0;
     for (unsigned record = 0; record < x->buf[1]; record++) {
-        if (x->length - at < UIBUILD_RECORD_HEAD) {
+        if (x->length - at < head) {
             *why = "ui_build_batch";
             return 0;
         }
-        unsigned kind = x->buf[at], id = x->buf[at + 1], flags = x->buf[at + 2],
-                 length = x->buf[at + 3] | x->buf[at + 4] << 8;
-        at += UIBUILD_RECORD_HEAD;
+        unsigned kind = x->buf[at], id = x->buf[at + 1], flags = x->buf[at + 2], length = 0;
+        for (unsigned i = 0; i + 3 < head; i++) {
+            length |= (unsigned)x->buf[at + 3 + i] << (8 * i);
+        }
+        at += head;
         if (length > x->length - at || (kind == 'N' && flags & ~UIBUILD_FLAG_AFTER) ||
             (kind == 'L' && flags & ~UIBUILD_FLAG_SCOPED)) {
             *why = "ui_build_batch";

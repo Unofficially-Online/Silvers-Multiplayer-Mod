@@ -13,6 +13,11 @@ static void test_render_stats(void) {
     assert(rstats_format(full, RSTATS_WORDS, out, sizeof(out)) == (int)(RSTATS_WORDS * 9u - 1u));
     assert(!rstats_format(full, RSTATS_WORDS, out, RSTATS_WORDS * 9u - 1u));
     assert(!rstats_format(words, 2, out, 3) && rstats_format(words, 2, out, 4) == 3 && !strcmp(out, "0,1"));
+    /* A short output keeps preceding whole words. It never writes a dangling comma or a partial word. */
+    memset(out, '!', sizeof(out));
+    assert(!rstats_format(words, 2, out, 0) && out[0] == '!');
+    assert(!rstats_format(words, 3, out, 5) && !memcmp(out, "0,1!!!", 6));
+    assert(!rstats_format(words, 0, out, 1) && out[0] == 0);
     assert(!rstats_pins(NULL));
     /* the block: from 0x6adfc68, the zeroed part (0x290 bytes from 0x6adfc6c) holds the last counter read */
     assert(RSTATS_BLOCK + 4u * (RSTATS_WORDS - 1u) == 0x6adfd90u &&

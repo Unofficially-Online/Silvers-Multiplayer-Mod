@@ -3,22 +3,24 @@
 
 /* ---- The rate model ---- */
 
-/* gate.own_predict_feel: native_gate_own_predict_stop / _turns / _zones / _smooth */
-static int opred_stop_rule = 1, opred_turns_rule = 1, opred_zones_rule = 1, opred_smooth_rule = 1;
-static int opred_feel(int stop, int turns, int zones,
-                      int smooth) { /* before gate.own_predict; afterwards the same values only */
+/* gate.own_predict_feel: native_gate_own_predict_stop / _turns / _zones / _smooth / _ramp / _suit */
+static int opred_stop_rule = 1, opred_turns_rule = 1, opred_zones_rule = 1, opred_smooth_rule = 1,
+           opred_ramp_rule = 1;
+static int opred_feel(int stop, int turns, int zones, int smooth,
+                      int ramp) { /* before gate.own_predict; afterwards the same values only */
     if ((stop != 0 && stop != 1) || (turns != 0 && turns != 1) || (zones != 0 && zones != 1) ||
-        (smooth != 0 && smooth != 1)) {
+        (smooth != 0 && smooth != 1) || (ramp != 0 && ramp != 1)) {
         return 0;
     }
     if (opred_armed) {
         return opred_stop_rule == stop && opred_turns_rule == turns && opred_zones_rule == zones &&
-               opred_smooth_rule == smooth;
+               opred_smooth_rule == smooth && opred_ramp_rule == ramp;
     }
     opred_stop_rule = stop;
     opred_turns_rule = turns;
     opred_zones_rule = zones;
     opred_smooth_rule = smooth;
+    opred_ramp_rule = ramp;
     return 1;
 }
 static void opred_rate_reset(opred_rate *r) {
@@ -119,3 +121,40 @@ static void opred_rate_learn(opred_rate *r, unsigned axis, double v2, double v1,
     }
 }
 #include "presentation/render/own_predict/rate_paths.h"
+
+static int opred_suit_mode = OPRED_SUIT_LEAD;
+static const char *const opred_suit_names[OPRED_SUIT_MODES] = {"lead", "off", "refit"};
+static int opred_suit_set(int mode) {   /* before gate.own_predict; afterwards the same value only */
+    if (mode < 0 || mode >= OPRED_SUIT_MODES) {
+        return 0;
+    }
+    if (opred_armed) {
+        return opred_suit_mode == mode;
+    }
+    opred_suit_mode = mode;
+    return 1;
+}
+static void opred_suit_change(opred_slot *p, unsigned suit) {
+    p->suit = suit;
+    ++p->suit_swaps;
+    if (opred_suit_mode != OPRED_SUIT_REFIT) {
+        return;
+    }
+    opred_models was;
+    was.cmd = p->cmd;
+    memcpy(was.axis, p->axis, sizeof(was.axis));
+    memcpy(was.rate, p->rate, sizeof(was.rate));
+    was.valid = 1;
+    if (p->other.valid) {
+        p->cmd = p->other.cmd;
+        memcpy(p->axis, p->other.axis, sizeof(p->axis));
+        memcpy(p->rate, p->other.rate, sizeof(p->rate));
+    } else {
+        opred_command_reset(&p->cmd);
+        for (unsigned a = 0; a < OPRED_AXES; a++) {
+            opred_axis_reset(&p->axis[a]);
+            opred_rate_reset(&p->rate[a]);
+        }
+    }
+    p->other = was;
+}

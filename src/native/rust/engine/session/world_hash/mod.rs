@@ -26,3 +26,6 @@ mod tables_open;
 mod texts_write;
 mod types;
 mod watches_set;
+
+/// The census row shared with the created-object capture pass.
+pub use types::Item;

@@ -1,13 +1,8 @@
-//! What the C unit sees of the nav local hold while C code still reads it (tools/dev/rust_shell.py): its
-//! state for the watch, the gate and the tests; the hook (X4's refresh enters it through the stub), the
-//! original's test, the rows, the phases, the hold, the walk's call, the install, the pins, the entry's
-//! state, ownership, the tick check, the restore, the gate's view, arming and status. The phases' flags, the
-//! watch's passengers (its buffer, the store counts and owner), X4's entry bytes (C's nrw_original), the
-//! gate's view read and swap and the thread freezer are imports.
+//! The refresh entry, local hold and status exposed to the gate and its native tests.
 use core::ffi::c_void;
 
 use x4::c::{Volatile, c_char, c_int, c_long, c_uint, c_ulong, flag};
-use x4::data::navigation_controller;
+use x4::data::{linear_flight_control_model, navigation_controller};
 use x4::ffi::slice_mut;
 use x4::thread::Handle;
 use x4::{Address, CText, Row};
@@ -20,9 +15,10 @@ use super::hook_restore::{check, overlaps, owned, restore, unpatch_copy};
 use super::hook_route::route;
 use super::page_write::{WHOLE, entry_state, pins};
 use super::phases_find::phase;
-use super::rows_write::{frames_write, row, row_kind};
+use super::rows_write::{frames_write, row_kind};
 use super::state::STATE;
 use super::status_write::status_write;
+use super::step_hold;
 use super::types::{Before, CODE, FRAMES, HEAD, ROWS, STUB, Scope, TEXT_BYTES, TRAMPOLINE};
 
 /// A UI move runs (C's uirep_ui_depth > 0 reads the depth).
@@ -55,34 +51,19 @@ pub fn claims_damage_applying() -> bool {
     claims_damage_c() != 0
 }
 
-/// The watch's buffer takes the first `n` bytes of `row` (C's nrw_append).
-pub fn watch_append(row: &[u8], n: i32) {
-    append_c(row.as_ptr().cast(), n);
-}
-
-/// The watch's rows to its sink (C's nrw_flush).
-pub fn watch_flush() {
-    flush_c();
-}
-
-/// Thread `me` is the walk's, which refreshes at the step's time (C's nst_walk_call).
-pub fn walk_call(me: u32) -> bool {
-    walk_call_c(c_ulong::from(me)) != 0
-}
-
-/// The store owner holds a refresh of thread `me` (C's nst_holds).
-pub fn holds(me: u32) -> bool {
-    holds_c(c_ulong::from(me)) != 0
-}
-
-/// The store counts take one call that would refresh (C's nst_note).
-pub fn note(me: u32, caller: usize, controller: usize, held: bool, tick: u64) {
-    note_c(c_ulong::from(me), caller, controller, c_int::from(held), tick);
-}
-
 /// The hook's entry (C's `(void *)nrw_hook`: the shell's name of the Rust export).
 pub fn hook_entry() -> Address {
     hook_entry_c()
+}
+
+/// The preview hold's step (C's `(void *)nlh_step`: the shell's name of the Rust export).
+pub fn step_entry() -> Address {
+    step_entry_c()
+}
+
+/// A render-only frame is open (C's rf_frame_open).
+pub fn render_frame_open() -> bool {
+    render_frame_open_c() != 0
 }
 
 /// X4's entry bytes (C's nrw_original): its first instruction.
@@ -194,20 +175,11 @@ x4::c_api! {
         nlh_text: [c_char; 20480] = STATE.hold.text;
         nlh_text_used: usize = STATE.hold.text_used;
         nlh_stage: CText = STATE.hold.stage;
-        nrw_watching: Volatile<c_long> = STATE.watch.watching;
-        nrw_from: u64 = STATE.watch.from;
-        nrw_to: u64 = STATE.watch.to;
-        nrw_owner_only: u64 = STATE.watch.owner_only;
-        nrw_calls_ui: Volatile<i64> = STATE.watch.calls_ui;
-        nrw_calls_other: Volatile<i64> = STATE.watch.calls_other;
-        nrw_refresh_ui: Volatile<i64> = STATE.watch.refresh_ui;
-        nrw_refresh_other: Volatile<i64> = STATE.watch.refresh_other;
-        nrw_lost: Volatile<i64> = STATE.watch.lost;
-        nrw_rows: Volatile<i64> = STATE.watch.rows;
-        nrw_dropped: Volatile<i64> = STATE.watch.dropped;
-        nrw_failures: Volatile<i64> = STATE.watch.failures;
-        nst_counting: Volatile<c_long> = STATE.stores.counting;
-        nst_owner_on: Volatile<c_long> = STATE.stores.owner_on;
+        nrw_failures: Volatile<i64> = STATE.hook.failures;
+        nlh_step_native: Option<extern "C" fn(*mut c_void, *const c_void, f32, f64)> = STATE.step.native;
+        nlh_step_installed: c_int = STATE.step.installed;
+        nlh_steps_held: u64 = STATE.step.held;
+        nlh_step_tick: u64 = STATE.step.tick;
     }
     functions {
         fn nrw_read_before(nav: *const u8, sel: u32, have_now: c_int, now: f64, b: *mut Before) =
@@ -225,18 +197,6 @@ x4::c_api! {
             scope: *const c_char,
             frames: *const c_char
         ) -> c_int = row_kind_c(out, capacity, kind, tick, ui, caller, b, won, held, scope, frames);
-        fn nrw_row(
-            out: *mut c_char,
-            capacity: usize,
-            tick: u64,
-            ui: c_int,
-            caller: usize,
-            b: *const Before,
-            won: c_int,
-            frames: *const c_char
-        ) -> c_int = x4::c::row(out, capacity, |text| {
-            row(text, tick, ui, caller, &x4::ffi::get(b), won, x4::ffi::cstr(frames).unwrap_or(&[]))
-        });
         fn nrw_frames(out: *mut c_char, capacity: usize) =
             frames_write(x4::ffi::slice_mut(out.cast::<u8>(), capacity));
         fn nlh_scope() -> c_uint = phase().value();
@@ -272,6 +232,11 @@ x4::c_api! {
             flag(overlaps(source as usize, bytes));
         fn nrw_unpatch_copy(source: *const c_void, copy: *mut c_void, bytes: usize) =
             unpatch_copy_c(source, copy, bytes);
+        #[hook] fn nlh_step(model: *mut c_void, pose: *const c_void, dt: f32, time: f64) =
+            step_hold::step(model, pose, dt, time);
+        fn nlh_step_owned() -> c_int = flag(step_hold::owned());
+        fn nlh_step_arm(enabled: c_int) -> c_int = flag(step_hold::arm(enabled != 0));
+        fn nlh_step_restore() = step_hold::restore();
     }
     imports {
         fn ui_move_depth_c() -> c_long = "uirep_ui_depth";
@@ -280,13 +245,9 @@ x4::c_api! {
         fn dispatch_depth_c() -> c_long = "uirep_dispatch_depth";
         fn view_scope_thread_c() -> c_ulong = "(unsigned long)rid_scope_thread";
         fn claims_damage_c() -> c_long = "hitn_apply_depth";
-        fn append_c(row: *const c_char, n: c_int) = "nrw_append(row, n)";
-        fn flush_c() = "nrw_flush()";
-        fn walk_call_c(me: c_ulong) -> c_int = "nst_walk_call(me)";
-        fn holds_c(me: c_ulong) -> c_int = "nst_holds(me)";
-        fn note_c(me: c_ulong, caller: usize, controller: usize, held: c_int, tick: u64) =
-            "nst_note(me, caller, controller, held, tick)";
         fn hook_entry_c() -> Address = "(unsigned char *)(void *)nrw_hook";
+        fn step_entry_c() -> Address = "(unsigned char *)(void *)nlh_step";
+        fn render_frame_open_c() -> c_long = "InterlockedCompareExchange(&rf_frame_open, 0, 0)";
         fn original_byte_c(i: c_uint) -> u8 = "nrw_original[i]";
         fn read_local_c(from: Address, to: *mut c_void, bytes: usize) -> c_int =
             "read_local(from, to, bytes)";
@@ -316,6 +277,9 @@ x4::c_api! {
         NLH_PRESENT = Scope::PRESENT.0;
         NLH_RENDER = Scope::RENDER.0;
         NLH_VIEW = Scope::VIEW.0;
+        NLH_STEP_SLOT = linear_flight_control_model::proposed::site::VTABLE_STEP_ENTRY.rva;
+        NLH_STEP = step_hold::STEP.rva;
+        NLH_STEP_SIZE = step_hold::STEP.size;
     }
     layouts {
         type nrw_before = Before {

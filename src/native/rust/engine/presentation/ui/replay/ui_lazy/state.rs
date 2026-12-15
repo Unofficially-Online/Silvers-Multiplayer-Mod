@@ -68,6 +68,8 @@ pub struct State {
     pub display_blocked: Cell<u64>,
     /// Display-site queries run (ul_display_passed).
     pub display_passed: Cell<u64>,
+    /// Skipped presentation requests by update kind.
+    pub display_target: Cell<[u64; TARGETS]>,
     /// The used callers entries, sorted for the text (ul_callers_text's static).
     pub sorted: Cell<[Site; CALLERS]>,
     /// lua_ui_lazy_callers's text (its static buffer).
@@ -107,6 +109,7 @@ pub static STATE: State = State {
     callers_full: Cell::new(0),
     display_blocked: Cell::new(0),
     display_passed: Cell::new(0),
+    display_target: Cell::new([0; TARGETS]),
     sorted: Cell::new([NO_SITE; CALLERS]),
     callers_text: Cell::new([0; CALLERS_TEXT_BYTES]),
 };

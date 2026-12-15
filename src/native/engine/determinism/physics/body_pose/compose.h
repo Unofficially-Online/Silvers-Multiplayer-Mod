@@ -53,7 +53,7 @@ static void *bpose_call_using(unsigned site, void *a, float *out, void *b, uint6
             InterlockedIncrement64(&bpose_differs);
             InterlockedIncrement64(&bpose_site_differs[site]);
             bpose_row(site, BPOSE_ROW_OBSERVE, a, b, time, sim, out);
-        } else if (site != BPOSE_SITE_CREATE && bpose_near(sim)) {
+        } else if ((site == BPOSE_SITE_GREET || site == BPOSE_SITE_NPC) && bpose_near(sim)) {
             bpose_row(site, BPOSE_ROW_NEAR, a, b, time, sim, out);
         }
         return result;
@@ -68,7 +68,7 @@ static void *bpose_call_using(unsigned site, void *a, float *out, void *b, uint6
         InterlockedIncrement64(&bpose_differs);
         InterlockedIncrement64(&bpose_site_differs[site]);
         bpose_row(site, BPOSE_ROW_SIM, a, b, time, sim, stock);
-    } else if (site != BPOSE_SITE_CREATE && bpose_near(sim)) {
+    } else if ((site == BPOSE_SITE_GREET || site == BPOSE_SITE_NPC) && bpose_near(sim)) {
         bpose_row(site, BPOSE_ROW_NEAR, a, b, time, sim, stock);
     }
     return out;
@@ -90,4 +90,7 @@ static void *bpose_hook_greet(void *a, float *out, void *b, uint64_t flag) {
 }
 static void *bpose_hook_npc(void *a, float *out, void *b, uint64_t flag) {
     return bpose_hook_at(BPOSE_SITE_NPC, a, out, b, flag);
+}
+static void *bpose_hook_mining(void *a, float *out, void *b, uint64_t flag) {
+    return bpose_hook_at(BPOSE_SITE_MINING, a, out, b, flag);
 }

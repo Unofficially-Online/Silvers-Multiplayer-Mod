@@ -8,8 +8,8 @@ use super::site_patch::{arm, keyed_arm};
 use super::status_write::write_status;
 use super::types::{ALTS, MAX_HELPERS, ORDER_FORWARD, ORDER_REVERSE, ORDER_SIZE};
 
-/// The status method's buffer (C's `char out[1536]`).
-const OUT: usize = 1536;
+/// The status method's buffer (C's `char out[2048]`).
+const OUT: usize = 2048;
 /// gate.path_keyed's largest number.
 const KEYED_LIMIT: f64 = 100_000.0;
 /// The largest step `from` may name.
@@ -79,12 +79,25 @@ pub fn path_keyed(lua: &mut Lua) -> i32 {
     1
 }
 
-/// gate.path_parallel_status(): the PATH_PARALLEL row, or nil.
+/// gate.path_parallel_status(): the PATH_PARALLEL row, or nil. gate.path_parallel_status('background'): the
+/// background stage's and the picture's row instead (perf/rows; armed at this module's install).
 pub fn path_parallel_status(lua: &mut Lua) -> i32 {
+    // gate.path_parallel_status('phase', 0 | 4) (test only, the probe's phase plan): true when applied.
+    if lua.text(1) == Some(b"phase".as_slice()) {
+        let mode = lua.number(2);
+        let ok = c_api::accept_ui() != 0 && whole(mode, 4.0) && crate::perf::background::plan(to_u32_c(mode));
+        lua.push_flag(ok);
+        return 1;
+    }
+    let background = lua.text(1) == Some(b"background".as_slice());
     let mut out = [0u8; OUT];
     lua.push_status_row(c"path_parallel_status", &mut out, |row| {
         if c_api::accept_ui() != 0 {
-            write_status(row);
+            if background {
+                crate::perf::rows::write(row);
+            } else {
+                write_status(row);
+            }
             row.end()
         } else {
             0

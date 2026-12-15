@@ -1,8 +1,9 @@
 /* Gate, part: gate.boot: the option mask, lua_boot (the options' needs and installs in a fixed order),
  * gate.load_requested. */
-/* The probe's option mask (tools/dev/native_gate_probe.lua): one bit per module, a whole number < 2^53. */
-#define SOLVER_OPTION (1ULL << 50) /* reserved: the removed solver observer's bit, still checked as before */
 #ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (boots_install) */
+/* The probe's option mask (tools/dev/native_gate_probe.lua): one bit per module, a whole number < 2^53. */
+#define REGISTRY_MD_BIT (1ULL << 51) /* reserved, as are mass, damage and contact bits 27, 40 and 43 */
+#define SOLVER_OPTION (1ULL << 50) /* reserved: the removed solver observer's bit, still checked as before */
 static int boot_option_mask_valid(double options) {
     return isfinite(options) && options >= 0 && options <= 9007199254740991.0 && floor(options) == options &&
            !((uint64_t)options & ~(1125899906842623ULL | SOLVER_OPTION | REGISTRY_MD_BIT | REQUEST_OPTION));
@@ -70,18 +71,10 @@ static int lua_boot(lua_State *L) {
                 finish(29);
                 result = 29;
             }
-            if (!result && (boot_options & REGISTRY_MD_BIT) && !registry_md_install()) {
-                finish(75);
-                result = 75;
-            }
             if (!result && (boot_options & 2199023255552ULL) &&
                 !interrupt_install((boot_options & 4398046511104ULL) != 0)) {
                 finish(67);
                 result = 67;
-            }
-            if (!result && (boot_options & REGISTRY_MD_BIT) && !registry_origin_enable()) {
-                finish(75);
-                result = 75;
             }
             if (!result && (boot_options & 68719476736ULL) && !radar_install()) {
                 finish(59);
@@ -92,14 +85,6 @@ static int lua_boot(lua_State *L) {
                                   (boot_options & 549755813888ULL) != 0)) {
                 finish(61);
                 result = 61;
-            }
-            if (!result && (boot_options & 1099511627776ULL) && !damage_install()) {
-                finish(65);
-                result = 65;
-            }
-            if (!result && (boot_options & 8796093022208ULL) && !contact_install()) {
-                finish(69);
-                result = 69;
             }
             if (!result && (boot_options & 896) &&
                 !agent_install((boot_options & 256) != 0, (boot_options & 512) != 0)) {
@@ -156,10 +141,6 @@ static int lua_boot(lua_State *L) {
                 finish(49);
                 result = 49;
             }
-            if (!result && (boot_options & 134217728) && !mass_install()) {
-                finish(51);
-                result = 51;
-            }
             if (!result && (boot_options & 1879048192) &&
                 !attention_install((boot_options & 536870912) != 0, (boot_options & 1073741824) != 0)) {
                 finish(53);
@@ -178,6 +159,7 @@ static int lua_load_requested(lua_State *L) {
     }
     if (ok) {
         boot_phase = 1;
+        rc_lt_begin(); /* X4MP_LOAD_TRAFFIC_ONCE (determinism/attention/region_camera/site_states.h) */
     }
     p_lua_pushnumber(L, ok);
     return 1;

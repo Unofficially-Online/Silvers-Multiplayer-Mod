@@ -43,8 +43,14 @@ static uint8_t noct_build_with(noct_build_fn original, void *cache, uint64_t id,
     joined = noct_joining;
     if (noct_mode >= NOCT_DEADLINE) {
         noct_record *r = noct_find(key);
-        noct_ctx = (noct_context){
-                key, r ? r->gen : 0, noct_ctx.pop_serial, noct_ctx.pop_serial, r != NULL, 1, 0, NULL};
+        noct_ctx = (noct_context){.key = key,
+                                  .gen = r ? r->gen : 0,
+                                  .serial = noct_ctx.pop_serial,
+                                  .pop_serial = noct_ctx.pop_serial,
+                                  .has = r != NULL,
+                                  .valid = 1,
+                                  .built = 0,
+                                  .existing = NULL};
     }
     LeaveCriticalSection(&noct_lock);
     LARGE_INTEGER t0, t1, frequency;
@@ -79,16 +85,16 @@ static uint8_t noct_build_with(noct_build_fn original, void *cache, uint64_t id,
             }
         } else {
             LONG64 at = InterlockedIncrement64(&noct_rows) - 1;
-            noct_ring[(uint64_t)at % NOCT_RING] = (noct_row){noct_frame(),
-                                                             id,
-                                                             us,
-                                                             0,
-                                                             0,
-                                                             0,
-                                                             0,
-                                                             (uint8_t)flag,
-                                                             (uint8_t)joined,
-                                                             (uint8_t)noct_tls_snapshot};
+            noct_ring[(uint64_t)at % NOCT_RING] = (noct_row){.tick = noct_frame(),
+                                                             .id = id,
+                                                             .us = us,
+                                                             .due = 0,
+                                                             .index = 0,
+                                                             .content = 0,
+                                                             .cells = 0,
+                                                             .flag = (uint8_t)flag,
+                                                             .joined = (uint8_t)joined,
+                                                             .snapshot = (uint8_t)noct_tls_snapshot};
         }
     } else {
         noct_deferred = 1;
@@ -120,11 +126,7 @@ static uint64_t noct_content(const unsigned char *octree, uint64_t *cells) {
         return 0;
     }
     *cells = bytes / 12;
-#ifdef X4_RUST_BRIDGE
-    unsigned char *chunk = noct_hash_chunk();
-#else
-    NOCT_HASH_BUFFER(chunk);
-#endif
+    unsigned char *chunk = noct_hash_buffer;
     for (uint64_t at = 0; at < bytes;) {
         size_t n = bytes - at > NOCT_CHUNK_BYTES ? NOCT_CHUNK_BYTES : (size_t)(bytes - at);
         if (!created_read(begin + at, chunk, n)) {

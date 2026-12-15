@@ -5,13 +5,16 @@
 
 use core::ffi::c_void;
 
-pub use core::ffi::{c_char, c_double, c_float, c_int, c_long, c_uint, c_ulong, c_void as void};
+pub use core::ffi::{c_char, c_double, c_float, c_int, c_long, c_uchar, c_uint, c_ulong, c_void as void};
 
 use crate::address::Address;
 use crate::generated::Component;
 use crate::mem::Plain;
 use crate::row::Row;
 use crate::state::{CText, Flag};
+
+/// C's `uintptr_t`, for the C view of a record field (`layouts`, `field: field as *mut uintptr_t`).
+pub type uintptr_t = usize;
 
 /// C's `x4_component` (a value handle: NULL is None).
 pub type x4_component = Option<Component>;
@@ -283,6 +286,12 @@ unsafe impl<C, T: Copy + SameLayout<C>> CField<C> for crate::global::Global<T> {
         self.as_ptr().cast()
     }
 }
+// SAFETY: a hub's one field starts at offset zero. It supplies the same C pointer as the unwrapped cell.
+unsafe impl<C, T: IsCell + CField<C>> CField<C> for crate::global::Table<T> {
+    fn c_pointer(&self) -> *mut C {
+        self.0.c_pointer()
+    }
+}
 // SAFETY: a Flag is a transparent C int.
 unsafe impl CField<c_int> for Flag {
     fn c_pointer(&self) -> *mut c_int {
@@ -416,7 +425,9 @@ pub fn field_pointer<C, F: CField<C>>(field: &F) -> *mut C {
 pub const fn assert_cell<T: IsCell>() {}
 
 /// A hub variable: a static C code reads in hot paths under its C name, with no getter call (the shell declares it
-/// `extern`; c_api's `hubs` section checks its C type). Every byte must be a cell (C writes it too).
+/// `extern`; c_api's `hubs` section checks its C type). Every byte visible to C must be a cell.
+/// Clang can use aligned vector stores for a global array even when its elements need less alignment.
+/// Keep the payload at offset zero and apply the alignment to the whole static to preserve array stride.
 /// ```ignore
 /// x4::hub! {
 ///     /// The runtime ID of each actor slot (0: empty); bound by the registry, read by the per-ship hooks.
@@ -428,8 +439,11 @@ macro_rules! hub {
     ($(#[$doc:meta])* $vis:vis static $name:ident : $ty:ty = $init:expr => $c_name:literal ;) => {
         $(#[$doc])*
         #[unsafe(export_name = $c_name)]
-        $vis static $name: $ty = $init;
-        const _: () = $crate::c::assert_cell::<$ty>();
+        $vis static $name: $crate::global::Table<$ty> = $crate::global::Table($init);
+        const _: () = {
+            $crate::c::assert_cell::<$ty>();
+            assert!(::core::mem::align_of_val(&$name) >= 16);
+        };
     };
 }
 
@@ -441,6 +455,7 @@ macro_rules! c_api_function {
     ([return_address] $prefix:ident $function:ident ( $( $arg:ident : $arg_type:ty ),* ) $( -> $result:ty )?
      = $body:expr) => {
         #[doc = concat!("C's `", stringify!($function), "` behind its return-address entry (return_address).")]
+        #[allow(clippy::too_many_arguments)]
         pub extern "C" fn $function( $( $arg : $arg_type ),* ) $( -> $result )? {
             $body
         }
@@ -471,12 +486,21 @@ macro_rules! c_api_function {
 ///     }
 ///     lua { lua_attention_census = lua::attention_census; }
 ///     imports { fn world_key(runtime: u64, class: &mut u32) -> u64 = "world_identity_key(runtime, class)"; }
-///     constants { ACEN_LEVELS = LEVELS; }
+///     constants { ACEN_LEVELS = LEVELS; #[c_define] ACEN_ROOM = ROOM; }
 ///     layouts { struct acen_sector = SectorCount { runtime: runtime }; type hit_staged = Staged { tick: tick }; }
 ///     c_includes { "diagnostics/census/attention_census/sites.h"; }
 ///     opaque { type pslot_slot = PslotSlot; }
 /// }
 /// ```
+/// `constants { #[c_define] NAME = VALUE; }`: rust_shell.py also writes `#define NAME <value>` into the module's
+/// shell, for C neighbours and tests that read the name once the module's C is gone (`#[c_define = "<C text>"]` when
+/// the tool cannot read the value from the Rust expression); the macro itself treats it as a plain constant.
+/// `strings` follows `constants` and takes the same marker for static C strings, compared by content.
+/// In `state` and `hubs`, `#[c_typedef = "visit_fn"]` names a nullable callback's C type. In `layouts`,
+/// `#[c_typedef]` asks for the named record's C definition from its Rust fields. Both keep the usual ABI
+/// checks. A field of such a record that Rust keeps as an address (`usize`) may give its C view, a pointer or
+/// `uintptr_t` of the same size: `pose: pose as *const c_uchar`. A callback field may name its C typedef:
+/// `#[c_typedef = "ctor_fn"] ctor: ctor` (the macro ignores the marker).
 /// `c_vars { stats_active: c_long = "stats.active"; }`: a C-owned variable Rust reads and writes in place
 /// (`c_api::stats_active.get()`), without a call per access; the generator checks the type against C's. A C
 /// `_Thread_local` is marked `#[thread] depth: c_uint = "actor_all_agent_depth";` (the generator refuses a
@@ -486,9 +510,10 @@ macro_rules! c_api_function {
 /// so C's tests and neighbours read the same name in place either way.
 /// `hubs`: statics made with `x4::hub!` under the C name (C reads them without a getter call); `#[hook]`: a
 /// function X4 calls through a patch, so the C name is the Rust export itself (`(void *)name` is its address);
-/// `#[return_address] fn name(a: A, .., ret: Address) -> R`: a hook as `#[hook]` (up to four of X4's arguments)
+/// `#[return_address] fn name(a: A, .., ret: Address) -> R`: a hook as `#[hook]` (up to ten X4 arguments)
 /// whose export is an entry handing the function X4's return address as `ret` (C's `__builtin_return_address(0)`);
-/// C's prototype is the one without `ret`;
+/// C's prototype is the one without `ret`; `#[early]`: a function C calls before the module's shell (the
+/// generator also puts its wrapper's prototype into the module's rust_early.h);
 /// `c_includes`: C headers the shell includes at its end, in order.
 /// `opaque { type pslot_slot = PslotSlot; }`: a neighbour's C record the module only passes by pointer (a c_api
 /// function's or an import's `*const PslotSlot` is C's `const pslot_slot *`, so C's exact prototype is kept); the
@@ -498,14 +523,19 @@ macro_rules! c_api_function {
 macro_rules! c_api {
     (
         module $path:literal prefix $prefix:ident;
-        $( state { $( $state:ident : $state_type:ty = $place:expr ; )* } )?
-        $( hubs { $( $hub:ident : $hub_type:ty = $hub_place:path ; )* } )?
+        $( state { $( $( #[$state_marker:meta] )? $state:ident : $state_type:ty = $place:expr ; )* } )?
+        $( hubs { $( $( #[$hub_marker:meta] )? $hub:ident : $hub_type:ty = $hub_place:path ; )* } )?
         $( functions { $( $( #[$marker:ident] )? fn $function:ident ( $( $arg:ident : $arg_type:ty ),* $(,)? ) $( -> $result:ty )? = $body:expr ; )* } )?
         $( lua { $( $method:ident = $method_path:path ; )* } )?
         $( imports { $( fn $import:ident ( $( $import_arg:ident : $import_type:ty ),* $(,)? ) $( -> $import_result:ty )? = $import_c:literal ; )* } )?
         $( c_vars { $( $( #[$c_var_marker:ident] )? $c_var:ident : $c_var_type:ty = $c_var_c:literal ; )* } )?
-        $( constants { $( $constant:ident = $constant_value:expr ; )* } )?
-        $( layouts { $( $c_kind:ident $c_struct:ident = $layout_type:ty { $( $c_field:ident : $rust_field:ident ),* $(,)? } ; )* } )?
+        $( constants { $( $( #[$constant_marker:meta] )? $constant:ident = $constant_value:expr ; )* } )?
+        $( strings { $( $( #[$string_marker:meta] )? $string:ident = $string_value:expr ; )* } )?
+        $( layouts { $(
+            $( #[$layout_marker:meta] )? $c_kind:ident $c_struct:ident = $layout_type:ty {
+                $( $( #[$field_marker:meta] )? $c_field:ident : $rust_field:ident $( as $c_view:ty )? ),* $(,)?
+            } ;
+        )* } )?
         $( c_includes { $( $c_include:literal ; )* } )?
         $( opaque { $( $opaque_kind:ident $opaque_c:ident = $opaque:ident ; )* } )?
     ) => {
@@ -607,6 +637,24 @@ macro_rules! c_api {
             )* )?
         }
 
+        /// Static C strings checked by content in the test program.
+        #[allow(non_snake_case, dead_code)]
+        pub mod c_strings {
+            $( $(
+                #[doc = concat!("The bytes of C's `", stringify!($string), "` including its terminator.")]
+                pub mod $string {
+                    #[allow(unused_imports)]
+                    use super::super::*;
+                    /// The backing string outlives every C caller.
+                    #[unsafe(export_name = concat!(stringify!($prefix), "_string_", stringify!($string)))]
+                    pub extern "C" fn c_value() -> *const ::core::ffi::c_char {
+                        let text: &'static ::core::ffi::CStr = $string_value;
+                        text.as_ptr()
+                    }
+                }
+            )* )?
+        }
+
         /// C structs mirrored in Rust: size and field offsets, compared with C's at the test program's start.
         #[allow(non_snake_case, dead_code)]
         pub mod c_layouts {
@@ -622,6 +670,8 @@ macro_rules! c_api {
                     ];
                     if (index as usize) < values.len() { values[index as usize] } else { u64::MAX }
                 }
+                // a field's C view is an address of the field's size
+                $( $( const _: () = assert!(size_of::<$c_view>() == size_of::<usize>()); )? )*
             )* )?
         }
 

@@ -31,6 +31,10 @@ static int opred_display_pose_of(unsigned slot, double offset, float out[12], ui
     for (unsigned i = 0; i < 3; i++) {
         c.p[i] *= lambda;
         c.r[i] *= lambda;
+        if (offset < 0) {
+            c.p[i] -= offset * p->band.p[i];
+            c.r[i] -= offset * p->band.r[i];
+        }
     }
     predict_offset_apply(&moved, &c, &display);
     predict_floats(&display, out);

@@ -4,7 +4,7 @@ use x4::c::Opaque;
 /// The entry's first bytes the trampoline copies (CVC_HEAD: push rbx; sub rsp, 0x30).
 pub const HEAD: usize = 6;
 /// The menu-open call sites whose cancel answers from the owner (CVC_SITES).
-pub const SITES: usize = 5;
+pub const SITES: usize = 8;
 /// The bytes of our page (C's 0x1000 page).
 pub const PAGE_BYTES: usize = 4096;
 /// The stub's offset on the page: our hook's absolute jump (CVC_STUB).
@@ -19,7 +19,18 @@ pub type CancelFn = extern "C" fn(Opaque, u8) -> u8;
 
 /// The rule's answer: a menu open that keeps another player's conversation (cvc_rule 1).
 pub const RULE_KEPT: i32 = 1;
-/// The rule's answer: this client's own conversation, refused (cvc_rule 0).
-pub const RULE_REFUSED: i32 = 0;
+/// The owner must queue this cancel, or refuse it if the queue is closed (cvc_rule 0).
+pub const RULE_OWNER: i32 = 0;
 /// The rule's answer: X4's own call, run by X4's code (cvc_rule -1).
 pub const RULE_PASSED: i32 = -1;
+
+/// Input dispatch, UI, presentation and render.
+pub const PHASES: usize = 4;
+/// Back, close and skip, in status order.
+pub const KEYS: usize = 3;
+/// Kept, sent, refused and passed to the original handler.
+pub const OUTCOMES: usize = 4;
+/// Wire numbers of SelectBackOption, CancelConversation and the native skip.
+pub const KINDS: [u32; KEYS] = [8, 5, 18];
+/// The dialog input entry, after its pin has been checked.
+pub type DialogFn = extern "C" fn(i32);

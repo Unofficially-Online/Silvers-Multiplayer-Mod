@@ -15,7 +15,7 @@
  * module's pass boards it the next tick. Every client does the same at the same tick. */
 
 /* Entry points (Lua methods in players/slots/pilot_teleport/pilot_teleport_lua.h; other callers named).
- *   ptele_arm()                  gate.pilot_teleport: UI thread, after gate.pilot_foot_slots and
+ *   ptele_arm(entry)             gate.pilot_teleport: UI thread, after gate.pilot_foot_slots and
  *                                gate.pilot_foot_bodies, before the first tick
  *   ptele_arm_using()            tests (and ptele_arm): arming with test functions
  *   ptele_take_rows()            gate.pilot_teleport_frame: the PILOT_TELEPORT rows since the last call
@@ -30,6 +30,8 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_pilot_teleport   true (default); needs native_gate_pilot_foot_slots and
  *                                native_gate_pilot_foot_bodies
+ *   native_gate_teleport_room_entry  true (default): X4's original player handler for a walking slot's move
+ *                                (apply.h ptele_enter_room), set at the arming
  * Stop reason PTELE_STOP_REASON 222; ptele_why names it (slot_camera, slot_connected, an entry lost, a
  * fault). */
 
@@ -48,6 +50,7 @@
 /* ---- State ---- */
 
 static ptele_fn ptele_original; /* tests: in place of X4's handler */
+static int ptele_room_entry; /* native_gate_teleport_room_entry, set at the arming */
 static pfbody_room_fn ptele_room_handler; /* 55d2a0 (the image's at the arming, a test's) */
 static void (*ptele_set_camera)(void *camera); /* 97df60 */
 static unsigned char (*ptele_room_ok_test)(void *room); /* tests: in place of the room's vfunc 0x1398 */
@@ -66,6 +69,9 @@ static ptele_slot ptele_slots[PILOT_SLOTS + 1];
 static char ptele_rows[PTELE_ROWS][PTELE_ROW];
 static unsigned ptele_row_count;
 static volatile LONG64 ptele_rows_dropped;
+/* determinism/attention/view_scenes (walk.h): the arrival's sector gets its scene at once. */
+static void vsc_arrival_note(unsigned slot, void *room);
+static void vsc_fpc_rescene_at(unsigned char *fpc, unsigned char *destination);
 
 /* ---- Pins ---- */
 

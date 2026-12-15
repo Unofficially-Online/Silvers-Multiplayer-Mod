@@ -140,9 +140,6 @@ pub fn status(row: &mut Row<'_>) {
     if row.fits() && c::dropped.get() != 0 {
         drops(row);
     }
-    if row.fits() && c::device_armed() != 0 {
-        row.write_part(c::device_row);
-    }
     if row.fits() && c::native_armed() != 0 {
         row.write_part(c::native_row);
     }

@@ -1,0 +1,99 @@
+//! An MD start action may only queue a request. Match the next unowned start to the frame that queued it.
+use x4::c::Opaque;
+use x4::hook::Code;
+use x4::{Address, os};
+
+use super::c_api;
+use super::state::{STATE, bump, clear};
+use super::types::MD_PENDING;
+
+/// An active secondary frame wins over a pending mark. A queued mark is valid through its last tick.
+fn select(slot: u32, slots: u32, pending: u32, tick: u64, now: u64) -> u32 {
+    if !(2..=slots).contains(&slot) && pending != 0 && now <= tick.wrapping_add(MD_PENDING) {
+        pending
+    } else {
+        slot
+    }
+}
+
+/// The player who should receive this unowned started event.
+pub fn owner(slot: u32) -> u32 {
+    select(slot, c_api::player_slots(), STATE.pending.get(), STATE.pending_tick.get(), c_api::issued())
+}
+
+/// X4 executes the action exactly once. Only a changed request vector updates or clears the mark.
+pub fn execute(action: Opaque, state: Opaque, frame: Opaque) -> u64 {
+    let manager = STATE.manager.get().map_or(Address::new(0), |get| get());
+    let end = c_api::queue_end(manager);
+    let original = STATE.start_original.get().expect("cvo_start_original");
+    let result = original(action, state, frame);
+    if STATE.armed.get() != 0
+        && !manager.is_null()
+        && os::thread_id() == c_api::ui_thread()
+        && c_api::queue_end(manager) != end
+    {
+        let slot = c_api::show_slot();
+        let valid = (2..=c_api::player_slots()).contains(&slot);
+        STATE.pending.set(if valid { slot } else { 0 });
+        STATE.pending_tick.set(c_api::issued());
+        if valid {
+            bump(&STATE.md_queued);
+        }
+    }
+    result
+}
+
+/// Install only if the Execute slot still holds the pinned function. Frame attribution works independently.
+pub fn arm() {
+    STATE.manager.set(c_api::manager_native().as_c_fn());
+    STATE.pending.set(0);
+    STATE.pending_tick.set(0);
+    clear(&STATE.md_queued);
+    let at = c_api::image_base();
+    if c_api::start_pins(at) != 0 {
+        install(at);
+    }
+}
+
+/// Replace the observed slot with the action wrapper.
+pub fn install(at: Address) -> bool {
+    let original = c_api::start_word(at);
+    STATE.start_original.set(original.as_c_fn());
+    if !c_api::entry_swap(c_api::start_entry(at), original, c_api::start_hook()) {
+        return false;
+    }
+    STATE.start_installed.set(1);
+    true
+}
+
+/// A changed slot is a session failure when the optional action was installed.
+pub fn intact(at: Address) -> bool {
+    STATE.start_installed.get() == 0 || c_api::start_word(at) == c_api::start_hook()
+}
+
+/// Restore the original only while the slot is ours. Any pending request expires at stop.
+pub fn restore(at: Address) {
+    if STATE.start_installed.get() != 0 {
+        let original = STATE.start_original.get().map_or(Address::new(0), |f| Code::of(f).address());
+        if c_api::entry_swap(c_api::start_entry(at), c_api::start_hook(), original) {
+            STATE.start_installed.set(0);
+        }
+    }
+    STATE.pending.set(0);
+}
+
+/// The action and the start need not run in the same frame.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The current frame takes precedence. Older marks cannot reassign a later conversation.
+    #[test]
+    fn pending_window() {
+        assert_eq!(select(0, 8, 2, 100, 100 + MD_PENDING), 2);
+        assert_eq!(select(0, 8, 2, 100, 101 + MD_PENDING), 0);
+        assert_eq!(select(3, 8, 2, 100, 100), 3);
+        assert_eq!(select(1, 8, 2, 100, 100), 2);
+        assert_eq!(select(0, 8, 0, 100, 100), 0);
+    }
+}

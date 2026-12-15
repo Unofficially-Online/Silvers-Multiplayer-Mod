@@ -28,6 +28,8 @@ static void world_nav_build_open(unsigned total) {
             world_nav_build_capacity = 0;
             return;
         }
+        SESSION_BUFFER(world_nav_build);
+        SESSION_BUFFER(world_nav_index);
     }
     world_nav_build_ok = world_nav_build != NULL;
 }

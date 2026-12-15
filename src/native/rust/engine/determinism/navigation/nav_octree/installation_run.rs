@@ -40,6 +40,8 @@ fn verify(mode: i32, delay: u32, snapshot: i32) -> Check {
         Err(c"slot1")
     } else if !sites_update::pins() {
         Err(c"pins")
+    } else if mode >= DEADLINE && sites_update::view_ask_state() != 0 {
+        Err(c"view_ask")
     } else {
         Ok(())
     };
@@ -106,7 +108,17 @@ fn rollback(why: &'static CStr) -> Check {
     Err(why)
 }
 
-/// Swap the collection slot last, after every snapshot-producing request is intercepted.
+/// Put X4's collector back in its slot when ours is there.
+fn restore_slot() {
+    if c::swapped() != 0
+        && patch::swap_entry(x4_needs::collector_entry(), c::slot_hook(), x4_needs::collector())
+    {
+        c::set_swapped(0);
+    }
+}
+
+/// Swap the collection slot last, after every snapshot-producing request is intercepted. Deadline and agreed
+/// modes then stop the display path from asking for a missing octree: only a simulation request may start one.
 fn install(mode: i32, delay: u32, snapshot: i32) -> Check {
     verify(mode, delay, snapshot)?;
     prepare(snapshot)?;
@@ -119,6 +131,13 @@ fn install(mode: i32, delay: u32, snapshot: i32) -> Check {
             return rollback(c"slot1_swap");
         }
         c::set_swapped(1);
+    }
+    if mode >= DEADLINE {
+        if !sites_update::view_ask_patch(true) {
+            restore_slot();
+            return rollback(c"view_ask_cas");
+        }
+        c::set_view_ask_done(1);
     }
     c::set_installed(1);
     Ok(())
@@ -144,6 +163,9 @@ pub fn owned() -> bool {
         return true;
     }
     if c::swapped() != 0 && x4_needs::collector_entry().load_plain::<Address>() != c::slot_hook() {
+        return false;
+    }
+    if c::view_ask_done() != 0 && sites_update::view_ask_state() != 1 {
         return false;
     }
     sites_update::owned() && stubs_write::owned()
@@ -173,11 +195,7 @@ pub fn restore() {
         return;
     }
     builds_drain::open();
-    if c::swapped() != 0
-        && patch::swap_entry(x4_needs::collector_entry(), c::slot_hook(), x4_needs::collector())
-    {
-        c::set_swapped(0);
-    }
+    restore_slot();
     if sites_update::unpatch() && c::swapped() == 0 {
         c::set_installed(0);
         c::set_restored(1);

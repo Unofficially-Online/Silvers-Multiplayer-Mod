@@ -9,9 +9,17 @@ int x4pslot_lua_pilot_first_stores(lua_State *L);
 static int lua_pilot_first_stores(lua_State *L) {
     return x4pslot_lua_pilot_first_stores(L);
 }
+int x4pslot_lua_pilot_seat_vector(lua_State *L);
+static int lua_pilot_seat_vector(lua_State *L) {
+    return x4pslot_lua_pilot_seat_vector(L);
+}
 int x4pslot_lua_pilot_slots_post(lua_State *L);
 static int lua_pilot_slots_post(lua_State *L) {
     return x4pslot_lua_pilot_slots_post(L);
+}
+int x4pslot_lua_pilot_seat_settle(lua_State *L);
+static int lua_pilot_seat_settle(lua_State *L) {
+    return x4pslot_lua_pilot_seat_settle(L);
 }
 int x4pslot_lua_pilot_seat_live_pose(lua_State *L);
 static int lua_pilot_seat_live_pose(lua_State *L) {

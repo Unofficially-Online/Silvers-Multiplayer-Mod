@@ -157,70 +157,11 @@ static void test_player_sound_stubs(void) {
 }
 
 /* ---- the rules, slots 2 and 3 at once ---- */
-static unsigned char tpsnd_p1[0x80], tpsnd_p[2][0x80], tpsnd_child[2][0x80], tpsnd_grandchild[2][0x80],
-        tpsnd_other[0x80];
-static unsigned char tpsnd_computer[3][0x40]; /* the ship computers of players 1, 2, 3 */
-static void *tpsnd_computer_of(void *player, void **out) {
-    *out = player == tpsnd_p1     ? tpsnd_computer[0]
-           : player == tpsnd_p[0] ? tpsnd_computer[1]
-           : player == tpsnd_p[1] ? tpsnd_computer[2]
-                                  : NULL;
-    return out;
-}
-static unsigned tpsnd_cue_calls, tpsnd_cue_slot[4];
-static void *tpsnd_cue_source[4];
-static unsigned tpsnd_event_type(void *event) {
-    (void)event;
-    return 91u;
-}
-static void tpsnd_cue(void *cue, void *source, double now, unsigned type, void *event) {
-    (void)cue;
-    (void)event;
-    assert(type == 91u && now == 7.0);
-    if (tpsnd_cue_calls < 4) {
-        tpsnd_cue_source[tpsnd_cue_calls] = source;
-        tpsnd_cue_slot[tpsnd_cue_calls] = pvehk_forward_slot;
-    }
-    ++tpsnd_cue_calls;
-}
-static unsigned char tpsnd_entry[0x18];
-static unsigned char *tpsnd_lookup_source;
-static unsigned char *tpsnd_lookup(void *source, unsigned type) {
-    assert(type == 91u);
-    tpsnd_lookup_source = source;
-    return tpsnd_entry;
-}
-static unsigned tpsnd_owner(const unsigned char *cue) {
-    (void)cue;
-    return 0;
-}
-static unsigned tpsnd_posts;
-/* slot 8's player and computer (the player update's signals, #88: any slot) */
-static unsigned char tpsnd_p8[0x80], tpsnd_computer8[0x40];
-static void *tpsnd_computer_of8(void *player, void **out) {
-    return player == tpsnd_p8 ? (*out = tpsnd_computer8, out) : tpsnd_computer_of(player, out);
-}
-static uintptr_t tpsnd_post(void *source, void *event, double time, unsigned char immediate) {
-    assert(source == tpsnd_computer[2] && event && time == 7.0 && immediate == 1);
-    ++tpsnd_posts;
-    return 0x55;
-}
-/* The warning's click (#88): while a slot k's player's Move runs (hzc_moving), the click's emitter is that player's own
- * +0x30 interface; player 1's Move and no Move keep X4's; every other argument goes through as it came. Slots 2, 3, 8. */
-static void *tpsnd_click_emitter;
-static int tpsnd_click_calls, tpsnd_click_args_ok;
-static uintptr_t tpsnd_click_sound(void *manager, void *sound, void *emitter, void *r9, void *a5, void *a6,
-                                   int a7, float a8, float a9, short a10, double a11, int a12, void *a13,
-                                   void *a14) {
-    ++tpsnd_click_calls;
-    tpsnd_click_emitter = emitter;
-    tpsnd_click_args_ok = manager == (void *)0x1111 && sound == (void *)0x2222 && r9 == (void *)0x4444 &&
-                          a5 == (void *)0x5555 && a6 == (void *)0x6666 && a7 == 7 && a8 == 8.5f &&
-                          a9 == 9.25f && a10 == (short)-10 && a11 == 11.125 && a12 == 0x11 &&
-                          a13 == (void *)0x1313 && a14 == (void *)0x1414;
-    return 0x77;
-}
+#include "x4/tests/players/player_sound_fixture.h"
+
 static void test_hazard_click_rules(void) {
+    const uint32_t active = stats.active;
+    stats.active = 0; /* exercise emitter routing on its own */
     static unsigned char p2[0x80], p3[0x80], p8[0x80], p1[0x80];
     const pslot_slot kept2 = pslots[2], kept3 = pslots[3], kept8 = pslots[8];
     void *const moving_was = hzc_moving;
@@ -257,9 +198,134 @@ static void test_hazard_click_rules(void) {
     hzc_moving = moving_was;
     pvehk_clicks_moved = moved;
     pvehk_clicks_kept = kept;
+    stats.active = active;
     printf("hazard click: slots 2, 3 and 8 play their warning click from their own player, player 1's Move and none keep X4's, every argument through; tests PASS\n");
 }
-/* The autopilot's bar (3 Dec, game 8cbc0e33a79f2857: every player's autopilot start showed "Autopilot Activated" on
+
+static void tpsnd_hazard_run(unsigned client, unsigned owner) {
+    unsigned char tls[0x320] = {0};
+    tls[0x10] = 1;
+    const double base = 100.0 + 37.3 * client;
+    stats.slot = tpsnd_slots[client];
+    tpsnd_click_calls = 0;
+    tpsnd_click_emitter = NULL;
+    pvehk_clicks_played = pvehk_clicks_dropped = 0;
+    test_pt_reset();
+    hzc_reset();
+    for (unsigned i = 0; i < 4; i++) {
+        tpsnd_hazard.draws[i] = 0;
+        unsigned char *p = tpsnd_hazard.players[i];
+        memset(p, 0, TEST_HZC_OBJECT);
+        const double off = -1.0, due = base + 0.37 * (i + 1);
+        memcpy(p + HZC_INTERVAL, &off, 8);
+        memcpy(p + HZC_HOLD, &off, 8);
+        memcpy(p + HZC_DUE, &due, 8);
+    }
+    for (uint64_t tick = 40; tick <= 200; tick++) {
+        stats.issued = test_hzc_tick_now = tick;
+        test_hzc_real = base + (double)tick / 30.0;
+        const double now = 7.0 + (double)tick / 30.0;
+        memcpy(tls + 0x300, &now, 8);
+        for (unsigned i = 0; i < 4; i++) {
+            pt_run(tpsnd_hazard_move, tpsnd_hazard.players[i], tls);
+        }
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        assert(tpsnd_hazard.draws[i] == (i == owner ? 5u : 0u));
+    }
+    if (client == owner) {
+        assert(tpsnd_click_calls == 5 && pvehk_clicks_played == 5 && !pvehk_clicks_dropped);
+        assert(tpsnd_click_emitter == tpsnd_hazard.nearby + PVEHK_PLAYER_SOUND_INTERFACE);
+    } else {
+        assert(!tpsnd_click_calls && !pvehk_clicks_played && pvehk_clicks_dropped == 5);
+    }
+}
+
+static void tpsnd_hazard_other(void) {
+    unsigned char other[128];
+    stats.slot = 2;
+    tpsnd_click_calls = 0;
+    pvehk_clicks_dropped = 0;
+    for (unsigned i = 0; i < 2; i++) {
+        hzc_moving = i ? NULL : other;
+        (void)pvehk_hazard_click(NULL, NULL, other, NULL, NULL, NULL, 0, 1.0f, 1.0f, 0, 0.0, 0, NULL, NULL);
+    }
+    assert(tpsnd_click_calls == 2 && tpsnd_click_emitter == other && !pvehk_clicks_dropped);
+    char status[512];
+    pvehk_clicks_played = 5;
+    pvehk_clicks_dropped = 15;
+    assert(pvehk_computer_status(status, sizeof(status)) > 0 && strstr(status, " click_owner=5/15"));
+    tpsnd_click_emitter = NULL;
+}
+
+static void tpsnd_hazard_players(void) {
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned char *p = calloc(1, TEST_HZC_OBJECT);
+        assert(p);
+        tpsnd_hazard.players[i] = p;
+        if (!i) {
+            pslot_p1 = p;
+        } else {
+            pslots[tpsnd_slots[i]].player = p;
+            pslots[tpsnd_slots[i]].seated = 1;
+        }
+    }
+}
+
+static void test_hazard_click_client(void) {
+    const uint64_t issued = stats.issued;
+    const DWORD thread = ui_thread;
+    const unsigned active = stats.active, slot = stats.slot, hz = gate_tick_hz;
+    const int boot = boot_mode, phase = boot_phase;
+    unsigned char *p1 = pslot_p1;
+    pslot_slot saved[PILOT_SLOTS + 1];
+    memcpy(saved, pslots, sizeof(saved));
+    void *moving = hzc_moving;
+    unsigned (*enter)(void *) = pt_slot_enter;
+    unsigned (*parked)(void *, void **, unsigned) = pt_slot_parked;
+    pt_slot_enter = NULL;
+    pt_slot_parked = NULL;
+    gate_tick_hz = 30;
+    tpsnd_hazard_players();
+    stats.active = boot_mode = 1;
+    boot_phase = 3;
+    ui_thread = GetCurrentThreadId();
+    hzc_clock_override = test_hzc_clock;
+    pt_hazard_before = hzc_before;
+    pt_hazard_after = hzc_after;
+    pvehk_sound_test = tpsnd_click_sound;
+    for (unsigned i = 0; i < 4; i++) {
+        tpsnd_hazard.nearby = tpsnd_hazard.players[i];
+        for (unsigned client = 0; client < 4; client++) {
+            tpsnd_hazard_run(client, i);
+        }
+    }
+    tpsnd_hazard_other();
+    for (unsigned i = 0; i < 4; i++) {
+        free(tpsnd_hazard.players[i]);
+    }
+    memset(&tpsnd_hazard, 0, sizeof(tpsnd_hazard));
+    memcpy(pslots, saved, sizeof(saved));
+    pslot_p1 = p1;
+    hzc_moving = moving;
+    pt_slot_enter = enter;
+    pt_slot_parked = parked;
+    pvehk_sound_test = NULL;
+    hzc_clock_override = NULL;
+    pt_hazard_before = pt_hazard_after = NULL;
+    test_pt_reset();
+    hzc_reset();
+    pvehk_clicks_played = pvehk_clicks_dropped = pvehk_clicks_moved = pvehk_clicks_kept = 0;
+    stats.issued = issued;
+    ui_thread = thread;
+    stats.active = active;
+    stats.slot = slot;
+    boot_mode = boot;
+    boot_phase = phase;
+    gate_tick_hz = hz;
+}
+
+/* The autopilot's bar (3 Dec, every player's autopilot start showed "Autopilot Activated" on
  * every screen, every stop took it off every screen). X4's call of the UI controller's slot, at the offset X4's own call
  * names, is made when the bar is this client's player's: slot k's scope on client k, no scope on slot 1's client, the
  * presentation scope; another player's is left out, counted. Clients 3, 1 and 8; then the two sites on a region of the
@@ -410,7 +476,7 @@ static void test_autopilot_bar(void) {
     ui_thread = thread_was;
     printf("autopilot bar: each client shows and hides its own player's bar only (clients 1, 3 and 8; the presentation scope its own), another player's left out and counted; the two sites a call of the stub and a jump past X4's call, back by CAS; tests PASS\n");
 }
-/* The autopilot's hold on the flight input (4 Dec, game e14dd4a7fe73d4a2: player 2's autopilot start switched player 3's
+/* The autopilot's hold on the flight input (4 Dec, player 2's autopilot start switched player 3's
  * own flight input off on player 3's PC, its mouse steering dead; its stop switched it on). X4's release and take run
  * as they were; another player's (not this client's slot's scope) leave this client's +0x9062 and +0x9064 as found and
  * count a steering byte they changed; this client's own player's keep X4's writes. Clients 3, 1 and 8; then the two

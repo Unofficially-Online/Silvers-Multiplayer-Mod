@@ -1,6 +1,11 @@
 //! The X4 facts of session/join/join_world's Rust that the generated x4 data does not hold yet (class RVAs,
 //! field offsets), in this one file: RESHAPE's rule against scattered module-local X4 addresses in new parts.
 
+/// Vtable of the steering model's DockPathBehaviour.
+pub const DOCKP_VTABLE: u32 = 0x2c4d850;
+/// DockPathBehaviour ends after the shared path fields, before the undock extension.
+pub const DOCKP_BYTES: usize = 0xc0;
+
 // admit/ (cx-scripts)
 /// Hull bits in a destructible component.
 pub const HULL: usize = x4::data::destructible::HULL;
@@ -490,3 +495,25 @@ pub const UNIT_LISTENER: usize = 0x10;
 pub const TEMPLATE_NAME: x4::facts::Slot = x4::facts::Slot(2);
 /// Deleting destructor of an animation state listener.
 pub const DELETE_LISTENER: x4::facts::Slot = x4::facts::Slot(0);
+/// The junction entry points in the original check order, including both destructor bodies.
+pub fn highway_pins_match() -> bool {
+    use x4::data::highway::proposed as highway;
+    use x4::data::junction::proposed::function as junction;
+    x4::pin_ok(&junction::CONSTRUCT_FINGERPRINT)
+        && x4::pin_ok(&junction::VECTOR_EMPLACE_FINGERPRINT)
+        && x4::pin_ok(&highway::function::APPEND_JUNCTION_FINGERPRINT)
+        && x4::pin_ok(&highway::pin::NEAREST_JUNCTION_FINGERPRINT)
+        && x4::pin_ok(&junction::DESTROY_FINGERPRINT)
+        && x4::pin_ok(&junction::DESTROY_BODY_FINGERPRINT)
+}
+
+/// Static movement checks the allocation prefix, the constructor and the virtual base displacement.
+pub fn movement_pins_match() -> bool {
+    use x4::data::{memory, static_movement_controller as movement};
+    let allocator = memory::function::ALLOCATE.address();
+    let prefix = c"c4f2b09fc3f68e4e1d7c8b4e8abe7bfea677b0331eb1a26fb413a91abe45283d";
+    x4::mem::hash_ok_at(allocator, 0x40, prefix)
+        && x4::pin_ok(&movement::proposed::function::CONSTRUCT_FINGERPRINT)
+        && super::c_api::reader().read::<i32>(x4::image::address(movement::global::VBASE_OFFSET.rva))
+            == Some(0x48)
+}

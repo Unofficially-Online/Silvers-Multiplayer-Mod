@@ -1,0 +1,205 @@
+# Facts of the join world (session/join/join_world): the X4 object ranges and words its capture carries.
+# Entered by the tail-join lane (RESHAPE\FACTS-SELF-SERVICE.md); proposed until a blind reading finds them right.
+# The tables were read from X4 9.00 by the join lanes that wrote session/join/join_world in C.
+
+class agent
+table flight_inputs  type=uint32_t  fields=offset:u32  status=proposed  -- the Agent's inputs to the linear step and its update (speeds, turn rates, clamps, throttle rates); the save writes none; the last (+0xf34) a factor the update hands its model once and then clears
+    0x340
+    0x344
+    0x348
+    0x34c
+    0x358
+    0x35c
+    0x360
+    0x364
+    0x36c
+    0x38c
+    0x390
+    0x4c8
+    0x4d8
+    0x504
+    0x518
+    0x51c
+    0x520
+    0xf34
+table flight_flag_bytes  type=uint32_t  fields=offset:u32  status=proposed  -- the Agent's flag bytes the linear step and its update read; the save writes none
+    0x4d0
+    0x4d1
+    0x4d2
+    0x4d3
+    0xf33
+    0xf5e
+    0xf5f
+    0xf77
+    0xf79
+    0xf7a
+table route_id_words  type=uint32_t  fields=offset:u32  status=proposed  -- the runtime IDs the Agent's route state holds (8 bytes each)
+    0xef8
+    0xf08
+    0xf48
+    0xf60
+table route_state_bytes  type=uint32_t  fields=offset:u32  status=proposed  -- the Agent's route state bytes beside its waypoints
+    0xf5c
+    0xf5d
+    0xf74
+    0xf75
+    0xf76
+    0xf7b
+
+class linear_flight_control_model
+table step_state  type=x4_byte_range  fields=offset:u32,size:u32  status=proposed  -- the model's state ranges the linear step keeps from one step to the next (the leg spline apart)
+    0x20  0x40
+    0x68  0x78
+    0xe8  0x4
+    0x120  0xc
+    0x130  0x4
+
+class spline_flight_control_model
+table unset_ranges  type=x4_byte_range  fields=offset:u32,size:u32  status=proposed  -- the ranges a copy of the model leaves: the header, the request deques, the critical section, the caches its first step refreshes and the words its constructor leaves unset
+    0x0  0x20
+    0x70  0x50
+    0xf0  0x20
+    0x158  0x8
+    0x168  0x30
+    0x1a8  0x8
+    0x1b8  0x30
+    0x210  0x8
+    0x268  0x8
+    0x418  0x8
+    0x428  0x28
+
+class linear_deceleration_controller
+table motion  type=x4_byte_range  fields=offset:u32,size:u32  status=proposed  -- the fields the controller sets its body from every step (GetVelocity reads them); the save rounds them
+    0x20  0x40
+    0x60  0x8
+    0x80  0x20
+    0xa0  0x8
+    0xa8  0x1
+
+class station
+table bounds_structs  type=uint32_t  fields=offset:u32  status=proposed  -- the bounding structs (centre, extents, radius: 0x24 bytes each) the bounds getter (get_bounds) and the size updates keep
+    0xc90
+    0xcc0
+    0xcf0
+    0xc60
+    0xd20
+
+class ship
+table load_default_words  type=uint32_t  fields=offset:u32  status=proposed  -- the words a load leaves at their defaults: four floats, an int and a float, a stamp, flags and a sub-object's first field
+    0x3b0
+    0x3b8
+    0xa10
+    0xa18
+    0xa78
+    0xc38
+
+class shoot_controller
+table state_words  type=uint32_t  fields=offset:u32  status=proposed  -- the controller's state words (8 bytes each) beside its aim
+    0x28
+    0x40
+    0x48
+    0x50
+    0x58
+
+class steering_flight_control_model
+table step_state  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the model's state ranges the steering step keeps from one step to the next (vectors: 16-byte groups, their x, y, z lanes)
+    0x20  0x40  0x1
+    0x68  0x8  0x0
+    0xa8  0xc  0x0
+    0xb8  0x60  0x0
+    0x120  0xa0  0x1
+    0x1c0  0x8  0x0
+    0x1d0  0x20  0x0
+    0x1f0  0x80  0x1
+    0x270  0x4  0x0
+    0x280  0x80  0x1
+    0x330  0x14  0x0
+    0x350  0x10  0x1
+    0x378  0x9  0x0
+    0x390  0x8  0x0
+
+class generic_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x1  0x0
+
+class dogfight_behaviour1
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x40  0x1
+    0x60  0x18  0x0
+
+class chase_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x40  0x1
+    0x60  0x18  0x0
+    0x80  0xc  0x0
+    0x90  0x8  0x0
+
+class gain_distance_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x5  0x0
+    0x20  0x8  0x0
+
+class evasive_simple_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x40  0x1
+    0x60  0xa  0x0
+
+class spiral_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x4  0x0
+    0x20  0x8  0x0
+    0x28  0x1  0x0
+
+class dogfight_behaviour2
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x40  0x1
+    0x60  0x18  0x0
+    0x80  0x4  0x0
+    0x88  0x8  0x0
+
+class crazy_ivan_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x4  0x0
+    0x20  0x18  0x0
+    0x38  0x1  0x0
+
+class evasive_random_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x40  0x1
+    0x60  0xa  0x0
+
+class evasive_spiral_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x20  0x0
+    0x38  0xc  0x0
+    0x44  0x4  0x0
+
+class parallel_path_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x20  0x10  0x1
+    0x30  0x4  0x0
+
+class frontal_capital_combat_steering_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x4  0x0
+    0x20  0x10  0x0
+    0x30  0x10  0x1
+    0x40  0x1  0x0
+
+class mining_behaviour
+table constructor_fields  type=x4_lane_range  fields=offset:u32,size:u32,vectors:byte  status=proposed  -- the fields its constructor writes, from +0x10 (vectors: 16-byte groups, their x, y, z lanes)
+    0x10  0x2  0x0
+    0x18  0x8  0x0
+    0x20  0x40  0x1

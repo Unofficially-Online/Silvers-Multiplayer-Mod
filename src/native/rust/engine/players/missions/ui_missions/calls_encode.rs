@@ -12,6 +12,21 @@ use super::types::{
     ACTIVE, BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_SELECT, CODEC_NUMBER, CODEC_ONE, REF, TEXTURE_MAX,
 };
 
+/// Dialog keys have no arguments. Skip-line has no corresponding conversation global to count.
+pub fn send_dialog(kind: u32) -> bool {
+    if !STATE.armed.is_set() || c_api::families() & FAMILY_CONVERSATION == 0 {
+        return false;
+    }
+    if c_api::push(OP_CONVERSATION, &[kind as u8, 0]) == 0 {
+        return false;
+    }
+    if (kind as usize) < super::types::CONV_KINDS {
+        bump(&STATE.counts.conv_captured[kind as usize]);
+    }
+    write_row(OP_CONVERSATION, kind, 0);
+    true
+}
+
 /// Slots 2+ only with missions per player, or as the conversation's owner: false when this call is not ours
 /// to take for the capturing slot.
 fn slot_may(lua: bool, answer: bool) -> bool {

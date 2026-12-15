@@ -41,6 +41,10 @@ int x4whash_lua_world_record_write(lua_State *L);
 static int lua_world_record_write(lua_State *L) {
     return x4whash_lua_world_record_write(L);
 }
+int x4whash_lua_world_record_first_whole(lua_State *L);
+static int lua_world_record_first_whole(lua_State *L) {
+    return x4whash_lua_world_record_first_whole(L);
+}
 int x4whash_lua_world_record_status(lua_State *L);
 static int lua_world_record_status(lua_State *L) {
     return x4whash_lua_world_record_status(L);

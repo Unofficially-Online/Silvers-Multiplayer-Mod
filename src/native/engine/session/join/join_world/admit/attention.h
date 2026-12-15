@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: ATTN on the joiner: the direct write and the native attention change. Included by
  * session/join/join_world.h only. */
 
@@ -11,13 +12,11 @@
  * Status: attn_high=count:id:joiner>session,... Written at the admission (main thread). */
 #define JOIN_ATTN_HIGH 7u
 #define JOIN_ATTN_HIGH_IDS 8u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_attn_high;
 static unsigned join_attn_high_n;
-static struct {
-    uint64_t portable;
-    uint32_t from, to;
-} join_attn_high_ids[JOIN_ATTN_HIGH_IDS];
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/attention.rs */
+static join_attn_high_id join_attn_high_ids[JOIN_ATTN_HIGH_IDS];
+/* in Rust: admit/attention.rs */
 static void join_attn_note(uint64_t portable, uint32_t from, uint32_t to) {
 #ifdef JW_PLANT_ATHIGH
     if (from <= JOIN_ATTN_HIGH && to <= JOIN_ATTN_HIGH) {
@@ -34,8 +33,7 @@ static void join_attn_note(uint64_t portable, uint32_t from, uint32_t to) {
         ++join_attn_high_n;
     }
 }
-#endif
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
+/* in Rust: session/join/join_world/status_write.rs */
 static void join_attn_high_text(char *out, size_t cap) {
     size_t at = 0;
     if (!join_attn_high_n) {
@@ -49,7 +47,6 @@ static void join_attn_high_text(char *out, size_t cap) {
                                join_attn_high_ids[i].to);
     }
 }
-#endif
 
 /* ---- ATTN set: the native change at the admission ---- */
 
@@ -65,6 +62,7 @@ static void join_attn_high_text(char *out, size_t cap) {
 #define JOIN_ATTN_NEED_SLOT (0x1580u / 8u)
 #define JOIN_ATTN_STATE_SLOT (0x1588u / 8u)
 #define JOIN_ATTN_VISIBLE 6u
+/* in Rust: session/join/join_world/state.rs */
 static int join_attn_set_on; /* the switch: Lua setter at arming */
 /* Set while the PostEvent sites are swapped: join_boot_events then destroys the event (same thread,
  * Interlocked). */
@@ -73,16 +71,17 @@ static volatile LONG64 join_attn_set_posted; /* events destroyed so (Interlocked
 /* The admission's counters (main thread). */
 static uint64_t join_attn_set_calls, join_attn_set_dropped, join_attn_set_kept, join_attn_set_due[2],
         join_attn_set_refused, join_attn_set_loaded;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_event_destroy_native(unsigned char *ev) {
     ((void (*)(void *, int))(*(void ***)ev)[0])(ev, 1);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static void (*join_event_destroy)(unsigned char *) = join_event_destroy_native; /* tests replace it */
+/* in Rust: a hub in session/join/join_world/state.rs (None: the neighbour's call) */
 /* session/join/join.h: SetAttention's PostEvent sites to the thunk and back */
 static int join_attn_post_swap_native(int on);
 static int (*join_attn_post_swap)(int) = join_attn_post_swap_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static unsigned char join_attn_flag_native(unsigned char *object, uint32_t level, int need) {
     void **vt = *(void ***)object;
 #ifdef JW_PLANT_R10_FLAG
@@ -95,11 +94,15 @@ static unsigned char join_attn_flag_native(unsigned char *object, uint32_t level
 static void join_set_attention_native(unsigned char *object, uint32_t level) {
     ((void (*)(void *, uint32_t))(void *)(X4P(JOIN_SET_ATTENTION)))(object, level);
 }
-#endif
 /* tests replace them */
 typedef unsigned char (*join_attn_flag_fn)(unsigned char *, uint32_t, int);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_attn_flag_fn join_attn_flag = join_attn_flag_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
 typedef void (*join_set_attention_fn)(unsigned char *, uint32_t);
+/* in Rust: session/join/join_world/state.rs */
 static join_set_attention_fn join_set_attention = join_set_attention_native;
 static uint64_t join_attn_events_drop(int count_only, uint64_t *kept); /* session/join/join.h */
 
@@ -113,21 +116,21 @@ static uint64_t join_attn_events_drop(int count_only, uint64_t *kept); /* sessio
  * Switch: native_gate_join_attn_states (off; needs attn_set).
  * Counters: the admission (main thread). */
 #define JOIN_ATTN_COMPUTE_SLOT (0x15f8u / 8u)
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_attn_states_apart, join_attn_states_unsettled, join_attn_states_computed,
         join_attn_states_calls, join_attn_states_loaded, join_attn_states_drift;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static uint32_t join_attn_compute_native(unsigned char *object) {
     void **vt = *(void ***)object;
     return ((uint32_t (*)(void *))vt[JOIN_ATTN_COMPUTE_SLOT])(object);
 }
-#endif
 typedef uint32_t (*join_attn_compute_fn)(unsigned char *);
+/* in Rust: session/join/join_world/state.rs */
 static join_attn_compute_fn join_attn_compute = join_attn_compute_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/attention.rs */
+/* in Rust: admit/attention.rs */
 static int join_attn_settled(unsigned char *object, uint32_t level) {
     return join_attn_flag(object, level, 0) == join_attn_flag(object, level, 1);
 }
-#endif
 
 /* ---- ATTN leave and arrive: across level 9 ---- */
 
@@ -140,6 +143,7 @@ static int join_attn_settled(unsigned char *object, uint32_t level) {
  * load list; drift: a call that left another level, written back).
  * Counters: the admission (main thread). */
 #define JOIN_ATTN_NEAR 9u
+/* in Rust: session/join/join_world/state.rs */
 static int join_attn_leave_on;
 static uint64_t join_attn_leave_calls, join_attn_leave_loaded, join_attn_leave_drift;
 static int join_attn_arrive_on;
@@ -147,7 +151,7 @@ static uint64_t join_attn_arrive_calls, join_attn_arrive_loaded, join_attn_arriv
 
 /* ---- The ATTN admission ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: admit/attention.rs */
+/* in Rust: admit/attention.rs */
 /* After ATTN wrote the session's level over the joiner's `was`: the native change where needed, its posts
  * destroyed. Returns 0 none, 1 attn_set's (a write at or over 6), 2 attn_states', 3 attn_leave's, 4
  * attn_arrive's. */
@@ -255,6 +259,44 @@ static void join_attn_publish(unsigned char *object, uint32_t level) {
         memcpy(object + JOIN_ATTN_VIEW + bank * JOIN_ATTN_VIEW_STRIDE, &level, 4);
 #endif
     }
+}
+/* PKAT restores objects created after admission. Repair an Object's due even if the level agrees. */
+static int join_attn_rebuilt(uint64_t runtime, uint64_t created) {
+    if (!pjoin_pk_attn_on || !created || !join_rx.based) {
+        return 1;
+    }
+    const join_tables *s = &join_rx.t;
+    uint32_t lo = 0, hi = s->nattn;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2u;
+        if (s->attn[mid].portable < created) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    unsigned char *object = join_object(runtime);
+    uint32_t level = 0;
+    if (lo >= s->nattn || s->attn[lo].portable != created || !object ||
+        !join_read(object + JOIN_ATTENTION, &level, 4)) {
+        ++pjoin_pk_attn_count[2];
+        return 1;
+    }
+    const join_attn_rec *a = &s->attn[lo];
+    if (a->flags & JOIN_ATTN_DUE) {
+        uint64_t due = 0;
+        if (join_read(object + JOIN_ATTENTION_DUE, &due, 8) && due != a->due) {
+            memcpy(object + JOIN_ATTENTION_DUE, &a->due, 8);
+        }
+    }
+    if (level == a->level) {
+        ++pjoin_pk_attn_count[1];
+    } else {
+        memcpy(object + JOIN_ATTENTION, &a->level, 4);
+        join_attn_publish(object, a->level);
+        ++pjoin_pk_attn_count[0];
+    }
+    return 1;
 }
 /* ATTN into the joiner's objects: level and due where they differ, then the native change where a switch
  * asks. */

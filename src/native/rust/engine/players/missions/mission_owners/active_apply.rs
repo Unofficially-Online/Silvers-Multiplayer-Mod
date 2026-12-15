@@ -113,8 +113,20 @@ pub fn active_own(k: u32, id: u64) -> bool {
     owner == k || (owner == 0 && cue_of_module(cue_at, b"Guidance"))
 }
 
+/// A course has a Guidance cue with no slot assigned to it.
+pub fn is_course(id: u64) -> bool {
+    if id == 0 {
+        return false;
+    }
+    if let Some(test) = STATE.course_test.get() {
+        return test(id) != 0;
+    }
+    let cue = c_api::mission_cue(id);
+    !cue.is_null() && slot_of(cue) == 0 && cue_of_module(cue, b"Guidance")
+}
+
 /// The slot owning the mission with this ID, 0 nobody (tests may answer) (mpp_mission_owner).
-fn mission_owner(id: u64) -> u32 {
+pub fn mission_owner(id: u64) -> u32 {
     if id == 0 {
         return 0;
     }
@@ -133,7 +145,15 @@ pub fn active_foreign(k: u32, id: u64) -> bool {
 /// What slot k keeps when its frame or scope left `now` as the active mission after it had `was`
 /// (mpp_active_keep).
 pub fn active_keep(m: Address, k: u32, was: u64, now: u64) -> u64 {
-    if now == was || !active_foreign(k, now) {
+    if now == was {
+        return now;
+    }
+    if is_course(now) {
+        count(&STATE.counts.active_courses);
+        let keep = was != 0 && mission_present(m, was) && !active_foreign(k, was) && !is_course(was);
+        return if keep { was } else { 0 };
+    }
+    if !active_foreign(k, now) {
         return now;
     }
     count(&STATE.counts.active_refused);

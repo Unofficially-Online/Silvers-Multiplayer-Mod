@@ -107,6 +107,12 @@ fn walk_motion(anchor: Address, room: Address, current: Pose, landed: bool) {
     c::walk_last_valid.set(1);
 }
 
+/// The forward vector yields the same yaw and pitch as the displayed eye, before prediction.
+fn view_angles(rotation: &[f64; 9]) -> (f64, f64) {
+    let up = rotation[7].clamp(-1.0, 1.0);
+    (x4::math::atan2(rotation[6], rotation[8]), x4::math::asin(up))
+}
+
 /// Both walking systems observe the same room sample and landing decision.
 fn walk_sample(anchor: Address, count: usize) {
     c::walk_motion.set(0);
@@ -116,6 +122,12 @@ fn walk_sample(anchor: Address, count: usize) {
     } else {
         (Address::NULL, pose::IDENTITY, 0)
     };
+    if active {
+        let (yaw, pitch) = view_angles(&current.r);
+        c::record_yaw(yaw);
+        c::record_pitch(pitch);
+        c::record_view_tick(c::issued());
+    }
     if c::walk_on.get() != 0 && active {
         walk_motion(anchor, room, current, landed != 0);
     } else {
@@ -137,4 +149,24 @@ pub fn sample(bank: u32) -> bool {
     walk_sample(anchor, count);
     cam.valid.set(1);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pose, view_angles};
+
+    /// Rounding beyond either vertical limit still gives a finite pitch.
+    #[test]
+    fn walking_pitch_has_two_limits() {
+        let mut r = pose::IDENTITY.r;
+        assert_eq!(view_angles(&r), (0.0, 0.0));
+        r[6] = 1.0;
+        r[8] = 0.0;
+        for side in [-1.0, 1.0] {
+            r[7] = side * (1.0 + f64::EPSILON);
+            let (yaw, pitch) = view_angles(&r);
+            assert_eq!(yaw, core::f64::consts::FRAC_PI_2);
+            assert_eq!(pitch, side * yaw);
+        }
+    }
 }

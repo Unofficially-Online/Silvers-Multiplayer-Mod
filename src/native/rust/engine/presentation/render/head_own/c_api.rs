@@ -13,17 +13,19 @@ use x4::hook::Code;
 use x4::patch::CodePage;
 use x4::{Address, CText, image};
 
+use super::speed_blur;
 use super::state::STATE;
 use super::types::{
     DROP_STUB, LINKS, MAKE_STUB, MAKE_TRAMPOLINE, MODE_OBSERVE, MODE_OFF, MODE_ON, PAGE_BYTES, PATCH_BYTES,
     PIN_VIEW_BYTES,
 };
 use super::{
-    heads_filter, hooks_install, hooks_restore, lua_export, owners_resolve, pins_verify, status_write,
+    camera_owner, heads_filter, hooks_install, hooks_restore, lua_export, owners_resolve, pins_verify,
+    status_write,
 };
 
-/// The Lua status method's buffer (`char out[384]`).
-pub const STATUS_BYTES: usize = 384;
+/// The Lua status method's buffer (`char out[512]`).
+pub const STATUS_BYTES: usize = 512;
 
 /// X4's head maker as the hook replaces it (hown_make_fn): (controller).
 pub type MakeHead = extern "C" fn(*mut c_void);
@@ -129,6 +131,10 @@ x4::c_api! {
         hown_installed: c_int = STATE.installed;
         hown_mode: c_int = STATE.mode;
         hown_why: CText = STATE.why;
+        hown_judge_installed: c_int = STATE.judge_installed;
+        hown_judge_why: CText = STATE.judge_why;
+        hown_blur_installed: c_int = STATE.blur_installed;
+        hown_blur_why: CText = STATE.blur_why;
         hown_asked: Volatile<i64> = STATE.asked;
         hown_made: Volatile<i64> = STATE.made;
         hown_skipped: Volatile<i64> = STATE.skipped;
@@ -145,6 +151,10 @@ x4::c_api! {
     functions {
         fn hown_arm(mode: c_int) -> c_int = flag(hooks_install::arm(mode));
         fn hown_intact() -> c_int = flag(pins_verify::intact());
+        fn hown_judge_refresh() = camera_owner::refresh();
+        fn hown_judge_site(out: *mut u8, rel: i32) =
+            x4::ffi::slice_mut(out, camera_owner::SITE_BYTES).copy_from_slice(&camera_owner::site(i64::from(rel)));
+        fn hown_frame() = camera_owner::frame();
         fn hown_sweep() = heads_filter::sweep();
         fn hown_restore() = hooks_restore::restore();
         fn hown_status(out: *mut c_char, capacity: usize) -> c_int = status_row(out, capacity);
@@ -179,6 +189,25 @@ x4::c_api! {
         fn capture_slot() -> c_uint = "pstk_capture_slot";
         fn scope_slot() -> c_uint = "pstk_scope_slot";
         fn ui_thread() -> u32 = "ui_thread";
+        fn judge_owner(player: Address) = "(void)(hown_judge.own = player)";
+        fn judge_clear() = "(void)(hown_judge.skipped = hown_judge.kept = 0)";
+        fn judge_skipped() -> i64 = "hown_judge.skipped";
+        fn judge_kept() -> i64 = "hown_judge.kept";
+        fn judge_head_byte(i: c_uint) -> u8 = "hown_judge_head[i]";
+        fn slot_player(k: c_uint) -> Address = "pslots[k].player";
+        fn judge_pins() -> c_int = "hown_judge_pins()";
+        fn judge_target() -> c_int = "hown_judge_target()";
+        fn judge_bytes(out: *mut u8) -> c_uint = "hown_judge_write(out, &hown_judge)";
+        fn blur_owner(player: Address) = "(void)(hown_blur.own = player)";
+        fn blur_clear() = "(void)(hown_blur.skipped = hown_blur.kept = 0)";
+        fn blur_skipped() -> i64 = "hown_blur.skipped";
+        fn blur_kept() -> i64 = "hown_blur.kept";
+        fn blur_head_byte(i: c_uint) -> u8 = "hown_blur_head[i]";
+        fn blur_pins() -> c_int = "hown_blur_image_ok(pnat_base)";
+        fn blur_bytes(out: *mut u8) -> c_uint =
+            "hown_blur_write(out, &hown_blur, X4B(pnat_base, HOWN_BLUR_PAST))";
+        fn blur_value() -> Address = "(void *)hown_blur_global";
+        fn blur_value_set(addr: Address) = "(void)(hown_blur_global = (const float *)addr)";
         fn slot_count() -> c_uint = "pilot_slot_count";
         fn canonical_ship() -> Address = "pilot_slots[0].object";
         fn slot_of_controller(controller: Address) -> c_uint = "pslot_of(controller)";
@@ -208,6 +237,13 @@ x4::c_api! {
         HOWN_MAKE_STUB = MAKE_STUB;
         HOWN_MAKE_TRAMPOLINE = MAKE_TRAMPOLINE;
         HOWN_DROP_STUB = DROP_STUB;
+        HOWN_JUDGE_SITE = camera_owner::SITE;
+        HOWN_JUDGE_SITE_SIZE = camera_owner::SITE_BYTES;
+        HOWN_JUDGE_CALL = camera_owner::RESET_CALL;
+        HOWN_JUDGE_AFTER = camera_owner::AFTER;
+        HOWN_JUDGE_STUB = camera_owner::STUB;
+        HOWN_JUDGE_STUB_SIZE = camera_owner::STUB_BYTES;
+        PILOT_SLOTS = camera_owner::LAST_SLOT;
         HOWN_OFF = MODE_OFF;
         HOWN_ON = MODE_ON;
         HOWN_OBSERVE = MODE_OBSERVE;
@@ -215,5 +251,10 @@ x4::c_api! {
         PWCAM_HEAD_VTABLE = head::global::VTABLE.rva;
         VPL_UNIVERSE = universe::global::INSTANCE.rva;
         PVIEW_PAGE = PAGE_BYTES;
+        HOWN_BLUR_SITE = speed_blur::SITE;
+        HOWN_BLUR_SITE_SIZE = speed_blur::SITE_BYTES;
+        HOWN_BLUR_GLOBAL = speed_blur::GLOBAL;
+        HOWN_BLUR_STUB = speed_blur::STUB;
+        HOWN_BLUR_STUB_SIZE = speed_blur::STUB_BYTES;
     }
 }

@@ -69,6 +69,8 @@ volatile int64_t *x4pfbody_state_pfbody_kill_late(void);
 #define pfbody_kill_late (*x4pfbody_state_pfbody_kill_late())
 void (*(*x4pfbody_state_pfbody_mark(void)))(void *, uint8_t);
 #define pfbody_mark (*x4pfbody_state_pfbody_mark())
+void (*(*x4pfbody_state_pfbody_attention(void)))(void *, int);
+#define pfbody_attention (*x4pfbody_state_pfbody_attention())
 volatile int64_t *x4pfbody_state_pfbody_marks(void);
 #define pfbody_marks (*x4pfbody_state_pfbody_marks())
 volatile int64_t *x4pfbody_state_pfbody_unmarks(void);
@@ -126,6 +128,14 @@ void x4pfbody_pfbody_room_notice(unsigned k, unsigned char *old, unsigned char *
 static inline void pfbody_room_notice(unsigned k, unsigned char *old, unsigned char *room) {
     x4pfbody_pfbody_room_notice(k, old, room);
 }
+void x4pfbody_pfground_note(unsigned k, unsigned char *fpc);
+static inline void pfground_note(unsigned k, unsigned char *fpc) {
+    x4pfbody_pfground_note(k, fpc);
+}
+int x4pfbody_pfbody_walk_to(unsigned k, unsigned char *room);
+static inline int pfbody_walk_to(unsigned k, unsigned char *room) {
+    return x4pfbody_pfbody_walk_to(k, room);
+}
 uint64_t x4pfbody_pfbody_up_id(unsigned char *c, int cls);
 static inline uint64_t pfbody_up_id(unsigned char *c, int cls) {
     return x4pfbody_pfbody_up_id(c, cls);
@@ -133,6 +143,14 @@ static inline uint64_t pfbody_up_id(unsigned char *c, int cls) {
 const char *x4pfbody_pfbody_call(pslot_slot *s, void *target, int *fault);
 static inline const char *pfbody_call(pslot_slot *s, void *target, int *fault) {
     return x4pfbody_pfbody_call(s, target, fault);
+}
+const char *x4pfbody_pfbody_guarded(pslot_slot *s, void *target, int *fault, void (*deliver)(void *, void *), void *context);
+static inline const char *pfbody_guarded(pslot_slot *s, void *target, int *fault, void (*deliver)(void *, void *), void *context) {
+    return x4pfbody_pfbody_guarded(s, target, fault, deliver, context);
+}
+void x4pfbody_pfbody_park_in(pslot_slot *s, unsigned char *room, int level_in);
+static inline void pfbody_park_in(pslot_slot *s, unsigned char *room, int level_in) {
+    x4pfbody_pfbody_park_in(s, room, level_in);
 }
 unsigned char *x4pfbody_pfbody_parent(const pslot_slot *s);
 static inline unsigned char *pfbody_parent(const pslot_slot *s) {

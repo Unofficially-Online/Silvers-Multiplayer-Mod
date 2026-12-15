@@ -9,7 +9,10 @@ use super::c_api::{
     CanonicalFn, FactionFn, PlayerFn, ScopeEnterFn, ScopeLeaveFn, canonical_native, faction_native,
     player_native, scope_enter_native, scope_leave_native,
 };
-use super::types::{KIND_SLOTS, OWNER_CALL_BYTES, PAGE_BYTES, SITE_COUNT, USE_CALL_BYTES, WARE_ID_BYTES};
+use super::types::{
+    CANCEL_KEEP, CancelRecord, EMPTY_CANCEL, KIND_SLOTS, OWNER_CALL_BYTES, PAGE_BYTES, SITE_COUNT,
+    USE_CALL_BYTES, WARE_ID_BYTES,
+};
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -34,6 +37,10 @@ pub struct State {
     pub open: Cell<u32>,
     /// Between an owner question and the call after it: the slot whose module it is, 0 none (frame thread).
     pub pending: Cell<u32>,
+    /// Number of cancellation snapshots published.
+    pub cancels: AtomicI64,
+    /// Last four snapshots in a ring, for status only.
+    pub cancel_recs: Cell<[CancelRecord; CANCEL_KEEP]>,
     /// Each slot's kind as last known (KIND_*): a slot without a ship has no faction to ask.
     pub kind: Cell<[u8; KIND_SLOTS]>,
     /// Library exchanges made (interlocked).
@@ -58,6 +65,10 @@ pub struct State {
     pub private: AtomicI64,
     /// The five notice getters read as X4 has them (checked at arming).
     pub notices_ok: Flag,
+    /// The researchables list is exchanged with the library (native_gate_research_known; armed after the library).
+    pub known: Flag,
+    /// Why it is not: "off", "library_off", "open", "pins", "type"; "-" armed.
+    pub known_why: Cell<CText>,
     /// The slot of the last credited research (the status row).
     pub last_slot: Cell<u32>,
     /// The ware ID of the last credited research, "-" none (the status row).
@@ -93,6 +104,8 @@ pub static STATE: State = State {
     use_patched: Cell::new([[0; USE_CALL_BYTES]; SITE_COUNT]),
     open: Cell::new(0),
     pending: Cell::new(0),
+    cancels: AtomicI64::new(0),
+    cancel_recs: Cell::new([EMPTY_CANCEL; CANCEL_KEEP]),
     kind: Cell::new([0; KIND_SLOTS]),
     exchanges: AtomicI64::new(0),
     nested: AtomicI64::new(0),
@@ -105,6 +118,8 @@ pub static STATE: State = State {
     offthread: AtomicI64::new(0),
     private: AtomicI64::new(0),
     notices_ok: Flag::new(false),
+    known: Flag::new(false),
+    known_why: Cell::new(CText::of(c"off")),
     last_slot: Cell::new(0),
     last_ware: Cell::new(NO_WARE),
     player: Cell::new(Some(player_native as PlayerFn)),

@@ -5,7 +5,7 @@ use x4::{Address, image};
 
 use super::c_api::{self, PassRef};
 use super::types::SYNC;
-use super::x4_needs;
+use super::{join_apply, x4_needs};
 
 impl PassRef {
     /// Load the task pointer each time the C code asks for it, even within the same frame.
@@ -127,7 +127,7 @@ fn start_locked(region: PassRef, task: Address, tick: u64) -> bool {
     let removals = task.offset(region_manager::DELETIONS_PENDING).load_plain::<i32>();
     let suspended = task.offset(region_manager::SUSPENDED).load_plain::<i32>();
     let wake = task.offset(region_manager::WAKE_EVENT).load_plain::<Address>();
-    let stride = u64::from(c_api::STRIDE.get());
+    let stride = u64::from(join_apply::stride_now());
     if (stride > 1 && !tick.is_multiple_of(stride)) || (work == 0 && removals == 0) || suspended != 0 {
         return false;
     }

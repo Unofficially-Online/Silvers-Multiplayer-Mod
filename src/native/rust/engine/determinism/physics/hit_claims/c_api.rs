@@ -39,6 +39,8 @@ pub struct CSections {
     pub save: *const u8,
     /// The mapview section in the blob, or NULL.
     pub mapview: *const u8,
+    /// Recycling report pointer, null when absent.
+    pub ids: *const u8,
     /// Length of the pilot section in bytes, 0 when absent.
     pub pilot_len: u32,
     /// Length of the hits section in bytes, 0 when absent.
@@ -65,9 +67,12 @@ pub struct CSections {
     pub save_len: u32,
     /// Length of the mapview section in bytes, 0 when absent.
     pub mapview_len: u32,
-    /// C's tail padding, always 0.
-    pub pad_after_lengths: [u8; 4],
+    /// Recycling report length in bytes.
+    pub ids_len: u32,
 }
+
+// Fourteen pointers followed by fourteen lengths leave no tail padding.
+const _: () = assert!(size_of::<CSections>() == 14 * (size_of::<*const u8>() + size_of::<u32>()));
 
 /// The pointer of a decoded section: into the blob, or NULL when absent.
 fn at(blob: *const u8, section: Section) -> *const u8 {
@@ -90,6 +95,7 @@ fn c_sections(blob: *const u8, s: &Sections) -> CSections {
         navmesh: at(blob, s.navmesh),
         save: at(blob, s.save),
         mapview: at(blob, s.mapview),
+        ids: at(blob, s.ids),
         pilot_len: s.pilot.len,
         hits_len: s.hits.len,
         orders_len: s.orders.len,
@@ -103,7 +109,7 @@ fn c_sections(blob: *const u8, s: &Sections) -> CSections {
         navmesh_len: s.navmesh.len,
         save_len: s.save.len,
         mapview_len: s.mapview.len,
-        pad_after_lengths: [0; 4],
+        ids_len: s.ids.len,
     }
 }
 
@@ -123,6 +129,7 @@ fn section_bytes<'a>(c: &'a CSections) -> SectionBytes<'a> {
         navmesh: slice(c.navmesh, c.navmesh_len as usize),
         save: slice(c.save, c.save_len as usize),
         mapview: slice(c.mapview, c.mapview_len as usize),
+        ids: slice(c.ids, c.ids_len as usize),
     }
 }
 
@@ -327,6 +334,8 @@ x4::c_api! {
         INPUT_FFI_VERSION = types::FFI_VERSION;
         INPUT_KIND_HYBRID = types::KIND_HYBRID;
         INPUT_HYBRID_VERSION = types::HYBRID_VERSION;
+        INPUT_KIND_IDS = types::KIND_IDS;
+        INPUT_IDS_VERSION = types::IDS_VERSION;
         INPUT_KIND_MAPVIEW = types::KIND_MAPVIEW;
         INPUT_MAPVIEW_VERSION = types::MAPVIEW_VERSION;
         INPUT_MAPVIEW_OP = types::MAPVIEW_OP_BYTES;
@@ -369,7 +378,7 @@ x4::c_api! {
         HIT_RESULTS = types::RESULTS;
     }
     layouts {
-        type input_sections = CSections { pilot: pilot, hits: hits, orders: orders, octree: octree, stock: stock, ui: ui, ffi: ffi, hybrid: hybrid, join: join, chat: chat, navmesh: navmesh, save: save, mapview: mapview, pilot_len: pilot_len, hits_len: hits_len, orders_len: orders_len, octree_len: octree_len, stock_len: stock_len, ui_len: ui_len, ffi_len: ffi_len, hybrid_len: hybrid_len, join_len: join_len, chat_len: chat_len, navmesh_len: navmesh_len, save_len: save_len, mapview_len: mapview_len };
+        type input_sections = CSections { pilot: pilot, hits: hits, orders: orders, octree: octree, stock: stock, ui: ui, ffi: ffi, hybrid: hybrid, join: join, chat: chat, navmesh: navmesh, save: save, mapview: mapview, ids: ids, pilot_len: pilot_len, hits_len: hits_len, orders_len: orders_len, octree_len: octree_len, stock_len: stock_len, ui_len: ui_len, ffi_len: ffi_len, hybrid_len: hybrid_len, join_len: join_len, chat_len: chat_len, navmesh_len: navmesh_len, save_len: save_len, mapview_len: mapview_len, ids_len: ids_len };
         type hit_claim = Claim { kind: kind, flags: flags, observe16: observe16, projectile: projectile, target: target, point: point };
         type hit_staged = Staged { claim: claim, observe: observe, apply: apply, slot: slot, index: index };
         type hit_projectile = Projectile { shooter: shooter, position: position, velocity: velocity };

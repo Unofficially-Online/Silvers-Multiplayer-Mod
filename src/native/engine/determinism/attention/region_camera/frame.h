@@ -120,6 +120,7 @@ static int rc_arm(int group) {
         rc_fill_frames = rc_fill_cells = rc_fill_nodes = rc_fill_spawned = 0;
         tq_reset();
         tp_reset();
+        tk_reset();
         rc_rsim = 0;
         rc_rsim_view = NULL;
         rc_rsim_object = NULL;
@@ -156,6 +157,7 @@ static int rc_arm(int group) {
     }
     if (group == RC_POLICY) {
         rc_policy = 1;
+        rc_lt_prepare();
     }
     if (group == RC_FIELD_STORES) {
         rc_field_stores = 1;
@@ -382,14 +384,15 @@ static int rc_frame_body(uint64_t tick, int full) {
  * point that finds the MoveWorker parked, also before any stand-in, i.e. the gate tick before the first
  * admitted frame. */
 #define RC_EARLY_GROUPS (1u << RC_SOUND)
-#endif
 static uint64_t rc_early_tick = UINT64_MAX, rc_early_waits;
-#ifndef X4MP_RUST_REGION_CAMERA
 /* Gate tick, main thread, right after mt_join: the sites of every armed group,
  * once an admitted frame has set the stand-in, while the MoveWorker is parked
  * and no armed group's pass runs; otherwise again at the next gate tick. The
  * early groups go in at the first such tick with the MoveWorker parked. */
 static int rc_join_point(uint64_t tick) {
+    if (!rc_lt_finish()) {
+        return 0;
+    }
     unsigned pending = rc_armed_groups & ~rc_installed_groups;
     if (!rc_installed || !pending) {
         return 1;
@@ -436,10 +439,11 @@ static int rc_join_point(uint64_t tick) {
  * So session/join/join_passes.h calls this at the admission on the main thread (the MoveWorker parked, the
  * loading frame's passes waited out), after the stand-ins of T. Never waits; which condition stood in the way
  * is counted (not parked / busy). */
-#endif
 static uint64_t rc_join_installs, rc_join_not_parked, rc_join_busy;
-#ifndef X4MP_RUST_REGION_CAMERA
 static int rc_join_install(uint64_t tick) {
+    if (!rc_lt_finish()) {
+        return 0;
+    }
     const unsigned pending = rc_armed_groups & ~rc_installed_groups;
     if (!pending) {
         return 1;

@@ -11,8 +11,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_scope_open), int), 
 _Static_assert(_Generic(&(uiinv_scope_open), volatile int *: 1, default: 0) == 0, "c_api.rs state uiinv_scope_open: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_record_lost), int), "c_api.rs state uiinv_record_lost: not the C type");
 _Static_assert(_Generic(&(uiinv_record_lost), volatile int *: 1, default: 0) == 0, "c_api.rs state uiinv_record_lost: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_record), char[2048]), "c_api.rs state uiinv_record: not the C type");
-_Static_assert(_Generic(&(uiinv_record), volatile char (*)[2048]: 1, default: 0) == 0, "c_api.rs state uiinv_record: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_record), char[20480]), "c_api.rs state uiinv_record: not the C type");
+_Static_assert(_Generic(&(uiinv_record), volatile char (*)[20480]: 1, default: 0) == 0, "c_api.rs state uiinv_record: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_record_length), unsigned), "c_api.rs state uiinv_record_length: not the C type");
 _Static_assert(_Generic(&(uiinv_record_length), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state uiinv_record_length: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_why), const char *), "c_api.rs state uiinv_why: not the C type");
@@ -21,6 +21,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_drops_captured), vo
 _Static_assert(_Generic(&(uiinv_drops_captured), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uiinv_drops_captured: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_drops_refused), volatile int64_t), "c_api.rs state uiinv_drops_refused: not the C type");
 _Static_assert(_Generic(&(uiinv_drops_refused), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uiinv_drops_refused: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_drop_parts), volatile int64_t), "c_api.rs state uiinv_drop_parts: not the C type");
+_Static_assert(_Generic(&(uiinv_drop_parts), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uiinv_drop_parts: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_scopes), volatile int64_t), "c_api.rs state uiinv_scopes: not the C type");
 _Static_assert(_Generic(&(uiinv_scopes), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uiinv_scopes: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_recorded), volatile int64_t), "c_api.rs state uiinv_recorded: not the C type");
@@ -32,6 +34,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_scope_begin), int (
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_scope_end), const char *(int *lost)), "c_api.rs function uiinv_scope_end: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_claim_decide), int (unsigned index, const uint64_t *frame, uint64_t *ret)), "c_api.rs function uiinv_claim_decide: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_drop_event), unsigned (const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uint8_t *out, const char **why)), "c_api.rs function uiinv_drop_event: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_drop_events), unsigned (const char *lockbox, const uiinv_ware_amount *wares, uint64_t count, uiinv_drop_piece *out, const char **why)), "c_api.rs function uiinv_drop_events: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_record_call), int (unsigned c, const uint64_t *frame)), "c_api.rs function uiinv_record_call: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_entry_of), unsigned (const char *name)), "c_api.rs function uiinv_entry_of: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uiinv_status), int (char *out, size_t capacity)), "c_api.rs function uiinv_status: not the C prototype");

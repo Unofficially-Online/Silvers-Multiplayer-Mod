@@ -1,4 +1,5 @@
 //! C's navigation octree modes, ring entries and wire limits.
+use super::x4_needs::BOUNDS_BYTES;
 
 /// No octree interception.
 pub const OFF: i32 = 0;
@@ -94,6 +95,11 @@ pub const NOCT_LOOK_FRAME: usize = 512;
 pub const NOCT_LOOK_RING: usize = LOOK_ROWS as usize;
 /// A request without a deadline.
 pub const NEVER: u64 = u64::MAX;
+/// The gate tick's wait for the builds a join needs, in milliseconds (the gate passes it to noct_join).
+pub const JOIN_MS: u32 = 10_000;
+/// The gate's stop reason when a site, a pinned block or the slot 1 entry changed or a join timed out (136 is
+/// the engine refresh module's).
+pub const STOP_REASON: u32 = 137;
 /// An empty request slot.
 pub const FREE: u8 = 0;
 /// A request awaiting a build.
@@ -187,6 +193,9 @@ pub const VISIBLE: u8 = 4;
 pub const NOCT_ORDER: usize = 65536;
 /// Indices following the first incomplete one covered by a report.
 pub const REPORT_BITS: usize = 128;
+/// Bytes holding one report's completion bits (a plain number: the C view sizes its array by it).
+pub const REPORT_FLAG_BYTES: usize = 16;
+const _: () = assert!(REPORT_FLAG_BYTES * 8 == REPORT_BITS);
 /// Size of the C slot table.
 pub const GATE_CLIENTS_MAX: usize = CLIENTS as usize;
 
@@ -216,7 +225,7 @@ pub struct Report {
     /// First unfinished index.
     pub first: u64,
     /// Completion of subsequent indices, low bit first.
-    pub bits: [u8; REPORT_BITS / 8],
+    pub bits: [u8; REPORT_FLAG_BYTES],
     /// Whether this slot has ever reported.
     pub seen: i32,
     /// Alignment for the next report.
@@ -245,7 +254,8 @@ pub const SCRATCH_PARTS: usize = 65536;
 /// A vector element, including the transform and the unused bytes preceding it.
 pub type Part = [u8; x4::data::object_nav_octree_builder::proposed::PART_SIZE as usize];
 /// Bytes written by the original collector and restored by the builder.
-pub type Bounds = [u8; x4::data::object_nav_octree_builder::proposed::BOUNDS_SIZE as usize];
+pub type Bounds = [u8; BOUNDS_BYTES];
+const _: () = assert!(BOUNDS_BYTES == x4::data::object_nav_octree_builder::proposed::BOUNDS_SIZE as usize);
 /// Unoccupied snapshot bucket.
 pub const EMPTY: u8 = 0;
 /// Waiting for the next join to sample the object.
@@ -270,7 +280,7 @@ pub struct Snapshot {
     /// Empty, pending, captured or gone.
     pub state: u8,
     /// The collector's bounding box.
-    pub bounds: Bounds,
+    pub bounds: [u8; BOUNDS_BYTES],
     /// Tail bytes cleared together with the snapshot.
     pub pad: [u8; 3],
 }
@@ -390,7 +400,7 @@ pub struct Candidate {
     pub generation: u64,
 }
 
-/// All patched call and jump descriptors in facts.h.
+/// All intercepted calls and tail jumps.
 pub const SITES: usize = 17;
 /// The worker uses both pops and the build call in every mode.
 pub const BASE_SITES: usize = 3;
@@ -415,13 +425,19 @@ pub const GET: u8 = 5;
 /// Find the existing octree for a root.
 pub const EXISTING: u8 = 6;
 
-/// Which group of checks to read from the shared pin tables.
+/// One call or tail jump, in the coordinates of the base build.
+#[repr(C)]
 #[derive(Clone, Copy)]
-pub enum Pins {
-    /// Required by every mode.
-    Base,
-    /// Required when collecting inputs at joins.
-    Snapshot,
-    /// Required for publication control.
-    Deadline,
+pub struct Redirect {
+    /// Address of the instruction.
+    pub rva: u32,
+    /// Address of the original callee.
+    pub target: u32,
+    /// Call or jump opcode.
+    pub op: u8,
+    /// Stub operation selected for this site.
+    pub kind: u8,
+    /// Trailing alignment of the C record.
+    pub pad: [u8; 2],
 }
+x4::plain_struct!(Redirect { rva, target, op, kind, pad });

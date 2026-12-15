@@ -45,8 +45,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(ul_lua_end), size_t), "c_
 _Static_assert(_Generic(&(ul_lua_end), volatile size_t *: 1, default: 0) == 0, "c_api.rs state ul_lua_end: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_stage), const char *), "c_api.rs state ul_stage: not the C type");
 _Static_assert(_Generic(&(ul_stage), volatile const char **: 1, default: 0) == 0, "c_api.rs state ul_stage: C's volatile is spelled x4::c::Volatile<T> there, and only then");
-_Static_assert(__builtin_types_compatible_p(__typeof__(ul_from_lua_fn), int (*)(uint32_t *)), "c_api.rs state ul_from_lua_fn: not the C type");
-_Static_assert(_Generic(&(ul_from_lua_fn), int (*volatile (*))(uint32_t *): 1, default: 0) == 0, "c_api.rs state ul_from_lua_fn: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ul_from_lua_fn), int (*)(uint32_t *, int *)), "c_api.rs state ul_from_lua_fn: not the C type");
+_Static_assert(_Generic(&(ul_from_lua_fn), int (*volatile (*))(uint32_t *, int *): 1, default: 0) == 0, "c_api.rs state ul_from_lua_fn: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_callers), ul_caller_t[UL_CALLERS]), "c_api.rs state ul_callers: not the C type");
 _Static_assert(_Generic(&(ul_callers), volatile ul_caller_t (*)[UL_CALLERS]: 1, default: 0) == 0, "c_api.rs state ul_callers: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_callers_full), uint64_t), "c_api.rs state ul_callers_full: not the C type");
@@ -55,7 +55,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(ul_display_blocked), uint
 _Static_assert(_Generic(&(ul_display_blocked), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state ul_display_blocked: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_display_passed), uint64_t), "c_api.rs state ul_display_passed: not the C type");
 _Static_assert(_Generic(&(ul_display_passed), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state ul_display_passed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ul_display_target), uint64_t[UL_TARGETS]), "c_api.rs state ul_display_target: not the C type");
+_Static_assert(_Generic(&(ul_display_target), volatile uint64_t (*)[UL_TARGETS]: 1, default: 0) == 0, "c_api.rs state ul_display_target: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ul_row), int (uint64_t index, char *out, size_t cap)), "c_api.rs function ul_row: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_window), int (uint64_t from, uint64_t to)), "c_api.rs function ul_window: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ul_units_cached), uint64_t (const void *container)), "c_api.rs function ul_units_cached: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ul_display_rva), int (uint32_t rva)), "c_api.rs function ul_display_rva: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_ui_query), int (unsigned target, const void *container, uint64_t a1, uint64_t a2)), "c_api.rs function ul_ui_query: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_callers_text), int (char *out, size_t cap)), "c_api.rs function ul_callers_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ul_restore), void (void)), "c_api.rs function ul_restore: not the C prototype");

@@ -18,7 +18,7 @@ pub struct LoadSite {
     /// Object register for the viewpoint policy, or none.
     pub object: u8,
     /// Tail padding to match the C load table's stride.
-    pad: [u8; 2],
+    pub(super) pad: [u8; 2],
 }
 
 /// One direct call, with room for up to two three-byte argument moves.
@@ -34,7 +34,7 @@ pub struct CallSite {
     /// Register moves, zero padded to six bytes.
     pub moves: [u8; 6],
     /// Tail padding to match the C call table's stride.
-    pad: u8,
+    pub(super) pad: u8,
 }
 
 /// A jump saves seven original bytes and resumes at a separately named site.
@@ -62,7 +62,7 @@ pub struct Pin {
     /// Group that requires this range.
     pub group: u8,
     /// Align the digest pointer as in the C pin table.
-    pad: [u8; 7],
+    pub(super) pad: [u8; 7],
     /// Original digest, a NUL-terminated string.
     pub sha: CText,
 }

@@ -75,8 +75,8 @@ class CacheTests(unittest.TestCase):
         seen = []
         real = gamedata.write_tree
 
-        def slow(found, folder):
-            count = real(found, folder)
+        def slow(found, folder, files=()):
+            count = real(found, folder, files)
             # unpacked but not yet in place: another process finds no tree under the key, not this half one
             stamp = json.loads(json.dumps([[e, c.name, c.stat().st_size, int(c.stat().st_mtime), c.with_suffix('.dat').stat().st_size]
                                            for e, c in gamedata.catalogs(self.game)]))

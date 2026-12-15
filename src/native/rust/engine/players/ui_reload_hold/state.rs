@@ -13,9 +13,15 @@ pub struct State {
     pub patched: Cell<c_int>,
     /// 1 once a reload was asked for in the live window.
     pub held: Cell<c_int>,
+    /// Leave for the start menu at the stop.
+    pub leave: Cell<c_int>,
+    /// A held reload was dropped once for this leave.
+    pub dropped: Cell<c_int>,
+    /// First held tick, preserved for the probe after the restore.
+    pub dropped_since: Cell<u64>,
     /// The branch: UIRH_JUMP in the image, or a test's site.
     pub site: Cell<Address>,
-    /// X4's reload flag: UIRH_FLAG in the image, or a test's byte (read only).
+    /// X4's reload flag: UIRH_FLAG in the image, or a test's byte.
     pub flag: Cell<Address>,
     /// The pass's tick when the first reload was noted.
     pub first_tick: Cell<u64>,
@@ -30,6 +36,9 @@ pub static STATE: State = State {
     armed: Cell::new(0),
     patched: Cell::new(0),
     held: Cell::new(0),
+    leave: Cell::new(0),
+    dropped: Cell::new(0),
+    dropped_since: Cell::new(0),
     site: Cell::new(Address::NULL),
     flag: Cell::new(Address::NULL),
     first_tick: Cell::new(0),

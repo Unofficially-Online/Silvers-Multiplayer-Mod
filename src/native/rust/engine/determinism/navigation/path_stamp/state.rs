@@ -94,6 +94,12 @@ pub struct Timings {
 /// The small state.
 #[repr(C, align(16))]
 pub struct State {
+    /// Hash and list access mode selected before the first plain pass.
+    pub direct: Cell<u32>,
+    /// Old C boundary calls avoided or shadowed.
+    pub candidates: Cell<u64>,
+    /// Differences in the handover list or either hash.
+    pub mismatches: Cell<u64>,
     /// The switches.
     pub switches: Switches,
     /// One step's state.
@@ -117,6 +123,9 @@ pub struct Tables {
 
 /// The module's state.
 pub static STATE: State = State {
+    direct: Cell::new(0),
+    candidates: Cell::new(0),
+    mismatches: Cell::new(0),
     switches: Switches {
         mode: AtomicI32::new(0),
         limit: Cell::new(LIMIT_DEFAULT),

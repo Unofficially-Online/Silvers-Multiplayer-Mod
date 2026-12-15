@@ -30,6 +30,7 @@ use super::admit::{self, created_paths as cp, highways_navigation as hn};
 
 use super::agent_state::{self, T1Item};
 use super::animation_capture;
+use super::avoidance_refresh as avdc;
 use super::connections_warps;
 use super::deferred_posts;
 use super::events_capture::{self, Census};
@@ -40,6 +41,7 @@ use super::listener_order;
 use super::listener_sources;
 use super::native_calls as native;
 use super::nav_capture;
+use super::object_find;
 use super::objects_reset;
 use super::omega_switched;
 use super::path_capture::{self, Batch};
@@ -54,6 +56,7 @@ use super::shapes_flight::{
     self, FLIGHT_BEZIER_AT, FLIGHT_LINEAR, PATH_BATCHES_MAX, PATH_LIST_MAX, STEER_VTABLE,
 };
 use super::solver_capture;
+use super::state;
 use super::static_movement;
 use super::status_write;
 use super::steer_capture;
@@ -114,7 +117,19 @@ impl Drop for LocalEvents {
 
 /// Send one complete or truncated EVQT line to the replaceable crash note writer.
 pub fn evqt_diff_write(bytes: &[u8]) {
-    evqt_diff_write_c(bytes.as_ptr().cast(), bytes.len() as c_int);
+    let (text, n) = (bytes.as_ptr().cast(), bytes.len() as c_int);
+    match state::JOIN_EVQT_DIFF_WRITE.get() {
+        Some(write) => write(text, n),
+        None => crash_note_write_c(text, n),
+    }
+}
+
+/// SetAttention's PostEvent sites to the thunk (1) and back (0): the installed swap, else the join's own.
+pub fn attn_post_swap(on: c_int) -> c_int {
+    match state::JOIN_ATTN_POST_SWAP.get() {
+        Some(swap) => swap(on),
+        None => attn_post_swap_native_c(on),
+    }
 }
 
 /// Read the whole child list into the original shared array with a single call.
@@ -176,14 +191,9 @@ pub fn read_radar_ids(at: Address, ids: &mut [u64]) -> bool {
     ids.is_empty() || reader().read_into(at, slice_mut(ids.as_mut_ptr().cast(), size_of_val(ids)))
 }
 
-/// Saved neighbour indices for one group that only the joiner has.
-pub fn extra_neighbours(i: usize, n: usize) -> &'static mut [u64] {
-    slice_mut(extra_neighbours_c(i), n)
-}
-
 /// Write the populated part of the admission's output array in one guarded call.
 pub fn poke_radar_ids(at: Address, n: usize) -> bool {
-    is(poke_c(at.value(), radar_output_c().cast(), n * size_of::<u64>()))
+    is(poke_bytes(at.value(), radar_output_c().cast(), n * size_of::<u64>()))
 }
 
 /// Compare every byte, including the two explicit padding bytes in the package.
@@ -199,7 +209,10 @@ pub fn poke_spec(at: Address, entry: &SpecEntry) -> bool {
 // admit/ (cx-join)
 /// Main-thread solver buffers for the bytes to install and a snapshot of the joiner's block.
 pub fn solver_buffers() -> (&'static mut [u8], &'static mut [u8]) {
-    (slice_mut(solver_buffer_c(), SOLVER_BYTES), slice_mut(solver_own_c(), SOLVER_BYTES))
+    (
+        slice_mut(solver_buffer_c(), SOLVER_BYTES),
+        slice_mut(state::JOIN_SOLVER_OWN.as_ptr().cast(), SOLVER_BYTES),
+    )
 }
 
 /// The shared SPLM scratch areas, limited to this spline's sizes.
@@ -217,7 +230,10 @@ pub fn splm_deque(at: Address, n: &mut u32) -> bool {
 
 /// Storage for the sources and types to remove before reposting the session's timed events.
 pub fn evqt_buffers() -> (&'static mut [usize], &'static mut [u32]) {
-    (slice_mut(evqt_sources_c(), ss::PAIRS), slice_mut(evqt_types_c(), ss::PAIRS))
+    (
+        slice_mut(ss::EVQT_SOURCES.as_ptr().cast(), ss::PAIRS),
+        slice_mut(ss::EVQT_TYPES.as_ptr().cast(), ss::PAIRS),
+    )
 }
 
 /// Reuse the capture's scratch arrays for the joiner's rebased segments and pair blocks.
@@ -225,14 +241,54 @@ pub fn flight_buffers(segments: usize, pairs: usize) -> (&'static mut [u8], &'st
     (slice_mut(flight_segments_c(), segments * FLIGHT_SEGMENT), slice_mut(flight_pairs_c(), pairs * 8))
 }
 
+/// The AGENT field names (C's join_agent_field_names): the values, the flags, then the waypoints, the pending
+/// state, the group's members and the formation.
+pub const AGENT_FIELD_NAMES: [&CStr; 32] = [
+    c"a340",
+    c"a344",
+    c"a348",
+    c"a34c",
+    c"a358",
+    c"a35c",
+    c"a360",
+    c"a364",
+    c"a36c",
+    c"a38c",
+    c"a390",
+    c"a4c8",
+    c"a4d8",
+    c"a504",
+    c"a518",
+    c"a51c",
+    c"a520",
+    c"af34",
+    c"b4d0",
+    c"b4d1",
+    c"b4d2",
+    c"b4d3",
+    c"bf33",
+    c"bf5e",
+    c"bf5f",
+    c"bf77",
+    c"bf79",
+    c"bf7a",
+    c"waypoints",
+    c"pending",
+    c"members",
+    c"formation",
+];
+
+/// The PARAM slot roles (C's join_param_roles).
+const PARAM_ROLE_NAMES: [&CStr; PARAM_ROLES] = [c"read", c"write", c"own"];
+
 /// The original Agent field name in a diagnostic.
 pub fn agent_name(field: u32) -> x4::CText {
-    x4::CText::from_c(agent_field_name_c(field))
+    x4::CText::of(AGENT_FIELD_NAMES[field as usize])
 }
 
 /// The original parameter role name in a diagnostic.
 pub fn param_role(role: u32) -> x4::CText {
-    x4::CText::from_c(param_role_c(role))
+    x4::CText::of(PARAM_ROLE_NAMES[role as usize])
 }
 
 /// Give the C caller the same sticky flags when either vector changes.
@@ -330,35 +386,74 @@ pub fn join_fault() -> x4::CText {
     x4::CText::from_c(join_fault_c())
 }
 
+/// The path prime's refusal as its text.
+fn prime_refusal(row: &mut Row<'_>, refusal: native::PrimeRefusal) {
+    match refusal {
+        native::PrimeRefusal::Busy { state, waited } => {
+            row.append_text("state=").append_int(state);
+            row.append_text(",waited=").append_uint(u32::from(waited));
+        }
+        native::PrimeRefusal::Wake => {
+            row.append_text("wake");
+        }
+        native::PrimeRefusal::WakePrior(prior) => {
+            row.append_text("wake_prior=").append_int(prior);
+        }
+        native::PrimeRefusal::Done => {
+            row.append_text("done");
+        }
+        native::PrimeRefusal::Stale { skip, time, game } => {
+            row.append_text("skip=").append_uint(u32::from(skip));
+            row.append_text(",time=").append_general(time, 17).append_text("/").append_general(game, 17);
+        }
+    }
+}
+
+/// Release one count of a Windows semaphore: the count it held before, None when the release failed.
+pub fn release_one(semaphore: Address) -> Option<i32> {
+    let mut prior: c_long = -1;
+    is(release_semaphore_c(semaphore, &mut prior)).then_some(prior)
+}
+
+/// Wait up to `ms` milliseconds for a Windows event or semaphore: true when it was signalled.
+pub fn wait_signalled(object: Address, ms: u32) -> bool {
+    is(wait_signalled_c(object, ms))
+}
+
 /// Wake the path thread with its skip flag, or call the installed test double.
 pub fn prime(manager: Address, why: &mut [u8]) -> bool {
     is(prime_c(manager, why.as_mut_ptr().cast(), why.len()))
 }
 
-/// Keep incomplete vector diagnostics on the C side of the read.
+/// Batch vector `v`'s begin and count; None with the check text when it is unreadable or malformed (the count C
+/// prints there was never set: it reads 0 here, FOUND-BUGS).
 pub fn path_vector(manager: Address, v: u32, r: &PathRecord, check: &mut [u8; 160]) -> Option<(usize, u32)> {
-    let (mut begin, mut count) = (0, 0);
-    is(path_read_vector_c(manager, v, r, &mut begin, &mut count, check.as_mut_ptr().cast()))
-        .then_some((begin, count))
+    let found = path_capture::vector(manager, v);
+    if found.is_none() {
+        let mut row = Row::begin(check);
+        row.append_text("batches,vector=").append_uint(v);
+        row.append_text(",joiner=").append_uint(0).append_text(",session=").append_uint(r.batch);
+    }
+    found
 }
 
-/// A complete manager batch or the check string from a short read.
+/// A complete manager batch, or None with the check text of the short read (the fields as far as they were read,
+/// 0 past that: C's were indeterminate, FOUND-BUGS).
 pub fn path_batch(at: usize, v: u32, b: u32, r: &PathRecord, check: &mut [u8; 160]) -> Option<Batch> {
     let mut batch = Batch::default();
-    is(path_read_batch_c(at, v, b, r, &mut batch, check.as_mut_ptr().cast())).then_some(batch)
+    if path_capture::batch_read_into(at, &mut batch) {
+        return Some(batch);
+    }
+    let mut row = Row::begin(check);
+    row.append_text("batch,vector=").append_uint(v).append_text(",batch=").append_uint(b);
+    row.append_text(",flag=").append_uint(u32::from(batch.flag)).append_text("/").append_uint(r.flags);
+    row.append_text(",count=").append_u64(batch.count);
+    None
 }
 
 /// Address of the parked list sentinel inspected by the C tests.
 pub fn parked() -> Address {
     Address::new(parked_c())
-}
-
-/// The group and parameters, with the original C diagnostic for a missing or incompatible group.
-pub fn shield_match(object: Address, r: &ShieldRecord, rows: &mut u32) -> Option<(Address, ShieldRecord)> {
-    let mut group = Address::NULL;
-    let mut now = *r;
-    let matched = shield_match_c(object, r, rows, &mut group, &mut now);
-    is(matched).then_some((group, now))
 }
 
 /// Pass the test's extra identity array through the private record layout checked by the shell.
@@ -370,11 +465,6 @@ fn extra_rows_out(x: *mut void, n: u32) {
 /// Apply HWCF with the temporary C table, including cleanup after a failed ID capture.
 extern "C" fn hwcf_with_ids(s: *mut JoinTables, mine: *mut JoinTables) {
     hn::apply_highways(Tables(s), Tables(mine));
-}
-
-/// Whether the junction operations passed the existing checks or were supplied by a test.
-pub fn hwcf_pins() -> bool {
-    is(hwcf_pins_c())
 }
 
 /// Publish the highway admission result.
@@ -427,9 +517,13 @@ pub fn nav_snapshot(object: Address, controller: Address, runtime: u64) -> Resul
     }
 }
 
+/// NAV's field groups (C's join_navf_names), in JOIN_NAVF_* order.
+const NAV_FIELD_NAMES: [&CStr; 10] =
+    [c"cursor", c"refresh", c"params", c"probe", c"vectors", c"refs", c"mode", c"eta", c"layer", c"pending"];
+
 /// The field group name used in the first NAV correction sample.
 pub fn nav_name(field: u32) -> x4::CText {
-    x4::CText::from_c(nav_name_c(field))
+    x4::CText::of(NAV_FIELD_NAMES[field as usize])
 }
 
 /// Increment the join's existing per-field correction count.
@@ -517,9 +611,21 @@ pub fn context_key(engine: *const JoinEngine, context: Address, owner: &mut u64,
     context_key_c(engine, context.value(), owner, script);
 }
 
-/// C's join_object: an object by runtime ID through X4's registry, NULL when absent (kept C: a hot lookup).
+/// An object by runtime ID through X4's registry (or a test's stand-in), NULL when absent or reused.
 pub fn object(runtime: u64) -> Address {
-    object_c(runtime)
+    object_find::find(runtime).unwrap_or(Address::NULL)
+}
+
+/// A test's stand-in registry: Some(its answer for `runtime`, None for a NULL map or ID) when a test installed
+/// one; None in the game, where X4's own registry answers.
+pub fn stand_in_lookup(runtime: u64) -> Option<Option<Address>> {
+    let find = world_find_c()?;
+    let map = world_map_c();
+    if map.is_null() || runtime == 0 {
+        return Some(None);
+    }
+    let found = Address::new(find(map, runtime, x4::registry::FIND_MODE_COMPONENT) as usize);
+    Some((!found.is_null()).then_some(found))
 }
 
 /// C's join_key: the portable key of a runtime ID.
@@ -544,6 +650,16 @@ pub const ATTENTION_ALL: usize = 262_144;
 /// nav_cadence's probe and parameter first-call tables' slots (C's NAV_PROBE_TABLE).
 pub const NAV_TABLE: usize = 65_536;
 
+/// join_sjob_sites for C: the lock, the list and the release into C's pointers; 0 when the step's bytes are not
+/// those (and nothing written).
+fn sjob_sites_c(lock: *mut *mut void, list: *mut Address, release: *mut *mut void) -> c_int {
+    let Some((l, li, r)) = avdc::sjob_sites() else { return 0 };
+    slice_mut(lock, 1)[0] = l.as_c().cast();
+    slice_mut(list, 1)[0] = li;
+    slice_mut(release, 1)[0] = r.as_c().cast();
+    1
+}
+
 /// A record pointer C may pass as NULL.
 fn optional<'a, T>(pointer: *mut T) -> Option<&'a mut T> {
     if pointer.is_null() { None } else { slice_mut(pointer, 1).first_mut() }
@@ -565,6 +681,11 @@ impl Tables {
     /// Create the zeroed local table only after accepting the package version.
     pub fn with_world_ids(self, strict: bool) -> c_int {
         with_world_ids_c(self.0, flag(strict), Some(world_with_ids))
+    }
+
+    /// The waiting docks diagnostic from these local IDs (C's join_dq_start, both builds; dock_queues off: none).
+    pub fn dock_queues_start(self, tick: u64) {
+        dq_start_c(tick, self.0);
     }
 
     /// Apply a section with both the session and the local IDs, through its C entry.
@@ -873,6 +994,11 @@ impl Tables {
         version_c(self.0)
     }
 
+    /// The package's flags word (bit 0 unsupported, JOIN_FLAG_FENCE_TICKS, JOIN_FLAG_STORAGE_TICKS).
+    pub fn flags(self) -> u32 {
+        package_flags_c(self.0)
+    }
+
     /// Portable key at position i of the IDS table.
     pub fn portable(self, i: u32) -> u64 {
         id_portable_c(self.0, i)
@@ -885,7 +1011,10 @@ impl Tables {
 
     /// Capture the joiner's own identities through the testable lookup.
     pub fn world_ids(self) -> bool {
-        is(world_ids_c(self.0))
+        is(match state::JOIN_WORLD_IDS.get() {
+            Some(ids) => ids(self.0),
+            None => capture_ids_c(self.0),
+        })
     }
 
     /// Sort the identities with the same order for equal keys as C.
@@ -1005,6 +1134,11 @@ impl Tables {
         is(push_agcb_c(self.0, r))
     }
 
+    /// The package's flags word gains `bits` (t->flags |= bits).
+    pub fn add_flags(self, bits: u32) {
+        add_flags_c(self.0, bits);
+    }
+
     /// JOIN_PUSH of `r` on t's AGTT records with C's own capacity join_agtt_capn.
     pub fn push_agtt(self, r: &AgttRecord) -> bool {
         is(push_agtt_c(self.0, r))
@@ -1105,6 +1239,11 @@ impl Tables {
     /// t's VIEWP records.
     pub fn viewp(self) -> &'static [ViewpRecord] {
         table(viewp_c(self.0), viewp_count_c(self.0))
+    }
+
+    /// t's VIEWM records.
+    pub fn viewm(self) -> &'static [ViewmRecord] {
+        table(viewm_c(self.0), viewm_count_c(self.0))
     }
 
     /// t's ATTN records.
@@ -2182,6 +2321,18 @@ impl Tables {
         }
     }
 
+    /// Append one VIEWM record with the capture's current capacity.
+    pub fn push_viewm(self, cap: &mut u32, r: &ViewmRecord) -> bool {
+        is(push_viewm_c(self.0, cap, r))
+    }
+
+    /// Sort VIEWM records using C's ordering of ties.
+    pub fn sort_viewm(self) {
+        if viewm_count_c(self.0) > 1 {
+            sort_viewm_c(self.0);
+        }
+    }
+
     /// Sort flag records using C's ordering of ties.
     pub fn sort_viewf(self) {
         if viewf_count_c(self.0) > 1 {
@@ -2790,10 +2941,7 @@ pub fn count_evq_fault() {
     count_evq_fault_c();
 }
 
-/// The global job switch (C's join_jobe_switch(): the tests' synthetic one first).
-pub fn jobe_switch() -> Address {
-    jobe_switch_c()
-}
+pub use events_capture::{evq_at, jobe_switch};
 
 /// The tests' synthetic job engine (C's join_jobe_engine_test), NULL outside the tests.
 pub fn jobe_engine_test() -> Address {
@@ -2803,11 +2951,6 @@ pub fn jobe_engine_test() -> Address {
 /// join_rx.jobe_held += n, interlocked as C's.
 pub fn jobe_held_add(n: i64) {
     jobe_held_add_c(n);
-}
-
-/// C's join_evq_at: the event source schedule's header field at `rva` (the tests' synthetic header first).
-pub fn evq_at(rva: u32) -> Address {
-    evq_at_c(rva)
 }
 
 /// C's join_evqt_type: an event class's type ID (tests replace the function).
@@ -3066,11 +3209,6 @@ pub fn smov_alloc() -> Address {
     smov_alloc_c()
 }
 
-/// C's join_smov_pins: X4's allocator and constructor as pinned (a test's allocator counts).
-pub fn smov_pins() -> bool {
-    is(smov_pins_c())
-}
-
 /// X4's setter `set` called on `o` with the made controller `made` (C's call in join_admit_smov).
 pub fn smov_set(set: usize, o: Address, made: Address) {
     smov_set_c(set, o, made);
@@ -3179,14 +3317,21 @@ fn anis_visit(visit: AnisVisit, ctx: *mut void, part: u32, seq: Address) {
     visit.expect("join world: a NULL ANIS visit")(ctx, part, seq.as_c());
 }
 
-/// C's weapon classes join_shoot_weapon_vt (objects_1.h reads them by name).
+/// The weapon classes SHOOT carries, by primary vtable RVA (C's join_shoot_weapon_vt).
 pub fn shoot_weapon_vt() -> [u32; 5] {
-    core::array::from_fn(|k| shoot_weapon_vt_c(k as c_uint))
+    use x4::data::{bomb_launcher, missile_launcher, missile_turret, turret, weapon};
+    [
+        weapon::global::VTABLE.rva,
+        turret::global::VTABLE.rva,
+        missile_turret::global::VTABLE.rva,
+        missile_launcher::global::VTABLE.rva,
+        bomb_launcher::global::VTABLE.rva,
+    ]
 }
 
-/// C's controller word offsets join_shoot_ctl_off (the admission reads them by name).
+/// The shoot controller's state words SHOOT carries (C's join_shoot_ctl_off).
 pub fn shoot_ctl_off() -> [u32; 5] {
-    core::array::from_fn(|k| shoot_ctl_off_c(k as c_uint))
+    x4::data::shoot_controller::proposed::STATE_WORDS
 }
 
 /// C's late controller list's length (join_shoot_nlate).
@@ -3302,7 +3447,8 @@ pub fn read_selector() -> u32 {
 
 /// C's join_agtt_at[k]: AGTT field k's offset in the Agent, 0 none.
 pub fn agtt_at(k: u32) -> u32 {
-    agtt_at_c(k)
+    use x4::data::agent::proposed::{LOAD_TIME, TRAVEL_DECISION_TIME, TRAVEL_POST_TIME};
+    [LOAD_TIME, TRAVEL_DECISION_TIME, TRAVEL_POST_TIME][k as usize] as u32
 }
 
 /// C's join_t1.armed.
@@ -3365,9 +3511,22 @@ pub fn steer_points() -> &'static mut [RouteRecord] {
     slice_mut(steer_points_c(), ROUTE_POINTS as usize)
 }
 
-/// The joiner's write of `want` at `at` (C's join_poke, kept C): nonzero when a byte differed.
+/// The joiner's write of `want` at `at` (C's join_poke): 1 when a byte differed (then all of `want` is written).
 pub fn poke(at: Address, want: &[u8]) -> c_int {
-    poke_c(at.value(), want.as_ptr(), want.len())
+    poke_bytes(at.value(), want.as_ptr(), want.len())
+}
+
+/// C's join_poke(at, want, n): memcmp of the `n` bytes at `at` with `want`, memcpy where they differ; 1 written.
+/// A NULL pointer with bytes to compare ends the process (C's memcmp faults there).
+fn poke_bytes(at: usize, want: *const u8, n: usize) -> c_int {
+    assert!(n == 0 || (at != 0 && !want.is_null()), "join_poke: NULL with {n} bytes");
+    let here = slice_mut(at as *mut u8, n);
+    let want = slice(want, n);
+    if here == want {
+        return 0;
+    }
+    here.copy_from_slice(want);
+    1
 }
 
 /// The runtime ID these tables give a portable ID (C's join_runtime_of), 0 when none.
@@ -3397,12 +3556,12 @@ pub fn note_steer_point(portable: u64, index: u64) -> bool {
 
 /// C's join_route_ids_at[i]: an Agent's ROUTE reference ID offset (admit/route.h writes them back).
 pub fn route_id_at(i: usize) -> usize {
-    route_id_at_c(i as c_uint) as usize
+    x4::data::agent::proposed::ROUTE_ID_WORDS[i] as usize
 }
 
 /// C's join_route_bytes_at[i]: an Agent's carried ROUTE byte offset.
 pub fn route_byte_at(i: usize) -> usize {
-    route_byte_at_c(i as c_uint) as usize
+    x4::data::agent::proposed::ROUTE_STATE_BYTES[i] as usize
 }
 
 /// C's join_route_points: the ROUTE saver's scratch for one Agent's points (2 * JOIN_ROUTE_POINTS records).
@@ -3427,7 +3586,7 @@ pub fn note_param_selectors(portable: u64) -> bool {
 
 /// "param,id=..,role=<join_param_roles[role]>".
 pub fn note_param_role(portable: u64, role: u32) -> bool {
-    is(note_param_role_c(portable, role))
+    is(note_param_role_c(portable, PARAM_ROLE_NAMES[role as usize].as_ptr()))
 }
 
 /// A C buffer of `n` bytes C may pass as NULL.
@@ -3496,17 +3655,19 @@ pub fn nav_resolve(n: &mut NavSnapshot) {
 
 /// C's join_flight_ranges: the linear flight model's carried ranges {offset, bytes} (admit/flight.h writes them).
 pub fn flight_ranges() -> impl Iterator<Item = (usize, usize)> {
-    (0..flight_range_count_c()).map(|i| (flight_range_at_c(i) as usize, flight_range_len_c(i) as usize))
+    x4::data::linear_flight_control_model::proposed::STEP_STATE
+        .iter()
+        .map(|&(at, len)| (at as usize, len as usize))
 }
 
 /// C's join_agent_value_at[i]: an AGENT input word's offset in the Agent.
 pub fn agent_value_at(i: usize) -> usize {
-    agent_value_at_c(i as c_uint) as usize
+    x4::data::agent::proposed::FLIGHT_INPUTS[i] as usize
 }
 
 /// C's join_agent_flag_at[i]: an AGENT flag byte's offset in the Agent.
 pub fn agent_flag_at(i: usize) -> usize {
-    agent_flag_at_c(i as c_uint) as usize
+    x4::data::agent::proposed::FLIGHT_FLAG_BYTES[i] as usize
 }
 
 /// The refusal note `text` as it is (join_note("%s")): false.
@@ -3665,7 +3826,7 @@ pub fn area_lookup(runtime: u64) -> Option<Address> {
 
 /// The original table's order of station bounds, including the obstacle box last.
 pub fn bounds_offset(k: usize) -> usize {
-    bnds_at_c(k as c_uint) as usize
+    x4::data::station::proposed::BOUNDS_STRUCTS[k] as usize
 }
 
 /// Writable representation of the bounds buffer, retaining partial reads on failure.
@@ -3731,12 +3892,19 @@ pub fn set_pending_group(i: u32, record: ShgrWait) {
 
 /// Offset of one of C's six ship words.
 pub fn ship_offset(k: usize) -> usize {
-    shpw_offset_c(k)
+    x4::data::ship::proposed::LOAD_DEFAULT_WORDS[k] as usize
 }
 
 /// Vtable of one of C's five ship classes.
 pub fn ship_vtable(i: u32) -> u32 {
-    shpw_vtable_c(i)
+    use x4::data::{ship_extra_large, ship_extra_small, ship_large, ship_medium, ship_small};
+    [
+        ship_extra_small::global::VTABLE.rva,
+        ship_small::global::VTABLE.rva,
+        ship_medium::global::VTABLE.rva,
+        ship_large::global::VTABLE.rva,
+        ship_extra_large::global::VTABLE.rva,
+    ][i as usize]
 }
 
 /// First references retained by boot events that the session did not have due.
@@ -3793,12 +3961,16 @@ pub fn spline_buffers(model: bool) -> (&'static mut [u8], &'static mut [u8]) {
 
 /// Ranges of the model image reserved for local pointers, padding and the avoidance cache.
 pub fn spline_skips() -> impl Iterator<Item = (usize, usize)> {
-    (0..splm_skips_c()).map(|k| (splm_skip_at_c(k), splm_skip_len_c(k)))
+    x4::data::spline_flight_control_model::proposed::UNSET_RANGES
+        .iter()
+        .map(|&(at, len)| (at as usize, len as usize))
 }
 
 /// The five controller fields, packed in C table order.
 pub fn drift_fields() -> impl Iterator<Item = (usize, usize)> {
-    (0..5).map(|k| (ldc_at_c(k), ldc_len_c(k)))
+    x4::data::linear_deceleration_controller::proposed::MOTION
+        .iter()
+        .map(|&(at, len)| (at as usize, len as usize))
 }
 
 /// Read the build parent bit from the world's own class table.
@@ -3942,6 +4114,530 @@ fn add_specification(object: Address, record: *const SpecRecord) {
 
 x4::c_api! {
     module "session/join/join_world" prefix x4jwd;
+    hubs {
+        join_anit_on: c_int = state::JOIN_ANIT_ON;
+        join_anit_dropped: u64 = state::JOIN_ANIT_DROPPED;
+        join_anit_equal: u64 = state::JOIN_ANIT_EQUAL;
+        join_anit_made: u64 = state::JOIN_ANIT_MADE;
+        join_anit_other: u64 = state::JOIN_ANIT_OTHER;
+        join_anit_removed: u64 = state::JOIN_ANIT_REMOVED;
+        join_anit_sources: u64 = state::JOIN_ANIT_SOURCES;
+        join_attn_high: u64 = state::JOIN_ATTN_HIGH;
+        join_attn_high_n: c_uint = state::JOIN_ATTN_HIGH_N;
+        join_attn_set_on: c_int = state::JOIN_ATTN_SET_ON;
+        join_attn_post_on: Volatile<c_long> = state::JOIN_ATTN_POST_ON;
+        join_attn_set_posted: Volatile<i64> = state::JOIN_ATTN_SET_POSTED;
+        join_attn_set_calls: u64 = state::JOIN_ATTN_SET_CALLS;
+        join_attn_set_dropped: u64 = state::JOIN_ATTN_SET_DROPPED;
+        join_attn_set_due: [u64; 2] = state::JOIN_ATTN_SET_DUE;
+        join_attn_set_kept: u64 = state::JOIN_ATTN_SET_KEPT;
+        join_attn_set_loaded: u64 = state::JOIN_ATTN_SET_LOADED;
+        join_attn_set_refused: u64 = state::JOIN_ATTN_SET_REFUSED;
+        join_attn_states_apart: u64 = state::JOIN_ATTN_STATES_APART;
+        join_attn_states_calls: u64 = state::JOIN_ATTN_STATES_CALLS;
+        join_attn_states_computed: u64 = state::JOIN_ATTN_STATES_COMPUTED;
+        join_attn_states_drift: u64 = state::JOIN_ATTN_STATES_DRIFT;
+        join_attn_states_loaded: u64 = state::JOIN_ATTN_STATES_LOADED;
+        join_attn_states_unsettled: u64 = state::JOIN_ATTN_STATES_UNSETTLED;
+        join_attn_leave_on: c_int = state::JOIN_ATTN_LEAVE_ON;
+        join_attn_leave_calls: u64 = state::JOIN_ATTN_LEAVE_CALLS;
+        join_attn_leave_drift: u64 = state::JOIN_ATTN_LEAVE_DRIFT;
+        join_attn_leave_loaded: u64 = state::JOIN_ATTN_LEAVE_LOADED;
+        join_attn_arrive_on: c_int = state::JOIN_ATTN_ARRIVE_ON;
+        join_attn_arrive_calls: u64 = state::JOIN_ATTN_ARRIVE_CALLS;
+        join_attn_arrive_drift: u64 = state::JOIN_ATTN_ARRIVE_DRIFT;
+        join_attn_arrive_loaded: u64 = state::JOIN_ATTN_ARRIVE_LOADED;
+        join_grav_out: [u64; 65536] = state::JOIN_GRAV_OUT;
+        join_hwcf_on: c_int = state::JOIN_HWCF_ON;
+        join_hwcf_built: u64 = state::JOIN_HWCF_BUILT;
+        join_hwcf_destroyed: u64 = state::JOIN_HWCF_DESTROYED;
+        join_hwcf_equal: u64 = state::JOIN_HWCF_EQUAL;
+        join_hwcf_highways: u64 = state::JOIN_HWCF_HIGHWAYS;
+        join_hwcf_missing: u64 = state::JOIN_HWCF_MISSING;
+        join_hwcf_rewritten: u64 = state::JOIN_HWCF_REWRITTEN;
+        join_hwcf_unread: u32 = state::JOIN_HWCF_UNREAD;
+        join_path_parked: [usize; 3] = state::JOIN_PATH_PARKED;
+        join_solver_buffer: [u8; 102240] = state::JOIN_SOLVER_BUFFER;
+        join_viewf_keep: *mut Address = state::JOIN_VIEWF_KEEP;
+        join_viewf_keep_cap: u32 = state::JOIN_VIEWF_KEEP_CAP;
+        join_viewf_nkeep: u32 = state::JOIN_VIEWF_NKEEP;
+        join_viewf_hist_n: c_uint = state::JOIN_VIEWF_HIST_N;
+        join_viewf_hist_other: u64 = state::JOIN_VIEWF_HIST_OTHER;
+        join_viewk_want: [usize; 65536] = state::JOIN_VIEWK_WANT;
+        join_bul_apart: u64 = state::JOIN_BUL_APART;
+        join_bul_extra: u64 = state::JOIN_BUL_EXTRA;
+        join_bul_missing: u64 = state::JOIN_BUL_MISSING;
+        join_bul_own: u64 = state::JOIN_BUL_OWN;
+        join_bul_paired: u64 = state::JOIN_BUL_PAIRED;
+        join_bul_session: u64 = state::JOIN_BUL_SESSION;
+        join_agtt_equal: u64 = state::JOIN_AGTT_EQUAL;
+        join_agtt_missing: u64 = state::JOIN_AGTT_MISSING;
+        join_agtt_written: u64 = state::JOIN_AGTT_WRITTEN;
+        join_agtt_capn: u32 = state::JOIN_AGTT_CAPN;
+        join_agcb_equal: u64 = state::JOIN_AGCB_EQUAL;
+        join_agcb_missing: u64 = state::JOIN_AGCB_MISSING;
+        join_agcb_written: u64 = state::JOIN_AGCB_WRITTEN;
+        join_agcb_capn: u32 = state::JOIN_AGCB_CAPN;
+        join_agcb_nav_on: c_int = state::JOIN_AGCB_NAV_ON;
+        join_probe_roles_on: c_int = state::JOIN_PROBE_ROLES_ON;
+        join_probe_trace: c_int = state::JOIN_PROBE_TRACE;
+        join_pbnk_equal: u64 = state::JOIN_PBNK_EQUAL;
+        join_pbnk_missing: u64 = state::JOIN_PBNK_MISSING;
+        join_pbnk_unmapped: u64 = state::JOIN_PBNK_UNMAPPED;
+        join_pbnk_written: u64 = state::JOIN_PBNK_WRITTEN;
+        join_pbnk_capn: u32 = state::JOIN_PBNK_CAPN;
+        join_pend_on: c_int = state::JOIN_PEND_ON;
+        join_pend_equal: u64 = state::JOIN_PEND_EQUAL;
+        join_pend_missing: u64 = state::JOIN_PEND_MISSING;
+        join_pend_unposed: u64 = state::JOIN_PEND_UNPOSED;
+        join_pend_written: u64 = state::JOIN_PEND_WRITTEN;
+        join_pend_capn: u32 = state::JOIN_PEND_CAPN;
+        join_ares_on: c_int = state::JOIN_ARES_ON;
+        join_ares_equal: u64 = state::JOIN_ARES_EQUAL;
+        join_ares_missing: u64 = state::JOIN_ARES_MISSING;
+        join_ares_unmapped: u64 = state::JOIN_ARES_UNMAPPED;
+        join_ares_written: u64 = state::JOIN_ARES_WRITTEN;
+        join_ares_capn: u32 = state::JOIN_ARES_CAPN;
+        join_ikv_equal: u64 = state::JOIN_IKV_EQUAL;
+        join_ikv_missing: u64 = state::JOIN_IKV_MISSING;
+        join_ikv_shape: u64 = state::JOIN_IKV_SHAPE;
+        join_ikv_written: u64 = state::JOIN_IKV_WRITTEN;
+        join_ikv_why: c_uint = state::JOIN_IKV_WHY;
+        join_ikv_seen: usize = state::JOIN_IKV_SEEN;
+        join_ikv_refused: [c_char; 320] = state::JOIN_IKV_REFUSED;
+        join_anis_on: c_int = state::JOIN_ANIS_ON;
+        join_anis_absent: u64 = state::JOIN_ANIS_ABSENT;
+        join_anis_apart: u64 = state::JOIN_ANIS_APART;
+        join_anis_equal: u64 = state::JOIN_ANIS_EQUAL;
+        join_anis_kind: [u64; 5] = state::JOIN_ANIS_KIND;
+        join_anis_missing: u64 = state::JOIN_ANIS_MISSING;
+        join_anis_shape: u64 = state::JOIN_ANIS_SHAPE;
+        join_anis_written: u64 = state::JOIN_ANIS_WRITTEN;
+        join_anis_refused: [c_char; 448] = state::JOIN_ANIS_REFUSED;
+        join_anis_state_on: c_int = state::JOIN_ANIS_STATE_ON;
+        join_anil_conflict: u64 = state::JOIN_ANIL_CONFLICT;
+        join_anil_equal: u64 = state::JOIN_ANIL_EQUAL;
+        join_anil_made: u64 = state::JOIN_ANIL_MADE;
+        join_anil_unknown: u64 = state::JOIN_ANIL_UNKNOWN;
+        join_anis_drift: u64 = state::JOIN_ANIS_DRIFT;
+        join_anis_ids: u64 = state::JOIN_ANIS_IDS;
+        join_anis_requeued: u64 = state::JOIN_ANIS_REQUEUED;
+        join_anis_restated: u64 = state::JOIN_ANIS_RESTATED;
+        join_anis_unplaced: u64 = state::JOIN_ANIS_UNPLACED;
+        join_anis_why: [u64; 5] = state::JOIN_ANIS_WHY;
+        join_bupd_equal: u64 = state::JOIN_BUPD_EQUAL;
+        join_bupd_missing: u64 = state::JOIN_BUPD_MISSING;
+        join_bupd_shape: u64 = state::JOIN_BUPD_SHAPE;
+        join_bupd_written: u64 = state::JOIN_BUPD_WRITTEN;
+        join_ldc_equal: u64 = state::JOIN_LDC_EQUAL;
+        join_ldc_missing: u64 = state::JOIN_LDC_MISSING;
+        join_ldc_shape: u64 = state::JOIN_LDC_SHAPE;
+        join_ldc_written: u64 = state::JOIN_LDC_WRITTEN;
+        join_acct_on: c_int = state::JOIN_ACCT_ON;
+        join_acct_equal: u64 = state::JOIN_ACCT_EQUAL;
+        join_acct_missing: u64 = state::JOIN_ACCT_MISSING;
+        join_acct_unknown: u64 = state::JOIN_ACCT_UNKNOWN;
+        join_acct_written: u64 = state::JOIN_ACCT_WRITTEN;
+        join_kids_on: c_int = state::JOIN_KIDS_ON;
+        join_kids_apart: u64 = state::JOIN_KIDS_APART;
+        join_kids_equal: u64 = state::JOIN_KIDS_EQUAL;
+        join_kids_missing: u64 = state::JOIN_KIDS_MISSING;
+        join_kids_written: u64 = state::JOIN_KIDS_WRITTEN;
+        join_door_on: c_int = state::JOIN_DOOR_ON;
+        join_door_equal: u64 = state::JOIN_DOOR_EQUAL;
+        join_door_missing: u64 = state::JOIN_DOOR_MISSING;
+        join_door_written: u64 = state::JOIN_DOOR_WRITTEN;
+        join_dkey_equal: u64 = state::JOIN_DKEY_EQUAL;
+        join_dkey_lacking: u64 = state::JOIN_DKEY_LACKING;
+        join_dkey_missing: u64 = state::JOIN_DKEY_MISSING;
+        join_dkey_removed: u64 = state::JOIN_DKEY_REMOVED;
+        join_dron_on: c_int = state::JOIN_DRON_ON;
+        join_dron_equal: u64 = state::JOIN_DRON_EQUAL;
+        join_dron_missing: u64 = state::JOIN_DRON_MISSING;
+        join_dron_written: u64 = state::JOIN_DRON_WRITTEN;
+        join_refp_on: c_int = state::JOIN_REFP_ON;
+        join_refp_apart: u64 = state::JOIN_REFP_APART;
+        join_refp_equal: u64 = state::JOIN_REFP_EQUAL;
+        join_refp_missing: u64 = state::JOIN_REFP_MISSING;
+        join_refp_written: u64 = state::JOIN_REFP_WRITTEN;
+        join_spwn_area_vt: usize = state::JOIN_SPWN_AREA_VT;
+        join_spwn_vt: usize = state::JOIN_SPWN_VT;
+        join_spwn_on: c_int = state::JOIN_SPWN_ON;
+        join_spwn_apart: u64 = state::JOIN_SPWN_APART;
+        join_spwn_equal: u64 = state::JOIN_SPWN_EQUAL;
+        join_spwn_missing: u64 = state::JOIN_SPWN_MISSING;
+        join_spwn_written: u64 = state::JOIN_SPWN_WRITTEN;
+        join_bnds_on: c_int = state::JOIN_BNDS_ON;
+        join_bnds_equal: u64 = state::JOIN_BNDS_EQUAL;
+        join_bnds_missing: u64 = state::JOIN_BNDS_MISSING;
+        join_bnds_written: u64 = state::JOIN_BNDS_WRITTEN;
+        join_bclk_on: c_int = state::JOIN_BCLK_ON;
+        join_bclk_own: u64 = state::JOIN_BCLK_OWN;
+        join_bclk_written: u64 = state::JOIN_BCLK_WRITTEN;
+        join_defr_on: c_int = state::JOIN_DEFR_ON;
+        join_defr_alloc: u64 = state::JOIN_DEFR_ALLOC;
+        join_defr_missing: u64 = state::JOIN_DEFR_MISSING;
+        join_defr_posted: u64 = state::JOIN_DEFR_POSTED;
+        join_defr_unmatched: u64 = state::JOIN_DEFR_UNMATCHED;
+        join_defr_cap_class: u32 = state::JOIN_DEFR_CAP_CLASS;
+        join_defr_cap_other: u32 = state::JOIN_DEFR_CAP_OTHER;
+        join_defr_cap_unkeyed: u32 = state::JOIN_DEFR_CAP_UNKEYED;
+        join_defr_list_test: Address = state::JOIN_DEFR_LIST_TEST;
+        join_defr_registry_test: Address = state::JOIN_DEFR_REGISTRY_TEST;
+        join_defr_vt_test: [usize; 3] = state::JOIN_DEFR_VT_TEST;
+        join_fobj_on: c_int = state::JOIN_FOBJ_ON;
+        join_fobj_conflict: u64 = state::JOIN_FOBJ_CONFLICT;
+        join_fobj_equal: u64 = state::JOIN_FOBJ_EQUAL;
+        join_fobj_groups: u64 = state::JOIN_FOBJ_GROUPS;
+        join_fobj_inserted: u64 = state::JOIN_FOBJ_INSERTED;
+        join_fobj_missing: u64 = state::JOIN_FOBJ_MISSING;
+        join_fobj_written: u64 = state::JOIN_FOBJ_WRITTEN;
+        join_fobj_region_vt: usize = state::JOIN_FOBJ_REGION_VT;
+        join_fobj_objs: [Address; 4096] = state::JOIN_FOBJ_OBJS;
+        join_fobj_want: [Address; 4096] = state::JOIN_FOBJ_WANT;
+        join_pmod_on: c_int = state::JOIN_PMOD_ON;
+        join_pmod_equal: u64 = state::JOIN_PMOD_EQUAL;
+        join_pmod_missing: u64 = state::JOIN_PMOD_MISSING;
+        join_pmod_written: u64 = state::JOIN_PMOD_WRITTEN;
+        join_pmod_vt: usize = state::JOIN_PMOD_VT;
+        join_need_on: c_int = state::JOIN_NEED_ON;
+        join_need_apart: u64 = state::JOIN_NEED_APART;
+        join_need_equal: u64 = state::JOIN_NEED_EQUAL;
+        join_need_filled: u64 = state::JOIN_NEED_FILLED;
+        join_need_missing: u64 = state::JOIN_NEED_MISSING;
+        join_need_patched: u64 = state::JOIN_NEED_PATCHED;
+        join_need_seen: u64 = state::JOIN_NEED_SEEN;
+        join_need_vt: usize = state::JOIN_NEED_VT;
+        join_splm_segs: [u8; 10240] = state::JOIN_SPLM_SEGS;
+        join_splm_pairs: [u64; 128] = state::JOIN_SPLM_PAIRS;
+        join_splm_ecap: u32 = state::JOIN_SPLM_ECAP;
+        join_splm_mcap: u32 = state::JOIN_SPLM_MCAP;
+        join_splm_scap: u32 = state::JOIN_SPLM_SCAP;
+        join_conn_on: c_int = state::JOIN_CONN_ON;
+        join_conn_conflict: u64 = state::JOIN_CONN_CONFLICT;
+        join_conn_equal: u64 = state::JOIN_CONN_EQUAL;
+        join_conn_left: u64 = state::JOIN_CONN_LEFT;
+        join_conn_missing: u64 = state::JOIN_CONN_MISSING;
+        join_conn_written: u64 = state::JOIN_CONN_WRITTEN;
+        join_warp_on: c_int = state::JOIN_WARP_ON;
+        join_warp_equal: u64 = state::JOIN_WARP_EQUAL;
+        join_warp_extra: u64 = state::JOIN_WARP_EXTRA;
+        join_warp_missing: u64 = state::JOIN_WARP_MISSING;
+        join_warp_written: u64 = state::JOIN_WARP_WRITTEN;
+        join_lstn_on: c_int = state::JOIN_LSTN_ON;
+        join_lstn_dup: u64 = state::JOIN_LSTN_DUP;
+        join_lstn_equal: u64 = state::JOIN_LSTN_EQUAL;
+        join_lstn_groups: u64 = state::JOIN_LSTN_GROUPS;
+        join_lstn_missing: u64 = state::JOIN_LSTN_MISSING;
+        join_lstn_partial: u64 = state::JOIN_LSTN_PARTIAL;
+        join_lstn_written: u64 = state::JOIN_LSTN_WRITTEN;
+        join_srcs_on: c_int = state::JOIN_SRCS_ON;
+        join_srcs_added: u64 = state::JOIN_SRCS_ADDED;
+        join_srcs_contexts: u64 = state::JOIN_SRCS_CONTEXTS;
+        join_srcs_dup: u64 = state::JOIN_SRCS_DUP;
+        join_srcs_equal: u64 = state::JOIN_SRCS_EQUAL;
+        join_srcs_missing: u64 = state::JOIN_SRCS_MISSING;
+        join_srcs_removed: u64 = state::JOIN_SRCS_REMOVED;
+        join_srcs_unmapped: u64 = state::JOIN_SRCS_UNMAPPED;
+        join_srcs_capn: u32 = state::JOIN_SRCS_CAPN;
+        join_rcnt_on: c_int = state::JOIN_RCNT_ON;
+        join_rcnt_equal: u64 = state::JOIN_RCNT_EQUAL;
+        join_rcnt_kept: u64 = state::JOIN_RCNT_KEPT;
+        join_rcnt_lowered: u64 = state::JOIN_RCNT_LOWERED;
+        join_rcnt_missing: u64 = state::JOIN_RCNT_MISSING;
+        join_ecos_on: c_int = state::JOIN_ECOS_ON;
+        join_ecos_equal: u64 = state::JOIN_ECOS_EQUAL;
+        join_ecos_missing: u64 = state::JOIN_ECOS_MISSING;
+        join_ecos_written: u64 = state::JOIN_ECOS_WRITTEN;
+        join_trdn_on: c_int = state::JOIN_TRDN_ON;
+        join_trdn_equal: u64 = state::JOIN_TRDN_EQUAL;
+        join_trdn_missing: u64 = state::JOIN_TRDN_MISSING;
+        join_trdn_written: u64 = state::JOIN_TRDN_WRITTEN;
+        join_npca_on: c_int = state::JOIN_NPCA_ON;
+        join_npca_equal: u64 = state::JOIN_NPCA_EQUAL;
+        join_npca_failed: u64 = state::JOIN_NPCA_FAILED;
+        join_npca_index_differs: u64 = state::JOIN_NPCA_INDEX_DIFFERS;
+        join_npca_missing: u64 = state::JOIN_NPCA_MISSING;
+        join_npca_started: u64 = state::JOIN_NPCA_STARTED;
+        join_npca_written: u64 = state::JOIN_NPCA_WRITTEN;
+        join_code_on: c_int = state::JOIN_CODE_ON;
+        join_code_own_counter: u32 = state::JOIN_CODE_OWN_COUNTER;
+        join_code_own_seed: u32 = state::JOIN_CODE_OWN_SEED;
+        join_code_session_counter: u32 = state::JOIN_CODE_SESSION_COUNTER;
+        join_code_session_seed: u32 = state::JOIN_CODE_SESSION_SEED;
+        join_code_written: u32 = state::JOIN_CODE_WRITTEN;
+        join_code_resume_draws: u32 = state::JOIN_CODE_RESUME_DRAWS;
+        join_code_resume_held: u32 = state::JOIN_CODE_RESUME_HELD;
+        join_code_resume_open: c_int = state::JOIN_CODE_RESUME_OPEN;
+        join_engr_on: c_int = state::JOIN_ENGR_ON;
+        join_engr_equal: u64 = state::JOIN_ENGR_EQUAL;
+        join_engr_missing: u64 = state::JOIN_ENGR_MISSING;
+        join_engr_written: u64 = state::JOIN_ENGR_WRITTEN;
+        join_turt_equal: u64 = state::JOIN_TURT_EQUAL;
+        join_turt_missing: u64 = state::JOIN_TURT_MISSING;
+        join_turt_written: u64 = state::JOIN_TURT_WRITTEN;
+        join_bayf_equal: u64 = state::JOIN_BAYF_EQUAL;
+        join_bayf_missing: u64 = state::JOIN_BAYF_MISSING;
+        join_bayf_written: u64 = state::JOIN_BAYF_WRITTEN;
+        join_smov_created: u64 = state::JOIN_SMOV_CREATED;
+        join_smov_equal: u64 = state::JOIN_SMOV_EQUAL;
+        join_smov_missing: u64 = state::JOIN_SMOV_MISSING;
+        join_smov_other: u64 = state::JOIN_SMOV_OTHER;
+        join_smov_written: u64 = state::JOIN_SMOV_WRITTEN;
+        join_smov_why_text: [c_char; 48] = state::JOIN_SMOV_WHY_TEXT;
+        join_omgs_nmask: c_uint = state::JOIN_OMGS_NMASK;
+        join_omgs_vec: [u16; 6] = state::JOIN_OMGS_VEC;
+        join_omgs_vec_cleared: u64 = state::JOIN_OMGS_VEC_CLEARED;
+        join_omgs_vec_differs: u64 = state::JOIN_OMGS_VEC_DIFFERS;
+        join_omgs_vec_equal: u64 = state::JOIN_OMGS_VEC_EQUAL;
+        join_omgs_vec_kept: u64 = state::JOIN_OMGS_VEC_KEPT;
+        join_omgs_on: c_int = state::JOIN_OMGS_ON;
+        join_omgs_equal: u64 = state::JOIN_OMGS_EQUAL;
+        join_omgs_missing: u64 = state::JOIN_OMGS_MISSING;
+        join_omgs_written: u64 = state::JOIN_OMGS_WRITTEN;
+        join_omgs_cap: u32 = state::JOIN_OMGS_CAP;
+        jcw_now: f64 = state::JCW_NOW;
+        jcw_bullet_cap: u32 = state::JCW_BULLET_CAP;
+        jcw_pool_n: c_uint = state::JCW_POOL_N;
+        jcw_next: Volatile<c_long> = state::JCW_NEXT;
+        jcw_out: Volatile<c_long> = state::JCW_OUT;
+        join_shgr_on: c_int = state::JOIN_SHGR_ON;
+        join_shgr_equal: u64 = state::JOIN_SHGR_EQUAL;
+        join_shgr_expired: u64 = state::JOIN_SHGR_EXPIRED;
+        join_shgr_late_left: u64 = state::JOIN_SHGR_LATE_LEFT;
+        join_shgr_late_written: u64 = state::JOIN_SHGR_LATE_WRITTEN;
+        join_shgr_missing: u64 = state::JOIN_SHGR_MISSING;
+        join_shgr_written: u64 = state::JOIN_SHGR_WRITTEN;
+        join_shgr_nwait: u32 = state::JOIN_SHGR_NWAIT;
+        join_shgr_wait_until: u64 = state::JOIN_SHGR_WAIT_UNTIL;
+        join_shpw_on: c_int = state::JOIN_SHPW_ON;
+        join_shpw_equal: u64 = state::JOIN_SHPW_EQUAL;
+        join_shpw_missing: u64 = state::JOIN_SHPW_MISSING;
+        join_shpw_written: u64 = state::JOIN_SHPW_WRITTEN;
+        join_stnw_written: u64 = state::JOIN_STNW_WRITTEN;
+        join_stnw_equal: u64 = state::JOIN_STNW_EQUAL;
+        join_stnw_missing: u64 = state::JOIN_STNW_MISSING;
+        join_viewm_written: u64 = state::JOIN_VIEWM_WRITTEN;
+        join_viewm_equal: u64 = state::JOIN_VIEWM_EQUAL;
+        join_viewm_zeroed: u64 = state::JOIN_VIEWM_ZEROED;
+        join_viewm_missing: u64 = state::JOIN_VIEWM_MISSING;
+        join_rcnt_held_objects: u64 = state::JOIN_RCNT_HELD_OBJECTS;
+        join_rcnt_held_refs: u64 = state::JOIN_RCNT_HELD_REFS;
+        join_shoot_far_on: c_int = state::JOIN_SHOOT_FAR_ON;
+        join_shoot_far_written: u64 = state::JOIN_SHOOT_FAR_WRITTEN;
+        join_shoot_latecap: u32 = state::JOIN_SHOOT_LATECAP;
+        join_shoot_nlate: u32 = state::JOIN_SHOOT_NLATE;
+        jcw_us: [u64; 96] = state::JCW_US;
+        jcw_n: c_uint = state::JCW_N;
+        join_bupd_seen_n: c_uint = state::JOIN_BUPD_SEEN_N;
+        join_resv_on: c_int = state::JOIN_RESV_ON;
+        join_resv_equal: u64 = state::JOIN_RESV_EQUAL;
+        join_resv_extra: u64 = state::JOIN_RESV_EXTRA;
+        join_resv_missing: u64 = state::JOIN_RESV_MISSING;
+        join_resv_written: u64 = state::JOIN_RESV_WRITTEN;
+        join_zref_on: c_int = state::JOIN_ZREF_ON;
+        join_zref_equal: u64 = state::JOIN_ZREF_EQUAL;
+        join_zref_extra: u64 = state::JOIN_ZREF_EXTRA;
+        join_zref_higher: u64 = state::JOIN_ZREF_HIGHER;
+        join_zref_made: u64 = state::JOIN_ZREF_MADE;
+        join_zref_missing: u64 = state::JOIN_ZREF_MISSING;
+        join_zref_written: u64 = state::JOIN_ZREF_WRITTEN;
+        join_zref_head_test: Address = state::JOIN_ZREF_HEAD_TEST;
+        join_jobe_switch_test: Address = state::JOIN_JOBE_SWITCH_TEST;
+        join_jobe_engine_test: Address = state::JOIN_JOBE_ENGINE_TEST;
+        join_evq_head_test: Address = state::JOIN_EVQ_HEAD_TEST;
+        join_pord_saver: i64 = state::JOIN_PORD_SAVER;
+        join_pord_svt: [u32; 4] = state::JOIN_PORD_SVT;
+        join_pord_svtn: [u32; 4] = state::JOIN_PORD_SVTN;
+        join_attn_states_on: c_int = state::JOIN_ATTN_STATES_ON;
+        join_ks_on: c_int = state::JOIN_KS_ON;
+        join_ks_controller: [Address; 1024] = state::JOIN_KS_CONTROLLER;
+        join_ks_n: u32 = state::JOIN_KS_N;
+        join_ks_kept: Volatile<i64> = state::JOIN_KS_KEPT;
+        join_ks_seen: Volatile<i64> = state::JOIN_KS_SEEN;
+        join_ks_tick: Volatile<i64> = state::JOIN_KS_TICK;
+        join_ks_listed: u64 = state::JOIN_KS_LISTED;
+        join_ks_missing: u64 = state::JOIN_KS_MISSING;
+        join_ks_over: u64 = state::JOIN_KS_OVER;
+        join_ks_pending: u64 = state::JOIN_KS_PENDING;
+        join_ks_spec: u64 = state::JOIN_KS_SPEC;
+        join_pcf_calls: Volatile<i64> = state::JOIN_PCF_CALLS;
+        join_pcf_dropped: Volatile<i64> = state::JOIN_PCF_DROPPED;
+        join_navt_equal: u64 = state::JOIN_NAVT_EQUAL;
+        join_navt_missing: u64 = state::JOIN_NAVT_MISSING;
+        join_navt_written: u64 = state::JOIN_NAVT_WRITTEN;
+        join_flight_segments: [u8; 10240] = state::JOIN_FLIGHT_SEGMENTS;
+        join_flight_pairs: [u8; 1024] = state::JOIN_FLIGHT_PAIRS;
+        join_gravp_nset: u32 = state::JOIN_GRAVP_NSET;
+        join_gravp_setcap: u32 = state::JOIN_GRAVP_SETCAP;
+        join_gravp_checked: u64 = state::JOIN_GRAVP_CHECKED;
+        join_gravp_gone: u64 = state::JOIN_GRAVP_GONE;
+        join_gravp_moved: u64 = state::JOIN_GRAVP_MOVED;
+        join_gravp_moved_pose: u64 = state::JOIN_GRAVP_MOVED_POSE;
+        join_gravp_restored: u64 = state::JOIN_GRAVP_RESTORED;
+        join_gravp_first: [u64; 5] = state::JOIN_GRAVP_FIRST;
+        join_gravp_step: u32 = state::JOIN_GRAVP_STEP;
+        join_gravp_late: u64 = state::JOIN_GRAVP_LATE;
+        join_gravp_settled_on: c_int = state::JOIN_GRAVP_SETTLED_ON;
+        join_gravp_settled_extra: u64 = state::JOIN_GRAVP_SETTLED_EXTRA;
+        join_gravp_stale: u64 = state::JOIN_GRAVP_STALE;
+        join_gravp_progress: u64 = state::JOIN_GRAVP_PROGRESS;
+        join_view_skip: c_uint = state::JOIN_VIEW_SKIP;
+        join_viewf_write: c_int = state::JOIN_VIEWF_WRITE;
+        join_viewf_bits: u32 = state::JOIN_VIEWF_BITS;
+        join_parent_last: u64 = state::JOIN_PARENT_LAST;
+        join_gravd_keepcap: u32 = state::JOIN_GRAVD_KEEPCAP;
+        join_gravd_nkeep: u32 = state::JOIN_GRAVD_NKEEP;
+        join_gravd_keep_dropped: u64 = state::JOIN_GRAVD_KEEP_DROPPED;
+        join_gravd_kept: u64 = state::JOIN_GRAVD_KEPT;
+        join_grav_worker_test: Address = state::JOIN_GRAV_WORKER_TEST;
+        join_grav_dead_on: c_int = state::JOIN_GRAV_DEAD_ON;
+        join_grav_ids: [u64; 65536] = state::JOIN_GRAV_IDS;
+        join_grav_ccap: u32 = state::JOIN_GRAV_CCAP;
+        join_grav_cap_units: u32 = state::JOIN_GRAV_CAP_UNITS;
+        join_gravp_objects: *mut Address = state::JOIN_GRAVP_OBJECTS;
+        join_gravp_cap: u32 = state::JOIN_GRAVP_CAP;
+        join_gravp_nobjects: u32 = state::JOIN_GRAVP_NOBJECTS;
+        join_gravp_ocap: u32 = state::JOIN_GRAVP_OCAP;
+        join_gravn_cap: u32 = state::JOIN_GRAVN_CAP;
+        join_gravn_extra_on: c_int = state::JOIN_GRAVN_EXTRA_ON;
+        join_gravn_kept: u64 = state::JOIN_GRAVN_KEPT;
+        join_gravq_cap: u32 = state::JOIN_GRAVQ_CAP;
+        join_gravb_equal: u64 = state::JOIN_GRAVB_EQUAL;
+        join_gravb_missing: u64 = state::JOIN_GRAVB_MISSING;
+        join_gravb_unmapped: u64 = state::JOIN_GRAVB_UNMAPPED;
+        join_gravb_written: u64 = state::JOIN_GRAVB_WRITTEN;
+        join_viewl_on: c_int = state::JOIN_VIEWL_ON;
+        join_viewl_entered: u64 = state::JOIN_VIEWL_ENTERED;
+        join_viewl_equal: u64 = state::JOIN_VIEWL_EQUAL;
+        join_viewl_left: u64 = state::JOIN_VIEWL_LEFT;
+        join_viewl_missing: u64 = state::JOIN_VIEWL_MISSING;
+        join_viewl_other: u64 = state::JOIN_VIEWL_OTHER;
+        join_solver_dormant: u32 = state::JOIN_SOLVER_DORMANT;
+        join_mapped_hi: u64 = state::JOIN_MAPPED_HI;
+        join_mapped_lo: u64 = state::JOIN_MAPPED_LO;
+        join_low_heap: c_int = state::JOIN_LOW_HEAP;
+        join_private_hi: u64 = state::JOIN_PRIVATE_HI;
+        join_private_lo: u64 = state::JOIN_PRIVATE_LO;
+        join_pcsv_on: c_int = state::JOIN_PCSV_ON;
+        join_pcsv_capn: u32 = state::JOIN_PCSV_CAPN;
+        join_pcsv_equal: u64 = state::JOIN_PCSV_EQUAL;
+        join_pcsv_missing: u64 = state::JOIN_PCSV_MISSING;
+        join_pcsv_shape: u64 = state::JOIN_PCSV_SHAPE;
+        join_pcsv_written: u64 = state::JOIN_PCSV_WRITTEN;
+        join_bullet_registry: Address = state::JOIN_BULLET_REGISTRY;
+        join_bullet_block_slots: u32 = state::JOIN_BULLET_BLOCK_SLOTS;
+        join_undk_on: c_int = state::JOIN_UNDK_ON;
+        join_forced_ref_on: c_int = state::JOIN_FORCED_REF_ON;
+        join_fence_ticks_on: c_int = state::JOIN_FENCE_TICKS_ON;
+        join_storage_ticks_on: c_int = state::JOIN_STORAGE_TICKS_ON;
+        join_undk_equal: u64 = state::JOIN_UNDK_EQUAL;
+        join_undk_missing: u64 = state::JOIN_UNDK_MISSING;
+        join_undk_unmapped: u64 = state::JOIN_UNDK_UNMAPPED;
+        join_undk_written: u64 = state::JOIN_UNDK_WRITTEN;
+        join_undk_capn: u32 = state::JOIN_UNDK_CAPN;
+        #[c_typedef = "join_anit_make_fn"]
+        join_anit_make: Option<extern "C" fn(u32, Address, c_uint) -> Address> = state::JOIN_ANIT_MAKE;
+        #[c_typedef = "join_anit_delete_fn"]
+        join_anit_delete: Option<extern "C" fn(Address)> = state::JOIN_ANIT_DELETE;
+        #[c_typedef = "join_anit_key_fn"]
+        join_anit_key: Option<extern "C" fn(Address) -> u64> = state::JOIN_ANIT_KEY;
+        #[c_typedef = "join_anit_name_fn"]
+        join_anit_name: Option<extern "C" fn(Address, Address)> = state::JOIN_ANIT_NAME;
+        join_event_destroy: Option<extern "C" fn(Address)> = state::JOIN_EVENT_DESTROY;
+        #[c_typedef = "join_attn_flag_fn"]
+        join_attn_flag: Option<extern "C" fn(Address, u32, c_int) -> u8> = state::JOIN_ATTN_FLAG;
+        #[c_typedef = "join_set_attention_fn"]
+        join_set_attention: Option<extern "C" fn(Address, u32)> = state::JOIN_SET_ATTENTION;
+        #[c_typedef = "join_attn_compute_fn"]
+        join_attn_compute: Option<extern "C" fn(Address) -> u32> = state::JOIN_ATTN_COMPUTE;
+        join_flight_alloc: Option<extern "C" fn(usize) -> *mut void> = state::JOIN_FLIGHT_ALLOC;
+        #[c_typedef = "join_grav_passive_new_fn"]
+        join_grav_passive_new: Option<extern "C" fn(*mut void, *mut void) -> *mut void> = state::JOIN_GRAV_PASSIVE_NEW;
+        join_path_prime: Option<extern "C" fn(Address, *mut c_char, usize) -> c_int> = state::JOIN_PATH_PRIME;
+        #[c_typedef = "join_route_clear_fn"]
+        join_route_clear: Option<extern "C" fn(*mut void)> = state::JOIN_ROUTE_CLEAR;
+        #[c_typedef = "join_route_push_fn"]
+        join_route_push: Option<extern "C" fn(*mut void, *const void)> = state::JOIN_ROUTE_PUSH;
+        #[c_typedef = "join_solver_prepare_fn"]
+        join_solver_prepare: Option<extern "C" fn(*mut void) -> *mut void> = state::JOIN_SOLVER_PREPARE;
+        #[c_typedef = "join_ks_isa_fn"]
+        join_ks_isa: Option<extern "C" fn(Address, u32) -> c_int> = state::JOIN_KS_ISA;
+        join_read_selector: Option<extern "C" fn() -> u32> = state::JOIN_READ_SELECTOR;
+        #[c_typedef = "join_anis_set_fn"]
+        join_anis_set: Option<extern "C" fn(Address, Address, Address)> = state::JOIN_ANIS_SET;
+        #[c_typedef = "join_anis_push_fn"]
+        join_anis_push: Option<extern "C" fn(Address, usize)> = state::JOIN_ANIS_PUSH;
+        #[c_typedef = "join_anil_make_fn"]
+        join_anil_make: Option<extern "C" fn(Address, u32, Address, c_uint) -> c_int> = state::JOIN_ANIL_MAKE;
+        join_acct_known: Option<extern "C" fn(u64) -> c_int> = state::JOIN_ACCT_KNOWN;
+        join_door_free: Option<extern "C" fn(*mut void, usize)> = state::JOIN_DOOR_FREE;
+        join_dkey_remove: Option<extern "C" fn(*mut u8, u64)> = state::JOIN_DKEY_REMOVE;
+        #[c_typedef = "join_defr_post_fn"]
+        join_defr_post: Option<extern "C" fn(*mut void, *mut void, f64)> = state::JOIN_DEFR_POST;
+        join_fobj_alloc: Option<extern "C" fn(usize) -> *mut void> = state::JOIN_FOBJ_ALLOC;
+        #[c_typedef = "join_need_fill_fn"]
+        join_need_fill: Option<extern "C" fn(*mut void)> = state::JOIN_NEED_FILL;
+        join_srcs_register: Option<extern "C" fn(Address, u32, Address) -> c_int> = state::JOIN_SRCS_REGISTER;
+        join_srcs_drop: Option<extern "C" fn(Address, Address)> = state::JOIN_SRCS_DROP;
+        #[c_typedef = "join_npca_start_fn"]
+        join_npca_start: Option<extern "C" fn(*mut void)> = state::JOIN_NPCA_START;
+        #[c_typedef = "join_spec_add_fn"]
+        join_spec_add: Option<extern "C" fn(Address, *const SpecRecord)> = state::JOIN_SPEC_ADD;
+        #[c_typedef = "join_zref_lock_fn"]
+        join_zref_lock: Option<extern "C" fn(c_int)> = state::JOIN_ZREF_LOCK;
+        #[c_typedef = "join_zref_add_fn"]
+        join_zref_add: Option<extern "C" fn(Address)> = state::JOIN_ZREF_ADD;
+        join_jobe_assign: Option<extern "C" fn(*mut void, *const c_char, usize) -> *mut void> = state::JOIN_JOBE_ASSIGN;
+        join_evqt_type: Option<extern "C" fn(u32) -> u32> = state::JOIN_EVQT_TYPE;
+        join_evqt_post: Option<extern "C" fn(*mut void, *mut void, f64, c_char)> = state::JOIN_EVQT_POST;
+        join_evqt_remove: Option<extern "C" fn(*mut void, c_int, f64)> = state::JOIN_EVQT_REMOVE;
+        #[c_typedef = "join_find_fn"]
+        join_world_find: Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void> = state::JOIN_WORLD_FIND;
+        join_pcf_call: Option<extern "C" fn(*mut void, u32, *const u32)> = state::JOIN_PCF_CALL;
+        #[c_typedef = "join_grav_lock_fn"]
+        join_grav_lock: Option<extern "C" fn(*mut void, c_int)> = state::JOIN_GRAV_LOCK;
+        #[c_typedef = "join_grav_lookup_fn"]
+        join_grav_lookup: Option<extern "C" fn(*mut void, u64) -> *mut void> = state::JOIN_GRAV_LOOKUP;
+        #[c_typedef = "join_gravq_cs_fn"]
+        join_gravq_cs: Option<extern "C" fn(*mut void, c_int)> = state::JOIN_GRAVQ_CS;
+        join_gravb_insert: Option<extern "C" fn(*mut void, *mut u64) -> *mut void> = state::JOIN_GRAVB_INSERT;
+        join_mapped: Option<extern "C" fn(u64) -> c_int> = state::JOIN_MAPPED;
+        join_mapped_low: Option<extern "C" fn(u64) -> c_int> = state::JOIN_MAPPED_LOW;
+        join_srcs_kinds: c_uint = state::JOIN_SRCS_KINDS;
+        jcw_pool_want: c_uint = state::JCW_POOL_WANT;
+        join_shpw_mask: c_uint = state::JOIN_SHPW_MASK;
+        join_stnw_mask: c_uint = state::JOIN_STNW_MASK;
+        join_viewm_on: c_int = state::JOIN_VIEWM_ON;
+        jcw_go: [*mut void; 8] = state::JCW_GO;
+        jcw_done: *mut void = state::JCW_DONE;
+        join_world_map: *mut void = state::JOIN_WORLD_MAP;
+        jcw_t: *mut JoinTables = state::JCW_T;
+        jcw_task_us: [u64; 50] = state::JCW_TASK_US;
+        jcw_last: LargeInteger = state::JCW_LAST;
+        join_solver_scratch: SolverRecord = state::JOIN_SOLVER_SCRATCH;
+        join_bullet_scratch: BulletRecord = state::JOIN_BULLET_SCRATCH;
+        join_route_points: [RouteRecord; 512] = state::JOIN_ROUTE_POINTS;
+        join_steer_points: [RouteRecord; 256] = state::JOIN_STEER_POINTS;
+        join_shgr_wait: [ShgrWait; 4096] = state::JOIN_SHGR_WAIT;
+        join_gravp_set: *mut GravpSettled = state::JOIN_GRAVP_SET;
+        join_gravd_keep: *mut GravdKeep = state::JOIN_GRAVD_KEEP;
+        join_attn_high_ids: [AttnHighId; 8] = state::JOIN_ATTN_HIGH_IDS;
+        join_viewf_hist: [ViewfHist; 32] = state::JOIN_VIEWF_HIST;
+        join_t1: T1Probe = state::JOIN_T1;
+        join_t1x: T1Rows = state::JOIN_T1X;
+        join_hwcf_fn: HwcfCalls = state::JOIN_HWCF_FN;
+        join_hwcf_why: *const c_char = state::JOIN_HWCF_WHY;
+        join_smov_fn: SmovCalls = state::JOIN_SMOV_FN;
+        join_smov_why: *const c_char = state::JOIN_SMOV_WHY;
+        join_omgs_mask: [OmgsMask; 64] = state::JOIN_OMGS_MASK;
+        join_bupd_seen: [BupdSeen; 512] = state::JOIN_BUPD_SEEN;
+        join_shoot_late: *mut ShootLate = state::JOIN_SHOOT_LATE;
+        jcw_name: [*const c_char; 96] = state::JCW_NAME;
+        join_evqt_diff_write: Option<extern "C" fn(*const c_char, c_int)> = state::JOIN_EVQT_DIFF_WRITE;
+        join_attn_post_swap: Option<extern "C" fn(c_int) -> c_int> = state::JOIN_ATTN_POST_SWAP;
+        join_world_ids: Option<extern "C" fn(*mut JoinTables) -> c_int> = state::JOIN_WORLD_IDS;
+    }
     functions {
         // Bind the shared callback slots directly to Rust entry points, including harness restores.
         #[hook] fn join_anis_set_native(owner: Address, unit: Address, state: Address) =
@@ -3982,6 +4678,27 @@ x4::c_api! {
         fn join_anit_partner(s: *const JoinTables, portable: u64, time: u64) -> *const EvqtRecord =
             anit::partner(Tables(s.cast_mut()).evqt(), portable, time)
                 .map_or(core::ptr::null(), core::ptr::from_ref);
+        fn join_anit_fence_prefix(s: *const JoinTables, ticks: *const EvqtRecord, n: u32, own: u32,
+                                  listeners: u32) -> c_int =
+            flag(anit::fence_prefix(Tables(s.cast_mut()), table(ticks, n), own as usize, listeners));
+        fn join_anit_first_fence(event: Address, listener: Address, cls: u32, ticks: u32, heard: u32) -> c_int =
+            flag(events_capture::anit_first_fence(event, listener, cls, ticks as usize, heard as usize));
+        fn join_anit_storage_layout(cls: u32, base: usize) -> c_int =
+            flag(events_capture::anit_storage_layout(cls, Address::new(base)));
+        fn join_anit_inspect(source: Address, list: &mut AnitList) = events_capture::anit_inspect(source, list);
+        fn join_anit_storage_payload(s: *const JoinTables, tick: &EvqtRecord, key: u64, ordinal: u32,
+                                     ls: &AnitList, out: &mut EvqtRecord) -> c_int =
+            flag(events_capture::anit_storage_payload(Tables(s.cast_mut()), tick, key, ordinal as usize, ls)
+                .map(|p| *out = p)
+                .is_some());
+        fn join_anit_storage_plan(s: *const JoinTables, ticks: *const EvqtRecord, n: u32, own: u32, prefix: c_int,
+                                  ls: &AnitList) -> *const EvqtRecord =
+            anit::storage_plan(Tables(s.cast_mut()), table(ticks, n), own as usize, prefix != 0, ls)
+                .map_or(core::ptr::null(), core::ptr::from_ref);
+        fn join_anit_resolve(s: *const JoinTables, mine: *const JoinTables, p: &EvqtRecord,
+                             ids: &mut AnitRefs) -> c_int =
+            flag(anit::resolve(Tables(s.cast_mut()), Tables(mine.cast_mut()), p, ids));
+        fn join_anit_storage_init(l: Address, cls: u32, ids: &AnitRefs) = anit::storage_init(l, cls, ids);
         fn join_admit_anit(s: *const JoinTables, mine: *const JoinTables) =
             anit::admit(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         fn join_evqt_diff_note(s: *const JoinTables) = anit::diff_note(Tables(s.cast_mut()));
@@ -4013,6 +4730,8 @@ x4::c_api! {
         fn join_attn_reconcile(object: *mut u8, was: u32, level: u32, flags: u32) -> c_int =
             attention::reconcile(at(object), was, level, flags);
         fn join_attn_publish(object: *mut u8, level: u32) = attention::publish(at(object), level);
+        fn join_attn_rebuilt(runtime: u64, created: u64) -> c_int =
+            attention::rebuilt(runtime, created, Tables(world_session_c()));
         fn join_admit_attn(s: *const JoinTables, mine: *const JoinTables) -> c_int =
             attention::admit(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         // admit/ (cx-join2)
@@ -4112,6 +4831,7 @@ x4::c_api! {
         fn join_attn_high_text(out: *mut c_char, cap: usize) = text(out, cap, status_write::attn_high);
         fn join_agent_field(r: *const AgentRecord, f: c_uint) -> u32 =
             status_write::agent_field(record(r.cast::<void>()), f);
+        fn join_object(runtime: u64) -> Address = object(runtime);
         fn join_shield_read(object: *const u8, group: &mut Address, value: &mut u64, changed: &mut u64,
                             maximum: &mut u64, count: &mut u32, now: *const f64, full: &mut c_int) -> c_int = {
             let found = ShieldRead { group, value, changed, maximum, count, full };
@@ -4153,6 +4873,15 @@ x4::c_api! {
         fn join_path_manager() -> Address = path_capture::manager();
         fn join_path_vector(manager: *const u8, v: c_uint, begin: &mut usize, count: &mut u32) -> c_int =
             found(path_capture::vector(at(manager), v), begin, count);
+        fn join_avdc_walk(forget: c_int, nitems: *mut c_uint) -> c_uint =
+            avdc::walk(forget, optional(nitems));
+        fn join_avdc_boundary(completed: u64) = avdc::boundary(completed);
+        fn join_avdc_admit(tick: u64) = avdc::admit(tick);
+        fn join_avdc_joiner_t1(completed: u64, phase: *const c_char) = avdc::joiner_t1(completed, phase);
+        fn join_avdc_t2_rows(completed: u64) = avdc::t2_rows(completed);
+        fn join_sjob_count() -> c_uint = avdc::sjob_count();
+        fn join_sjob_sites(lock: *mut *mut void, list: *mut Address, release: *mut *mut void) -> c_int =
+            sjob_sites_c(lock, list, release);
         fn join_capture_path(t: *mut JoinTables) -> c_int = flag(path_capture::capture_path(Tables(t)));
         fn join_region_cmp(a: *const void, b: *const void) -> c_int = order(a, b, path_capture::region_order);
         fn join_region_fields(region: *const u8, begin: &mut usize, count: &mut u32) -> c_int =
@@ -4216,8 +4945,10 @@ x4::c_api! {
         fn join_steer_packed_at(at: c_uint) -> c_int = steer_capture::steer_packed_at(at);
         fn join_steer_cmp(a: *const void, b: *const void) -> c_int = order(a, b, steer_capture::steer_order);
         fn join_undk_cmp(a: *const void, b: *const void) -> c_int = order(a, b, steer_capture::undk_order);
-        fn join_undk_push(t: *mut JoinTables, behaviour: *const u8, portable: u64) -> c_int =
-            flag(steer_capture::undk_push(Tables(t), at(behaviour), portable));
+        fn join_undk_push(t: *mut JoinTables, behaviour: *const u8, portable: u64, dock: c_int) -> c_int =
+            flag(steer_capture::undk_push(Tables(t), at(behaviour), portable, is(dock)));
+        fn join_steer_other_note(vtable: u32) = steer_capture::note_class(vtable);
+        fn join_steer_other_text(out: *mut c_char, cap: usize) = text(out, cap, status_write::steer_classes);
         fn join_undk_write(behaviour: Address, r: *const UndkRecord, mine: *const JoinTables) -> c_int =
             steer_capture::undk_write(behaviour, record(r.cast::<void>()), Tables(mine.cast_mut()));
         fn join_capture_steer(t: *mut JoinTables, agent: *const u8, model: *const u8, portable: u64,
@@ -4516,12 +5247,44 @@ x4::c_api! {
             economy_apply::admit_need(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         fn join_fobj_alloc_native(n: usize) -> *mut void = economy_apply::allocate(n).as_c().cast();
         fn join_need_fill_native(container: *mut void) = economy_apply::fill(at(container.cast()));
+        #[hook] fn join_srcs_register_native(source: Address, kind: u32, listener: Address) -> c_int =
+            flag(native::register_source(source, kind, listener));
+        #[hook] fn join_srcs_drop_native(source: Address, listener: Address) =
+            native::drop_source(source, listener);
+        #[hook] fn join_read_selector_native() -> u32 = native::read_selector();
+        #[hook] fn join_jobe_assign_native(s: *mut void, text: *const c_char, n: usize) -> *mut void =
+            native::assign_text(at(s.cast()), at(text.cast()), n).as_c().cast();
+        #[hook] fn join_flight_alloc_native(bytes: usize) -> *mut void =
+            native::engine_allocate(bytes).as_c().cast();
+        #[hook] fn join_route_clear_native(vector: *mut void) = native::clear_route(at(vector.cast()));
+        #[hook] fn join_route_push_native(vector: *mut void, point: *const void) =
+            native::push_route(at(vector.cast()), at(point.cast()));
+        #[hook] fn join_solver_prepare_native(agent: *mut void) -> *mut void =
+            native::prepare_solver(at(agent.cast())).as_c().cast();
+        #[hook] fn join_evqt_type_native(class: u32) -> u32 = native::event_type(class);
+        #[hook] fn join_evqt_post_native(source: *mut void, event: *mut void, time: f64, immediate: c_char) =
+            native::post_event(at(source.cast()), at(event.cast()), time, immediate);
+        #[hook] fn join_evqt_remove_native(source: *mut void, kind: c_int, before: f64) =
+            native::cancel_events(at(source.cast()), kind, before);
+        #[hook] fn join_pcf_native(object: *mut void, view: u32, flags: *const u32) =
+            native::propagate_cache_flags(at(object.cast()), view, at(flags.cast()));
+        #[hook] fn join_gravb_insert_native(map: *mut void, key: *mut u64) -> *mut void =
+            native::insert_bounds(at(map.cast()), at(key.cast())).as_c().cast();
+        #[hook] fn join_path_prime_native(manager: Address, why: *mut c_char, cap: usize) -> c_int =
+            match native::prime_path(manager) {
+                Ok(()) => 1,
+                Err(refusal) => {
+                    prime_refusal(&mut Row::begin_c(why, cap), refusal);
+                    0
+                }
+            };
         fn join_need_is(o: *const u8, kind: &mut u32) -> c_int =
             flag(economy_apply::container(at(o), kind));
         fn join_need_ware(ware: *const u8) -> u64 = economy_apply::ware_key(at(ware));
         fn join_need_entry(entry: *mut u8, ware: &mut u64, amount: &mut i32) -> c_int =
             flag(economy_apply::read_entry(at(entry), ware, amount));
         fn join_shgr_cmp(a: *const void, b: *const void) -> c_int = order(a, b, ship_state::shgr_order);
+        fn join_stnw_kind(o: Address) -> c_int = ship_state::stnw_kind(o) as c_int;
         fn join_capture_shgr(t: *mut JoinTables) = ship_state::capture_shgr(Tables(t));
         fn join_admit_shgr(s: *const JoinTables, mine: *const JoinTables) =
             ship_state::admit_shgr(Tables(s.cast_mut()), Tables(mine.cast_mut()));
@@ -4529,11 +5292,17 @@ x4::c_api! {
         fn join_capture_shpw(t: *mut JoinTables) = ship_state::capture_shpw(Tables(t));
         fn join_admit_shpw(s: *const JoinTables, mine: *const JoinTables) =
             ship_state::admit_shpw(Tables(s.cast_mut()), Tables(mine.cast_mut()));
+        fn join_admit_stnw(s: *const JoinTables, mine: *const JoinTables) =
+            ship_state::admit_stnw(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         fn join_shgr_late(completed: u64) = ship_state::shgr_late(completed);
         fn join_admit_rcnt(s: *const JoinTables, mine: *const JoinTables) =
             ship_state::admit_rcnt(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         fn join_viewp_cmp(a: *const void, b: *const void) -> c_int = order(a, b, views_grav::viewp_order);
         fn join_capture_viewp(t: *mut JoinTables) = views_grav::capture_viewp(Tables(t));
+        fn join_viewm_cmp(a: *const void, b: *const void) -> c_int = order(a, b, views_grav::viewm_order);
+        fn join_capture_viewm(t: *mut JoinTables) = views_grav::capture_viewm(Tables(t));
+        fn join_admit_viewm(s: *const JoinTables, mine: *const JoinTables) =
+            views_grav::admit_viewm(Tables(s.cast_mut()), Tables(mine.cast_mut()));
         fn join_capture_viewf(t: *mut JoinTables) = views_grav::capture_viewf(Tables(t));
         fn join_capture_evq_census(now: f64) = capture_census(now);
         fn join_capture_grav(t: *mut JoinTables) = views_grav::capture_grav(Tables(t));
@@ -4608,10 +5377,32 @@ x4::c_api! {
         fn join_mapped_os(q: u64) -> c_int = flag(solver_capture::mapped(q, false));
         fn join_mapped_private_os(q: u64) -> c_int = flag(solver_capture::mapped(q, true));
         fn join_low_heap_on() -> c_int = solver_capture::low_heap_on();
+        fn join_jobe_switch() -> *mut Volatile<u8> = jobe_switch().as_c().cast();
+        fn join_evq_at(at: u32) -> Address = evq_at(at);
+        fn join_hwcf_pins() -> c_int = flag(hn::highway_pins());
+        fn join_smov_pins() -> c_int = flag(static_movement::movement_pins());
+        fn join_world_begin_row(rows: &mut c_uint) -> c_int = flag(admit::begin_row(rows));
+        // admit/nav.h: the byte writer every admission section and the job admission (join/jobs.h) use
+        fn join_poke(at: usize, want: *const void, n: usize) -> c_int = poke_bytes(at, want.cast(), n);
     }
     imports {
+        fn avdc_store_c(i: c_uint, key: u64, time: u64, hash: u64, contacts: u32, kind: u32) =
+            "join_avdc_store(i, key, time, hash, contacts, kind)";
+        // the JOIN_AVDC_DOCK / _CONT rows (avoidance.h, both builds)
+        fn avdc_contact_note_c(c: u32, named: u64, entry: *const u8) = "join_avdc_contact_note(c, named, entry)";
+        fn avdc_dock_sample_c(model: Address, key: u64, contacts: u32) =
+            "join_avdc_dock_sample(model, key, contacts)";
+        fn avdc_docks_clear_c() = "join_avdc_ndocks = 0";
+        fn dq_start_c(tick: u64, mine: *const JoinTables) = "join_dq_start(tick, mine)";
+        fn avdc_report_c(tick: u64, phase: *const c_char, items: c_uint, models: c_uint) =
+            "join_avdc_report(tick, phase, items, models)";
+        fn sjob_test_sites_c(lock: &mut Address, list: &mut Address, release: &mut Address) -> c_int =
+            "(join_sjob_release_test ? (*lock = (unsigned char *)join_sjob_lock_test, *list = join_sjob_list_test, *release = (unsigned char *)(void *)join_sjob_release_test, 1) : 0)";
         // admit/ (cx-scripts)
         fn world_session_c() -> *mut JoinTables = "&join_rx.t";
+        fn pk_attn_on_c() -> c_int = "pjoin_pk_attn_on";
+        fn pk_attn_based_c() -> c_int = "join_rx.based";
+        fn count_pk_attn_c(index: u32) = "++pjoin_pk_attn_count[index]";
         fn world_strict_c() -> c_int = "join_rx.mode == JOIN_STRICT";
         fn with_world_ids_c(s: *mut JoinTables, strict: c_int,
             apply: Option<extern "C" fn(*mut JoinTables, *mut JoinTables, c_int) -> c_int>) -> c_int =
@@ -4753,7 +5544,7 @@ x4::c_api! {
         fn anit_post_c(source: Address, event: Address, time: f64) = "join_evqt_post(source, event, time, 1)";
         fn local_event_push_c(list: &mut *mut EvqtRecord, n: &mut u32, cap: &mut u32, r: &EvqtRecord) -> c_int =
             "JOIN_PUSH(*list, *n, *cap, *r)";
-        fn evqt_diff_write_c(text: *const c_char, n: c_int) = "join_evqt_diff_write(text, n)";
+        fn crash_note_write_c(text: *const c_char, n: c_int) = "crash_note_write(text, n)";
         fn viewf_free_c() = "free(join_viewf_keep)";
         fn viewf_clear_c() = "join_viewf_keep = NULL";
         fn viewf_push_c(o: Address) -> c_int =
@@ -4799,7 +5590,7 @@ x4::c_api! {
         fn attn_high_was_c(i: c_uint, level: u32) = "join_attn_high_ids[i].from = level";
         fn attn_high_now_c(i: c_uint, level: u32) = "join_attn_high_ids[i].to = level";
         fn attn_post_c() -> c_long = "InterlockedCompareExchange(&join_attn_post_on, 0, 0)";
-        fn attn_post_swap_c(on: c_int) -> c_int = "join_attn_post_swap(on)";
+        fn attn_post_swap_native_c(on: c_int) -> c_int = "join_attn_post_swap_native(on)";
         fn attn_post_set_c(on: c_long) = "InterlockedExchange(&join_attn_post_on, on)";
         fn attn_posted_reset_c() = "InterlockedExchange64(&join_attn_set_posted, 0)";
         fn attn_due_count_c() -> u64 = "join_attn_events_drop(1, NULL)";
@@ -4828,11 +5619,6 @@ x4::c_api! {
         fn radar_attack_c(t: *mut JoinTables) -> *const AttkRecord = "t->attk";
         fn radar_output_c() -> *mut u64 = "join_grav_out";
         fn sort_radar_ids_c(ids: *mut u64, n: usize) = "qsort(ids, n, sizeof(*ids), join_u64_cmp)";
-        fn extra_neighbours_c(i: usize) -> *mut u64 = "join_gravn_extra_list(i)";
-        fn extra_count_set_c(i: usize, n: u32) = "join_gravn_extra_counts()[i] = n";
-        fn extra_count_c(i: usize) -> u32 = "join_gravn_extra_counts()[i]";
-        fn extra_index_set_c(i: usize, index: u64) = "join_gravn_extra_indices()[i] = index";
-        fn extra_index_c(i: usize) -> u64 = "join_gravn_extra_indices()[i]";
         fn radar_alloc_c(bytes: usize) -> Address = "join_flight_alloc(bytes)";
         fn first_move_c(id: u64) -> c_int = "gdl_first_move(id)";
         fn radar_worker_c() -> Address = "ai_sched_worker";
@@ -4851,7 +5637,8 @@ x4::c_api! {
         fn radar_pending_clear_c() = "ai_sched_pending = 0";
         fn radar_latched_c(on: c_int) = "ai_sched_latched = on";
         fn same_shot_c(own: &ShootRecord, want: &ShootRecord) -> c_int = "!memcmp(own, want, sizeof(*own))";
-        fn shoot_late_push_c(id: u64, vt: u32) = "join_grav_late_push(id, vt)";
+        fn shoot_late_push_c(id: u64, vt: u32) =
+            "(void)JOIN_PUSH(join_shoot_late, join_shoot_nlate, join_shoot_latecap, ((join_shoot_late_rec){id, vt}))";
         fn poke_spec_c(at: usize, entry: &SpecEntry) -> c_int = "join_poke(at, entry, sizeof(*entry))";
         fn grav_contacts_c(n: u64) = "join_rx.grav_contacts += n";
         fn gravs_cursor_c(status: u64) = "join_rx.gravs_cursor = status";
@@ -4912,7 +5699,6 @@ x4::c_api! {
         // admit/ (cx-join)
         fn solver_prepare_c(agent: Address) -> Address = "join_solver_prepare(agent)";
         fn solver_buffer_c() -> *mut u8 = "join_solver_buffer";
-        fn solver_own_c() -> *mut u8 = "join_solver_own()";
         fn pcsv_reset_c() = "join_pcsv_written = join_pcsv_equal = join_pcsv_missing = join_pcsv_shape = 0";
         fn pcsv_on_c() -> c_int = "join_pcsv_on";
         fn pcsv_missing_c() = "++join_pcsv_missing";
@@ -4921,8 +5707,6 @@ x4::c_api! {
         fn pcsv_equal_c() = "++join_pcsv_equal";
         fn splm_deque_c(place: Address, blocks: *mut usize, cap: u32, n: &mut u32) -> c_int =
             "join_splm_deque(place, blocks, cap, n)";
-        fn evqt_sources_c() -> *mut usize = "join_admit_evqt_sources()";
-        fn evqt_types_c() -> *mut u32 = "join_admit_evqt_types()";
         fn evqt_remove_c(source: Address, id: c_int, before: f64) = "join_evqt_remove(source, id, before)";
         fn evqt_post_c(source: Address, event: Address, time: f64, immediate: c_char) =
             "join_evqt_post(source, event, time, immediate)";
@@ -4952,6 +5736,12 @@ x4::c_api! {
         fn steer_kind_c() = "++join_rx.steer_kind";
         fn steer_missing_c() = "++join_rx.steer_missing";
         fn steer_other_c() = "++join_rx.steer_other";
+        fn steer_class_reset_c() = "memset(join_steer_other_cls, 0, sizeof(join_steer_other_cls))";
+        fn steer_class_key_c(i: u32) -> u32 = "join_steer_other_cls[i].vtable";
+        fn steer_class_n_c(i: u32) -> u32 = "join_steer_other_cls[i].n";
+        fn steer_class_inc_c(i: u32) = "++join_steer_other_cls[i].n";
+        fn steer_class_start_c(i: u32, key: u32) =
+            "(join_steer_other_cls[i].vtable = key, join_steer_other_cls[i].n = 1)";
         fn steer_rebuilt_c() = "++join_rx.steer_rebuilt";
         fn steer_shape_c() = "++join_rx.steer_shape";
         fn steer_unmapped_c() = "++join_rx.steer_unmapped";
@@ -4970,7 +5760,6 @@ x4::c_api! {
         fn count_agent_field_c(f: u32) = "++join_rx.agent_field[f]";
         fn route_clear_c(vector: Address) = "join_route_clear(vector)";
         fn route_push_c(vector: Address, point: *const u8) = "join_route_push(vector, point)";
-        fn param_role_c(role: u32) -> *const c_char = "join_param_roles[role]";
         fn param_read_c() = "++join_rx.param_read";
         fn param_write_c() = "++join_rx.param_write";
         fn param_own_c() = "++join_rx.param_own";
@@ -5033,8 +5822,7 @@ x4::c_api! {
         fn keys_applied_c(table: u32) = "++join_rx.keys_applied[table]";
         fn shield_count_c(t: *mut JoinTables) -> u32 = "t->nshield";
         fn shield_c(t: *mut JoinTables, i: u32) -> *const ShieldRecord = "&t->shield[i]";
-        fn shield_match_c(object: Address, r: &ShieldRecord, rows: &mut c_uint, group: &mut Address,
-                          now: &mut ShieldRecord) -> c_int = "join_shield_match(object, r, rows, group, now)";
+        fn count_shield_shape_c() = "++join_rx.shield_shape";
         fn unmapped_c(runtime: u64) -> c_int = "join_unmapped_has(runtime)";
         fn extra_loaded_c(loaded: c_int) = "join_rx.created_extra_loaded += (uint64_t)loaded";
         fn region_count_c(t: *mut JoinTables) -> u32 = "t->nregion";
@@ -5042,6 +5830,10 @@ x4::c_api! {
         fn parked_c() -> usize = "(uintptr_t)join_path_parked";
         fn join_fault_c() -> *const c_char = "join_fault";
         fn prime_c(manager: Address, why: *mut c_char, cap: usize) -> c_int = "join_path_prime(manager, why, cap)";
+        fn release_semaphore_c(semaphore: Address, prior: &mut c_long) -> c_int =
+            "ReleaseSemaphore(semaphore, 1, prior)";
+        fn wait_signalled_c(object: Address, ms: u32) -> c_int =
+            "WaitForSingleObject(object, ms) == WAIT_OBJECT_0";
         fn pending_sub_c(at: usize, n: u64) = "*(volatile uint64_t *)at -= n";
         fn path_shape_count_c() -> u64 = "join_rx.path_shape";
         fn path_strict_c() -> c_int = "join_rx.path_missing || join_rx.path_local || join_rx.path_extra";
@@ -5074,7 +5866,8 @@ x4::c_api! {
         fn nav_applied_c() = "++join_rx.nav_applied";
         fn nav_fixed_c() = "++join_rx.nav_fixed";
         fn version_c(t: *mut JoinTables) -> u32 = "t->version";
-        fn world_ids_c(t: *mut JoinTables) -> c_int = "join_world_ids(t)";
+        fn package_flags_c(t: *mut JoinTables) -> u32 = "t->flags";
+        fn capture_ids_c(t: *mut JoinTables) -> c_int = "join_capture_ids(t)";
         fn sort_ids_c(t: *mut JoinTables) = "qsort(t->ids, t->nids, sizeof(*t->ids), join_id_portable_cmp)";
         fn tables_free_c(t: *mut JoinTables) = "join_tables_free(t)";
         fn with_ids_c(s: *mut JoinTables, apply: Option<extern "C" fn(*mut JoinTables, *mut JoinTables)>) =
@@ -5084,7 +5877,6 @@ x4::c_api! {
         fn sort_hwcf_c(t: *mut JoinTables) = "qsort(t->hwcf, t->nhwcf, sizeof(*t->hwcf), join_hwcf_cmp)";
         fn hwcf_count_c(t: *mut JoinTables) -> u32 = "t->nhwcf";
         fn hwcf_c(t: *mut JoinTables, i: u32) -> *const HwcfRecord = "&t->hwcf[i]";
-        fn hwcf_pins_c() -> c_int = "join_hwcf_pins()";
         fn hwcf_why_c(why: *const c_char) = "(void)(join_hwcf_why = why)";
         fn hwcf_destroy_c(point: Address) = "(void)join_hwcf_fn.dtor(point, 0)";
         fn hwcf_construct_c(end: Address, fraction: f32, highway: Address) =
@@ -5095,7 +5887,6 @@ x4::c_api! {
         fn nav_count_c(t: *mut JoinTables) -> u32 = "t->nnav";
         fn navt_c(t: *mut JoinTables) -> *const NavtRecord = "t->navt";
         fn navt_count_c(t: *mut JoinTables) -> u32 = "t->nnavt";
-        fn nav_name_c(f: u32) -> *const c_char = "join_navf_names[f]";
         fn count_nav_field_c(f: u32) = "++join_rx.nav_field[f]";
         fn admission_row_c() -> *mut c_char = "join_rx.rows[join_rx.nrows]";
         fn admission_capacity_c() -> usize = "sizeof(join_rx.rows[0])";
@@ -5106,16 +5897,12 @@ x4::c_api! {
             "shield_full_at(value, changed, maximum, delay, rate, factor, count, mods, now, full)";
         fn context_key_c(e: *const JoinEngine, ctx: usize, owner: &mut u64, script: &mut u64) -> c_int =
             "({ join_ctx_rec k; unsigned f = 0; const int found = join_ctx_key(e, ctx, &k, &f); if (found) { *owner = k.owner; *script = k.script; } found; })";
-        fn object_c(runtime: u64) -> Address = "join_object(runtime)";
         fn portable_key_c(runtime: u64, klass: &mut c_uint) -> u64 = "join_key(runtime, klass)";
-        fn steer_ranges_c() -> *const SteerRange = "join_steer_ranges";
-        fn steer_classes_c() -> *const SteerClass = "join_steer_classes";
         fn jcw_count_c() -> c_uint = "jcw_n";
         fn jcw_us_c(i: c_uint) -> u64 = "jcw_us[i]";
         fn jcw_name_c(i: c_uint) -> *const c_char = "jcw_name[i]";
         fn nav_field_c(f: c_uint) -> u64 = "join_rx.nav_field[f]";
         fn agent_field_c(i: c_uint) -> u64 = "join_rx.agent_field[i]";
-        fn agent_field_name_c(i: c_uint) -> *const c_char = "join_agent_field_names[i]";
         fn attn_high_count_c() -> c_uint = "join_attn_high_n";
         fn attn_high_portable_c(i: c_uint) -> u64 = "join_attn_high_ids[i].portable";
         fn attn_high_from_c(i: c_uint) -> u32 = "join_attn_high_ids[i].from";
@@ -5143,11 +5930,6 @@ x4::c_api! {
         fn attention_initialized_c(a: u32) -> c_uint = "attention_initialized[a]";
         fn nav_initialized_c(a: u32) -> c_uint = "nav_initialized[a]";
         fn actor_id_c(a: u32) -> u64 = "actor_ids[a]";
-        fn flight_range_count_c() -> c_uint = "(unsigned)(sizeof(join_flight_ranges) / sizeof(*join_flight_ranges))";
-        fn flight_range_at_c(i: c_uint) -> c_uint = "join_flight_ranges[i].at";
-        fn flight_range_len_c(i: c_uint) -> c_uint = "join_flight_ranges[i].len";
-        fn agent_value_at_c(i: c_uint) -> c_uint = "join_agent_value_at[i]";
-        fn agent_flag_at_c(i: c_uint) -> c_uint = "join_agent_flag_at[i]";
         fn note_text_c(text: *const c_char) -> c_int = "join_note(\"%s\", text)";
         fn note_nav_why_c(portable: u64, why: *const c_char) -> c_int =
             "join_note(\"nav,id=%llx,why=%s\", (unsigned long long)portable, why)";
@@ -5180,8 +5962,6 @@ x4::c_api! {
             "JOIN_PUSH(t->route, t->nroute, *cap, *r)";
         fn push_param_c(t: *mut JoinTables, cap: &mut u32, r: &ParamRecord) -> c_int =
             "JOIN_PUSH(t->param, t->nparam, *cap, *r)";
-        fn route_id_at_c(i: c_uint) -> c_uint = "join_route_ids_at[i]";
-        fn route_byte_at_c(i: c_uint) -> c_uint = "join_route_bytes_at[i]";
         fn route_points_c() -> *mut RouteRecord = "join_route_points";
         fn push_steer_c(t: *mut JoinTables, cap: &mut u32, r: &SteerRecord) -> c_int =
             "JOIN_PUSH(t->steer, t->nsteer, *cap, *r)";
@@ -5190,6 +5970,7 @@ x4::c_api! {
         fn push_undk_c(t: *mut JoinTables, r: &UndkRecord) -> c_int = "JOIN_PUSH(t->undk, t->nundk, join_undk_capn, *r)";
         fn steer_points_c() -> *mut RouteRecord = "join_steer_points";
         fn push_agcb_c(t: *mut JoinTables, r: &AgcbRecord) -> c_int = "JOIN_PUSH(t->agcb, t->nagcb, join_agcb_capn, *r)";
+        fn add_flags_c(t: *mut JoinTables, bits: u32) = "t->flags |= bits";
         fn push_agtt_c(t: *mut JoinTables, r: &AgttRecord) -> c_int = "JOIN_PUSH(t->agtt, t->nagtt, join_agtt_capn, *r)";
         fn push_ares_c(t: *mut JoinTables, r: &AresRecord) -> c_int = "JOIN_PUSH(t->ares, t->nares, join_ares_capn, *r)";
         fn push_pend_c(t: *mut JoinTables, r: &PendRecord) -> c_int = "JOIN_PUSH(t->pend, t->npend, join_pend_capn, *r)";
@@ -5205,7 +5986,6 @@ x4::c_api! {
         fn pend_counts_c(written: u64, equal: u64, unposed: u64, missing: u64) =
             "(join_pend_written = written, join_pend_equal = equal, join_pend_unposed = unposed, join_pend_missing = missing)";
         fn read_selector_c() -> u32 = "join_read_selector()";
-        fn agtt_at_c(k: u32) -> u32 = "join_agtt_at[k]";
         fn t1_armed_c() -> c_int = "join_t1.armed";
         fn t1_tick_c() -> u64 = "join_t1.tick";
         fn t1_count_c() -> u32 = "join_t1.n";
@@ -5218,7 +5998,6 @@ x4::c_api! {
         fn t1x_runtime_c(i: u32) -> u64 = "join_t1x.runtime[i]";
         fn t1x_portable_c(i: u32) -> u64 = "join_t1x.portable[i]";
         fn t1x_next_row_c() -> *mut c_char = "join_t1x.rows[join_t1x.nrows++]";
-        fn poke_c(at: usize, want: *const u8, n: usize) -> c_int = "join_poke(at, want, n)";
         fn runtime_of_c(mine: *const JoinTables, portable: u64) -> u64 = "join_runtime_of(mine, portable)";
         fn image_at_c(rva: u64) -> usize = "(uintptr_t)X4P((uintptr_t)rva)";
         fn note_steer_c(portable: u64, check: *const c_char) -> c_int =
@@ -5233,8 +6012,8 @@ x4::c_api! {
             "join_note(\"route,id=%llx,check=entry,list=%u,index=%llu\", (unsigned long long)portable, list, (unsigned long long)index)";
         fn note_param_selectors_c(portable: u64) -> c_int =
             "join_note(\"param,id=%llx,check=selectors\", (unsigned long long)portable)";
-        fn note_param_role_c(portable: u64, role: u32) -> c_int =
-            "join_note(\"param,id=%llx,role=%s\", (unsigned long long)portable, join_param_roles[role])";
+        fn note_param_role_c(portable: u64, role: *const c_char) -> c_int =
+            "join_note(\"param,id=%llx,role=%s\", (unsigned long long)portable, role)";
         fn solver_scratch_c() -> *mut SolverRecord = "&join_solver_scratch";
         fn bullet_scratch_c() -> *mut BulletRecord = "&join_bullet_scratch";
         fn mapped_c(q: u64) -> c_int = "join_mapped(q)";
@@ -5250,10 +6029,8 @@ x4::c_api! {
         fn count_grav_unmapped_c() = "++join_cap.grav_unmapped";
         fn count_grav_fault_c() = "++join_cap.grav_fault";
         fn count_evq_fault_c() = "++join_cap.evq_fault";
-        fn jobe_switch_c() -> Address = "(unsigned char *)join_jobe_switch()";
         fn jobe_engine_test_c() -> Address = "join_jobe_engine_test";
         fn jobe_held_add_c(n: i64) = "InterlockedAdd64((volatile LONG64 *)&join_rx.jobe_held, n)";
-        fn evq_at_c(rva: u32) -> Address = "join_evq_at(rva)";
         fn evqt_type_c(cls: u32) -> u32 = "join_evqt_type(cls)";
         fn pord_capture_c() = "join_pord_saver = join_pord_walk(0, join_pord_svt, join_pord_svtn)";
         fn solver_dormant_c() -> u32 = "join_solver_dormant";
@@ -5289,6 +6066,8 @@ x4::c_api! {
         fn viewf_count_c(t: *mut JoinTables) -> u32 = "t->nviewf";
         fn viewp_c(t: *mut JoinTables) -> *const ViewpRecord = "t->viewp";
         fn viewp_count_c(t: *mut JoinTables) -> u32 = "t->nviewp";
+        fn viewm_c(t: *mut JoinTables) -> *const ViewmRecord = "t->viewm";
+        fn viewm_count_c(t: *mut JoinTables) -> u32 = "t->nviewm";
         fn attn_c(t: *mut JoinTables) -> *const AttnRecord = "t->attn";
         fn attn_count_c(t: *mut JoinTables) -> u32 = "t->nattn";
         fn spec_c(t: *mut JoinTables) -> *const SpecRecord = "t->spec";
@@ -5354,8 +6133,6 @@ x4::c_api! {
         fn gravb_insert_c(map: usize, key: &mut u64) -> Address = "join_gravb_insert((void *)map, key)";
         fn view_handler_call_c(handler: usize, object: usize, time: f64) =
             "((void (*)(void *, void *, double))(void *)handler)((void *)object, (void *)object, time)";
-        fn shoot_weapon_vt_c(k: c_uint) -> u32 = "join_shoot_weapon_vt[k]";
-        fn shoot_ctl_off_c(k: c_uint) -> u32 = "join_shoot_ctl_off[k]";
         fn shoot_late_count_c() -> u32 = "join_shoot_nlate";
         fn shoot_late_runtime_c(i: u32) -> u64 = "join_shoot_late[i].runtime";
         fn shoot_late_vt_c(i: u32) -> u32 = "join_shoot_late[i].ctl_vt";
@@ -5409,6 +6186,7 @@ x4::c_api! {
         fn set_npca_count_c(t: *mut JoinTables, n: u32) = "t->nnpca = n";
         fn push_code_c(t: *mut JoinTables, cap: &mut u32, r: &CodeRecord) -> c_int =
             "JOIN_PUSH(t->code, t->ncode, *cap, *r)";
+        fn codes_canonical() = "uicode_canon_set()";
         fn code_count_c(t: *mut JoinTables) -> u32 = "t->ncode";
         fn code_c(t: *mut JoinTables) -> *mut CodeRecord = "t->code";
         fn push_engr_c(t: *mut JoinTables, cap: &mut u32, r: &EngrRecord) -> c_int =
@@ -5436,8 +6214,8 @@ x4::c_api! {
         fn smov_c(t: *mut JoinTables) -> *mut SmovRecord = "t->smov";
         fn set_smov_count_c(t: *mut JoinTables, n: u32) = "t->nsmov = n";
         fn smov_alloc_c() -> Address = "join_smov_fn.alloc ? join_smov_fn.alloc(0x60, 0, 0, 0, 0x10) : NULL";
-        fn smov_pins_c() -> c_int = "join_smov_pins()";
-        fn smov_set_c(set: usize, o: Address, made: Address) = "((join_smov_set_fn)(void *)set)(o, made, 1, NULL)";
+        fn smov_set_c(set: usize, o: Address, made: Address) =
+            "((void (*)(void *, void *, char, void *))(void *)set)(o, made, 1, NULL)";
         fn smov_why_c(why: *const c_char) = "(void)(join_smov_why = why)";
         fn smov_not_set_c(flag: u8, running: u8) =
             "(void)snprintf(join_smov_why_text, sizeof(join_smov_why_text), \"not_set:d0=%02x:run=%02x\", flag, running), (void)(join_smov_why = join_smov_why_text)";
@@ -5600,7 +6378,6 @@ x4::c_api! {
         fn dkey_remove_c(o: Address, key: u64) = "join_dkey_remove(o, key)";
         fn world_map_c() -> *mut void = "join_world_map";
         fn world_find_c() -> Option<extern "C" fn(*mut void, u64, c_uint) -> *mut void> = "join_world_find";
-        fn bnds_at_c(k: c_uint) -> c_uint = "join_bnds_at[k]";
         fn push_fobj_c(t: *mut JoinTables, cap: &mut u32, r: &FobjRecord) -> c_int =
             "JOIN_PUSH(t->fobj, t->nfobj, *cap, *r)";
         fn fobj_count_c(t: *mut JoinTables) -> u32 = "t->nfobj";
@@ -5619,6 +6396,9 @@ x4::c_api! {
         fn sort_need_c(t: *mut JoinTables) = "qsort(t->need, t->nneed, sizeof(*t->need), join_need_cmp)";
         fn set_need_count_c(t: *mut JoinTables, n: u32) = "t->nneed = n";
         fn fobj_alloc_c(n: usize) -> *mut void = "join_fobj_alloc(n)";
+        // native_gate_join_storage_ticks: the joiner's private load list gives a restored listener its ID
+        fn anit_ids_ready_c() -> c_int = "join_ids_built && join_ids_list.free >= RID_LOCAL_MIN && rid_map()";
+        fn anit_ids_assign_c(object: Address) -> u64 = "rid_local_assign(&join_ids_list, object)";
         fn fobj_obj_c(k: u32) -> Address = "join_fobj_objs[k]";
         fn set_fobj_obj_c(k: u32, o: Address) = "join_fobj_objs[k] = o";
         fn fobj_want_c(k: u32) -> Address = "join_fobj_want[k]";
@@ -5637,8 +6417,6 @@ x4::c_api! {
         fn sort_shpw_c(t: *mut JoinTables) = "qsort(t->shpw, t->nshpw, sizeof(*t->shpw), join_shpw_cmp)";
         fn set_shpw_count_c(t: *mut JoinTables, n: u32) = "t->nshpw = n";
         fn shgr_wait_c(i: u32) -> *mut ShgrWait = "&join_shgr_wait[i]";
-        fn shpw_offset_c(k: usize) -> usize = "join_shpw_offsets[k]";
-        fn shpw_vtable_c(i: u32) -> u32 = "join_shpw_vtables[i]";
         fn rcnt_c(t: *mut JoinTables) -> *const RcntRecord = "t->rcnt";
         fn kept_refs_c(o: Address, now: f64) -> u32 = "join_rcnt_kept_refs(o, now)";
         fn push_viewp_c(t: *mut JoinTables, cap: &mut u32, r: &ViewpRecord) -> c_int =
@@ -5646,6 +6424,9 @@ x4::c_api! {
         fn push_viewf_c(t: *mut JoinTables, cap: &mut u32, r: &ViewfRecord) -> c_int =
             "JOIN_PUSH(t->viewf, t->nviewf, *cap, *r)";
         fn sort_viewp_c(t: *mut JoinTables) = "qsort(t->viewp, t->nviewp, sizeof(*t->viewp), join_viewp_cmp)";
+        fn push_viewm_c(t: *mut JoinTables, cap: &mut u32, r: &ViewmRecord) -> c_int =
+            "JOIN_PUSH(t->viewm, t->nviewm, *cap, *r)";
+        fn sort_viewm_c(t: *mut JoinTables) = "qsort(t->viewm, t->nviewm, sizeof(*t->viewm), join_viewm_cmp)";
         fn sort_viewf_c(t: *mut JoinTables) = "qsort(t->viewf, t->nviewf, sizeof(*t->viewf), join_viewf_cmp)";
         fn cap_sources_c() -> *mut u32 = "&join_cap.evq_sources";
         fn cap_events_c() -> *mut u32 = "&join_cap.evq_events";
@@ -5704,11 +6485,6 @@ x4::c_api! {
         fn splm_pairs_c() -> *mut u8 = "(unsigned char *)join_splm_pairs";
         fn flight_segments_c() -> *mut u8 = "join_flight_segments";
         fn flight_pairs_c() -> *mut u8 = "join_flight_pairs";
-        fn splm_skips_c() -> usize = "JOIN_SPLM_SKIPS";
-        fn splm_skip_at_c(k: usize) -> usize = "join_splm_skip[k].at";
-        fn splm_skip_len_c(k: usize) -> usize = "join_splm_skip[k].len";
-        fn ldc_at_c(k: u32) -> usize = "join_ldc_fields[k].at";
-        fn ldc_len_c(k: u32) -> usize = "join_ldc_fields[k].len";
         fn class_words_c(vtable: usize, words: *mut u32) -> c_int = "world_class_words(vtable, words)";
         fn class_has_c(words: *const u32, class_id: u32) -> c_int = "world_class_has(words, class_id)";
         fn note_flight_c(portable: u64, check: *const c_char) -> c_int =
@@ -5745,11 +6521,12 @@ x4::c_api! {
         fn last_c() -> i64 = "jcw_last.QuadPart";
         fn set_last_c(value: i64) = "jcw_last.QuadPart = value";
         fn add_timing_c(name: CText, us: u64) = "(jcw_name[jcw_n] = name, jcw_us[jcw_n++] = us)";
-        fn add_task_time_c(k: usize) = "(jcw_name[jcw_n] = jcw_tasks[k].name, jcw_us[jcw_n++] = jcw_task_us[k])";
         fn next_task_c() -> c_long = "InterlockedIncrement(&jcw_next)";
-        fn task_count_c() -> usize = "JCW_TASKS";
-        fn task_present_c(k: usize, i: c_uint) -> c_int = "jcw_tasks[k].f[i] != NULL";
-        fn run_task_c(k: usize, i: c_uint) = "jcw_tasks[k].f[i](jcw_t)";
+        fn capture_jobs_c(t: *mut JoinTables) = "join_capture_jobs(t)";
+        fn capture_jobg_c(t: *mut JoinTables) = "join_capture_jobg(t)";
+        fn capture_sref_c(t: *mut JoinTables) = "join_capture_sref(t)";
+        fn capture_nmesh_c(t: *mut JoinTables) = "join_capture_nmesh(t)";
+        fn capture_noct_c(t: *mut JoinTables) = "join_capture_noct(t)";
         fn set_task_time_c(k: usize, us: u64) = "jcw_task_us[k] = us";
         fn wait_go_c(go: Address) -> c_int = "WaitForSingleObject(go, INFINITE) == WAIT_OBJECT_0";
         fn worker_back_c() -> c_long = "InterlockedDecrement(&jcw_out)";
@@ -5854,10 +6631,6 @@ x4::c_api! {
             "CreateThread(NULL, 4u << 20, jcw_thread, go, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL)";
         fn pool_close_c(handle: Address) = "CloseHandle(handle)";
         fn pool_publish_c(go: Address) = "jcw_go[jcw_pool_n++] = go";
-        fn path_read_vector_c(manager: Address, v: c_uint, r: &PathRecord, begin: &mut usize, count: &mut u32,
-                              check: *mut c_char) -> c_int = "join_path_read_vector(manager, v, r, begin, count, check)";
-        fn path_read_batch_c(at: usize, v: c_uint, b: u32, r: &PathRecord, out: &mut Batch,
-                             check: *mut c_char) -> c_int = "join_path_read_batch(at, v, b, r, out, check)";
         fn t1x_set_runtime_c(i: c_uint, runtime: u64) = "join_t1x.runtime[i] = runtime";
         fn t1x_set_portable_c(i: c_uint, portable: u64) = "join_t1x.portable[i] = portable";
         fn t1x_publish_c(n: c_uint) = "join_t1x.n = n";
@@ -5873,6 +6646,14 @@ x4::c_api! {
         fn query_region_c(q: u64, base: &mut usize, size: &mut usize, state: &mut c_ulong,
                           kind: &mut c_ulong, protect: &mut c_ulong) -> c_int =
             "({ MEMORY_BASIC_INFORMATION m; int ok = VirtualQuery((const void *)(uintptr_t)q, &m, sizeof(m)) != 0; if (ok) { *base = (uintptr_t)m.BaseAddress; *size = m.RegionSize; *state = m.State; *kind = m.Type; *protect = m.Protect; } ok; })";
+        fn jobe_switch_test_c() -> Address = "join_jobe_switch_test";
+        fn evq_head_test_c() -> Address = "join_evq_head_test";
+        fn hwcf_pinned_c() -> c_int = "join_hwcf_fn.pinned";
+        fn bind_junction_ctor_c() = "join_hwcf_fn.ctor = (join_hwcf_ctor_fn)(void *)X4P(JOIN_HWCF_CTOR)";
+        fn bind_junction_insert_c() = "join_hwcf_fn.insert = (join_hwcf_insert_fn)(void *)X4P(JOIN_HWCF_INSERT)";
+        fn bind_junction_dtor_c() = "join_hwcf_fn.dtor = (join_hwcf_dtor_fn)(void *)X4P(JOIN_HWCF_DTOR)";
+        fn smov_pinned_c() -> c_int = "join_smov_fn.pinned";
+        fn bind_smov_allocator_c() = "join_smov_fn.alloc = (join_smov_alloc_fn)(void *)X4P(JOIN_SMOV_ALLOC)";
     }
     c_vars {
         // Native callback table. The C tests install and restore individual slots by their original names.
@@ -5896,6 +6677,21 @@ x4::c_api! {
         is_class: Option<extern "C" fn(Address, u32) -> c_int> = "join_ks_isa";
         defer_event: Option<extern "C" fn(*mut void, *mut void, f64)> = "join_defr_post";
         lock_queue: Option<extern "C" fn(*mut void, c_int)> = "join_gravq_cs";
+        avdc_on: c_int = "join_avdc_on";
+        avdc_at: u64 = "join_avdc_at";
+        avdc_forgot: u64 = "join_avdc_forgot";
+        avdc_models_seen: u64 = "join_avdc_models_seen";
+        avdc_t2: u64 = "join_avdc_t2";
+        sjob_on: c_int = "join_sjob_on";
+        sjob_dropped: u64 = "join_sjob_dropped";
+        sjob_running: u64 = "join_sjob_running";
+        sjob_refused: u64 = "join_sjob_refused";
+        sjob_pending: c_uint = "join_sjob_pending";
+        dockp_on: c_int = "join_dockp_on";
+        dockp_written: u64 = "join_dockp_written";
+        dockp_equal: u64 = "join_dockp_equal";
+        dockp_missing: u64 = "join_dockp_missing";
+        dockp_unmapped: u64 = "join_dockp_unmapped";
         // admit/ (cx-scripts)
         viewf_write: c_int = "join_viewf_write";
         viewf_bits: u32 = "join_viewf_bits";
@@ -6192,6 +6988,15 @@ x4::c_api! {
         shpw_written: u64 = "join_shpw_written";
         shpw_equal: u64 = "join_shpw_equal";
         shpw_missing: u64 = "join_shpw_missing";
+        stnw_mask: c_uint = "join_stnw_mask";
+        stnw_written: u64 = "join_stnw_written";
+        stnw_equal: u64 = "join_stnw_equal";
+        stnw_missing: u64 = "join_stnw_missing";
+        viewm_on: c_int = "join_viewm_on";
+        viewm_written: u64 = "join_viewm_written";
+        viewm_equal: u64 = "join_viewm_equal";
+        viewm_zeroed: u64 = "join_viewm_zeroed";
+        viewm_missing: u64 = "join_viewm_missing";
         rcnt_lowered: u64 = "join_rcnt_lowered";
         rcnt_equal: u64 = "join_rcnt_equal";
         rcnt_kept: u64 = "join_rcnt_kept";
@@ -6199,6 +7004,7 @@ x4::c_api! {
         rcnt_held_objects: u64 = "join_rcnt_held_objects";
         rcnt_held_refs: u64 = "join_rcnt_held_refs";
         agcb_nav_on: c_int = "join_agcb_nav_on";
+        probe_roles_on: c_int = "join_probe_roles_on";
         ares_on: c_int = "join_ares_on";
         ldc_written: u64 = "join_ldc_written";
         ldc_equal: u64 = "join_ldc_equal";
@@ -6225,6 +7031,9 @@ x4::c_api! {
         pool_count: c_uint = "jcw_pool_n";
         pool_want: c_uint = "jcw_pool_want";
         undk_on: c_int = "join_undk_on";
+        forced_ref_on: c_int = "join_forced_ref_on";
+        fence_ticks_on: c_int = "join_fence_ticks_on";
+        storage_ticks_on: c_int = "join_storage_ticks_on";
         undk_written: u64 = "join_undk_written";
         undk_equal: u64 = "join_undk_equal";
         undk_missing: u64 = "join_undk_missing";
@@ -6236,95 +7045,111 @@ x4::c_api! {
         low_heap: c_int = "join_low_heap";
     }
     constants {
-        JOIN_ANIS_STATE_SET = x4::data::animation_controller::proposed::function::SET_STATE.rva;
-        JOIN_ANIS_LISTENERS_OFF = x4::data::event_source::proposed::function::DROP_LISTENER.rva;
-        JOIN_ANIS_QUEUE_PUSH = x4::data::small_vector::proposed::function::PUSH_BACK.rva;
-        JOIN_ANIL_PUSH = x4::data::sequence_control_unit::proposed::function::ADD_LISTENER.rva;
-        JOIN_ANIL_COCKPIT_CTOR = x4::data::cockpit_state_listener::proposed::function::CONSTRUCT.rva;
-        JOIN_ANIL_FENCE_CTOR = x4::data::docking_bay_fence_state_listener::proposed::function::CONSTRUCT.rva;
-        JOIN_ANIL_SIZE = x4::data::state_listener::proposed::SIZE;
-        JOIN_SPEC_ADD = x4::data::component::function::ADD_CACHE_SPECIFICATION.rva;
-        JOIN_SET_ATTENTION = x4::data::component::function::SET_ATTENTION.rva;
-        JOIN_ATTN_NEED_SLOT = x4::data::component::slot::ATTENTION_STATE_NEEDED.0;
-        JOIN_ATTN_STATE_SLOT = x4::data::component::slot::ATTENTION_STATE.0;
-        JOIN_ATTN_COMPUTE_SLOT = x4::data::component::slot::COMPUTE_ATTENTION.0;
-        JOIN_ANIT_DEFAULT_NAME = x4::data::animation_ticked_event::global::DEFAULT_NAME.rva;
-        JOIN_ANIT_STRING_COPY = x4::data::std_string::proposed::function::COPY_CONSTRUCT.rva;
-        JOIN_ANIT_STATE_KEY = x4::data::state_listener::proposed::slot::STATE_KEY.offset();
-        JOIN_ZREF_LOCK = x4::data::zone::global::REFERENCE_LOCK.rva;
-        JOIN_ZREF_ENTER = x4::data::image::global::IMPORT_ENTER_CRITICAL_SECTION.rva;
-        JOIN_ZREF_LEAVE = x4::data::pathing_manager::global::ORDER_UNLOCK_IMPORT.rva;
-        JOIN_ZREF_ADD = x4::data::zone::proposed::function::REFERENCE_ADD.rva;
-        JOIN_NPCA_START = x4::data::npc::proposed::function::START_ANIMATION.rva;
-        JOIN_GRAV_LOOKUP = x4::data::gravidar::function::FIND_UNIT.rva;
-        JOIN_GRAV_PASSIVE_NEW = x4::data::gravidar::proposed::function::NEW_PASSIVE_UNIT.rva;
-        JOIN_KS_ISA = x4::data::component::slot::IS_CLASS.offset();
+        #[c_define] JOIN_ANIS_STATE_SET = x4::data::animation_controller::proposed::function::SET_STATE.rva;
+        #[c_define] JOIN_ANIS_LISTENERS_OFF = x4::data::event_source::proposed::function::DROP_LISTENER.rva;
+        #[c_define] JOIN_ANIS_QUEUE_PUSH = x4::data::small_vector::proposed::function::PUSH_BACK.rva;
+        #[c_define] JOIN_ANIL_PUSH = x4::data::sequence_control_unit::proposed::function::ADD_LISTENER.rva;
+        #[c_define] JOIN_ANIL_COCKPIT_CTOR = x4::data::cockpit_state_listener::proposed::function::CONSTRUCT.rva;
+        #[c_define] JOIN_ANIL_FENCE_CTOR = x4::data::docking_bay_fence_state_listener::proposed::function::CONSTRUCT.rva;
+        #[c_define = "0x28u"] JOIN_ANIL_SIZE = x4::data::state_listener::proposed::SIZE;
+        #[c_define] JOIN_SPEC_ADD = x4::data::component::function::ADD_CACHE_SPECIFICATION.rva;
+        #[c_define] JOIN_SET_ATTENTION = x4::data::component::function::SET_ATTENTION.rva;
+        #[c_define = "(0x1580u / 8u)"] JOIN_ATTN_NEED_SLOT = x4::data::component::slot::ATTENTION_STATE_NEEDED.0;
+        #[c_define = "(0x1588u / 8u)"] JOIN_ATTN_STATE_SLOT = x4::data::component::slot::ATTENTION_STATE.0;
+        #[c_define = "(0x15f8u / 8u)"] JOIN_ATTN_COMPUTE_SLOT = x4::data::component::slot::COMPUTE_ATTENTION.0;
+        #[c_define] JOIN_ANIT_DEFAULT_NAME = x4::data::animation_ticked_event::global::DEFAULT_NAME.rva;
+        #[c_define] JOIN_ANIT_STRING_COPY = x4::data::std_string::proposed::function::COPY_CONSTRUCT.rva;
+        #[c_define = "0x11b0u"] JOIN_ANIT_STATE_KEY = x4::data::state_listener::proposed::slot::STATE_KEY.offset();
+        #[c_define] JOIN_ZREF_LOCK = x4::data::zone::global::REFERENCE_LOCK.rva;
+        #[c_define] JOIN_ZREF_ENTER = x4::data::image::global::IMPORT_ENTER_CRITICAL_SECTION.rva;
+        #[c_define] JOIN_ZREF_LEAVE = x4::data::pathing_manager::global::ORDER_UNLOCK_IMPORT.rva;
+        #[c_define] JOIN_ZREF_ADD = x4::data::zone::proposed::function::REFERENCE_ADD.rva;
+        #[c_define] JOIN_NPCA_START = x4::data::npc::proposed::function::START_ANIMATION.rva;
+        #[c_define] JOIN_GRAV_LOOKUP = x4::data::gravidar::function::FIND_UNIT.rva;
+        #[c_define] JOIN_GRAV_PASSIVE_NEW = x4::data::gravidar::proposed::function::NEW_PASSIVE_UNIT.rva;
+        #[c_define = "0x11e8u"] JOIN_KS_ISA = x4::data::component::slot::IS_CLASS.offset();
+        JOIN_AVDC_STEER_TIME = avdc::STEER_TIME;
+        JOIN_AVDC_STEER_CONTACTS = avdc::STEER_CONTACTS;
+        JOIN_AVDC_SPLINE_TIME = avdc::SPLINE_TIME;
+        JOIN_AVDC_SPLINE_CONTACTS = avdc::SPLINE_CONTACTS;
+        JOIN_AVDC_CONTACT = avdc::CONTACT;
+        JOIN_AVDC_CONTACTS_MAX = avdc::CONTACTS_MAX;
+        JOIN_AVDC_ITEMS = avdc::ITEMS;
+        #[c_define = "0x388u"] JOIN_SJOB_AT = avdc::SJOB_AT;
+        #[c_define = "0x58u"] JOIN_SJOB_DONE = avdc::SJOB_DONE;
+        #[c_define = "0xec7200u"] JOIN_SJOB_STEP = avdc::SJOB_STEP;
+        #[c_define = "0xa14u"] JOIN_STNW_FLOAT = ship_state::STNW_FLOAT;
+        #[c_define = "2u"] JOIN_SHPW_TRAFFIC = ship_state::SHPW_TRAFFIC;
+        #[c_define = "1"] JOIN_STNW_STATION = ship_state::STNW_STATION;
+        #[c_define = "2"] JOIN_STNW_SHIP = ship_state::STNW_SHIP;
+        #[c_define = "0x50u"] JOIN_VIEWM_AT = views_grav::VIEWM_AT;
+        #[c_define = "0x20u"] JOIN_VIEWM_BYTES = views_grav::VIEWM_BYTES;
         // admit/ (cx-scripts)
-        JOIN_HULL = x4_needs::HULL;
-        JOIN_BUPD_FIELD = x4_needs::BUPD_FIELD;
+        #[c_define = "0x280u"] JOIN_HULL = x4_needs::HULL;
+        #[c_define = "0xa58u"] JOIN_BUPD_FIELD = x4_needs::BUPD_FIELD;
         // admit/ (cx-join3)
-        JOIN_EVQT_ODD = anit::ODD;
+        #[c_define = "48u"] JOIN_EVQT_ODD = anit::ODD;
         JOIN_WATCH_PARENT = x4_needs::WATCH_PARENT;
-        JOIN_VIEWF_HIST = av::HIST;
-        JOIN_KS_ANY = x4_needs::KS_ANY;
-        JOIN_KS_MAX = av::KS_MAX;
-        JOIN_BULLET_LINES = av::BULLET_LINES;
-        JOIN_ATTENTION = x4_needs::ATTENTION;
-        JOIN_ATTENTION_DUE = x4_needs::ATTENTION_DUE;
-        JOIN_ATTN_OWN = x4_needs::ATTN_OWN;
-        JOIN_ATTN_VIEW = x4_needs::ATTN_VIEW;
-        JOIN_ATTN_VIEW_STRIDE = x4_needs::ATTN_VIEW_STRIDE;
-        JOIN_ATTN_HIGH = attention::HIGH;
-        JOIN_ATTN_VISIBLE = attention::VISIBLE;
-        JOIN_ATTN_NEAR = attention::NEAR;
+        #[c_define = "32u"] JOIN_VIEWF_HIST = av::HIST;
+        #[c_define = "0x79u"] JOIN_KS_ANY = x4_needs::KS_ANY;
+        #[c_define = "1024u"] JOIN_KS_MAX = av::KS_MAX;
+        #[c_define = "48u"] JOIN_BULLET_LINES = av::BULLET_LINES;
+        #[c_define = "0x1ecu"] JOIN_ATTENTION = x4_needs::ATTENTION;
+        #[c_define = "0x2e0u"] JOIN_ATTENTION_DUE = x4_needs::ATTENTION_DUE;
+        #[c_define = "0xd1u"] JOIN_ATTN_OWN = x4_needs::ATTN_OWN;
+        #[c_define = "0x118u"] JOIN_ATTN_VIEW = x4_needs::ATTN_VIEW;
+        #[c_define = "0x80u"] JOIN_ATTN_VIEW_STRIDE = x4_needs::ATTN_VIEW_STRIDE;
+        #[c_define = "7u"] JOIN_ATTN_HIGH = attention::HIGH;
+        #[c_define = "6u"] JOIN_ATTN_VISIBLE = attention::VISIBLE;
+        #[c_define = "9u"] JOIN_ATTN_NEAR = attention::NEAR;
         JOIN_ATTN_SETTLED = attention::SETTLED;
         JOIN_ATTN_DUE = attention::DUE;
         // admit/ (cx-join2)
-        JOIN_GRAVN_EXTRA_MAX = grav::EXTRA_MAX;
+        #[c_define = "16u"] JOIN_GRAVN_EXTRA_MAX = grav::EXTRA_MAX;
 
         // admit/ (cx-join)
         WORLD_KEY_CREATED = cp::KEY_CREATED;
-        JOIN_REGION_VTABLE = x4_needs::REGION_VTABLE;
-        JOIN_WORLD_ROWS = admit::WORLD_ROWS;
+        #[c_define = "0x2b2ad60u"] JOIN_REGION_VTABLE = x4_needs::REGION_VTABLE;
+        #[c_define = "2u"] JOIN_WORLD_ROWS = admit::WORLD_ROWS;
         JOIN_ROWS = admit::ROWS;
-        JOIN_HIGHWAY_VTABLE = x4_needs::HIGHWAY_VTABLE;
-        JOIN_HWCF_LIST = x4_needs::HWCF_LIST;
-        JOIN_HWCF_JUNCTION_VT = x4_needs::HWCF_JUNCTION_VT;
-        JOIN_HWCF_STRIDE = x4_needs::HWCF_STRIDE;
-        JOIN_NAV_CURSOR = x4_needs::NAV_CURSOR;
-        JOIN_NAV_REFRESH = x4_needs::NAV_REFRESH;
-        JOIN_NAV_PARAMS_DUE = x4_needs::NAV_PARAMS_DUE;
-        JOIN_NAV_PARAMS_ON = x4_needs::NAV_PARAMS_ON;
+        #[c_define = "0x2b091e0u"] JOIN_HIGHWAY_VTABLE = x4_needs::HIGHWAY_VTABLE;
+        #[c_define = "0x650u"] JOIN_HWCF_LIST = x4_needs::HWCF_LIST;
+        #[c_define = "0x2b181b0u"] JOIN_HWCF_JUNCTION_VT = x4_needs::HWCF_JUNCTION_VT;
+        #[c_define = "0x20u"] JOIN_HWCF_STRIDE = x4_needs::HWCF_STRIDE;
+        #[c_define = "0xc8u"] JOIN_NAV_CURSOR = x4_needs::NAV_CURSOR;
+        #[c_define = "0xc0u"] JOIN_NAV_REFRESH = x4_needs::NAV_REFRESH;
+        #[c_define = "0xd0u"] JOIN_NAV_PARAMS_DUE = x4_needs::NAV_PARAMS_DUE;
+        #[c_define = "0xd8u"] JOIN_NAV_PARAMS_ON = x4_needs::NAV_PARAMS_ON;
         WORLD_NAV_SAVED = hn::NAV_SAVED;
-        JOIN_NAVF_CURSOR = hn::CURSOR;
-        JOIN_NAVF_REFRESH = hn::REFRESH;
-        JOIN_NAVF_PARAMS = hn::PARAMS;
-        JOIN_NAVF_PROBE = hn::PROBE;
-        JOIN_NAVF_VECTORS = hn::VECTORS;
-        JOIN_NAVF_REFS = hn::REFS;
-        JOIN_NAVF_MODE = hn::MODE;
-        JOIN_NAVF_ETA = hn::ETA;
-        JOIN_NAVF_LAYER = hn::LAYER;
-        JOIN_NAVF_PENDING = hn::PENDING;
+        #[c_define = "0"] JOIN_NAVF_CURSOR = hn::CURSOR;
+        #[c_define = "1"] JOIN_NAVF_REFRESH = hn::REFRESH;
+        #[c_define = "2"] JOIN_NAVF_PARAMS = hn::PARAMS;
+        #[c_define = "3"] JOIN_NAVF_PROBE = hn::PROBE;
+        #[c_define = "4"] JOIN_NAVF_VECTORS = hn::VECTORS;
+        #[c_define = "5"] JOIN_NAVF_REFS = hn::REFS;
+        #[c_define = "6"] JOIN_NAVF_MODE = hn::MODE;
+        #[c_define = "7"] JOIN_NAVF_ETA = hn::ETA;
+        #[c_define = "8"] JOIN_NAVF_LAYER = hn::LAYER;
+        #[c_define = "9"] JOIN_NAVF_PENDING = hn::PENDING;
         JOIN_GRAVD_NONE = GRAVD_NONE;
         JOIN_GRAVD_UNMAPPED = GRAVD_UNMAPPED;
         JOIN_VIEWF_INFLIGHT = VIEWF_INFLIGHT;
         JOIN_VIEWF_KEEP = VIEWF_KEEP;
-        JOIN_GRAVP_SETTLED_KEEP = poses_restore::SETTLED_KEEP;
-        JOIN_GRAVP_SETTLED_STEPS = poses_restore::SETTLED_STEPS;
-        JOIN_GRAVP_LOAD_STEPS = poses_restore::LOAD_STEPS;
-        JOIN_SPEC_ONE_SHOT = poses_restore::SPEC_ONE_SHOT;
-        JOIN_REF_COUNT = poses_restore::REF_COUNT;
-        JOIN_REF_STATE = poses_restore::REF_STATE;
-        JOIN_KEEP_LIVE_PARENT = poses_restore::KEEP_LIVE_PARENT;
-        JOIN_KEEP_VIEW_WORD = poses_restore::KEEP_VIEW_WORD;
+        #[c_define = "6u"] JOIN_GRAVP_SETTLED_KEEP = poses_restore::SETTLED_KEEP;
+        #[c_define = "1u"] JOIN_GRAVP_SETTLED_STEPS = poses_restore::SETTLED_STEPS;
+        #[c_define = "2u"] JOIN_GRAVP_LOAD_STEPS = poses_restore::LOAD_STEPS;
+        #[c_define = "7u"] JOIN_SPEC_ONE_SHOT = poses_restore::SPEC_ONE_SHOT;
+        #[c_define = "0x40u"] JOIN_REF_COUNT = poses_restore::REF_COUNT;
+        #[c_define = "0x44u"] JOIN_REF_STATE = poses_restore::REF_STATE;
+        #[c_define = "0x70u"] JOIN_KEEP_LIVE_PARENT = poses_restore::KEEP_LIVE_PARENT;
+        #[c_define = "0x3cu"] JOIN_KEEP_VIEW_WORD = poses_restore::KEEP_VIEW_WORD;
         JOIN_PATH_KIND_MANAGER = PATH_KIND_MANAGER;
         JOIN_PATH_KIND_BATCH = PATH_KIND_BATCH;
         JOIN_PATH_KIND_MEMBER = PATH_KIND_MEMBER;
         JOIN_PATH_KIND_PENDING = PATH_KIND_PENDING;
         JOIN_PATH_LOCAL = PATH_LOCAL;
-        JOIN_PATH_BATCHES_MAX = PATH_BATCHES_MAX;
-        JOIN_PATH_LIST_MAX = PATH_LIST_MAX;
+        #[c_define = "4096u"] JOIN_PATH_BATCHES_MAX = PATH_BATCHES_MAX;
+        #[c_define = "1000000u"] JOIN_PATH_LIST_MAX = PATH_LIST_MAX;
         JOIN_FLIGHT_STATE = FLIGHT_STATE;
         JOIN_FLIGHT_SEGMENTS = FLIGHT_SEGMENTS;
         JOIN_FLIGHT_PAIRS = FLIGHT_PAIRS;
@@ -6332,12 +7157,12 @@ x4::c_api! {
         JOIN_FLIGHT_PAIRS_PER = FLIGHT_PAIRS_PER;
         JOIN_FLIGHT_OTHER = FLIGHT_OTHER;
         JOIN_FLIGHT_UNCARRIED = FLIGHT_UNCARRIED;
-        JOIN_FLIGHT_BEZIER_AT = FLIGHT_BEZIER_AT;
-        JOIN_FLIGHT_LINEAR = FLIGHT_LINEAR;
-        JOIN_FLIGHT_IMAGE = x4::image::IMAGE_SPAN;
+        #[c_define = "0x10u"] JOIN_FLIGHT_BEZIER_AT = FLIGHT_BEZIER_AT;
+        #[c_define = "0x2c4f610u"] JOIN_FLIGHT_LINEAR = FLIGHT_LINEAR;
+        #[c_define = "0x6fa9000u"] JOIN_FLIGHT_IMAGE = x4::image::IMAGE_SPAN;
         JOIN_AGENT_VALUES = AGENT_VALUES;
         JOIN_AGENT_FLAGS = AGENT_FLAGS;
-        JOIN_AGENT_FLAG_COUNT = AGENT_FLAG_COUNT;
+        #[c_define = "10u"] JOIN_AGENT_FLAG_COUNT = AGENT_FLAG_COUNT;
         JOIN_ROUTE_REFS = ROUTE_REFS;
         JOIN_ROUTE_DATA = ROUTE_DATA;
         JOIN_ROUTE_POINTS = ROUTE_POINTS;
@@ -6349,6 +7174,11 @@ x4::c_api! {
         JOIN_ROUTE_SUB_CONN = ROUTE_SUB_CONN;
         JOIN_ROUTE_OTHER = ROUTE_OTHER;
         JOIN_ROUTE_LINEAR = ROUTE_LINEAR;
+        JOIN_ROUTE_FORCED = ROUTE_FORCED;
+        JOIN_ROUTE_FORCE_BIT = ROUTE_FORCE_BIT;
+        JOIN_ROUTE_FORCE_UNMAPPED = ROUTE_FORCE_UNMAPPED;
+        #[c_define = "16u"] JOIN_ROUTE_FORCE_AT = ROUTE_FORCE_AT;
+        #[c_define = "0xf50u"] JOIN_AGENT_FORCED_REF = route_capture::AGENT_FORCED_REF;
         JOIN_PARAM_ROLES = PARAM_ROLES;
         JOIN_PARAM_SLOT = PARAM_SLOT;
         JOIN_DOCK_VECTORS = DOCK_VECTORS;
@@ -6358,10 +7188,10 @@ x4::c_api! {
         JOIN_STEER_STATE = STEER_STATE;
         JOIN_STEER_UNCARRIED0 = STEER_UNCARRIED0;
         JOIN_STEER_POINTS = STEER_POINTS;
-        JOIN_STEER_VTABLE = STEER_VTABLE;
-        JOIN_STEER_LIST = STEER_LIST;
-        JOIN_STEER_NRANGES = STEER_NRANGES;
-        JOIN_STEER_NCLASSES = STEER_NCLASSES;
+        #[c_define = "0x2c4e9c8u"] JOIN_STEER_VTABLE = STEER_VTABLE;
+        #[c_define = "2u"] JOIN_STEER_LIST = STEER_LIST;
+        #[c_define = "14u"] JOIN_STEER_NRANGES = STEER_NRANGES;
+        #[c_define = "13u"] JOIN_STEER_NCLASSES = STEER_NCLASSES;
         JOIN_SOLVER_BYTES = SOLVER_BYTES;
         JOIN_SOLVER_POINTERS = SOLVER_POINTERS;
         JOIN_SOLVER_OVERFLOW = SOLVER_OVERFLOW;
@@ -6380,8 +7210,8 @@ x4::c_api! {
         JOIN_GRAVS_CURSOR = GRAVS_CURSOR;
         JOIN_GRAVS_UNMAPPED = GRAVS_UNMAPPED;
         JOIN_GRAVS_SEEN = GRAVS_SEEN;
-        JOIN_GRAV_ACTIVE_VT = shapes_census::GRAV_ACTIVE_VT;
-        JOIN_GRAV_PASSIVE_VT = shapes_census::GRAV_PASSIVE_VT;
+        #[c_define = "0x2c67610u"] JOIN_GRAV_ACTIVE_VT = shapes_census::GRAV_ACTIVE_VT;
+        #[c_define = "0x2c67660u"] JOIN_GRAV_PASSIVE_VT = shapes_census::GRAV_PASSIVE_VT;
         JOIN_SPLM_BYTES = SPLM_BYTES;
         JOIN_SPLM_ENTRIES = SPLM_ENTRIES;
         JOIN_SPLM_REQUESTS = SPLM_REQUESTS;
@@ -6398,37 +7228,38 @@ x4::c_api! {
         JOIN_VIEWK_UNMAPPED = VIEWK_UNMAPPED;
         JOIN_VIEWK_UNREAD = VIEWK_UNREAD;
         JOIN_HWCF_MAX = HWCF_MAX;
-        JCW_MAX = status_write::JCW_MAX;
-        JOIN_NAVF_COUNT = status_write::NAVF_COUNT;
+        #[c_define = "96u"] JCW_MAX = status_write::JCW_MAX;
+        #[c_define = "10"] JOIN_NAVF_COUNT = status_write::NAVF_COUNT;
+        #[c_define = "(JOIN_AGENT_VALUES + JOIN_AGENT_FLAG_COUNT + 4u)"]
         JOIN_AGENT_FIELDS = status_write::AGENT_FIELDS;
-        JOIN_ATTN_HIGH_IDS = status_write::ATTN_IDS;
+        #[c_define = "8u"] JOIN_ATTN_HIGH_IDS = status_write::ATTN_IDS;
         JOIN_HEALTH_SHIELD = HEALTH_SHIELD;
         JOIN_HEALTH_FULL = HEALTH_FULL;
         JOIN_SHIELD_MODS_PRESENT = SHIELD_MODS_PRESENT;
-        JOIN_SHIELD_GROUP = health_read::SHIELD_GROUP;
-        JOIN_SHIELD_BEGIN = health_read::SHIELD_BEGIN;
-        JOIN_SHIELD_RATE = health_read::SHIELD_RATE;
-        JOIN_SHIELD_MAX = health_read::SHIELD_MAX;
-        JOIN_SHIELD_DELAY = health_read::SHIELD_DELAY;
-        JOIN_SHIELD_FACTOR = health_read::SHIELD_FACTOR;
-        JOIN_SHIELD_VALUE = health_read::SHIELD_VALUE;
-        JOIN_SHIELD_CHANGED = health_read::SHIELD_CHANGED;
-        JOIN_SHIELD_SOURCE = health_read::SHIELD_SOURCE;
-        JOIN_SHIELD_MODS = health_read::SHIELD_MODS;
-        JOIN_SHIELD_MOD_FACTORS = health_read::SHIELD_MOD_FACTORS;
-        JOIN_SHIELD_SOURCE_VT = health_read::SHIELD_SOURCE_VT;
-        JOIN_NAV_VTABLE = health_read::NAV_VTABLE;
-        JOIN_POSE_GETTER_10 = health_read::POSE_GETTER_10;
-        JOIN_POSE_GETTER_20 = health_read::POSE_GETTER_20;
-        JOIN_POSE_GETTER_LINEAR = health_read::POSE_GETTER_LINEAR;
-        JOIN_POSE_GETTER_LINEARV = health_read::POSE_GETTER_LINEARV;
-        JOIN_POSE_GETTER_LINEARD = health_read::POSE_GETTER_LINEARD;
-        JOIN_POSE_GETTER_TSPEED = health_read::POSE_GETTER_TSPEED;
-        JOIN_LSTN_AI_VT = listener_key::LSTN_AI_VT;
-        JOIN_LSTN_STACK_VT = listener_key::LSTN_STACK_VT;
-        JOIN_NAV_PROBE_DUE = nav_capture::NAV_PROBE_DUE;
-        JOIN_NAV_PROBE_ON = nav_capture::NAV_PROBE_ON;
-        JOIN_NAVT_FROM = nav_capture::NAVT_FROM;
+        #[c_define = "0x290u"] JOIN_SHIELD_GROUP = health_read::SHIELD_GROUP;
+        #[c_define = "0x10u"] JOIN_SHIELD_BEGIN = health_read::SHIELD_BEGIN;
+        #[c_define = "0x28u"] JOIN_SHIELD_RATE = health_read::SHIELD_RATE;
+        #[c_define = "0x40u"] JOIN_SHIELD_MAX = health_read::SHIELD_MAX;
+        #[c_define = "0x48u"] JOIN_SHIELD_DELAY = health_read::SHIELD_DELAY;
+        #[c_define = "0x50u"] JOIN_SHIELD_FACTOR = health_read::SHIELD_FACTOR;
+        #[c_define = "0x68u"] JOIN_SHIELD_VALUE = health_read::SHIELD_VALUE;
+        #[c_define = "0x70u"] JOIN_SHIELD_CHANGED = health_read::SHIELD_CHANGED;
+        #[c_define = "0x90u"] JOIN_SHIELD_SOURCE = health_read::SHIELD_SOURCE;
+        #[c_define = "0xa0u"] JOIN_SHIELD_MODS = health_read::SHIELD_MODS;
+        #[c_define = "0x18u"] JOIN_SHIELD_MOD_FACTORS = health_read::SHIELD_MOD_FACTORS;
+        #[c_define = "0x2b19700u"] JOIN_SHIELD_SOURCE_VT = health_read::SHIELD_SOURCE_VT;
+        #[c_define = "0x2c51158u"] JOIN_NAV_VTABLE = health_read::NAV_VTABLE;
+        #[c_define = "0x10ba20u"] JOIN_POSE_GETTER_10 = health_read::POSE_GETTER_10;
+        #[c_define = "0x46ff70u"] JOIN_POSE_GETTER_20 = health_read::POSE_GETTER_20;
+        #[c_define = "0xe247a0u"] JOIN_POSE_GETTER_LINEAR = health_read::POSE_GETTER_LINEAR;
+        #[c_define = "0xe237c0u"] JOIN_POSE_GETTER_LINEARV = health_read::POSE_GETTER_LINEARV;
+        #[c_define = "0xe27580u"] JOIN_POSE_GETTER_LINEARD = health_read::POSE_GETTER_LINEARD;
+        #[c_define = "0xe25cd0u"] JOIN_POSE_GETTER_TSPEED = health_read::POSE_GETTER_TSPEED;
+        #[c_define = "0x2c6a270u"] JOIN_LSTN_AI_VT = listener_key::LSTN_AI_VT;
+        #[c_define = "0x2c690b8u"] JOIN_LSTN_STACK_VT = listener_key::LSTN_STACK_VT;
+        #[c_define = "0x3e0u"] JOIN_NAV_PROBE_DUE = nav_capture::NAV_PROBE_DUE;
+        #[c_define = "0x3e8u"] JOIN_NAV_PROBE_ON = nav_capture::NAV_PROBE_ON;
+        #[c_define = "0x60u"] JOIN_NAVT_FROM = nav_capture::NAVT_FROM;
         JOIN_NAVT_VECTORS = NAVT_VECTORS;
         WORLD_NAV_BANK_BYTES = NAV_BANK_BYTES;
         WORLD_NAV_UNKNOWN = NAV_UNKNOWN;
@@ -6441,344 +7272,376 @@ x4::c_api! {
         ACTOR_CAPACITY = ACTORS;
         ATTENTION_ALL_TABLE = ATTENTION_ALL;
         NAV_PROBE_TABLE = NAV_TABLE;
-        JOIN_PATH_MANAGER = path_capture::PATH_MANAGER;
-        JOIN_PATH_PENDING = path_capture::PATH_PENDING;
-        JOIN_PATH_VECTORS = path_capture::PATH_VECTORS;
-        JOIN_PATH_NEXT = path_capture::PATH_NEXT;
-        JOIN_PATH_BATCH = path_capture::PATH_BATCH;
+        #[c_define = "PATH_DET_MANAGER"] JOIN_PATH_MANAGER = path_capture::PATH_MANAGER;
+        #[c_define = "0x170u"] JOIN_PATH_PENDING = path_capture::PATH_PENDING;
+        #[c_define = "0x180u"] JOIN_PATH_VECTORS = path_capture::PATH_VECTORS;
+        #[c_define = "0x1b8u"] JOIN_PATH_NEXT = path_capture::PATH_NEXT;
+        #[c_define = "0x20u"] JOIN_PATH_BATCH = path_capture::PATH_BATCH;
         PATH_DET_AGENT_OWNER = path_capture::AGENT_OWNER;
         REGION_RNG_FIELDS = path_capture::REGION_FIELDS;
         REGION_RNG_FIELD_MAX = path_capture::REGION_FIELD_MAX;
         REGION_RNG_FIELD_VTABLE = path_capture::DAMAGE_FIELD_VTABLE;
         REGION_RNG_LAST = path_capture::DAMAGE_LAST;
         REGION_RNG_DUE = path_capture::DAMAGE_DUE;
-        JOIN_AGENT_WAYPOINTS = flight_read::AGENT_WAYPOINTS;
-        JOIN_AGENT_PENDING = flight_read::AGENT_PENDING;
-        JOIN_AGENT_WAYPOINT = flight_read::AGENT_WAYPOINT;
-        JOIN_AGENT_GROUP = flight_read::AGENT_GROUP;
-        JOIN_AGENT_FORMATION = flight_read::AGENT_FORMATION;
-        JOIN_ROUTE_POINT_VT = route_capture::ROUTE_POINT_VT;
-        JOIN_ROUTE_NAV_VT = route_capture::ROUTE_NAV_VT;
-        JOIN_ROUTE_SUBPOINT = route_capture::ROUTE_SUBPOINT;
-        JOIN_ROUTE_SUBSIZE = ROUTE_SUBSIZE;
-        JOIN_ROUTE_F70 = route_capture::ROUTE_F70;
-        JOIN_PARAM_STRIDE = route_capture::PARAM_STRIDE;
-        JOIN_PARAM_OWN = route_capture::PARAM_OWN;
-        JOIN_PARAM_SPAN = PARAM_SPAN;
-        JOIN_PARAM_OBJECT = PARAM_OBJECT;
-        JOIN_PARAM_VECTOR = route_capture::PARAM_VECTOR;
-        JOIN_PARAM_ID = route_capture::PARAM_ID;
-        JOIN_PARAM_TIME = route_capture::PARAM_TIME;
-        JOIN_PARAM_TAIL = route_capture::PARAM_TAIL;
-        JOIN_PARAM_TAIL_LEN = route_capture::PARAM_TAIL_LEN;
-        JOIN_PARAM_READ_INDEX = route_capture::PARAM_READ_INDEX;
-        JOIN_PARAM_WRITE_INDEX = route_capture::PARAM_WRITE_INDEX;
-        JOIN_PARAMB_VECTOR = route_capture::PARAMB_VECTOR;
-        JOIN_PARAMB_ID = route_capture::PARAMB_ID;
-        JOIN_PARAMB_TIME = route_capture::PARAMB_TIME;
-        JOIN_PARAMB_TAIL = route_capture::PARAMB_TAIL;
-        JOIN_PARAMB_PAD = route_capture::PARAMB_PAD;
-        JOIN_FLIGHT_OWNER = steer_capture::FLIGHT_OWNER;
-        JOIN_STEER_IDS_AT0 = steer_capture::STEER_IDS_AT0;
-        JOIN_STEER_IDS_AT1 = steer_capture::STEER_IDS_AT1;
-        JOIN_STEER_BEHAVIOURS = steer_capture::STEER_BEHAVIOURS;
-        JOIN_STEER_CONTACTS = steer_capture::STEER_CONTACTS;
-        JOIN_STEER_CONTACT = steer_capture::STEER_CONTACT;
-        JOIN_STEER_PATH = steer_capture::STEER_PATH;
-        JOIN_STEER_JOB_AT = steer_capture::STEER_JOB_AT;
-        JOIN_STEER_LOCAL = steer_capture::STEER_LOCAL;
-        JOIN_STEER_LOCAL_LEN = steer_capture::STEER_LOCAL_LEN;
+        #[c_define = "0x6a8u"] JOIN_AGENT_WAYPOINTS = flight_read::AGENT_WAYPOINTS;
+        #[c_define = "0x6c0u"] JOIN_AGENT_PENDING = flight_read::AGENT_PENDING;
+        #[c_define = "0x90u"] JOIN_AGENT_WAYPOINT = flight_read::AGENT_WAYPOINT;
+        #[c_define = "0xf18u"] JOIN_AGENT_GROUP = flight_read::AGENT_GROUP;
+        #[c_define = "0xf20u"] JOIN_AGENT_FORMATION = flight_read::AGENT_FORMATION;
+        #[c_define = "0x2c4f578u"] JOIN_ROUTE_POINT_VT = route_capture::ROUTE_POINT_VT;
+        #[c_define = "0x2ae9380u"] JOIN_ROUTE_NAV_VT = route_capture::ROUTE_NAV_VT;
+        #[c_define = "0x68u"] JOIN_ROUTE_SUBPOINT = route_capture::ROUTE_SUBPOINT;
+        #[c_define = "0x60u"] JOIN_ROUTE_SUBSIZE = ROUTE_SUBSIZE;
+        #[c_define = "0xf70u"] JOIN_ROUTE_F70 = route_capture::ROUTE_F70;
+        #[c_define = "0x1a0u"] JOIN_PARAM_STRIDE = route_capture::PARAM_STRIDE;
+        #[c_define = "0x340u"] JOIN_PARAM_OWN = route_capture::PARAM_OWN;
+        #[c_define = "0x19cu"] JOIN_PARAM_SPAN = PARAM_SPAN;
+        #[c_define = "0x140u"] JOIN_PARAM_OBJECT = PARAM_OBJECT;
+        #[c_define = "0x160u"] JOIN_PARAM_VECTOR = route_capture::PARAM_VECTOR;
+        #[c_define = "0x170u"] JOIN_PARAM_ID = route_capture::PARAM_ID;
+        #[c_define = "0x178u"] JOIN_PARAM_TIME = route_capture::PARAM_TIME;
+        #[c_define = "0x180u"] JOIN_PARAM_TAIL = route_capture::PARAM_TAIL;
+        #[c_define = "0x1cu"] JOIN_PARAM_TAIL_LEN = route_capture::PARAM_TAIL_LEN;
+        #[c_define = "0x38f4ee4u"] JOIN_PARAM_READ_INDEX = route_capture::PARAM_READ_INDEX;
+        #[c_define = "0x2f4b6f4u"] JOIN_PARAM_WRITE_INDEX = route_capture::PARAM_WRITE_INDEX;
+        #[c_define = "0x140u"] JOIN_PARAMB_VECTOR = route_capture::PARAMB_VECTOR;
+        #[c_define = "0x150u"] JOIN_PARAMB_ID = route_capture::PARAMB_ID;
+        #[c_define = "0x158u"] JOIN_PARAMB_TIME = route_capture::PARAMB_TIME;
+        #[c_define = "0x160u"] JOIN_PARAMB_TAIL = route_capture::PARAMB_TAIL;
+        #[c_define = "0x17cu"] JOIN_PARAMB_PAD = route_capture::PARAMB_PAD;
+        #[c_define = "0x10u"] JOIN_FLIGHT_OWNER = steer_capture::FLIGHT_OWNER;
+        #[c_define = "0x60u"] JOIN_STEER_IDS_AT0 = steer_capture::STEER_IDS_AT0;
+        #[c_define = "0x80u"] JOIN_STEER_IDS_AT1 = steer_capture::STEER_IDS_AT1;
+        #[c_define = "0x70u"] JOIN_STEER_BEHAVIOURS = steer_capture::STEER_BEHAVIOURS;
+        #[c_define = "0x90u"] JOIN_STEER_CONTACTS = steer_capture::STEER_CONTACTS;
+        #[c_define = "0x80u"] JOIN_STEER_CONTACT = steer_capture::STEER_CONTACT;
+        #[c_define = "0x360u"] JOIN_STEER_PATH = steer_capture::STEER_PATH;
+        #[c_define = "0x388u"] JOIN_STEER_JOB_AT = steer_capture::STEER_JOB_AT;
+        #[c_define = "0x33cu"] JOIN_STEER_LOCAL = steer_capture::STEER_LOCAL;
+        #[c_define = "8u"] JOIN_STEER_LOCAL_LEN = steer_capture::STEER_LOCAL_LEN;
         JOIN_STEER_JOB = steer_capture::STEER_JOB;
-        JOIN_UNDK_VTABLE = steer_capture::UNDK_VTABLE;
-        JOIN_UNDK_FROM = steer_capture::UNDK_FROM;
+        #[c_define = "0x2c4e0b0u"] JOIN_UNDK_VTABLE = steer_capture::UNDK_VTABLE;
+        #[c_define = "0x10u"] JOIN_UNDK_FROM = steer_capture::UNDK_FROM;
         JOIN_UNDK_BYTES = UNDK_BYTES;
-        JOIN_UNDK_RAW = steer_capture::UNDK_RAW;
-        JOIN_UNDK_HEAP = steer_capture::UNDK_HEAP;
-        JOIN_CONTROLLER = agent_state::CONTROLLER;
+        #[c_define = "2"] JOIN_UNDK_RAW = steer_capture::UNDK_RAW;
+        #[c_define = "8"] JOIN_UNDK_HEAP = steer_capture::UNDK_HEAP;
+        #[c_define = "0x20"] JOIN_UNDK_DOCK = steer_capture::UNDK_DOCK;
+        #[c_define = "0x2c4d850u"] JOIN_DOCKP_VTABLE = x4_needs::DOCKP_VTABLE;
+        #[c_define = "0xc0u"] JOIN_DOCKP_BYTES = x4_needs::DOCKP_BYTES;
+        JOIN_STEER_OTHER_CLASSES = steer_capture::OTHER_CLASSES;
+        #[c_define = "0x200u"] JOIN_CONTROLLER = agent_state::CONTROLLER;
         PSLOT_VTABLE = agent_state::PSLOT_VTABLE;
-        JOIN_AGENT_MODEL = agent_state::AGENT_MODEL;
-        JOIN_AGENT_SOLVER = agent_state::AGENT_SOLVER;
+        #[c_define = "0xf10u"] JOIN_AGENT_MODEL = agent_state::AGENT_MODEL;
+        #[c_define = "0xf80u"] JOIN_AGENT_SOLVER = agent_state::AGENT_SOLVER;
         JOIN_AGCB_AT = agent_state::AGCB_AT;
         JOIN_AGCB_BYTES = AGCB_BYTES;
+        #[c_define = "18u"] JOIN_PROBE_COUNT = agent_state::PROBE_COUNT;
+        #[c_define = "0x120u"] JOIN_PROBE_BANK = agent_state::PROBE_BANK;
+        #[c_define = "0x50u"] JOIN_PROBE_VECTORS = agent_state::PROBE_VECTORS;
+        #[c_define = "0x3b0u"] JOIN_PROBE_TARGET = agent_state::PROBE_TARGET;
+        #[c_define = "0x3c0u"] JOIN_PROBE_POINT = agent_state::PROBE_POINT;
+        #[c_define = "0x3f0u"] JOIN_PROBE_BYTES = agent_state::PROBE_BYTES;
         JOIN_PEND_AT = agent_state::PEND_AT;
-        JOIN_PEND_VIEW_POSE = agent_state::PEND_VIEW_POSE;
-        JOIN_ARES_AT = agent_state::ARES_AT;
-        JOIN_ARES_BANK = ARES_BANK;
-        JOIN_SPLINE_VTABLE = agent_state::SPLINE_VTABLE;
-        JOIN_SPLINE_STATE = agent_state::SPLINE_STATE;
+        #[c_define = "0x108u"] JOIN_PEND_VIEW_POSE = agent_state::PEND_VIEW_POSE;
+        #[c_define = "0xe10u"] JOIN_ARES_AT = agent_state::ARES_AT;
+        #[c_define = "0x60u"] JOIN_ARES_BANK = ARES_BANK;
+        #[c_define = "0x2c4f480u"] JOIN_SPLINE_VTABLE = agent_state::SPLINE_VTABLE;
+        #[c_define = "0x218u"] JOIN_SPLINE_STATE = agent_state::SPLINE_STATE;
         JOIN_AGTT_FIELDS = AGTT_FIELDS;
-        JOIN_SOLVER_HEAP = solver_capture::SOLVER_HEAP;
+        #[c_define = "0x8000000000000007ull"] JOIN_SOLVER_HEAP = solver_capture::SOLVER_HEAP;
         JOIN_SOLVER_ACTIVE = solver_capture::SOLVER_ACTIVE;
         JOIN_SOLVER_DORMANT = solver_capture::SOLVER_DORMANT;
-        JOIN_PCSV_AT = solver_capture::PCSV_AT;
+        #[c_define = "0x3b0u"] JOIN_PCSV_AT = solver_capture::PCSV_AT;
         JOIN_BULLET_ZONE_RUNTIME = solver_capture::BULLET_ZONE_RUNTIME;
-        JOIN_BULLET_VTABLE = solver_capture::BULLET_VTABLE;
-        JOIN_BULLET_SHOOTER = solver_capture::BULLET_SHOOTER;
-        JOIN_BULLET_LINEAR = solver_capture::BULLET_LINEAR;
-        JOIN_MACRO_VTABLE = solver_capture::MACRO_VTABLE;
-        JOIN_PARENT = solver_capture::PARENT;
-        JOIN_REGISTRY = solver_capture::REGISTRY;
-        JOIN_REGISTRY_BLOCKS = solver_capture::REGISTRY_BLOCKS;
-        JOIN_GRAV_WORKER = radar_capture::GRAV_WORKER;
-        JOIN_GRAV_WORKER_VT = radar_capture::GRAV_WORKER_VT;
-        JOIN_GRAV_CONTACTS_MAX = radar_capture::GRAV_CONTACTS_MAX;
-        JOIN_GRAV_SECTOR_VT = radar_capture::GRAV_SECTOR_VT;
+        #[c_define = "0x2c42ac8u"] JOIN_BULLET_VTABLE = solver_capture::BULLET_VTABLE;
+        #[c_define = "0x2a0u"] JOIN_BULLET_SHOOTER = solver_capture::BULLET_SHOOTER;
+        #[c_define = "0x2c3f7c0u"] JOIN_BULLET_LINEAR = solver_capture::BULLET_LINEAR;
+        #[c_define = "0x2ba5430u"] JOIN_MACRO_VTABLE = solver_capture::MACRO_VTABLE;
+        #[c_define = "0x70u"] JOIN_PARENT = solver_capture::PARENT;
+        #[c_define = "0x6cf1500u"] JOIN_REGISTRY = solver_capture::REGISTRY;
+        #[c_define = "0x58u"] JOIN_REGISTRY_BLOCKS = solver_capture::REGISTRY_BLOCKS;
+        #[c_define = "0x6cf1650u"] JOIN_GRAV_WORKER = radar_capture::GRAV_WORKER;
+        #[c_define = "0x2c68860u"] JOIN_GRAV_WORKER_VT = radar_capture::GRAV_WORKER_VT;
+        #[c_define = "65536u"] JOIN_GRAV_CONTACTS_MAX = radar_capture::GRAV_CONTACTS_MAX;
+        #[c_define = "0x2b1ea48u"] JOIN_GRAV_SECTOR_VT = radar_capture::GRAV_SECTOR_VT;
         JOIN_GRAVC_DEAD = radar_capture::GRAVC_DEAD;
-        JOIN_VIEW_INDEX = radar_capture::VIEW_INDEX;
-        JOIN_VIEW_SLOTS = radar_capture::VIEW_SLOTS;
-        JOIN_VIEW_POSE = radar_capture::VIEW_POSE;
-        JOIN_GRAV_PASSIVE_BYTES = radar_units::GRAV_PASSIVE_BYTES;
-        JOIN_GRAV_NODES = radar_units::GRAV_NODES;
-        JOIN_GRAVN_GROUP = radar_units::GRAVN_GROUP;
-        JOIN_GRAVQ_LIST = radar_units::GRAVQ_LIST;
-        JOIN_GRAVQ_EVENT_VT = radar_units::GRAVQ_EVENT_VT;
-        JOIN_GRAVQ_QUEUE = radar_units::GRAVQ_QUEUE;
-        JOIN_GRAVQ_MAX = radar_units::GRAVQ_MAX;
+        #[c_define = "0x38f4eb4u"] JOIN_VIEW_INDEX = radar_capture::VIEW_INDEX;
+        #[c_define = "0xe0u"] JOIN_VIEW_SLOTS = radar_capture::VIEW_SLOTS;
+        #[c_define = "0x28u"] JOIN_VIEW_POSE = radar_capture::VIEW_POSE;
+        #[c_define = "0x68u"] JOIN_GRAV_PASSIVE_BYTES = radar_units::GRAV_PASSIVE_BYTES;
+        #[c_define = "400000u"] JOIN_GRAV_NODES = radar_units::GRAV_NODES;
+        #[c_define = "0x58u"] JOIN_GRAVN_GROUP = radar_units::GRAVN_GROUP;
+        #[c_define = "0x69b0u"] JOIN_GRAVQ_LIST = radar_units::GRAVQ_LIST;
+        #[c_define = "0x2baf7d8u"] JOIN_GRAVQ_EVENT_VT = radar_units::GRAVQ_EVENT_VT;
+        #[c_define = "0x39943a8u"] JOIN_GRAVQ_QUEUE = radar_units::GRAVQ_QUEUE;
+        #[c_define = "65536u"] JOIN_GRAVQ_MAX = radar_units::GRAVQ_MAX;
         JOIN_GRAVQ_OTHER = radar_units::GRAVQ_OTHER;
         GDL_TABLE = radar_units::GDL_TABLE;
         AI_SCHED_W_READY_LOCK = radar_units::READY_LOCK;
         AI_SCHED_W_READY = radar_units::READY;
-        JOIN_GRAVB_MAPS = radar_views::GRAVB_MAPS;
-        JOIN_GRAVB_BASE = radar_views::GRAVB_BASE;
-        JOIN_GRAVB_INSERT = radar_views::GRAVB_INSERT;
-        JOIN_GRAVB_MAX = radar_views::GRAVB_MAX;
-        JOIN_GRAVB_READ = radar_views::GRAVB_READ;
-        JOIN_GRAVB_WRITE = radar_views::GRAVB_WRITE;
+        #[c_define = "0x6e10u"] JOIN_GRAVB_MAPS = radar_views::GRAVB_MAPS;
+        #[c_define = "0x6e90u"] JOIN_GRAVB_BASE = radar_views::GRAVB_BASE;
+        #[c_define = "0x10beb90u"] JOIN_GRAVB_INSERT = radar_views::GRAVB_INSERT;
+        #[c_define = "4096u"] JOIN_GRAVB_MAX = radar_views::GRAVB_MAX;
+        #[c_define = "0x38f5260u"] JOIN_GRAVB_READ = radar_views::GRAVB_READ;
+        #[c_define = "0x2f4b99cu"] JOIN_GRAVB_WRITE = radar_views::GRAVB_WRITE;
         JOIN_GRAVB_ROLES = GRAVB_ROLES;
-        JOIN_VIEWL_FLAGS = radar_views::VIEWL_FLAGS;
-        JOIN_VIEWL_SLOT = radar_views::VIEWL_SLOT;
-        JOIN_VIEWL_BASE = radar_views::VIEWL_BASE;
+        #[c_define = "0x3c8u"] JOIN_VIEWL_FLAGS = radar_views::VIEWL_FLAGS;
+        #[c_define = "0xbb8u"] JOIN_VIEWL_SLOT = radar_views::VIEWL_SLOT;
+        #[c_define = "0x6d1020u"] JOIN_VIEWL_BASE = radar_views::VIEWL_BASE;
         JOIN_JOBE_ENABLED = events_capture::JOBE_ENABLED;
         JOIN_JOBE_RUNNING = events_capture::JOBE_RUNNING;
         JOIN_JOBE_GATE = events_capture::JOBE_GATE;
-        JOIN_JOBE_ENGINE = events_capture::JOBE_ENGINE;
-        JOIN_JOBE_VT = events_capture::JOBE_VT;
-        JOIN_EVQ_ROOT = events_capture::EVQ_ROOT;
-        JOIN_EVQ_LEFT = events_capture::EVQ_LEFT;
-        JOIN_EVQ_COUNT = events_capture::EVQ_COUNT;
-        JOIN_EVQT_MAX = events_capture::EVQT_MAX;
-        JOIN_EVQT_KILLCHECK = events_capture::EVQT_KILLCHECK;
-        JOIN_NPC_CREATED_EVENT = events_capture::NPC_CREATED_EVENT;
-        JOIN_NPC_CREATED_NPC = events_capture::NPC_CREATED_NPC;
-        JOIN_ANIT_EVENT = events_capture::ANIT_EVENT;
-        JOIN_ANIT_TYPE = events_capture::ANIT_TYPE;
-        JOIN_ANIT_SIZE = events_capture::ANIT_SIZE;
-        JOIN_ANIT_LISTENER_FLAG = events_capture::ANIT_LISTENER_FLAG;
-        JOIN_ANIT_FENCE_VT = events_capture::ANIT_FENCE_VT;
-        JOIN_ANIT_COCKPIT_VT = events_capture::ANIT_COCKPIT_VT;
+        #[c_define = "0x6cf2300u"] JOIN_JOBE_ENGINE = events_capture::JOBE_ENGINE;
+        #[c_define = "0x2c49ae0u"] JOIN_JOBE_VT = events_capture::JOBE_VT;
+        #[c_define = "0x2f6a9c8u"] JOIN_EVQ_ROOT = events_capture::EVQ_ROOT;
+        #[c_define = "0x2f6a9e0u"] JOIN_EVQ_LEFT = events_capture::EVQ_LEFT;
+        #[c_define = "0x2f6a9e8u"] JOIN_EVQ_COUNT = events_capture::EVQ_COUNT;
+        #[c_define = "400000u"] JOIN_EVQT_MAX = events_capture::EVQT_MAX;
+        #[c_define = "0x2a36518u"] JOIN_EVQT_KILLCHECK = events_capture::EVQT_KILLCHECK;
+        #[c_define = "0x2baa930u"] JOIN_NPC_CREATED_EVENT = events_capture::NPC_CREATED_EVENT;
+        #[c_define = "0x18u"] JOIN_NPC_CREATED_NPC = events_capture::NPC_CREATED_NPC;
+        #[c_define = "0x2c80470u"] JOIN_ANIT_EVENT = events_capture::ANIT_EVENT;
+        #[c_define = "19u"] JOIN_ANIT_TYPE = events_capture::ANIT_TYPE;
+        #[c_define = "0x48u"] JOIN_ANIT_SIZE = events_capture::ANIT_SIZE;
+        #[c_define = "0x20u"] JOIN_ANIT_LISTENER_FLAG = events_capture::ANIT_LISTENER_FLAG;
+        #[c_define = "0x2c7a628u"] JOIN_ANIT_FENCE_VT = events_capture::ANIT_FENCE_VT;
+        #[c_define = "0x2c78290u"] JOIN_ANIT_COCKPIT_VT = events_capture::ANIT_COCKPIT_VT;
+        #[c_define = "0x100u"] JOIN_ANIT_MATCHED_FENCE = events_capture::ANIT_MATCHED_FENCE;
+        JOIN_FLAG_PROBE_ROLES = FLAG_PROBE_ROLES;
+        JOIN_FLAG_FENCE_TICKS = FLAG_FENCE_TICKS;
+        #[c_define = "0x2c7dbe8u"] JOIN_ANIT_STORE_VT = events_capture::ANIT_STORE_VT;
+        #[c_define = "0x2c7edd0u"] JOIN_ANIT_RETRIEVE_VT = events_capture::ANIT_RETRIEVE_VT;
+        #[c_define = "8u"] JOIN_ANIT_LIMIT = ANIT_LIMIT;
+        JOIN_FLAG_STORAGE_TICKS = FLAG_STORAGE_TICKS;
         JOIN_VIEWK_PENDING = VIEWK_PENDING;
         JOIN_VIEWK_MAX = VIEWK_MAX;
         JOIN_LIVEF_BITS = LIVEF_BITS;
-        JOIN_VIEW_FLAGS = views_weapons::VIEW_FLAGS;
-        JOIN_VIEW_ATTENTION = views_weapons::VIEW_ATTENTION;
-        JOIN_VIEW_CHILDREN = views_weapons::VIEW_CHILDREN;
-        JOIN_VIEWF_STATION_VT = views_weapons::VIEWF_STATION_VT;
-        JOIN_VIEWF_ZONE_VT = views_weapons::VIEWF_ZONE_VT;
-        JOIN_SHOOT_LASTSHOT = views_weapons::SHOOT_LASTSHOT;
-        JOIN_SHOOT_WFLAGS = views_weapons::SHOOT_WFLAGS;
-        JOIN_SHOOT_CTL = views_weapons::SHOOT_CTL;
-        JOIN_SHOOT_AIM = views_weapons::SHOOT_AIM;
-        JOIN_SHOOT_TOL = views_weapons::SHOOT_TOL;
-        JOIN_SHOOT_CFLAGS = views_weapons::SHOOT_CFLAGS;
-        JOIN_SAVE_ROUNDING = views_weapons::SAVE_ROUNDING;
-        JOIN_ATTK_ATTACKER = views_weapons::ATTK_ATTACKER;
-        JOIN_ATTK_METHOD = views_weapons::ATTK_METHOD;
-        JOIN_ATTK_TIMES = views_weapons::ATTK_TIMES;
-        JOIN_LIVEF_FLAGS = views_weapons::LIVEF_FLAGS;
-        JOIN_SPEC_LIST = views_weapons::SPEC_LIST;
-        JOIN_SPEC_MAX = views_weapons::SPEC_MAX;
-        JOIN_NAVC_CACHE = views_weapons::NAVC_CACHE;
+        #[c_define = "0x3cu"] JOIN_VIEW_FLAGS = views_weapons::VIEW_FLAGS;
+        #[c_define = "0x38u"] JOIN_VIEW_ATTENTION = views_weapons::VIEW_ATTENTION;
+        #[c_define = "0x10u"] JOIN_VIEW_CHILDREN = views_weapons::VIEW_CHILDREN;
+        #[c_define = "0x2b764d8u"] JOIN_VIEWF_STATION_VT = views_weapons::VIEWF_STATION_VT;
+        #[c_define = "0x2b66080u"] JOIN_VIEWF_ZONE_VT = views_weapons::VIEWF_ZONE_VT;
+        #[c_define = "0x310u"] JOIN_SHOOT_LASTSHOT = views_weapons::SHOOT_LASTSHOT;
+        #[c_define = "0x30cu"] JOIN_SHOOT_WFLAGS = views_weapons::SHOOT_WFLAGS;
+        #[c_define = "0x318u"] JOIN_SHOOT_CTL = views_weapons::SHOOT_CTL;
+        #[c_define = "0x60u"] JOIN_SHOOT_AIM = views_weapons::SHOOT_AIM;
+        #[c_define = "0x80u"] JOIN_SHOOT_TOL = views_weapons::SHOOT_TOL;
+        #[c_define = "0x84u"] JOIN_SHOOT_CFLAGS = views_weapons::SHOOT_CFLAGS;
+        #[c_define = "0.00006"] JOIN_SAVE_ROUNDING = views_weapons::SAVE_ROUNDING;
+        #[c_define = "0x298u"] JOIN_ATTK_ATTACKER = views_weapons::ATTK_ATTACKER;
+        #[c_define = "0x2a8u"] JOIN_ATTK_METHOD = views_weapons::ATTK_METHOD;
+        #[c_define = "0x2b0u"] JOIN_ATTK_TIMES = views_weapons::ATTK_TIMES;
+        #[c_define = "0x1e4u"] JOIN_LIVEF_FLAGS = views_weapons::LIVEF_FLAGS;
+        #[c_define = "0xd8u"] JOIN_SPEC_LIST = views_weapons::SPEC_LIST;
+        #[c_define = "32u"] JOIN_SPEC_MAX = views_weapons::SPEC_MAX;
+        #[c_define = "0x60u"] JOIN_NAVC_CACHE = views_weapons::NAVC_CACHE;
         JOIN_IKV_STATE = IKV_STATE;
         JOIN_IKV_GROUPS = IKV_GROUPS;
         JOIN_IKV_JOINTS = IKV_JOINTS;
         JOIN_ANIS_KEYS = ANIS_KEYS;
-        JOIN_IKV_CONTAINER = animation_capture::IKV_CONTAINER;
-        JOIN_IKV_SKELETON = animation_capture::IKV_SKELETON;
-        JOIN_IKV_GROUP_VEC = animation_capture::IKV_GROUP_VEC;
-        JOIN_IKV_JOINT = animation_capture::IKV_JOINT;
-        JOIN_IKV_VBT = animation_capture::IKV_VBT;
-        JOIN_IKV_AT = animation_capture::IKV_AT;
-        JOIN_ANIS_CONTAINER = animation_capture::IKV_CONTAINER;
-        JOIN_ANIS_SEQ = animation_capture::ANIS_SEQ;
-        JOIN_ANIS_UNIT_VT = animation_capture::ANIS_UNIT_VT;
-        JOIN_ANIS_PARTS = animation_capture::ANIS_PARTS;
-        JOIN_ANIS_STAGES = animation_capture::ANIS_STAGES;
-        JOIN_ANIS_LISTENERS = animation_capture::ANIS_LISTENERS;
-        JOIN_ANIL_COCKPIT_VT = animation_capture::ANIL_COCKPIT_VT;
-        JOIN_ANIL_FENCE_VT = animation_capture::ANIL_FENCE_VT;
+        #[c_define = "0x208u"] JOIN_IKV_CONTAINER = animation_capture::IKV_CONTAINER;
+        #[c_define = "0x48u"] JOIN_IKV_SKELETON = animation_capture::IKV_SKELETON;
+        #[c_define = "0x10u"] JOIN_IKV_GROUP_VEC = animation_capture::IKV_GROUP_VEC;
+        #[c_define = "0x680u"] JOIN_IKV_JOINT = animation_capture::IKV_JOINT;
+        #[c_define = "0x2c450c0u"] JOIN_IKV_VBT = animation_capture::IKV_VBT;
+        #[c_define = "0x08u"] JOIN_IKV_AT = animation_capture::IKV_AT;
+        #[c_define = "0x208u"] JOIN_ANIS_CONTAINER = animation_capture::IKV_CONTAINER;
+        #[c_define = "0x90u"] JOIN_ANIS_SEQ = animation_capture::ANIS_SEQ;
+        #[c_define = "0x2c80090u"] JOIN_ANIS_UNIT_VT = animation_capture::ANIS_UNIT_VT;
+        #[c_define = "4096u"] JOIN_ANIS_PARTS = animation_capture::ANIS_PARTS;
+        #[c_define = "64u"] JOIN_ANIS_STAGES = animation_capture::ANIS_STAGES;
+        #[c_define = "16u"] JOIN_ANIS_LISTENERS = animation_capture::ANIS_LISTENERS;
+        #[c_define = "0x2c78290u"] JOIN_ANIL_COCKPIT_VT = animation_capture::ANIL_COCKPIT_VT;
+        #[c_define = "0x2c7a628u"] JOIN_ANIL_FENCE_VT = animation_capture::ANIL_FENCE_VT;
         JOIN_NPCA_BYTES = NPCA_BYTES;
-        JOIN_NPC_VT = objects_reset::NPC_VT;
-        JOIN_NPC_SLOT = objects_reset::NPC_SLOT;
-        JOIN_NPCA_ACTIVE = objects_reset::NPCA_ACTIVE;
-        JOIN_NPCA_STAMPS = objects_reset::NPCA_STAMPS;
-        JOIN_NPCA_INDEX = objects_reset::NPCA_INDEX;
-        JOIN_CODE_COUNTER = objects_reset::CODE_COUNTER;
-        JOIN_CODE_SEED = objects_reset::CODE_SEED;
-        JOIN_ENGR_VTABLE = objects_reset::ENGR_VTABLE;
-        JOIN_TURT_NEXT = objects_reset::TURT_NEXT;
-        JOIN_BAYF_FLAG = objects_reset::BAYF_FLAG;
-        JOIN_BAYS_VT = objects_reset::BAYS_VT;
-        JOIN_SMOV_CTL = static_movement::SMOV_CTL;
-        JOIN_SMOV_XF = static_movement::SMOV_XF;
-        JOIN_SMOV_STATIC_VT = static_movement::SMOV_STATIC_VT;
-        JOIN_SMOV_LINDEC_VT = static_movement::SMOV_LINDEC_VT;
-        JOIN_SMOV_VBTABLE = static_movement::SMOV_VBTABLE;
-        JOIN_SMOV_VB0 = static_movement::SMOV_VB0;
-        JOIN_SMOV_VT0 = static_movement::SMOV_VT0;
-        JOIN_SMOV_VB1 = static_movement::SMOV_VB1;
-        JOIN_SMOV_VB2 = static_movement::SMOV_VB2;
-        JOIN_SMOV_SETTER = static_movement::SMOV_SETTER;
-        JOIN_SMOV_PART_FLAG = static_movement::SMOV_PART_FLAG;
-        JOIN_SMOV_RUNNING = static_movement::SMOV_RUNNING;
-        JOIN_OMGS_VTABLE = omega_switched::OMGS_VTABLE;
-        JOIN_OMGS_HOLDER = omega_switched::OMGS_HOLDER;
-        JOIN_OMGS_VECTORS = omega_switched::OMGS_VECTORS;
-        JOIN_OMGS_VECTOR_AT = omega_switched::OMGS_VECTOR_AT;
+        #[c_define = "0x2b38a48u"] JOIN_NPC_VT = objects_reset::NPC_VT;
+        #[c_define = "0x5a0u"] JOIN_NPC_SLOT = objects_reset::NPC_SLOT;
+        #[c_define = "0x370u"] JOIN_NPCA_ACTIVE = objects_reset::NPCA_ACTIVE;
+        #[c_define = "0x5b0u"] JOIN_NPCA_STAMPS = objects_reset::NPCA_STAMPS;
+        #[c_define = "0x1f0u"] JOIN_NPCA_INDEX = objects_reset::NPCA_INDEX;
+        #[c_define = "0x38f0ae8u"] JOIN_CODE_COUNTER = objects_reset::CODE_COUNTER;
+        #[c_define = "0x3d19860u"] JOIN_CODE_SEED = objects_reset::CODE_SEED;
+        #[c_define = "0x2ad58f8u"] JOIN_ENGR_VTABLE = objects_reset::ENGR_VTABLE;
+        #[c_define = "0x360u"] JOIN_TURT_NEXT = objects_reset::TURT_NEXT;
+        #[c_define = "0x36cu"] JOIN_BAYF_FLAG = objects_reset::BAYF_FLAG;
+        #[c_define = "0x2ad9ca0u"] JOIN_BAYS_VT = objects_reset::BAYS_VT;
+        #[c_define = "0x200u"] JOIN_SMOV_CTL = static_movement::SMOV_CTL;
+        #[c_define = "0x10u"] JOIN_SMOV_XF = static_movement::SMOV_XF;
+        #[c_define = "0x2a34b38u"] JOIN_SMOV_STATIC_VT = static_movement::SMOV_STATIC_VT;
+        #[c_define = "0x2c3f5f0u"] JOIN_SMOV_LINDEC_VT = static_movement::SMOV_LINDEC_VT;
+        #[c_define = "0x2a34cf8u"] JOIN_SMOV_VBTABLE = static_movement::SMOV_VBTABLE;
+        #[c_define = "0x2a34938u"] JOIN_SMOV_VB0 = static_movement::SMOV_VB0;
+        #[c_define = "0x2a34970u"] JOIN_SMOV_VT0 = static_movement::SMOV_VT0;
+        #[c_define = "0x2a34b00u"] JOIN_SMOV_VB1 = static_movement::SMOV_VB1;
+        #[c_define = "0x2a34cc8u"] JOIN_SMOV_VB2 = static_movement::SMOV_VB2;
+        #[c_define = "0x19e8u"] JOIN_SMOV_SETTER = static_movement::SMOV_SETTER;
+        #[c_define = "0xd0u"] JOIN_SMOV_PART_FLAG = static_movement::SMOV_PART_FLAG;
+        #[c_define = "0x2f4b9bcu"] JOIN_SMOV_RUNNING = static_movement::SMOV_RUNNING;
+        #[c_define = "0x2a24338u"] JOIN_OMGS_VTABLE = omega_switched::OMGS_VTABLE;
+        #[c_define = "0xf80u"] JOIN_OMGS_HOLDER = omega_switched::OMGS_HOLDER;
+        #[c_define = "6u"] JOIN_OMGS_VECTORS = omega_switched::OMGS_VECTORS;
+        #[c_define = "0x168u"] JOIN_OMGS_VECTOR_AT = omega_switched::OMGS_VECTOR_AT;
         JOIN_OMGS_FROM = OMGS_FROM;
         JOIN_OMGS_SIZE = OMGS_SIZE;
         JOIN_OMGS_BYTES = OMGS_BYTES;
-        JOIN_ZONE_VTABLE = zone_tables::ZONE_VTABLE;
-        JOIN_RESV_TREE = zone_tables::RESV_TREE;
-        JOIN_RESV_BEGIN = zone_tables::RESV_BEGIN;
-        JOIN_RESV_COUNT = zone_tables::RESV_COUNT;
-        JOIN_RESV_OWNER = zone_tables::RESV_OWNER;
-        JOIN_RESV_INDEX = zone_tables::RESV_INDEX;
-        JOIN_RESV_BOX = zone_tables::RESV_BOX;
-        JOIN_RESV_EXPIRY = zone_tables::RESV_EXPIRY;
-        JOIN_RESV_MAX = zone_tables::RESV_MAX;
+        #[c_define = "0x2b66080u"] JOIN_ZONE_VTABLE = zone_tables::ZONE_VTABLE;
+        #[c_define = "0x3b0u"] JOIN_RESV_TREE = zone_tables::RESV_TREE;
+        #[c_define = "0x3d0u"] JOIN_RESV_BEGIN = zone_tables::RESV_BEGIN;
+        #[c_define = "0x3d8u"] JOIN_RESV_COUNT = zone_tables::RESV_COUNT;
+        #[c_define = "0x20u"] JOIN_RESV_OWNER = zone_tables::RESV_OWNER;
+        #[c_define = "0x28u"] JOIN_RESV_INDEX = zone_tables::RESV_INDEX;
+        #[c_define = "0x30u"] JOIN_RESV_BOX = zone_tables::RESV_BOX;
+        #[c_define = "0xa0u"] JOIN_RESV_EXPIRY = zone_tables::RESV_EXPIRY;
+        #[c_define = "100000u"] JOIN_RESV_MAX = zone_tables::RESV_MAX;
         JOIN_RESV_BOX_BYTES = RESV_BOX_BYTES;
-        JOIN_ZREF_HEAD = zone_tables::ZREF_HEAD;
-        JOIN_ZREF_BEGIN = zone_tables::ZREF_BEGIN;
-        JOIN_ZREF_SIZE = zone_tables::ZREF_SIZE;
-        JOIN_ZREF_KEY = zone_tables::ZREF_KEY;
-        JOIN_ZREF_COUNT = zone_tables::ZREF_COUNT;
-        JOIN_ZREF_TIME = zone_tables::ZREF_TIME;
-        JOIN_ZREF_MAX = zone_tables::ZREF_MAX;
-        JOIN_CONN_VTABLE = x4_needs::CONN_VTABLE;
-        JOIN_CONN_NPC_VTABLE = x4_needs::CONN_NPC_VTABLE;
-        JOIN_CONN_CONTAINER = x4_needs::CONN_CONTAINER;
-        JOIN_CONN_BUCKET = x4_needs::CONN_BUCKET;
-        JOIN_CONN_BUCKETS = x4_needs::CONN_BUCKETS;
-        JOIN_CONN_LIST_MAX = x4_needs::CONN_LIST_MAX;
-        JOIN_CONN_NODE = x4_needs::CONN_NODE;
-        JOIN_CONN_ID = x4_needs::CONN_ID;
-        JOIN_CONN_PEER = x4_needs::CONN_PEER;
-        JOIN_CONN_OWNER = x4_needs::CONN_OWNER;
-        JOIN_WARP_VTABLE = x4_needs::WARP_VTABLE;
-        JOIN_WARP_XFORM = x4_needs::WARP_XFORM;
-        JOIN_LSTN_TABLE = x4_needs::LSTN_TABLE;
-        JOIN_LSTN_ENTRY = x4_needs::LSTN_ENTRY;
-        JOIN_LSTN_MAX = listener_order::LSTN_MAX;
-        JOIN_LSTN_UNMAPPED = listener_order::LSTN_UNMAPPED;
-        JOIN_SRCS_BOOK = x4_needs::SRCS_BOOK;
-        JOIN_SRCS_ENTRY = x4_needs::SRCS_ENTRY;
-        JOIN_SRCS_TYPES = x4_needs::SRCS_TYPES;
-        JOIN_SRCS_MAX = listener_sources::SRCS_MAX;
-        JOIN_SRCS_UNMAPPED = listener_sources::SRCS_UNMAPPED;
+        #[c_define = "0x2f5e400u"] JOIN_ZREF_HEAD = zone_tables::ZREF_HEAD;
+        #[c_define = "0x20u"] JOIN_ZREF_BEGIN = zone_tables::ZREF_BEGIN;
+        #[c_define = "0x28u"] JOIN_ZREF_SIZE = zone_tables::ZREF_SIZE;
+        #[c_define = "0x20u"] JOIN_ZREF_KEY = zone_tables::ZREF_KEY;
+        #[c_define = "0x28u"] JOIN_ZREF_COUNT = zone_tables::ZREF_COUNT;
+        #[c_define = "0x30u"] JOIN_ZREF_TIME = zone_tables::ZREF_TIME;
+        #[c_define = "1000000u"] JOIN_ZREF_MAX = zone_tables::ZREF_MAX;
+        #[c_define = "0x2bab2e0u"] JOIN_CONN_VTABLE = x4_needs::CONN_VTABLE;
+        #[c_define = "0x2b38a48u"] JOIN_CONN_NPC_VTABLE = x4_needs::CONN_NPC_VTABLE;
+        #[c_define = "0xc0u"] JOIN_CONN_CONTAINER = x4_needs::CONN_CONTAINER;
+        #[c_define = "0x18u"] JOIN_CONN_BUCKET = x4_needs::CONN_BUCKET;
+        #[c_define = "64u"] JOIN_CONN_BUCKETS = x4_needs::CONN_BUCKETS;
+        #[c_define = "4096u"] JOIN_CONN_LIST_MAX = x4_needs::CONN_LIST_MAX;
+        #[c_define = "0x10u"] JOIN_CONN_NODE = x4_needs::CONN_NODE;
+        #[c_define = "0x08u"] JOIN_CONN_ID = x4_needs::CONN_ID;
+        #[c_define = "0x10u"] JOIN_CONN_PEER = x4_needs::CONN_PEER;
+        #[c_define = "0x18u"] JOIN_CONN_OWNER = x4_needs::CONN_OWNER;
+        #[c_define = "0x2baa8c0u"] JOIN_WARP_VTABLE = x4_needs::WARP_VTABLE;
+        #[c_define = "0x20u"] JOIN_WARP_XFORM = x4_needs::WARP_XFORM;
+        #[c_define = "0x28u"] JOIN_LSTN_TABLE = x4_needs::LSTN_TABLE;
+        #[c_define = "0x28u"] JOIN_LSTN_ENTRY = x4_needs::LSTN_ENTRY;
+        #[c_define = "1024u"] JOIN_LSTN_MAX = listener_order::LSTN_MAX;
+        #[c_define = "1"] JOIN_LSTN_UNMAPPED = listener_order::LSTN_UNMAPPED;
+        #[c_define = "0x10u"] JOIN_SRCS_BOOK = x4_needs::SRCS_BOOK;
+        #[c_define = "0x50u"] JOIN_SRCS_ENTRY = x4_needs::SRCS_ENTRY;
+        #[c_define = "0x232u"] JOIN_SRCS_TYPES = x4_needs::SRCS_TYPES;
+        #[c_define = "256u"] JOIN_SRCS_MAX = listener_sources::SRCS_MAX;
+        #[c_define = "1"] JOIN_SRCS_UNMAPPED = listener_sources::SRCS_UNMAPPED;
         // capture/ (cx-join2)
-        JOIN_ACCT_HANDLE = x4_needs::ACCT_HANDLE;
-        JOIN_ACCT_OWNED = x4_needs::ACCT_OWNED;
-        JOIN_ACCT_TABLE = x4_needs::ACCT_TABLE;
-        JOIN_KIDS_TABLE = x4_needs::KIDS_TABLE;
-        JOIN_KIDS_LIST_A = x4_needs::KIDS_LIST_A;
-        JOIN_KIDS_LIST_B = x4_needs::KIDS_LIST_B;
-        JOIN_KIDS_MAX = x4_needs::KIDS_MAX;
-        JOIN_KIDS_BUCKETS = x4_needs::KIDS_BUCKETS;
-        JOIN_KIDS_LIST_MAX = x4_needs::KIDS_LIST_MAX;
-        JOIN_DOOR_READY = x4_needs::DOOR_READY;
-        JOIN_DOOR_MAP = x4_needs::DOOR_MAP;
-        JOIN_DOOR_FREE = x4_needs::DOOR_FREE;
-        JOIN_DOOR_ENTRY = x4_needs::DOOR_ENTRY;
-        JOIN_DOOR_MAX = x4_needs::DOOR_MAX;
-        JOIN_BCLK_OBSERVED = deferred_posts::BCLK_OBSERVED;
-        JOIN_DEFR_LIST = x4_needs::DEFR_LIST;
-        JOIN_DEFR_REGISTRY = x4_needs::DEFR_REGISTRY;
-        JOIN_DEFR_TRADE_VT = x4_needs::DEFR_TRADE_VTABLE;
+        #[c_define = "0x700u"] JOIN_ACCT_HANDLE = x4_needs::ACCT_HANDLE;
+        #[c_define = "0x708u"] JOIN_ACCT_OWNED = x4_needs::ACCT_OWNED;
+        #[c_define = "0x6cf1760u"] JOIN_ACCT_TABLE = x4_needs::ACCT_TABLE;
+        #[c_define = "0xa8u"] JOIN_KIDS_TABLE = x4_needs::KIDS_TABLE;
+        #[c_define = "0xf0u"] JOIN_KIDS_LIST_A = x4_needs::KIDS_LIST_A;
+        #[c_define = "0x170u"] JOIN_KIDS_LIST_B = x4_needs::KIDS_LIST_B;
+        #[c_define = "64u"] JOIN_KIDS_MAX = x4_needs::KIDS_MAX;
+        #[c_define = "128u"] JOIN_KIDS_BUCKETS = x4_needs::KIDS_BUCKETS;
+        #[c_define = "2048u"] JOIN_KIDS_LIST_MAX = x4_needs::KIDS_LIST_MAX;
+        #[c_define = "0x9c9u"] JOIN_DOOR_READY = x4_needs::DOOR_READY;
+        #[c_define = "0x9d0u"] JOIN_DOOR_MAP = x4_needs::DOOR_MAP;
+        #[c_define = "0x174f74cu"] JOIN_DOOR_FREE = x4_needs::DOOR_FREE;
+        #[c_define = "0x70u"] JOIN_DOOR_ENTRY = x4_needs::DOOR_ENTRY;
+        #[c_define = "4096u"] JOIN_DOOR_MAX = x4_needs::DOOR_MAX;
+        #[c_define = "0x80000000u"] JOIN_BCLK_OBSERVED = deferred_posts::BCLK_OBSERVED;
+        #[c_define = "0x39943a8u"] JOIN_DEFR_LIST = x4_needs::DEFR_LIST;
+        #[c_define = "0x6cf1750u"] JOIN_DEFR_REGISTRY = x4_needs::DEFR_REGISTRY;
+        #[c_define = "0x2b97240u"] JOIN_DEFR_TRADE_VT = x4_needs::DEFR_TRADE_VTABLE;
         JOIN_DEFR_ARRIVED = x4_needs::DEFR_ARRIVED_VTABLE;
         JOIN_DEFR_RETURN = x4_needs::DEFR_RETURN_VTABLE;
-        JOIN_DEFR_MAX = deferred_posts::DEFR_MAX;
-        JOIN_DEFR_TRADES_MAX = deferred_posts::DEFR_TRADES_MAX;
+        #[c_define = "4096u"] JOIN_DEFR_MAX = deferred_posts::DEFR_MAX;
+        #[c_define = "262144u"] JOIN_DEFR_TRADES_MAX = deferred_posts::DEFR_TRADES_MAX;
         JOIN_DEFR_TRADE = deferred_posts::DEFR_TRADE;
         JOIN_DEFR_UNIT = deferred_posts::DEFR_UNIT;
-        JOIN_DKEY_REMOVE = x4_needs::DKEY_REMOVE;
-        JOIN_DKEY_MAX = x4_needs::DKEY_MAX;
-        JOIN_DRON_MODES = x4_needs::DRON_MODES;
-        JOIN_REFP_OVERRIDE = x4_needs::REFP_OVERRIDE;
-        JOIN_REFP_REFERENCE = x4_needs::REFP_REFERENCE;
-        JOIN_REFP_MAX = x4_needs::REFP_MAX;
-        JOIN_SPWN_ORIGIN = x4_needs::SPWN_ORIGIN;
-        JOIN_SPWN_VTABLE = x4_needs::SPWN_VTABLE;
-        JOIN_SPWN_AREA_VTABLE = x4_needs::SPWN_AREA_VTABLE;
-        JOIN_SPWN_AREA_SECTOR = x4_needs::SPWN_AREA_SECTOR;
-        JOIN_SPWN_SECTOR_AREAS = x4_needs::SPWN_SECTOR_AREAS;
-        JOIN_SPWN_FIELD = x4_needs::SPWN_FIELD;
-        JOIN_SPWN_AREA = x4_needs::SPWN_AREA;
-        JOIN_SPWN_MAX = x4_needs::SPWN_MAX;
+        #[c_define = "0x42de30u"] JOIN_DKEY_REMOVE = x4_needs::DKEY_REMOVE;
+        #[c_define = "64u"] JOIN_DKEY_MAX = x4_needs::DKEY_MAX;
+        #[c_define = "0x688u"] JOIN_DRON_MODES = x4_needs::DRON_MODES;
+        #[c_define = "0x798u"] JOIN_REFP_OVERRIDE = x4_needs::REFP_OVERRIDE;
+        #[c_define = "0x808u"] JOIN_REFP_REFERENCE = x4_needs::REFP_REFERENCE;
+        #[c_define = "1024u"] JOIN_REFP_MAX = x4_needs::REFP_MAX;
+        #[c_define = "0x3e0u"] JOIN_SPWN_ORIGIN = x4_needs::SPWN_ORIGIN;
+        #[c_define = "0x2c4d4c8u"] JOIN_SPWN_VTABLE = x4_needs::SPWN_VTABLE;
+        #[c_define = "0x2b1d870u"] JOIN_SPWN_AREA_VTABLE = x4_needs::SPWN_AREA_VTABLE;
+        #[c_define = "0x38u"] JOIN_SPWN_AREA_SECTOR = x4_needs::SPWN_AREA_SECTOR;
+        #[c_define = "0x3f8u"] JOIN_SPWN_SECTOR_AREAS = x4_needs::SPWN_SECTOR_AREAS;
+        #[c_define = "1u"] JOIN_SPWN_FIELD = x4_needs::SPWN_FIELD;
+        #[c_define = "2u"] JOIN_SPWN_AREA = x4_needs::SPWN_AREA;
+        #[c_define = "4096u"] JOIN_SPWN_MAX = x4_needs::SPWN_MAX;
         JOIN_BNDS_STRUCTS = x4_needs::BNDS_STRUCTS;
         JOIN_BNDS_TAIL_WORDS = x4_needs::BNDS_TAIL_WORDS;
-        JOIN_BNDS_GETTER = x4_needs::BNDS_GETTER;
-        JOIN_BNDS_BYTES = x4_needs::BNDS_BYTES;
-        JOIN_BNDS_TAIL = x4_needs::BNDS_TAIL;
+        #[c_define = "0x7eb460u"] JOIN_BNDS_GETTER = x4_needs::BNDS_GETTER;
+        #[c_define = "0x24u"] JOIN_BNDS_BYTES = x4_needs::BNDS_BYTES;
+        #[c_define = "0xd50u"] JOIN_BNDS_TAIL = x4_needs::BNDS_TAIL;
         JOIN_BNDS_WORDS = BNDS_WORDS;
-        JOIN_RGN_VTABLE = x4_needs::RGN_VTABLE;
-        JOIN_FOBJ_FIELDS = x4_needs::FOBJ_FIELDS;
-        JOIN_FOBJ_LIST = x4_needs::FOBJ_LIST;
-        JOIN_FOBJ_SIZE = x4_needs::FOBJ_SIZE;
-        JOIN_FOBJ_ALLOC = x4_needs::FOBJ_ALLOC;
-        JOIN_FOBJ_MAX = x4_needs::FOBJ_MAX;
-        JOIN_FOBJ_UNMAPPED = x4_needs::FOBJ_UNMAPPED;
-        JOIN_PMOD_VTABLE = x4_needs::PMOD_VTABLE;
-        JOIN_PMOD_NEXT = x4_needs::PMOD_NEXT;
-        JOIN_PMOD_SINCE = x4_needs::PMOD_SINCE;
-        JOIN_NEED_FILL = x4_needs::NEED_FILL;
-        JOIN_NEED_VALID = x4_needs::NEED_VALID;
-        JOIN_NEED_MAP = x4_needs::NEED_MAP;
-        JOIN_NEED_MAP2 = x4_needs::NEED_MAP2;
-        JOIN_NEED_SLOT = x4_needs::NEED_SLOT;
-        JOIN_NEED_SLOT_FN = x4_needs::NEED_SLOT_FN;
-        JOIN_NEED_MAX = x4_needs::NEED_MAX;
-        JOIN_SHGR_LIST = x4_needs::SHGR_LIST;
-        JOIN_SHGR_SOURCE_VT = x4_needs::SHGR_SOURCE_VT;
-        JOIN_SHGR_WAIT = ship_state::SHGR_WAIT;
-        JOIN_SHGR_RUNTIME = ship_state::SHGR_RUNTIME;
-        JOIN_SHGR_PENDING = ship_state::SHGR_PENDING;
+        #[c_define = "0x2b2ad60u"] JOIN_RGN_VTABLE = x4_needs::RGN_VTABLE;
+        #[c_define = "0x288u"] JOIN_FOBJ_FIELDS = x4_needs::FOBJ_FIELDS;
+        #[c_define = "0x90u"] JOIN_FOBJ_LIST = x4_needs::FOBJ_LIST;
+        #[c_define = "0x98u"] JOIN_FOBJ_SIZE = x4_needs::FOBJ_SIZE;
+        #[c_define = "0x14b7140u"] JOIN_FOBJ_ALLOC = x4_needs::FOBJ_ALLOC;
+        #[c_define = "4096u"] JOIN_FOBJ_MAX = x4_needs::FOBJ_MAX;
+        #[c_define = "1"] JOIN_FOBJ_UNMAPPED = x4_needs::FOBJ_UNMAPPED;
+        #[c_define = "0x2acec88u"] JOIN_PMOD_VTABLE = x4_needs::PMOD_VTABLE;
+        #[c_define = "0x390u"] JOIN_PMOD_NEXT = x4_needs::PMOD_NEXT;
+        #[c_define = "0x3c0u"] JOIN_PMOD_SINCE = x4_needs::PMOD_SINCE;
+        #[c_define = "0x420aa0u"] JOIN_NEED_FILL = x4_needs::NEED_FILL;
+        #[c_define = "0x931u"] JOIN_NEED_VALID = x4_needs::NEED_VALID;
+        #[c_define = "0x940u"] JOIN_NEED_MAP = x4_needs::NEED_MAP;
+        #[c_define = "0x948u"] JOIN_NEED_MAP2 = x4_needs::NEED_MAP2;
+        #[c_define = "1103u"] JOIN_NEED_SLOT = x4_needs::NEED_SLOT;
+        #[c_define = "0x41a260u"] JOIN_NEED_SLOT_FN = x4_needs::NEED_SLOT_FN;
+        #[c_define = "4096u"] JOIN_NEED_MAX = x4_needs::NEED_MAX;
+        #[c_define = "0x5d8u"] JOIN_SHGR_LIST = x4_needs::SHGR_LIST;
+        #[c_define = "0x2b19700u"] JOIN_SHGR_SOURCE_VT = x4_needs::SHGR_SOURCE_VT;
+        #[c_define = "216000u"] JOIN_SHGR_WAIT = ship_state::SHGR_WAIT;
+        #[c_define = "1u"] JOIN_SHGR_RUNTIME = ship_state::SHGR_RUNTIME;
+        #[c_define = "4096u"] JOIN_SHGR_PENDING = ship_state::SHGR_PENDING;
         JOIN_SHPW_WORDS = SHPW_WORDS;
-        JOIN_GRAV_BUCKETS = x4_needs::GRAV_BUCKETS;
-        JOIN_SPLM_DEQUE0 = x4_needs::SPLM_DEQUE0;
-        JOIN_SPLM_EMB0 = x4_needs::SPLM_EMB0;
-        JOIN_SPLM_REQ_COUNT = x4_needs::SPLM_REQ_COUNT;
-        JOIN_SPLM_CS = x4_needs::SPLM_CS;
-        JOIN_FLIGHT_WORD_AT = x4_needs::FLIGHT_WORD_AT;
-        JOIN_FLIGHT_SPLINE = x4_needs::FLIGHT_SPLINE;
-        JOIN_FLIGHT_SPLINE_VT = x4_needs::FLIGHT_SPLINE_VT;
-        JOIN_FLIGHT_SEGMENTS_AT = x4_needs::FLIGHT_SEGMENTS_AT;
-        JOIN_FLIGHT_PAIRS_AT = x4_needs::FLIGHT_PAIRS_AT;
-        JOIN_FLIGHT_BEZIER_VT = x4_needs::FLIGHT_BEZIER_VT;
-        JOIN_BUPD_CLASS = x4_needs::BUPD_CLASS;
-        JOIN_LDC_VTABLE = x4_needs::LDC_VTABLE;
+        #[c_define = "256u"] JOIN_GRAV_BUCKETS = x4_needs::GRAV_BUCKETS;
+        #[c_define = "0x70u"] JOIN_SPLM_DEQUE0 = x4_needs::SPLM_DEQUE0;
+        #[c_define = "0x158u"] JOIN_SPLM_EMB0 = x4_needs::SPLM_EMB0;
+        #[c_define = "0x448u"] JOIN_SPLM_REQ_COUNT = x4_needs::SPLM_REQ_COUNT;
+        #[c_define = "0x50u"] JOIN_SPLM_CS = x4_needs::SPLM_CS;
+        #[c_define = "0x60u"] JOIN_FLIGHT_WORD_AT = x4_needs::FLIGHT_WORD_AT;
+        #[c_define = "0xe0u"] JOIN_FLIGHT_SPLINE = x4_needs::FLIGHT_SPLINE;
+        #[c_define = "0x2b6c6d0u"] JOIN_FLIGHT_SPLINE_VT = x4_needs::FLIGHT_SPLINE_VT;
+        #[c_define = "0xf0u"] JOIN_FLIGHT_SEGMENTS_AT = x4_needs::FLIGHT_SEGMENTS_AT;
+        #[c_define = "0x108u"] JOIN_FLIGHT_PAIRS_AT = x4_needs::FLIGHT_PAIRS_AT;
+        #[c_define = "0x2a84ef8u"] JOIN_FLIGHT_BEZIER_VT = x4_needs::FLIGHT_BEZIER_VT;
+        #[c_define = "0x6fu"] JOIN_BUPD_CLASS = x4_needs::BUPD_CLASS;
+        #[c_define = "0x2c3f5f0u"] JOIN_LDC_VTABLE = x4_needs::LDC_VTABLE;
         JOIN_FLIGHT_WORD = flight_models::FLIGHT_WORD;
-        JOIN_FLIGHT_NOMODEL = flight_models::FLIGHT_NOMODEL;
+        #[c_define = "1u"] JOIN_FLIGHT_NOMODEL = flight_models::FLIGHT_NOMODEL;
         JOIN_LDC_STATE = LDC_STATE;
-        JOIN_LDC_LAYOUT = x4_needs::LDC_LAYOUT;
-        JOIN_LDC_LAYOUT_SIZE = x4_needs::LDC_LAYOUT_SIZE;
+        #[c_define = "0xe288e0u"] JOIN_LDC_LAYOUT = x4_needs::LDC_LAYOUT;
+        #[c_define = "0x11eu"] JOIN_LDC_LAYOUT_SIZE = x4_needs::LDC_LAYOUT_SIZE;
         // part 39
-        JOIN_KS_CURSOR = x4_needs::NAV_CURSOR;
-        JOIN_KS_SELECTOR = x4_needs::KS_SELECTOR;
+        #[c_define = "0xc8u"] JOIN_KS_CURSOR = x4_needs::NAV_CURSOR;
+        #[c_define = "0x38f4ee4u"] JOIN_KS_SELECTOR = x4_needs::KS_SELECTOR;
         WORLD_NAV_NULL = walk::NAV_NULL;
-        JCW_POOL_MAX = pool::MAX_WORKERS;
-        JCW_CHAIN = pool::CHAIN;
-        JOIN_T1X = agent_state::T1X;
+        #[c_define = "8u"] JCW_POOL_MAX = pool::MAX_WORKERS;
+        #[c_define = "2u"] JCW_CHAIN = pool::CHAIN;
+        #[c_define = "32u"] JOIN_T1X = agent_state::T1X;
         MEM_COMMIT = solver_capture::COMMITTED;
         MEM_PRIVATE = solver_capture::PRIVATE;
         PAGE_NOACCESS = solver_capture::NO_ACCESS;
         PAGE_GUARD = solver_capture::GUARD;
+        #[c_define] JOIN_JOBE_SWITCH = x4::data::job_engine::global::JOBS_ENABLED.rva;
+        // the C names only C neighbours, tests and import texts read (#[c_define], part E)
+        #[c_define] JOIN_ACCT_RESOLVE = x4::data::account::proposed::pin::FROM_HANDLE.rva;
+        #[c_define] JOIN_HWCF_CTOR = x4::data::junction::proposed::function::CONSTRUCT_FINGERPRINT.rva;
+        #[c_define] JOIN_HWCF_DTOR = x4::data::junction::proposed::function::DESTROY_FINGERPRINT.rva;
+        #[c_define] JOIN_HWCF_INSERT = x4::data::junction::proposed::function::VECTOR_EMPLACE_FINGERPRINT.rva;
+        #[c_define = "0x38u"] JOIN_PARAM_TURN = x4_needs::PARAM_TURN;
+        #[c_define = "0x10u"] JOIN_PATH_DONE = x4::data::pathing_manager::DONE_SEMAPHORE;
+        #[c_define = "0x208u"] JOIN_PATH_SKIP = x4::data::pathing_manager::SKIP_PASS;
+        #[c_define = "0x84u"] JOIN_PATH_STATE = x4::data::pathing_manager::WORKER_THREAD_STATE;
+        #[c_define = "0x200u"] JOIN_PATH_TIME = x4::data::pathing_manager::PASS_TIME;
+        #[c_define = "0x88u"] JOIN_PATH_WAITED = x4::data::pathing_manager::WAITED;
+        #[c_define = "0x18u"] JOIN_PATH_WAKE = x4::data::pathing_manager::START_SEMAPHORE;
+        #[c_define] JOIN_PCF_FN = x4::data::component::function::PROPAGATE_CACHE_FLAGS.rva;
+        #[c_define] JOIN_SMOV_ALLOC = x4::data::memory::function::ALLOCATE.rva;
     }
     layouts {
         // admit/ (cx-join)
-        type join_extra_rec = Extra { runtime: runtime, portable: portable, root: root, object: object,
+        #[c_typedef] type join_extra_rec = Extra { runtime: runtime, portable: portable, root: root, object: object,
                                       attach: attach, vtable: vtable };
-        type join_extra_group = ExtraGroup { root: root, n: n, at: at };
-        type join_path_node = PathNode { key: key, node: node, order: order, used: used };
+        #[c_typedef] type join_extra_group = ExtraGroup { root: root, n: n, at: at };
+        #[c_typedef] type join_path_node = PathNode { key: key, node: node as uintptr_t, order: order, used: used, pad: pad };
         type join_id_rec = IdRecord { runtime: runtime, portable: portable, klass: klass, pad: pad };
         type join_path_rec = PathRecord { portable: portable, kind: kind, vector: vector, batch: batch,
                                           position: position, value: value, flags: flags };
@@ -6838,8 +7701,7 @@ x4::c_api! {
         type join_pose_rec = PoseRecord { portable: portable, kind: kind, form: form, xyz: xyz };
         type join_shield_rec = ShieldRecord { portable: portable, delay: delay, rate: rate, factor: factor,
                                               mods: mods, flags: flags };
-        type join_steer_range = SteerRange { at: at, len: len, vectors: vectors };
-        type join_steer_class = SteerClass { vtable: vtable, n: n, r: r };
+        #[c_typedef] type join_steer_range = SteerRange { at: at, len: len, vectors: vectors };
         type join_nav_bank = NavBank { xyz: xyz, ref: refs, eta: eta, pending_ref: pending_ref,
                                        pending_count: pending_count, mode: mode, arrived: arrived,
                                        notified: notified, layer: layer, pending_state: pending_state };
@@ -6850,6 +7712,7 @@ x4::c_api! {
         type join_attn_rec = AttnRecord { portable: portable, due: due, level: level, flags: flags };
         type join_viewf_rec = ViewfRecord { portable: portable, flags: flags, attention: attention };
         type join_viewp_rec = ViewpRecord { portable: portable, pose: pose };
+        type join_viewm_rec = ViewmRecord { portable: portable, motion: motion };
         type join_spec_rec = SpecRecord { portable: portable, kind: kind, flags: flags, klass: klass, trunc: trunc,
                                           interval: interval, last: last };
         type join_shoot_rec = ShootRecord { portable: portable, lastshot: lastshot, ctl: ctl, aim: aim, ctl_vt: ctl_vt,
@@ -6858,7 +7721,7 @@ x4::c_api! {
                                           pad: pad };
         type join_livef_rec = LivefRecord { portable: portable, set: set, clear: clear };
         type join_navc_rec = NavcRecord { portable: portable, cache: cache };
-        type join_viewk_cand = ViewkCand { portable: portable, object: object };
+        #[c_typedef] type join_viewk_cand = ViewkCand { portable: portable, object: object };
         type join_ikv_rec = IkvRecord { portable: portable, group: group, joint: joint, pad: pad, state: state };
         type join_anis_rec = AnisRecord { portable: portable, part: part, stages: stages, flags: flags,
                                           pending: pending, first: first, sig: sig, start: start, w70: w70,
@@ -6883,7 +7746,7 @@ x4::c_api! {
                                           kind: kind, flags: flags };
         type join_srcs_rec = SrcsRecord { owner: owner, script: script, source: source, kind: kind, index: index,
                                           flags: flags, reserved: reserved };
-        type join_srcs_set = SrcsSet { slot: slot, cap: cap, n: n };
+        #[c_typedef] type join_srcs_set = SrcsSet { slot: slot as *mut uintptr_t, cap: cap, n: n };
         type bclk_entry_t = BclkEntry { id: id, over_tick: over_tick, motion: motion, used: used, start: start,
                                         whole: whole, observed: observed, seen: seen };
         type join_bclk_rec = BclkRecord { id: id, over_tick: over_tick, motion: motion, slot: slot, start: start,
@@ -6893,11 +7756,13 @@ x4::c_api! {
                                           flags: flags };
         type join_anil_rec = AnilRecord { portable: portable, part: part, place: place, flag: flag,
                                           reserved: reserved, cls: cls, pad: pad, target: target };
-        type join_spec_entry = SpecEntry { kind: kind, flags: flags, klass: klass, trunc: trunc, interval: interval,
+        #[c_typedef] type join_spec_entry = SpecEntry { kind: kind, flags: flags, klass: klass, trunc: trunc, interval: interval,
                                            last: last };
-        type join_gravp_settled = GravpSettled { runtime: runtime, slot: slot, dropped: dropped, pose: pose,
-                                                 parent: parent, own0: own0, seen: seen, extra: extra, head: head };
-        type join_gravd_keep_rec = GravdKeep { runtime: runtime, want: want, live: live, slot: slot, word: word,
+        #[c_typedef] type join_gravp_settled = GravpSettled {
+            runtime: runtime, slot: slot, dropped: dropped, pose: pose as *const c_uchar, parent: parent as Address,
+            own0: own0, seen: seen, extra: extra, head: head
+        };
+        #[c_typedef] type join_gravd_keep_rec = GravdKeep { runtime: runtime, want: want, live: live, slot: slot, word: word,
                                                has_word: has_word, dropped: dropped };
         type join_key_rec = KeyRecord { key: key, table: table, actor: actor };
         type join_region_rec = RegionRecord { region: region, last: last, due: due, field: field, flags: flags };
@@ -6926,12 +7791,32 @@ x4::c_api! {
         type join_shgr_rec = ShgrRecord {
             container: container, ship: ship, key: key, pad: pad, value: value, changed: changed };
         type join_shpw_rec = ShpwRecord { portable: portable, word: word };
-        type join_shgr_wait_rec = ShgrWait {
+        #[c_typedef] type join_shgr_wait_rec = ShgrWait {
             container: container, child: child, key: key, pad: pad, value: value, changed: changed };
         type join_bupd_rec = BupdRecord { portable: portable, last: last };
         type join_ldc_rec = LdcRecord { portable: portable, state: state, pad: pad };
-        type join_path_batch = Batch { flag: flag, count: count, sentinel: sentinel, cursor: cursor };
-        type join_t1_item = T1Item { runtime: runtime, target: target };
+        #[c_typedef] type join_t1_item = T1Item { runtime: runtime, target: target };
+        #[c_typedef] type join_attn_high_id = AttnHighId { portable: portable, from: from, to: to };
+        #[c_typedef] type join_viewf_hist_rec = ViewfHist { rel: rel, have: have, want: want, n: n };
+        #[c_typedef] type join_t1_state = T1Probe { items: items, n: n, cap: cap, listed: listed, armed: armed, tick: tick,
+                                       probed: probed, stepped: stepped, newleg: newleg, pending: pending,
+                                       retarget: retarget, missing: missing };
+        #[c_typedef] type join_t1x_rows = T1Rows { runtime: runtime, portable: portable, n: n, nrows: nrows, rows: rows };
+        #[c_typedef] type join_hwcf_calls = HwcfCalls {
+            #[c_typedef = "join_hwcf_ctor_fn"] ctor: ctor, #[c_typedef = "join_hwcf_insert_fn"] insert: insert,
+            #[c_typedef = "join_hwcf_dtor_fn"] dtor: dtor, pinned: pinned
+        };
+        #[c_typedef] type join_smov_calls = SmovCalls {
+            #[c_typedef = "join_smov_alloc_fn"] alloc: alloc, pinned: pinned
+        };
+        #[c_typedef] type join_omgs_mask_t = OmgsMask { at: at, len: len };
+        #[c_typedef] type join_bupd_seen_rec = BupdSeen { vtable: vtable, bupd: bupd };
+        #[c_typedef] type join_shoot_late_rec = ShootLate { runtime: runtime, ctl_vt: ctl_vt };
+        #[c_typedef] type join_anit_listener = AnitListener { key: key, target: target, storage: storage, bay: bay,
+                                                              ship_id: ship_id, storage_id: storage_id, cls: cls,
+                                                              missing: missing };
+        #[c_typedef] type join_anit_list = AnitList { item: item, count: count, partial: partial, bay_state: bay_state };
+        #[c_typedef] type join_anit_refs = AnitRefs { ship: ship, storage: storage, bay: bay };
     }
     opaque {
         type join_engine = JoinEngine;

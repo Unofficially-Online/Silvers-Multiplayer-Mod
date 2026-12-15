@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/dev'))
@@ -30,11 +31,25 @@ class ScannerTests(unittest.TestCase):
         sets = nsc.argument_sets(params, 1)
         self.assertEqual(sets[0], ('zero', '(uint64_t)0', '(uint64_t)0, o, c, test_status_dump_record()'))
 
+    def test_voice_names_use_terminated_records_without_changing_counts_or_classes(self):
+        params = nsc.split_params('const scen_voice *v, unsigned kept, unsigned walked, unsigned playing, '
+                                  'unsigned bad, const uint32_t counts[2], const float cls[21], '
+                                  'char *out, size_t capacity')
+        cases = nsc.argument_sets(params, nsc.output_parameter(params))
+        self.assertEqual([(pattern, label) for pattern, label, _ in cases],
+                         [(pattern, label) for pattern in ('zero', 'pattern') for label in ('distinct', 'zeros')])
+        for _, _, args in cases:
+            self.assertTrue(args.startswith('test_status_dump_voices(), '))
+            self.assertTrue(args.endswith('test_status_dump_record(), test_status_dump_record(), o, c'))
+
     def test_the_dump_list_is_current(self):
         text, count, _ = nsc.dump_list_text()
         have = nsc.DUMP_LIST.read_text(encoding='utf-8').replace('\r\n', '\n')
         self.assertEqual(have, text, 'run tools/dev/native_status_convert.py dump-list')
-        self.assertGreater(count, 400)
+        # The Windows probes and five retired watches accounted for 61 of the original 426 functions.
+        self.assertGreaterEqual(count, 365)
+        self.assertIn('TEST_STATUS_DUMP("pnat_status null pnat_stage"', have)
+        self.assertIn('TEST_STATUS_DUMP("nrw_row_kind(distinct) null kind"', have)
 
 
 def converted(source):
@@ -141,6 +156,23 @@ class NullPassTests(unittest.TestCase):
         self.assertTrue(nsc.declared_inside(source, defined['g_status'][1], 'local'))
         self.assertFalse(nsc.declared_inside(source, defined['g_status'][1], 'g_stage'))
         self.assertEqual(names('h_status'), ['h_stage', 'h_why'])
+
+    def test_generated_wrapper_does_not_hide_the_row_text(self):
+        # The Rust forwarder sorts before status.h. Only the real body reads the stage pointer.
+        wrapper = 'static inline int g_status(char *out, size_t cap) { return rust_g_status(out, cap); }\n'
+        body = ('static const char *g_stage;\n'
+                'static int g_status(char *out, size_t cap) {\n'
+                '    status_row row = status_begin(out, cap);\n'
+                '    status_text(&row, "stage", g_stage);\n'
+                '    return status_end(&row);\n'
+                '}\n')
+        rows = [{'function': 'g_status', 'result': 'int', 'params': 'char *out, size_t cap'}]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(nsc, 'ENGINE', Path(tmp)):
+            (Path(tmp) / 'rust.h').write_text(wrapper, encoding='utf-8')
+            (Path(tmp) / 'status.h').write_text(body, encoding='utf-8')
+            cases = list(nsc.null_calls(rows, {'rust.h', 'status.h'}))
+        self.assertEqual(len(cases), 1)
+        self.assertIn('g_status null g_stage', '\n'.join(cases[0]))
 
     def test_the_dump_list_has_a_null_pass(self):
         text = nsc.DUMP_LIST.read_text(encoding='utf-8')

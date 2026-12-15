@@ -53,6 +53,13 @@ pub fn scenes_arm() -> bool {
         STATE.entries[1 + i].scene.set(scene);
         c_api::extra_scene_set(i as u32, scene);
     }
+    STATE.a_keep_on.set(a_keep_read());
     STATE.created.set(true);
     true
+}
+
+/// X4LS_SCENE_A_KEEP: on unless it is "0" (C's vsc_a_keep_read).
+fn a_keep_read() -> bool {
+    let mut text = [0u8; 8];
+    !(x4::net::environment_variable(c"X4LS_SCENE_A_KEEP", &mut text) == 1 && text[0] == b'0')
 }

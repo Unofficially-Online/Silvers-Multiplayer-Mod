@@ -12,23 +12,27 @@ static void close_connection(void) {
 }
 /* Every patched word of the gate and the modules still holds our bytes: checked every gate tick (stop 3). */
 static int gate_sites_owned(void) {
+    if (!minimize_owned()) {
+        return 0;
+    }
+    if (!sl_setup_owned()) {
+        return 0;
+    }
     return !(*(uint64_t *)(X4P(WORD_RVA)) != patched_word ||
              (path_installed && *(unsigned __int128 *)(X4P(0xef4610)) != path_patched) || !travel_owned() ||
              !ppar_owned() || !tsnap_owned() || !pilot_owned() ||
              (ship_installed && *(void **)(X4P(SHIP_ENTRY)) != (void *)ship_move) || !ship_ml_owned() ||
              !weapon_owned() || !bullet_owned() || !bullet_cadence_owned() || !speak_timer_owned() ||
              !cr_owned() || !nav_cadence_owned() || !nav_player_owned() || !ss_owned() || !pt_owned() ||
-             !wr_owned() || !iorder_owned() || !gshadow_owned() || !gplay_owned() || !gturn_owned() ||
-             !corient_owned() || !tz_owned() || !gwide_owned() || !view_owned() || !mt_owned() ||
-             !rc_owned() || !wfire_owned() || !motion_order_owned() || !ptrace_owned() || !sorder_owned() ||
-             !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() || !spr_owned() ||
-             !ul_owned() || !noct_owned() || !nmesh_owned() || !pmath_owned() || !spo_owned() ||
-             !nrw_owned() || !wai_owned() || !scw_owned() || !navs_owned() || !xrcp_owned() ||
-             !fpenv_owned() || !pdec_owned() || !pbud_owned() || !ptf_owned() || !bpose_owned() ||
-             !sw_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() || !br_owned() ||
-             !eco_owned() ||
+             !wr_owned() || !iorder_owned() || !uhf_owned() || !gshadow_owned() || !gplay_owned() ||
+             !gturn_owned() || !corient_owned() || !tz_owned() || !gwide_owned() || !view_owned() ||
+             !mt_owned() || !rc_owned() || !wfire_owned() || !ptrace_owned() || !sorder_owned() ||
+             !cplay_owned() || !erng_owned() || !eev_owned() || !brng_owned() || !ul_owned() ||
+             !noct_owned() || !nmesh_owned() || !pmath_owned() || !nrw_owned() || !scw_owned() ||
+             !navs_owned() || !xrcp_owned() || !fpenv_owned() || !pdec_owned() || !pbud_owned() ||
+             !ptf_owned() || !bpose_owned() || !ll_owned() || !oc_owned() || !po_owned() || !ma_owned() ||
+             !eco_owned() || !slotw_owned() ||
              (attention_installed && *(uint64_t *)(X4P(ATTENTION_ENTRY)) != attention_patched_word) ||
-             (mass_installed && *(uint64_t *)(X4P(MASS_ENTRY)) != mass_patched_word) ||
              (death_installed && *(void **)(X4P(DEATH_ENTRY)) != (void *)death_listener) ||
              (death_installed && !death_all_owned()) ||
              (params_installed && *(unsigned __int128 *)(X4P(PARAMS_ENTRY)) != params_patched_word) ||
@@ -59,10 +63,6 @@ static int gate_sites_owned(void) {
              (rid_installed && *(uint64_t *)(X4P(RID_REMOVE_ENTRY)) != rid_patched_word) ||
              (interrupt_event_installed &&
               *(void **)(X4P(INTERRUPT_EVENT_ENTRY)) != (void *)interrupt_event) ||
-             (damage_installed && *(uint64_t *)(X4P(DAMAGE_ENTRY)) != damage_patched_word) ||
-             (contact_installed && *(uint64_t *)(X4P(CONTACT_ENTRY)) != contact_patched_word) ||
-             (contact_properties_installed &&
-              *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) != contact_properties_patched_word) ||
              (gravidar_installed && *(uint64_t *)(X4P(GRAVIDAR_WORD)) != gravidar_patched_word) ||
              (gravidar_unit_installed && *(void **)(X4P(GRAVIDAR_UNIT_ENTRY)) != (void *)gravidar_unit) ||
              (flight_installed && *(void **)(X4P(FLIGHT_ENTRY)) != (void *)flight_update) ||
@@ -74,6 +74,12 @@ static int gate_sites_owned(void) {
 }
 /* Which term of gate_sites_owned failed first (stop reason 3 diagnostics); NULL: all owned. */
 static const char *gate_sites_unowned(void) {
+    if (!minimize_owned()) {
+        return "!minimize_owned()";
+    }
+    if (!sl_setup_owned()) {
+        return "!sl_setup_owned()";
+    }
     if (*(uint64_t *)(X4P(WORD_RVA)) != patched_word) {
         return "*(uint64_t*)(image+WORD_RVA)!=patched_word";
     }
@@ -131,6 +137,9 @@ static const char *gate_sites_unowned(void) {
     if (!iorder_owned()) {
         return "!iorder_owned()";
     }
+    if (!uhf_owned()) {
+        return "!uhf_owned()";
+    }
     if (!gshadow_owned()) {
         return "!gshadow_owned()";
     }
@@ -164,9 +173,6 @@ static const char *gate_sites_unowned(void) {
     if (!wfire_owned()) {
         return "!wfire_owned()";
     }
-    if (!motion_order_owned()) {
-        return "!motion_order_owned()";
-    }
     if (!ptrace_owned()) {
         return "!ptrace_owned()";
     }
@@ -182,9 +188,6 @@ static const char *gate_sites_unowned(void) {
     if (!brng_owned()) {
         return "!brng_owned()";
     }
-    if (!spr_owned()) {
-        return "!spr_owned()";
-    }
     if (!ul_owned()) {
         return "!ul_owned()";
     }
@@ -194,14 +197,8 @@ static const char *gate_sites_unowned(void) {
     if (!pmath_owned()) {
         return "!pmath_owned()";
     }
-    if (!spo_owned()) {
-        return "!spo_owned()";
-    }
     if (!nrw_owned()) {
         return "!nrw_owned()";
-    }
-    if (!wai_owned()) {
-        return "!wai_owned()";
     }
     if (!scw_owned()) {
         return "!scw_owned()";
@@ -227,9 +224,6 @@ static const char *gate_sites_unowned(void) {
     if (!bpose_owned()) {
         return "!bpose_owned()";
     }
-    if (!sw_owned()) {
-        return "!sw_owned()";
-    }
     if (!ll_owned()) {
         return "!ll_owned()";
     }
@@ -242,17 +236,14 @@ static const char *gate_sites_unowned(void) {
     if (!ma_owned()) {
         return "!ma_owned()";
     }
-    if (!br_owned()) {
-        return "!br_owned()";
-    }
     if (!eco_owned()) {
         return "!eco_owned()";
     }
+    if (!slotw_owned()) {
+        return "!slotw_owned()";
+    }
     if ((attention_installed && *(uint64_t *)(X4P(ATTENTION_ENTRY)) != attention_patched_word)) {
         return "(attention_installed && *(uint64_t*)(image+ATTENTION_ENTRY)!=attention_patched_word)";
-    }
-    if ((mass_installed && *(uint64_t *)(X4P(MASS_ENTRY)) != mass_patched_word)) {
-        return "(mass_installed && *(uint64_t*)(image+MASS_ENTRY)!=mass_patched_word)";
     }
     if ((death_installed && *(void **)(X4P(DEATH_ENTRY)) != (void *)death_listener)) {
         return "(death_installed && *(void**)(image+DEATH_ENTRY)!=(void*)death_listener)";
@@ -349,16 +340,6 @@ static const char *gate_sites_unowned(void) {
     }
     if ((interrupt_event_installed && *(void **)(X4P(INTERRUPT_EVENT_ENTRY)) != (void *)interrupt_event)) {
         return "(interrupt_event_installed && *(void**)(image+INTERRUPT_EVENT_ENTRY)!=(void*)interrupt_eve";
-    }
-    if ((damage_installed && *(uint64_t *)(X4P(DAMAGE_ENTRY)) != damage_patched_word)) {
-        return "(damage_installed && *(uint64_t*)(image+DAMAGE_ENTRY)!=damage_patched_word)";
-    }
-    if ((contact_installed && *(uint64_t *)(X4P(CONTACT_ENTRY)) != contact_patched_word)) {
-        return "(contact_installed && *(uint64_t*)(image+CONTACT_ENTRY)!=contact_patched_word)";
-    }
-    if ((contact_properties_installed &&
-         *(uint64_t *)(X4P(CONTACT_PROPERTIES_ENTRY)) != contact_properties_patched_word)) {
-        return "(contact_properties_installed && *(uint64_t*)(image+CONTACT_PROPERTIES_ENTRY)!=contact_pro";
     }
     if ((gravidar_installed && *(uint64_t *)(X4P(GRAVIDAR_WORD)) != gravidar_patched_word)) {
         return "(gravidar_installed && *(uint64_t*)(image+GRAVIDAR_WORD)!=gravidar_patched_word)";

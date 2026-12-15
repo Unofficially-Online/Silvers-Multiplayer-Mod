@@ -14,6 +14,7 @@ use super::{channels_find, held_compute, records_find};
 pub fn reset(p: &mut Slot, cause: c_uint) {
     p.ring = [Entry::ZERO; RING];
     p.correction = Offset::ZERO;
+    p.band = Offset::ZERO;
     p.have_end = 0;
     p.horizon_steps = 0.0;
     p.ready = 0;

@@ -111,7 +111,9 @@ static int ppar_pass(unsigned char *manager) {
     InterlockedExchange(&t->total, (LONG)ppar_ngroups);
     MemoryBarrier();
     InterlockedExchange(&t->phase, PPAR_PHASE_GROUPS);
+    pdock_own_thread = 1;
     unsigned own = ppar_work(t);
+    pdock_own_thread = 0;
     InterlockedExchangeAdd64(&ppar_own_groups, own);
     QueryPerformanceCounter(&t2);
     for (unsigned spins = 0; InterlockedCompareExchange(&t->done, 0, 0) < (LONG)ppar_ngroups; spins++) {
@@ -124,6 +126,7 @@ static int ppar_pass(unsigned char *manager) {
     QueryPerformanceCounter(&t3);
     ppar_last_joined = (uint64_t)(InterlockedCompareExchange64(&ppar_helper_starts, 0, 0) - starts);
     ppar_readers_leave();
+    pdock_after_pass(ppar_ntasks);
     if (!ppar_walk_check()) {
         ppar_fail("batch_changed");
     }

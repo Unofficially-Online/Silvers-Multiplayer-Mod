@@ -55,6 +55,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(trate_load_report), int (
 _Static_assert(__builtin_types_compatible_p(__typeof__(trate_test_configure), int (double ms, double from, double to, int started)), "c_api.rs function trate_test_configure: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(trate_test_due), int (uint64_t tick)), "c_api.rs function trate_test_due: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(trate_status), int (char *out, size_t capacity)), "c_api.rs function trate_status: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_pace_debt), int(lua_State *)), "c_api.rs lua lua_pace_debt: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_pace_status), int(lua_State *)), "c_api.rs lua lua_pace_status: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_tick_dynamic), int(lua_State *)), "c_api.rs lua lua_tick_dynamic: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_tick_test_load), int(lua_State *)), "c_api.rs lua lua_tick_test_load: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_tick_dynamic_status), int(lua_State *)), "c_api.rs lua lua_tick_dynamic_status: not a Lua method");

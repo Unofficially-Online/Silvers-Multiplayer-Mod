@@ -131,8 +131,23 @@ static int join_orders_pending(char *why, size_t cap) {
  * boundaries take the writer's result, hold the shapes and restore what the load publishes late. Never stops
  * the session. */
 
+static void join_pord_drain(uint64_t completed); /* PORD drain: session/join/join/path_orders.h */
+static int join_collide_pending(uint64_t completed, char *why, size_t cap); /* CBUSY: path_orders.h */
 static void join_boundary(uint64_t completed) {
     join_writer_poll();
+    /* PORD drain: every session client applies the queued Path orders at the boundary after T, before the
+     * save (below). */
+    if (join_avdc_at && completed == join_avdc_at) {
+        join_pord_drain(completed);
+    }
+    /* Every client of a later SAVE_AT participates, including an earlier joiner now playing. */
+    join_avdc_boundary(completed);
+    join_avdc_t2_rows(completed);
+    join_dq_step(completed); /* native_gate_join_dock_queues (join_world/dock_trace.h) */
+    if (join_rx.based && join_rx.admitted &&
+        (completed == join_rx.t.gate.tick + 1u || completed == join_rx.t.gate.tick + 2u)) {
+        join_avdc_joiner_t1(completed, completed == join_rx.t.gate.tick + 1u ? "t1" : "t2");
+    }
     /* A session client: step T refreshes all shapes, step T+1 none. A joiner that plays is one too, for a
      * later join's T. */
     const int shape_session =
@@ -201,6 +216,12 @@ static void join_boundary(uint64_t completed) {
     if (unsupported) {
         t.flags |= 1u;
     }
+    if (join_fence_ticks_on) {
+        t.flags |= JOIN_FLAG_FENCE_TICKS; /* native_gate_join_fence_ticks (join_world/admit/anit.h) */
+    }
+    if (join_storage_ticks_on) {
+        t.flags |= JOIN_FLAG_STORAGE_TICKS; /* native_gate_join_storage_ticks (join_world/admit/anit.h) */
+    }
     {
         char why[48];
         if (!join_pins_check(why, sizeof(why))) {
@@ -224,6 +245,50 @@ static void join_boundary(uint64_t completed) {
     {
         char why[48];
         if (join_orders_pending(why, sizeof(why))) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_BUSY, why);
+            return;
+        }
+    }
+    /* A joiner would miss the first parts of a station plan still arriving at the save boundary. */
+    {
+        unsigned slot = uibuild_in_flight();
+        if (slot) {
+            char why[48];
+            snprintf(why, sizeof(why), "build_parts:%u", slot);
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_BUSY, why);
+            return;
+        }
+    }
+    /* A selection's order batch (presentation/ui/menus/ui_bulk.h) still arriving in parts: the same rule. */
+    {
+        unsigned slot = uibulk_in_flight();
+        if (slot) {
+            char why[48];
+            snprintf(why, sizeof(why), "bulk_parts:%u", slot);
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_BUSY, why);
+            return;
+        }
+    }
+    /* CBUSY (native_gate_join_collide_busy, path_orders.h): a collision at T, asked again later */
+    {
+        char why[48];
+        if (join_collide_pending(completed, why, sizeof(why))) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_BUSY, why);
+            return;
+        }
+    }
+    /* SJOB busy (session/join/join_world/avoidance.h): a steering path job pending at T would be consumed by
+     * the session's step T+1 and by no joiner (the package holds none): asked again later. */
+    if (join_sjob_on == 1) {
+        const unsigned jobs = join_sjob_count();
+        if (jobs) {
+            char why[48];
+            snprintf(why, sizeof(why), "steer_jobs:%u", jobs);
+            ++join_sjob_busy;
             join_tables_free(&t);
             join_fail_cap(JOIN_WHY_BUSY, why);
             return;
@@ -357,6 +422,27 @@ static void join_boundary(uint64_t completed) {
         join_tables_free(&t);
         join_fail_cap(JOIN_WHY_CAPTURE, why);
         return;
+    }
+    join_dq_start(completed, &t);
+    /* Recycling (lockstep_runtime_ids.h rrc_*): the shared list, this client's pending pool and the
+     * round at T, for the joiner. */
+    if (rrc->on) {
+        unsigned char *map = rid_map();
+        rrc_buf state = {0};
+        int packed = 0;
+        if (map) {
+            CRITICAL_SECTION *lock = rid_map_lock(map);
+            EnterCriticalSection(lock);
+            const int exported = rrc_join_export(rrc, map, &state);
+            LeaveCriticalSection(lock);
+            packed = exported && join_rrcs_pack(&t, state.b, state.n);
+            free(state.b);
+        }
+        if (!packed) {
+            join_tables_free(&t);
+            join_fail_cap(JOIN_WHY_CAPTURE, "rrcs");
+            return;
+        }
     }
     join_cap.health = t.nhealth;
     join_cap.pose = t.npose;

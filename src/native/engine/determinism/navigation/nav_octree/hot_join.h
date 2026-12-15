@@ -30,17 +30,18 @@ static int noct_join_export(uint64_t head[4], noct_join_entry **entries, uint32_
     for (uint64_t i = 0; i < n; i++) {
         const noct_order_entry *o = noct_entry(noct_shown_index + i);
         const noct_record *r = noct_find(o->key);
-        e[i] = (noct_join_entry){noct_shown_index + i,
-                                 o->key >> 1,
-                                 o->assigned,
-                                 (uint8_t)(o->key & 1),
-                                 o->agreed,
-                                 o->shown,
-                                 (uint8_t)(r && r->gen == o->gen && noct_is_live(r))};
+        e[i] = (noct_join_entry){.index = noct_shown_index + i,
+                                 .id = o->key >> 1,
+                                 .assigned = o->assigned,
+                                 .flag = (uint8_t)(o->key & 1),
+                                 .agreed = o->agreed,
+                                 .shown = o->shown,
+                                 .live = (uint8_t)(r && r->gen == o->gen && noct_is_live(r))};
     }
     for (unsigned i = 0; i < noct_hidden_count; i++) {
-        h[i] = (noct_join_hide){noct_hidden[i].key >> 1, noct_hidden[i].due,
-                                (uint8_t)(noct_hidden[i].key & 1)};
+        h[i] = (noct_join_hide){.id = noct_hidden[i].key >> 1,
+                                .due = noct_hidden[i].due,
+                                .flag = (uint8_t)(noct_hidden[i].key & 1)};
     }
     *ne = (uint32_t)n;
     *nh = noct_hidden_count;
@@ -101,7 +102,8 @@ static int noct_join_export_shown(noct_join_hide **shown, uint32_t *ns) {
     uint32_t k = 0;
     for (unsigned i = 0; i < NOCT_RECORDS && k < n; i++) {
         if (noct_records[i].state == NOCT_R_VISIBLE) {
-            s[k++] = (noct_join_hide){noct_records[i].key >> 1, 0, (uint8_t)(noct_records[i].key & 1u)};
+            s[k++] = (noct_join_hide){
+                    .id = noct_records[i].key >> 1, .due = 0, .flag = (uint8_t)(noct_records[i].key & 1u)};
         }
     }
     LeaveCriticalSection(&noct_lock);
@@ -230,7 +232,11 @@ static int noct_join_adopt(const uint64_t head[4], const noct_join_entry *e, uin
                 }
             }
         }
-        *noct_entry(e[i].index) = (noct_order_entry){key, gen, e[i].assigned, e[i].agreed, e[i].shown};
+        *noct_entry(e[i].index) = (noct_order_entry){.key = key,
+                                                     .gen = gen,
+                                                     .assigned = e[i].assigned,
+                                                     .agreed = e[i].agreed,
+                                                     .shown = e[i].shown};
     }
     for (uint32_t i = 0; i < nh; i++) {
         if (!found_h[i]) {

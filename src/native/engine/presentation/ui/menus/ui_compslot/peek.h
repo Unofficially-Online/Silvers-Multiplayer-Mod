@@ -4,6 +4,11 @@
 
 /* ---- Peek: the containers' perform hooks and the export through the guard ---- */
 
+/* Both the action lookup and the temporary vtable check need its current table. */
+static int uics_action_table(const unsigned char *action, uint64_t **out) {
+    return read_local(action, out, 8);
+}
+
 /* The action a container would perform for index; NULL unreadable or none. */
 static unsigned char *uics_action(unsigned char *container, unsigned index, int multi) {
     unsigned char *action = NULL;
@@ -12,19 +17,20 @@ static unsigned char *uics_action(unsigned char *container, unsigned index, int 
     }
     if (multi) {
         unsigned char **begin = NULL, **end = NULL;
-        if (!read_local(container + 0x10, &begin, 8) || !read_local(container + 0x18, &end, 8) || !begin ||
-            end < begin || index >= (size_t)(end - begin) || !read_local(begin + index, &action, 8)) {
+        if (!x4_multi_action_container_read_actions_begin_at(container, &begin, 8) ||
+            !x4_multi_action_container_read_actions_end_at(container, &end, 8) || !begin || end < begin ||
+            index >= (size_t)(end - begin) || !read_local(begin + index, &action, 8)) {
             return NULL;
         }
-    } else if (index || !read_local(container + 0x10, &action, 8)) {
+    } else if (index || !x4_single_action_container_read_action_at(container, &action, 8)) {
         return NULL;
     }
     return action;
 }
 /* The class of the action a container would perform for index: its vtable's RVA; 0 unreadable or none. */
 static uint32_t uics_action_class(unsigned char *action) {
-    void *vtable = NULL;
-    if (!action || !read_local(action, &vtable, 8) || !pnat_base || (unsigned char *)vtable < pnat_base ||
+    uint64_t *vtable = NULL;
+    if (!action || !uics_action_table(action, &vtable) || !pnat_base || (unsigned char *)vtable < pnat_base ||
         (uintptr_t)(X4RB(pnat_base, (unsigned char *)vtable)) > 0xffffffffu) {
         return 0;
     }
@@ -42,7 +48,7 @@ static void uics_shadow_restore(void) {
         return;
     }
     uics_shadow_action = NULL;
-    if (read_local(action, &now, 8) && now == uics_shadow + 1) {
+    if (uics_action_table(action, &now) && now == uics_shadow + 1) {
         *(uint64_t **)action = uics_shadow_vtable;
     }
 }
@@ -52,8 +58,8 @@ static unsigned char uics_perform_seat(uics_perform_fn original, unsigned char *
     unsigned char *const action = uics_action(container, index, multi);
     uint64_t *vtable = NULL;
     unsigned char done = 0;
-    if (!uics_seat_pinned || uics_shadow_action || !action || !read_local(action, &vtable, 8) || !vtable ||
-        !read_local(vtable - 1, uics_shadow, sizeof(uics_shadow)) ||
+    if (!uics_seat_pinned || uics_shadow_action || !action || !uics_action_table(action, &vtable) ||
+        !vtable || !read_local(vtable - 1, uics_shadow, sizeof(uics_shadow)) ||
         uics_shadow[2] != (uint64_t)(uintptr_t)(X4B(pnat_base, UICS_CONTROL_POSSIBLE)) ||
         uics_shadow[3] != (uint64_t)(uintptr_t)(X4B(pnat_base, UICS_CONTROL_EXECUTE))) {
         InterlockedIncrement64(&uics_seat_plain);
@@ -86,7 +92,7 @@ static unsigned char uics_perform(unsigned which, unsigned char *container, unsi
         unsigned char *action =
                 klass == UICS_CLASS_CONTROL ? uics_action(container, index, (int)which) : NULL;
         int position = 0;
-        uics_seen_position = action && read_local(action + UICS_ACTION_POSITION, &position, 4) &&
+        uics_seen_position = action && x4_control_position_action_read_position_at(action, &position, 4) &&
                                              position > 0 && position < 0xffffff
                                      ? position
                                      : 0;

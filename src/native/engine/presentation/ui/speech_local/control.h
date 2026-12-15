@@ -28,7 +28,8 @@ static int spl_arm(void) {
     spl_lines_tried = 0;
     spl_speaker_next = 0;
     memset(spl_speakers, 0, sizeof(spl_speakers));
-    spl_cues_noted = spl_cues_cleared = spl_convs_noted = 0;
+    spl_cues_noted = spl_cues_cleared = spl_convs_noted = spl_voices_noted = 0;
+    spl_readout_asked = spl_readout_off_count = 0;
     return 1;
 }
 /* gate.speech_local_frame(): once per step, in the probe's frame. Answers the state (1 muted). */
@@ -139,5 +140,11 @@ static int spl_status(char *out, size_t capacity) {
     status_int(&row, "site_muted", spl_site_muted);
     status_u64(&row, "flips", spl_flips);
     status_i64(&row, "convs", spl_convs_noted);
+    status_int(&row, "readout", !spl_readout_off);
+    status_append_text(&row, "/");
+    status_append_i64(&row, spl_readout_asked);
+    status_append_text(&row, "/");
+    status_append_i64(&row, spl_readout_off_count);
+    status_i64(&row, "voices", spl_voices_noted);
     return status_end(&row);
 }

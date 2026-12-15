@@ -8,30 +8,48 @@
  * only when the bar is this client's player's; the autopilot word, the sound and the rest stay X4's. Pinned:
  * both routines whole.
  * Status: bar=installed/shown/hidden/kept (in the computer's fields). */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_BAR_SHOW_FN 0xd9c920u /* the HUD's autopilot on: the word, the bar, the sound */
 #define PVEHK_BAR_SHOW_FN_SIZE 0x175u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_BAR_SHOW_FN_SHA "48784e562f75db370e27850022b5a8fb6cd21d724203859f8b408ebcbe60c720"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_BAR_HIDE_FN 0xd9caa0u /* the HUD's autopilot off: the word, the bar */
 #define PVEHK_BAR_HIDE_FN_SIZE 0x181u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_BAR_HIDE_FN_SHA "384cdc709c6133db87332d426748b07d21b85c655d2c36aa33f415cf25cc286d"
+#endif
 /* mov rcx,[rcx]; test rcx,rcx; je 0xd9c987; mov rax,[rcx]; call [rax+0x2a0] */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_BAR_SHOW 0xd9c976u
+#endif
 /* mov rcx,[rcx]; test rcx,rcx; je 0xd9cae5; mov rax,[rcx]; call [rax+0x88] */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_BAR_HIDE 0xd9cad4u
 #define PVEHK_BAR_CALL 0xbu /* X4's call (ff 90 disp32) from the site */
 #define PVEHK_BAR_PAST 0x11u /* the instruction after X4's call, from the site */
 #define PVEHK_BAR_SHOW_STUB 0xea0u /* on the slots' near page */
 #define PVEHK_BAR_HIDE_STUB 0xec0u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const unsigned char pvehk_bar_original[8] = {
         0x48, 0x8b, 0x09, 0x48, 0x85, 0xc9, 0x74, 0x09}; /* mov rcx,[rcx]; test rcx,rcx; je +9 */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_bar_pins_ok, pvehk_bar_installed;
 static unsigned char pvehk_bar_show_patched[8], pvehk_bar_hide_patched[8];
 static int32_t pvehk_bar_show_disp, pvehk_bar_hide_disp; /* X4's calls' vtable offsets (0x2a0, 0x88) */
 static volatile LONG64 pvehk_bar_shown, pvehk_bar_hidden, pvehk_bar_kept;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (bar_sites.rs) */
 static int pvehk_bar_pins(void) {
     return hash_ok(X4P(PVEHK_BAR_SHOW_FN), PVEHK_BAR_SHOW_FN_SIZE, PVEHK_BAR_SHOW_FN_SHA) &&
            hash_ok(X4P(PVEHK_BAR_HIDE_FN), PVEHK_BAR_HIDE_FN_SIZE, PVEHK_BAR_HIDE_FN_SHA);
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (autopilot_bar) */
 /* Whether the bar X4 is about to show or hide belongs to this client's own player. */
 static int pvehk_bar_own(void) {
@@ -80,8 +98,11 @@ static void pvehk_bar_hide(void **holder) {
  * highway X4's answer stays.
  * Status: hold=installed/own/kept/steer, handover=on/done, input=a.m.n.d.x.f.g (this client's bytes). */
 /* call 0xd9c250 (the flight control's release) in the HUD's autopilot on */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_HOLD_RELEASE 0xd9ca77u
+#endif
 /* call 0xd8dd50; movzx edx,al; mov rcx,rbx; call 0xd9c590 (the take), to 0xd9cc11 */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_HOLD_STOP 0xd9cc01u
 #define PVEHK_HOLD_RELEASE_FN 0xd9c250u
 #define PVEHK_HOLD_TAKE_FN 0xd9c590u
@@ -90,18 +111,27 @@ static void pvehk_bar_hide(void **holder) {
 #define PVEHK_HOLD_STOP_PAST 0x10u /* the instruction after it */
 #define PVEHK_HOLD_RELEASE_STUB 0xcc0u /* on the slots' near page */
 #define PVEHK_HOLD_TAKE_STUB 0xce0u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const unsigned short pvehk_hold_steer_at[5] = {0x9053, 0x9056, 0x9057, 0x9058, 0x9059};
 static const unsigned char pvehk_hold_stop_middle[6] = {0x0f, 0xb6, 0xd0,
                                                         0x48, 0x8b, 0xcb}; /* movzx edx,al; mov rcx,rbx */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_hold_installed;
 static unsigned char pvehk_hold_release_patched[5], pvehk_hold_stop_original[7], pvehk_hold_stop_patched[7];
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static uint64_t (*pvehk_hold_release_fn)(void *);
 static uint64_t (*pvehk_hold_take_fn)(void *, unsigned char);
 static unsigned char (*pvehk_hold_authority_fn)(void *);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_hold_own, pvehk_hold_kept, pvehk_hold_steer;
 static int pvehk_handover_on;
 static volatile LONG64 pvehk_handovers;
 static const unsigned char *pvehk_handover_highway_test; /* tests: in place of the highway byte */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (autopilot_bar) */
 /* X4's call; another player's leaves this client's flight input switch as it found it. */
 static uint64_t pvehk_hold_call(void *controller, unsigned char flight, int take) {
@@ -157,6 +187,7 @@ static int pvehk_handover_arm(void) {
 }
 #endif
 /* The stop's site by CAS: call stub; jmp short past the take (the stub's jump written first). 1 done. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (bar_sites.rs) */
 static uint32_t pvehk_hold_target(unsigned site) {
     int32_t rel;
     memcpy(&rel, X4B(pnat_base, site) + 1, 4);
@@ -188,6 +219,7 @@ static int pvehk_hold_stop_install(void) {
     pvehk_hold_stop_patched[6] = (unsigned char)(PVEHK_HOLD_STOP_PAST - 7u); /* jmp short 0xd9cc11 */
     return pview_cas(PVEHK_HOLD_STOP, pvehk_hold_stop_original, pvehk_hold_stop_patched, 7);
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (autopilot_bar) */
 /* Both sites ours, or neither. */
 static void pvehk_hold_install(void) {
@@ -236,6 +268,7 @@ static int pvehk_input_text(char *out, size_t capacity) {
 }
 #endif
 /* One site by CAS: call stub; jmp short past X4's call (the stub's jump written first). 1 done. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (bar_sites.rs) */
 static int pvehk_bar_site_install(unsigned site, unsigned stub_offset, void *wrapper, int32_t *disp,
                                   unsigned char patched[8]) {
     const unsigned char *const at = X4B(pnat_base, site);
@@ -266,6 +299,7 @@ static int pvehk_bar_site_install(unsigned site, unsigned stub_offset, void *wra
     patched[7] = pvehk_bar_original[7]; /* jmp short past X4's call */
     return pview_cas(site, pvehk_bar_original, patched, 8);
 }
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (autopilot_bar) */
 static void pvehk_bar_install(void) {
     if (!pvehk_bar_pins_ok || pvehk_bar_installed || !pslot_page) {

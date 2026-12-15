@@ -73,6 +73,12 @@ static int rid_seal(void) {
         if (rid_mode == RID_SET && ok) {
             ok = rid_walk(map);
         }
+        if (rid_mode == RID_SET) {
+            rid_limit_seal(rid_now.head);
+            if (!rrc->on || rid_now.head > rid_high) {
+                rid_high = rid_now.head;
+            }
+        }
         LeaveCriticalSection(lock);
     } else {
         ok = rid_fail("map");
@@ -92,9 +98,18 @@ static int rid_frame(uint64_t tick) {
     }
     CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
     EnterCriticalSection(lock);
+    if (rid_mode == RID_SET) {
+        rid_free_close(tick);
+        if (!rrc_frame(rrc, map, tick)) {
+            rid_fail(rrc->stage);
+        }
+    }
     rid_now = rid_counts(map);
     rid_next_id = rid_next(map);
     memcpy(rid_local_now, rid_local, sizeof(rid_local_now));
+    if (rid_now.head > rid_high) {
+        rid_high = rid_now.head;
+    }
     LeaveCriticalSection(lock);
     rid_digest = lockstep_mix(lockstep_mix(rid_digest ^ tick) ^ rid_next_id);
     ++rid_frames_done;
@@ -105,12 +120,19 @@ static int rid_frame(uint64_t tick) {
         rid_fail(glocal_stage);
     }
 #endif
-    if (rid_mode == RID_SET && rid_now.head && ((rid_now.head - 1u) >> 20) >= RID_BLOCK_LIMIT) {
+    if (rid_mode == RID_SET && rid_high && rid_high > rid_limit) {
         rid_fail("ids_exhausted");
     }
     return !InterlockedCompareExchange64(&rid_failures, 0, 0);
 }
 static void rid_restore(void) {
+    if (rid_again_on && rid_mode == RID_SET && rid_map()) {
+        unsigned char *map = rid_map();
+        CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(map + 0x10);
+        EnterCriticalSection(lock);
+        rid_give_low(map);
+        LeaveCriticalSection(lock);
+    }
     InterlockedExchange(&rid_active, 0);
     if (rid_installed && rid_swap(rid_patched_word, rid_original_word)) {
         rid_installed = 0;

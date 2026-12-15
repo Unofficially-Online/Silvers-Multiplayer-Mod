@@ -1,15 +1,17 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of version 3: the shared writer and NAV. Included by
  * session/join/join_world.h only. */
 
 /* ---- Version 3: the writer every section uses ---- */
 
+/* the Rust reaches it through an import */
 static int join_unmapped_has(uint64_t runtime); /* session/join/join.h: the import's unmapped set */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 static int join_u64_cmp(const void *a, const void *b) {
     uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/c_api.rs (poke_bytes) */
 /* Write n bytes at a live address when they differ; 1 written. */
 static int join_poke(uintptr_t at, const void *want, size_t n) {
     if (!memcmp((const void *)at, want, n)) {
@@ -35,9 +37,10 @@ enum {
     JOIN_NAVF_PENDING,
     JOIN_NAVF_COUNT
 };
+/* in Rust: session/join/join_world/c_api.rs (NAV_FIELD_NAMES) */
 static const char *const join_navf_names[JOIN_NAVF_COUNT] = {
         "cursor", "refresh", "params", "probe", "vectors", "refs", "mode", "eta", "layer", "pending"};
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
+/* in Rust: session/join/join_world/status_write.rs */
 static void join_nav_fields_text(char *out, size_t cap) {
     size_t used = 0;
     out[0] = 0;
@@ -50,8 +53,7 @@ static void join_nav_fields_text(char *out, size_t cap) {
         used += (size_t)n;
     }
 }
-#endif
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/highways_navigation.rs */
+/* in Rust: session/join/join_world/admit/highways_navigation.rs */
 /* The joiner's runtime ID of a portable reference: 0 for none, *ok 0 when it has no object for it. */
 static uint64_t join_nav_runtime(const join_tables *mine, uint64_t portable, int *ok) {
     if (!portable) {
@@ -246,4 +248,4 @@ static int join_admit_nav(const join_tables *s, const join_tables *mine) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

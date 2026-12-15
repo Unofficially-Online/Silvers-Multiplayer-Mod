@@ -17,7 +17,7 @@ pub fn rows_count() -> i64 {
     STATE.counts.rows.load(Ordering::SeqCst)
 }
 
-/// A matrix's bytes as lower-case hex, two digits a byte (C's motion_watch_hex of 64 bytes).
+/// A matrix's bytes as lower-case hex, two digits a byte (C's row_hex_bytes of 64 bytes).
 fn matrix_hex(matrix: &Matrix) -> [u8; 2 * MATRIX_BYTES] {
     let mut text = [0u8; 2 * MATRIX_BYTES];
     for (i, value) in matrix.iter().enumerate() {
@@ -126,5 +126,10 @@ pub fn status_write(row: &mut Row<'_>) -> i32 {
     }
     row.int("active", STATE.active_done.raw());
     row.i64("active_differs", counts.active_differs.load(Ordering::SeqCst));
+    let (forced, changed) = super::c_api::undocks();
+    row.key("undock");
+    row.append_i64(forced);
+    row.append_text("/");
+    row.append_i64(changed);
     row.end()
 }

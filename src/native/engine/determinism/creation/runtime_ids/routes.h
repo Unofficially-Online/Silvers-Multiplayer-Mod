@@ -170,14 +170,55 @@ static void rid_compare_route(const uint32_t *frames, unsigned count) {
     unwind_compare_note(UNWIND_TEST_RID, count > m, rid_site_route(old, m, probe),
                         rid_site_route(frames, count, probe), stats.issued);
 }
+/* Before the seal a lone return address identifies a view allocation only at an exact CALL site. */
+static int rid_load_view(const uint32_t *frames, unsigned count) {
+    if (rid_load_effect_depth && rid_site_route(frames, count, 0) == RID_ROUTE_VIEW) {
+        return 1;
+    }
+    if (count == 1) {
+        for (unsigned s = 0; s < RID_SITES; s++) {
+            const rid_site_t *site = &rid_sites[s];
+            if (site->target && site->lo == frames[0] && site->hi == frames[0] &&
+                site->route == RID_ROUTE_VIEW) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Only a Junction in the player's map or course search is local. Highways and AI use shared IDs. */
+static int rid_load_own_route(const uint32_t *frames, unsigned count) {
+    if (count < 2 || frames[0] != RID_JUNCTION_RVA) {
+        return 0;
+    }
+    for (unsigned i = 1; i < count; i++) {
+        if (frames[i] == RID_COURSE_ROUTE_RET ||
+            (frames[i] >= RID_MAP_ROUTE_LO && frames[i] <= RID_MAP_ROUTE_HI)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The display can create its next instance on either side of the first step. */
+static int rid_load_ui_element(const uint32_t *frames, unsigned count) {
+    return count >= sizeof(rid_load_display_path) / sizeof(*rid_load_display_path) &&
+           !memcmp(frames, rid_load_display_path, sizeof(rid_load_display_path));
+}
+
 static unsigned rid_route_of(const uint32_t *frames, unsigned count) {
     if (!InterlockedCompareExchange(&rid_local_on, 0, 0)) {
         return RID_ROUTE_SHARED;
     }
-    /* the load: a load effect's view object only (rid_load_effect_depth) */
     if (!rid_sealed) {
-        return rid_load_effect_depth && rid_site_route(frames, count, 0) == RID_ROUTE_VIEW ? RID_ROUTE_VIEW
-                                                                                           : RID_ROUTE_SHARED;
+        if (rid_load_view(frames, count)) {
+            return RID_ROUTE_VIEW;
+        }
+        if (rid_load_own_route(frames, count) || rid_load_ui_element(frames, count)) {
+            return RID_ROUTE_UI;
+        }
+        return RID_ROUTE_SHARED;
     }
     if (InterlockedCompareExchange(&pres_open, 0, 0) && GetCurrentThreadId() == ui_thread) {
         return RID_ROUTE_UI;

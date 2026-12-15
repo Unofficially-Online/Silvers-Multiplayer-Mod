@@ -72,6 +72,14 @@ pub fn runtime_ids(lua: &mut Lua) -> i32 {
     1
 }
 
+/// gate.runtime_ids_limit(after): lower the shared limit for a long-session test.
+pub fn runtime_ids_limit(lua: &mut Lua) -> i32 {
+    let after = lua.number(1);
+    let valid = c_api::accept_ui() != 0 && whole_below(after, f64::from(super::usage::LIMIT) + 1.0);
+    lua.push_flag(valid && super::usage::set_limit(to_u32_c(after)));
+    1
+}
+
 /// gate.runtime_ids_local(): right after runtime_ids with a base.
 pub fn runtime_ids_local(lua: &mut Lua) -> i32 {
     lua.push_flag(c_api::accept_ui() != 0 && session_arm::local_arm());
@@ -98,7 +106,7 @@ pub fn runtime_ids_ui_elements_status(lua: &mut Lua) -> i32 {
 
 /// gate.runtime_ids_status(): the RUNTIME_IDS row.
 pub fn runtime_ids_status(lua: &mut Lua) -> i32 {
-    let mut out = [0u8; 1100];
+    let mut out = [0u8; 1200];
     lua.push_status_row(c"runtime_ids_status", &mut out, |row| {
         if c_api::accept_ui() != 0 {
             status_write::status(row);
@@ -146,9 +154,9 @@ pub fn runtime_ids_caller_row(lua: &mut Lua) -> i32 {
     } else {
         None
     };
-    if let Some(found) = found {
+    if let Some((found, late)) = found {
         let mut row = Row::begin(&mut out);
-        status_write::caller_fields(&mut row, &found);
+        status_write::caller_fields(&mut row, &found, late);
         n = row.end();
     }
     push_answer(lua, &out, n);

@@ -62,7 +62,11 @@ pub fn frame_leave(code: u32) {
     if code & FRAME_AI_SHOW != 0 {
         show_leave(code);
     }
-    leave_owner(code & !(FRAME_A1 | FRAME_AI_SHOW | (FRAME_SLOT_BITS << FRAME_AI_SHOW_SHIFT)));
+    if code & super::commands::SHOW != 0 {
+        super::commands::leave(code);
+    }
+    let shown = FRAME_AI_SHOW | super::commands::SHOW | (FRAME_SLOT_BITS << FRAME_AI_SHOW_SHIFT);
+    leave_owner(code & !(FRAME_A1 | shown));
     if code & FRAME_A1 != 0 {
         a1_leave();
     }
@@ -159,8 +163,11 @@ fn enter_owner(cue_at: Address) -> u32 {
     }
     // Nobody's: a frame of a script shown to a slot presents for it.
     if k == 0 {
-        if STATE.shown_count.get() != 0 && scope == 0 {
-            let shown = shown_of(cue_at);
+        if scope == 0 {
+            let mut shown = c_api::signal_take(cue_at);
+            if shown == 0 && STATE.shown_count.get() != 0 {
+                shown = shown_of(cue_at);
+            }
             if shown != 0 && (STATE.shown_depth.get() == 0 || STATE.shown_slot.get() == shown) {
                 let depth = STATE.shown_depth.get();
                 STATE.shown_depth.set(depth + 1);

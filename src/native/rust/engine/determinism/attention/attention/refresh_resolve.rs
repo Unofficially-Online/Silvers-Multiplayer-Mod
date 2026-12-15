@@ -12,7 +12,6 @@ use super::{failure_count, fixture_apply, objects_apply};
 
 /// X4 calls this for `object` through thunk slot 576 (attention_refresh), on any thread.
 pub fn refresh(object: Address) {
-    c_api::registry_observe(object);
     let original = Original::Thunk;
     let admitted = gate::active() && gate::boot_phase() == 3 && gate::on_frame_thread();
     let actor = if admitted { fixture_actor_find(object) } else { 0 };

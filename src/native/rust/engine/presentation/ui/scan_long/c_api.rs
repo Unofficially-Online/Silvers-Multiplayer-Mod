@@ -143,11 +143,6 @@ pub fn display_offset() -> f64 {
     display_offset_c()
 }
 
-/// fx_clock's note of a send's game time (diagnostic).
-pub fn send_note(t: f64) {
-    send_note_c(t);
-}
-
 /// The frame thread is rendering a slot (render_rng's flag).
 pub fn rendering_in_slot() -> bool {
     rendering_in_slot_c() != 0
@@ -263,7 +258,6 @@ x4::c_api! {
         fn step_dt_c() -> f64 = "gate_step_dt()";
         fn delay_steps_c() -> f64 = "(double)pilot_delay";
         fn display_offset_c() -> f64 = "rdisp_display_offset()";
-        fn send_note_c(t: f64) = "fxc_send_note(t)";
         fn rendering_in_slot_c() -> c_int = "render_rng_in_slot != 0";
         fn frame_time_c(now: *mut f64) -> c_int = "pnat_fn.time && pnat_fn.time(now)";
         fn stock_and_travel_c() -> c_int = "pnat_armed && pnat_mode == PNAT_MODE_STOCK && uirep_armed && (uirep_families & UIREP_FAMILY_TRAVEL)";

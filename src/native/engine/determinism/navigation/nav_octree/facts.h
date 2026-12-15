@@ -1,6 +1,6 @@
 /* Nav octrees, part: X4's functions, call sites and pinned blocks. */
 
-/* ---- X4 facts ---- */
+#ifndef X4MP_RUST_NAV_OCTREE
 
 /* X4's navigation octree cache (a global) and its functions. */
 #define NOCT_CACHE X4_RVA_NAV_OCTREE_CACHE_INSTANCE
@@ -28,26 +28,25 @@ enum {
     NOCT_K_GET,
     NOCT_K_EXISTING
 };
-static const struct {
-    unsigned rva, target;
-    unsigned char op, kind;
-} noct_sites[NOCT_SITES] = {{0x1092233u, NOCT_POP, 0xe8, NOCT_K_POP},
-                            {0x1092265u, NOCT_POP, 0xe8, NOCT_K_POP},
-                            {0x1092250u, NOCT_BUILD, 0xe8, NOCT_K_BUILD},
-                            {0x1093308u, NOCT_OCTREE, 0xe8, NOCT_K_OCTREE},
-                            {0x75b2cdu, NOCT_REQUEST, 0xe8, NOCT_K_REQUEST},
-                            {X4_RVA_NAV_OCTREE_REQUEST_TAIL_REQUEST, NOCT_REQUEST, 0xe9, NOCT_K_REQUEST},
-                            {0x1092462u, NOCT_REQUEST, 0xe8, NOCT_K_REQUEST},
-                            {0x7450d3u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE},
-                            {0x745255u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE},
-                            {0x753510u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE},
-                            {0x75b2f2u, NOCT_INVALIDATE, 0xe9, NOCT_K_INVALIDATE},
-                            {0x784691u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE},
-                            {0x446a8bu, NOCT_GET, 0xe8, NOCT_K_GET},
-                            {0x53f129u, NOCT_GET, 0xe8, NOCT_K_GET},
-                            {0x53fcfau, NOCT_GET, 0xe8, NOCT_K_GET},
-                            {0x75b0dbu, NOCT_GET, 0xe8, NOCT_K_GET},
-                            {0x10931c0u, NOCT_EXISTING, 0xe8, NOCT_K_EXISTING}};
+static const noct_site noct_sites[NOCT_SITES] = {
+        {0x1092233u, NOCT_POP, 0xe8, NOCT_K_POP NOCT_PADS_ZERO},
+        {0x1092265u, NOCT_POP, 0xe8, NOCT_K_POP NOCT_PADS_ZERO},
+        {0x1092250u, NOCT_BUILD, 0xe8, NOCT_K_BUILD NOCT_PADS_ZERO},
+        {0x1093308u, NOCT_OCTREE, 0xe8, NOCT_K_OCTREE NOCT_PADS_ZERO},
+        {0x75b2cdu, NOCT_REQUEST, 0xe8, NOCT_K_REQUEST NOCT_PADS_ZERO},
+        {X4_RVA_NAV_OCTREE_REQUEST_TAIL_REQUEST, NOCT_REQUEST, 0xe9, NOCT_K_REQUEST NOCT_PADS_ZERO},
+        {0x1092462u, NOCT_REQUEST, 0xe8, NOCT_K_REQUEST NOCT_PADS_ZERO},
+        {0x7450d3u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE NOCT_PADS_ZERO},
+        {0x745255u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE NOCT_PADS_ZERO},
+        {0x753510u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE NOCT_PADS_ZERO},
+        {0x75b2f2u, NOCT_INVALIDATE, 0xe9, NOCT_K_INVALIDATE NOCT_PADS_ZERO},
+        {0x784691u, NOCT_INVALIDATE, 0xe8, NOCT_K_INVALIDATE NOCT_PADS_ZERO},
+        {0x446a8bu, NOCT_GET, 0xe8, NOCT_K_GET NOCT_PADS_ZERO},
+        {0x53f129u, NOCT_GET, 0xe8, NOCT_K_GET NOCT_PADS_ZERO},
+        {0x53fcfau, NOCT_GET, 0xe8, NOCT_K_GET NOCT_PADS_ZERO},
+        {0x75b0dbu, NOCT_GET, 0xe8, NOCT_K_GET NOCT_PADS_ZERO},
+        {0x10931c0u, NOCT_EXISTING, 0xe8, NOCT_K_EXISTING NOCT_PADS_ZERO},
+};
 /* Pinned code blocks: these always; with 'deadline' or 'agreed' also noct_deadline_pins; with the snapshot
  * also noct_snapshot_pins. */
 typedef struct {
@@ -99,7 +98,10 @@ static const noct_pin noct_snapshot_pins[] = {
         {0x745245u, 0x15u, "4d430e5265e716ba160b8d1b05d3246c626afdb3c855cad2cd3b65048ae3b22a"},
         {0x753500u, 0x15u, "f02cf2c9067105b708a3d4cc149c3c1d6b9c7e9d042cbc78a9f3191dbb17e483"},
         {0x784681u, 0x15u, "d213929185816c35b694d54780fee56eae32f7b2a7c8a8dddcaa6dacd7ab5de4"}};
+#endif
+
 /* X4's functions as the stubs, the vtable entry and the snapshot call them. */
+#ifndef X4MP_RUST_NAV_OCTREE /* Rust: the shell names the callback types of its state */
 typedef uint64_t (*noct_pop_fn)(void *, uint8_t *);
 typedef uint8_t (*noct_build_fn)(void *, uint64_t, uint32_t);
 typedef void *(*noct_octree_fn)(void *);
@@ -110,3 +112,4 @@ typedef void **(*noct_existing_fn)(void *, void **, void *, uint32_t);
 typedef void (*noct_slot1_fn)(void *);
 typedef void **(*noct_lookup_fn)(void **, uint64_t);
 typedef void (*noct_append_fn)(void *, void *, void *, void *);
+#endif

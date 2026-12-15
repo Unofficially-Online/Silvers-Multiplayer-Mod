@@ -2,7 +2,8 @@
  * X4 gives the camera one head, made for the pilot who sat down last, and every player's seat changes run on
  * every client, so another player's turns, boost and travel drive moved this player's view and map.
  * Here X4 makes a head only for this client's own player and drops only the head of the controller that ends;
- * each gate tick a head made for another player is swept off. Display only.
+ * each gate tick a head made for another player is swept off. Only this client's player can reset the
+ * external camera or write speed blur when the corresponding site passes its checks. Display only.
  * Turn on: native_gate_head_own (on in every session; 'observe' only counts). Stop 263 when a hook is lost.
  * History: docs/native/history/head_own.md */
 
@@ -10,11 +11,12 @@
 /* Entry points (the Lua surface is presentation/render/lua/head_own_lua.h).
  *   hown_arm(mode)                gate.head_own(1|2): before the first tick, frame thread
  *   hown_intact()                 core/gate.c, every gate tick: both hooks ours, else stop HOWN_STOP_REASON
+ *   hown_frame()                  stock pilot pass on the adopted frame thread, before any scope
+ *   hown_judge_refresh()          refresh the local player outside every player scope
  *   hown_sweep()                  core/gate.c, every gate tick on the frame thread: other slots' heads off
  *   hown_restore()                core/gate.c, at the stop
  *   hown_status(out, capacity)    gate.head_own_status(): the HEAD_OWN row
  *   hown_pin_view(...)            players/camera/fpc_base.h fpcb_pin_hash: other pins see X4's bytes
- *   hown_slot_of(controller)      diagnostics/watches/map_watch.h mwatch_row: a head's slot, with HOWN_OWNER
  *   hown_make(controller)         called by X4: the head maker's entry, through the stub on the near page
  *   hown_drop()                   called by X4: the head drop's entry, through the stub on the near page */
 
@@ -28,6 +30,12 @@
 
 /* The patches and the mode: written at arming and the stop (frame thread), read by the hooks. */
 static unsigned char hown_make_patched[5], hown_drop_patched[5];
+static unsigned char hown_judge_patched[HOWN_JUDGE_SITE_SIZE];
+static int hown_judge_installed;
+static const char *hown_judge_why = "-";
+static unsigned char hown_blur_patched[HOWN_BLUR_SITE_SIZE];
+static int hown_blur_installed;
+static const char *hown_blur_why = "-";
 static unsigned char *hown_page;
 static int hown_installed, hown_mode;
 static const char *hown_why = "-";
@@ -162,6 +170,34 @@ static void hown_sweep(void) {
     }
 }
 
+/* Only the local Move may reset the external camera to a cockpit. Outside all scopes slot 1
+ * lives in the universe, guest players in their own slots. NULL preserves the stock camera. */
+static void hown_judge_refresh(void) {
+    unsigned char *universe = hown_universe ? *hown_universe : NULL;
+    void *own = NULL;
+    const unsigned k = hown_own();
+    if ((!hown_judge_installed && !hown_blur_installed) || pstk_scope_slot ||
+        GetCurrentThreadId() != ui_thread) {
+        return;
+    }
+    if (hown_mode == HOWN_ON) {
+        if (k == 1) {
+            own = hown_first_player_in(universe);
+        } else if (k <= PILOT_SLOTS) {
+            own = pslots[k].player;
+        }
+    }
+    hown_judge.own = hown_judge_installed ? own : NULL;
+    hown_blur.own = hown_blur_installed ? own : NULL;
+}
+
+/* The adopted frame thread runs the stock pass before opening any player scope. */
+static void hown_frame(void) {
+    if (hown_installed) {
+        hown_judge_refresh();
+    }
+}
+
 /* ---- Install, check, restore ---- */
 
 /* Another module's pin of the two hooked functions sees X4's own bytes; pilot_walk_camera pins one of
@@ -183,6 +219,76 @@ static int hown_entry(unsigned rva, unsigned stub, const unsigned char head[5], 
     patched[0] = 0xe9;
     memcpy(patched + 1, &rel, 4);
     return pview_cas(rva, head, patched, 5);
+}
+static void hown_judge_site(unsigned char out[HOWN_JUDGE_SITE_SIZE], int32_t rel) {
+    out[0] = HOWN_CALL;
+    memcpy(out + 1, &rel, 4);
+    out[5] = HOWN_NOP_PREFIX;
+    out[6] = HOWN_NOP;
+}
+/* A failed pin leaves X4's stock camera reset in place. */
+static int hown_judge_arm(void) {
+    if (hown_judge_installed) {
+        return 1;
+    }
+    if (!hown_judge_pins()) {
+        hown_judge_why = "pins";
+        return 0;
+    }
+    if (!hown_judge_target()) {
+        hown_judge_why = "call";
+        return 0;
+    }
+    const intptr_t d =
+            (intptr_t)(hown_page + HOWN_JUDGE_STUB) - (intptr_t)(X4B(pnat_base, HOWN_JUDGE_SITE) + 5);
+    if (d <= INT32_MIN || d >= INT32_MAX) {
+        hown_judge_why = "reach";
+        return 0;
+    }
+    const int32_t rel = (int32_t)d;
+    hown_judge_site(hown_judge_patched, rel);   /* call stub; nop */
+    hown_judge.own = NULL;
+    hown_judge.skipped = hown_judge.kept = 0;
+    if (!pview_cas(HOWN_JUDGE_SITE, hown_judge_head, hown_judge_patched, HOWN_JUDGE_SITE_SIZE)) {
+        hown_judge_why = "site";
+        return 0;
+    }
+    hown_judge_installed = 1;
+    hown_judge_why = "-";
+    return 1;
+}
+#else
+#include "presentation/render/head_own/rust.h"
+#endif
+#include "x4/head_own/blur_check.h"
+#ifndef X4MP_RUST_HEAD_OWN
+/* The blur's site (header, the blur), after the entries: 1 installed. */
+static int hown_blur_arm(void) {
+    if (hown_blur_installed) {
+        return 1;
+    }
+    if (!hown_blur_image_ok(pnat_base)) {
+        return 0;
+    }
+    const intptr_t d =
+            (intptr_t)(hown_page + HOWN_BLUR_STUB) - (intptr_t)(X4B(pnat_base, HOWN_BLUR_SITE) + 5);
+    if (d <= INT32_MIN || d >= INT32_MAX) {
+        hown_blur_why = "reach";
+        return 0;
+    }
+    const int32_t rel = (int32_t)d;
+    hown_blur_patched[0] = HOWN_CALL;
+    memcpy(hown_blur_patched + 1, &rel, 4);
+    hown_blur.own = NULL;
+    hown_blur.skipped = hown_blur.kept = 0;
+    if (!pview_cas(HOWN_BLUR_SITE, hown_blur_head, hown_blur_patched, HOWN_BLUR_SITE_SIZE)) {
+        hown_blur_why = "cas";
+        return 0;
+    }
+    hown_blur_installed = 1;
+    hown_blur_why = "-";
+    hown_blur_global = (const float *)(const void *)X4B(pnat_base, HOWN_BLUR_GLOBAL);
+    return 1;
 }
 /* gate.head_own(1) on, (2) observe: before the first tick, on the frame thread. */
 static int hown_arm(int mode) {
@@ -221,6 +327,8 @@ static int hown_arm(int mode) {
     memcpy(hown_page + HOWN_MAKE_TRAMPOLINE, hown_make_head, 5);
     pview_abs_jump(hown_page + HOWN_MAKE_TRAMPOLINE + 5, X4B(pnat_base, HOWN_MAKE) + 5);
     pview_abs_jump(hown_page + HOWN_DROP_STUB, (void *)hown_drop);
+    (void)hown_judge_write(hown_page + HOWN_JUDGE_STUB, &hown_judge);
+    (void)hown_blur_write(hown_page + HOWN_BLUR_STUB, &hown_blur, X4B(pnat_base, HOWN_BLUR_PAST));
     if (!VirtualProtect(hown_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
         hown_why = "protect";
         return 0;
@@ -244,16 +352,33 @@ static int hown_arm(int mode) {
     }
     hown_installed = 1;
     hown_why = "-";
+    (void)hown_judge_arm();
+    (void)hown_blur_arm();
     return 1;
 }
-/* Every gate tick: both entries still jump to us (0: lost, stop 263). */
+/* Every gate tick: both entries and any installed Move sites still jump to us (0: lost, stop 263). */
 static int hown_intact(void) {
     return !hown_installed || (!memcmp(X4B(pnat_base, HOWN_MAKE), hown_make_patched, 5) &&
-                               !memcmp(X4B(pnat_base, HOWN_DROP), hown_drop_patched, 5));
+                               !memcmp(X4B(pnat_base, HOWN_DROP), hown_drop_patched, 5) &&
+                               (!hown_judge_installed || !memcmp(X4B(pnat_base, HOWN_JUDGE_SITE),
+                                                                 hown_judge_patched, HOWN_JUDGE_SITE_SIZE)) &&
+                               (!hown_blur_installed || !memcmp(X4B(pnat_base, HOWN_BLUR_SITE),
+                                                                hown_blur_patched, HOWN_BLUR_SITE_SIZE)));
 }
-/* At the stop: X4's two entries back. */
 static void hown_restore(void) {
-    if (hown_installed && pview_cas(HOWN_DROP, hown_drop_patched, hown_drop_head, 5) &&
+    hown_judge.own = NULL;
+    hown_blur.own = NULL;
+    if (hown_blur_installed &&
+        pview_cas(HOWN_BLUR_SITE, hown_blur_patched, hown_blur_head, HOWN_BLUR_SITE_SIZE)) {
+        hown_blur_installed = 0;
+        hown_blur_global = NULL;
+    }
+    if (hown_judge_installed &&
+        pview_cas(HOWN_JUDGE_SITE, hown_judge_patched, hown_judge_head, HOWN_JUDGE_SITE_SIZE)) {
+        hown_judge_installed = 0;
+    }
+    if (hown_installed && !hown_judge_installed && !hown_blur_installed &&
+        pview_cas(HOWN_DROP, hown_drop_patched, hown_drop_head, 5) &&
         pview_cas(HOWN_MAKE, hown_make_patched, hown_make_head, 5)) {
         hown_installed = 0;
     }
@@ -323,8 +448,24 @@ static int hown_status(char *out, size_t capacity) {
     status_i64(&row, "foreign", hown_foreign);
     status_uint(&row, "own", hown_own());
     status_text(&row, "why", hown_why);
+    status_int(&row, "judge", hown_judge_installed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_judge.skipped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_judge.kept);
+    status_text(&row, "judge_why", hown_judge_why);
+    status_int(&row, "blur", hown_blur_installed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_blur.skipped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_blur.kept);
+    status_text(&row, "blur_why", hown_blur_why);
+    float blur_now = 0;
+    if (hown_blur_read(&blur_now)) {
+        status_fixed(&row, "blur_now", (double)blur_now, 3);
+    } else {
+        status_text(&row, "blur_now", "-");
+    }
     return status_end(&row);
 }
-#else
-#include "presentation/render/head_own/rust.h"
 #endif

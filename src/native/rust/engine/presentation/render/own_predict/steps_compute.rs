@@ -169,8 +169,11 @@ fn sample(index: c_uint, tick: u64) -> Option<Sample> {
     if cause >= 0 && (cause != RESET_DEAD || !own_object.is_null()) {
         with_slot(i, |p| slots_compute::reset(p, cause as c_uint));
     }
+    let flown = if cause == RESET_DEAD { Address::NULL } else { object };
+    with_slot(i, |p| p.object = flown);
+    let suit = !flown.is_null() && c_api::suit_of(flown) != 0;
     with_slot(i, |p| {
-        p.object = if cause == RESET_DEAD { Address::NULL } else { object };
+        super::suit_models::sample(p, sampled, suit);
         p.parent = if sampled { sample.parent } else { Address::NULL };
     });
     sampled.then_some(sample)
@@ -265,6 +268,7 @@ fn record(index: c_uint, tick: u64, sample: &Sample) -> bool {
             p.horizon_steps = 0.0;
             // The next tick starts its path afresh.
             p.correction = Offset::ZERO;
+            p.band = Offset::ZERO;
             p.display_tick = tick;
             p.ready = 1;
             p.lead_now_ang = 0.0;
@@ -516,7 +520,11 @@ fn lead_shown(p: &mut Slot, tick: u64, plan: &Plan, pose: &Pose, solver: bool, s
     if bounded {
         p.bounded += 1;
     }
-    let target = if p.suspended != 0 || bounded { 0.0 } else { f64::from(h) };
+    if solver && p.suit != 0 {
+        p.suit_solver = p.suit_solver.wrapping_add(1);
+    }
+    let suit_off = p.suit != 0 && STATE.suit_mode.get() == super::suit_models::OFF;
+    let target = if p.suspended != 0 || bounded || suit_off { 0.0 } else { f64::from(h) };
     let previous = p.horizon_steps;
     let mut h_eff = previous;
     if h_eff < target {
@@ -615,11 +623,18 @@ fn finish(
             },
             band_angle: if switched { 0.0 } else { BAND_ANGLE + BAND_FRACTION * spin * c_api::tick_dt() },
         };
-        if corrections_compute::smooth(&mut p.correction, cont, &lead.shown, &bands) {
+        let snapped = corrections_compute::smooth(&mut p.correction, cont, &lead.shown, &bands);
+        if snapped {
             p.snaps += 1;
         }
+        p.band = if STATE.ramp_rule.get() != 0 && !snapped {
+            corrections_compute::band_part(cont, &lead.shown, bands.band_position, bands.band_angle)
+        } else {
+            Offset::ZERO
+        };
     } else {
         p.correction = Offset::ZERO;
+        p.band = Offset::ZERO;
     }
     let mut display = Pose::ZERO;
     c_api::offset_apply(&lead.shown, &p.correction, &mut display);

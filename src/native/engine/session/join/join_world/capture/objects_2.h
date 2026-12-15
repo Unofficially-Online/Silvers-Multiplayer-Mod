@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: SMOV and OMGS: wreck parts' static movement controllers, the steering ships'
  * omega-switched controllers. Included by session/join/join_world.h only. */
 
@@ -14,20 +15,19 @@
 #define JOIN_SMOV_STATIC_VT 0x2a34b38u /* U::StaticMovementController */
 #define JOIN_SMOV_LINDEC_VT 0x2c3f5f0u /* U::LinearDecelerationController */
 #define JOIN_SMOV_ALLOC 0x14b7140u
+/* the C twin's only */
 #define JOIN_SMOV_CTOR 0x6bb2d0u
 #define JOIN_SMOV_VBTABLE 0x2a34cf8u
+/* the C twin's only */
 #define JOIN_SMOV_VBOFF 0x2a34cfcu /* the vbtable's +4: the virtual base's offset (0x48) */
 #define JOIN_SMOV_VB0 0x2a34938u
 #define JOIN_SMOV_VT0 0x2a34970u
 #define JOIN_SMOV_VB1 0x2a34b00u
 #define JOIN_SMOV_VB2 0x2a34cc8u
 #define JOIN_SMOV_SETTER 0x19e8u
-typedef void *(*join_smov_alloc_fn)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned);
 typedef void (*join_smov_set_fn)(void *, void *, char, void *);
-static struct {
-    join_smov_alloc_fn alloc;
-    int pinned;
-} join_smov_fn; /* tests */
+/* in Rust: session/join/join_world/state.rs */
+static join_smov_calls join_smov_fn; /* tests */
 static uint64_t join_smov_created, join_smov_written, join_smov_equal, join_smov_other, join_smov_missing;
 static const char *join_smov_why = "-";
 static char join_smov_why_text[48];
@@ -35,7 +35,7 @@ static char join_smov_why_text[48];
 #define JOIN_SMOV_PART_FLAG 0xd0u
 /* the byte that turns the setter's checks on; 0 while a save loads */
 #define JOIN_SMOV_RUNNING 0x2f4b9bcu
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/static_movement.rs */
+/* in Rust: session/join/join_world/static_movement.rs */
 static int join_smov_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_smov_rec *)a)->portable, y = ((const join_smov_rec *)b)->portable;
     return x < y ? -1 : x > y;
@@ -86,11 +86,14 @@ static void join_capture_smov(join_tables *t) {
         t->nsmov = k;
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_smov_pins(void) {
     static int done, ok;
     if (join_smov_fn.pinned) {
+#ifdef JW_PLANT_R7SMOV
+        return 0;
+#else
         return 1; /* a test's own allocator */
+#endif
     }
     if (!done) {
         done = 1;
@@ -106,7 +109,7 @@ static int join_smov_pins(void) {
     }
     return ok;
 }
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/static_movement.rs */
+/* in Rust: session/join/join_world/static_movement.rs */
 /* A static movement controller holding xf, built as X4's constructor builds it; NULL: no memory. */
 static unsigned char *join_smov_make(const unsigned char *xf) {
     unsigned char *p = join_smov_fn.alloc ? (unsigned char *)join_smov_fn.alloc(0x60, 0, 0, 0, 0x10) : NULL;
@@ -203,7 +206,6 @@ static void join_admit_smov(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- OMGS: the steering ships' omega-switched controllers ---- */
 
@@ -215,19 +217,17 @@ static void join_admit_smov(const join_tables *s, const join_tables *mine) {
  * empties the joiner's, a non-empty one is left. Counted in the JOIN status row (omgs=, omgs_vec=). */
 #define JOIN_OMGS_VTABLE 0x2a24338u /* JPM::OmegaSwitched<JPVec3,double,MapCTC,3,20> */
 #define JOIN_OMGS_HOLDER 0xf80u /* the Agent's motion block */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/omega_switched.rs */
+/* in Rust: session/join/join_world/omega_switched.rs */
 static const uint32_t join_omgs_at[2] = {0xa0c8u, 0x16398u};
-#endif /* X4MP_RUST_JOIN_WORLD */
-typedef struct {
-    uint16_t at, len;
-} join_omgs_mask_t;
+/* in Rust: session/join/join_world/state.rs */
 static join_omgs_mask_t join_omgs_mask[64];
 static unsigned join_omgs_nmask;
 #define JOIN_OMGS_VECTORS 6u /* 3 axes x 2 sub-objects */
 #define JOIN_OMGS_VECTOR_AT 0x168u /* in the sub-object: begin, end, capacity */
+/* in Rust: session/join/join_world/state.rs */
 static uint16_t join_omgs_vec[JOIN_OMGS_VECTORS]; /* object offsets of the vectors' begin */
 static uint64_t join_omgs_vec_cleared, join_omgs_vec_equal, join_omgs_vec_kept, join_omgs_vec_differs;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/omega_switched.rs */
+/* in Rust: session/join/join_world/omega_switched.rs */
 static void join_omgs_masks(void) {
     if (join_omgs_nmask) {
         return;
@@ -301,11 +301,10 @@ static unsigned char *join_omgs_object(const unsigned char *agent, unsigned whic
     }
     return o;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 static int join_omgs_on;
 static uint64_t join_omgs_written, join_omgs_equal, join_omgs_missing;
 static uint32_t join_omgs_cap; /* the FLIGHT walk's OMGS capacity (reset with each new table) */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/omega_switched.rs */
+/* in Rust: session/join/join_world/omega_switched.rs */
 static int join_capture_omgs(join_tables *t, const unsigned char *agent, uint64_t portable, uint32_t *cap) {
     join_omgs_masks();
     if (!t->omgs) {
@@ -417,4 +416,4 @@ static void join_admit_omgs(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

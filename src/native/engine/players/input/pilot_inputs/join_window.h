@@ -4,6 +4,7 @@
 /* The join save's tick T (the body guard takes the bodies off in T's pass,
  * players/on_foot/pilot_foot_body.h), and X4's control state at T's pass, on the session and at a joiner's
  * first pass, for the status rows. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static uint64_t pjoin_park_tick, pjoin_last_park;
 static volatile LONG64 pjoin_parks;
 static char pjoin_controls[192];
@@ -14,7 +15,10 @@ static int pjoin_in_window_diag, pjoin_resume_pending, pjoin_resume_done;
 static int pjoin_slotk_quats;
 /* native_gate_join_slotk_words (experiment): which slot-1-only word groups slot k takes. */
 static unsigned pjoin_slotk_mask;
+#endif
+#ifndef X4MP_RUST_PILOT_INPUTS /* only this module's C calls it before players/slots/pilot_join.h */
 static int pjoin_resume(uint64_t tick, unsigned char *controller);
+#endif
 /* X4's control state at this pass, for the status row (join_controls=). */
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: controls_apply.rs */
 static void pjoin_note_controls(const char *side, uint64_t tick, uint32_t *counter,

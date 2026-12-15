@@ -33,7 +33,7 @@ fn note_read(note: Address) -> Option<(i32, Address, Address, f32)> {
 
 /// The started notification's picture: its cutscene starts now; `owner` is the slot whose client shows it, 0
 /// every client (C: mdv_begin).
-pub fn begin(note: Address, owner: u32) {
+pub fn begin(note: Address, owner: u32, show: u32) {
     let Some((id, desc, interaction, seconds)) = note_read(note) else {
         STATE.failed.fetch_add(1, SeqCst);
         return;
@@ -70,7 +70,7 @@ pub fn begin(note: Address, owner: u32) {
         }
     }
     end_foreign_running(manager);
-    let hidden_target = !shown_here(owner) && c_api::cutscene_ready_armed();
+    let hidden_target = !shown_here(show) && c_api::cutscene_ready_armed();
     manager.offset(cutscene_manager::NOTIFICATION_CUTSCENE).store_plain::<Address>(Address::NULL);
     let target = c_api::target(hidden_target);
     let mode = manager.offset(cutscene_manager::MODE).load_plain::<i32>();
@@ -92,6 +92,9 @@ pub fn begin(note: Address, owner: u32) {
     entry.id.set(id);
     entry.cutscene.set(cid);
     entry.owner.set(owner);
+    entry.show.set(show);
+    let scope = super::types::Picture::answer_scope(c_api::scope_slot(), c_api::player_slots());
+    entry.scope.set(scope as u8);
     let seq = STATE.seq.get().wrapping_add(1);
     STATE.seq.set(seq);
     entry.seq.set(seq);

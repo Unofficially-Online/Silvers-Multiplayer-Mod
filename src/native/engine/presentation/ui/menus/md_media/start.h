@@ -12,11 +12,11 @@ static void mdv_end_replaced(unsigned char *manager, unsigned char *cutscene, in
     InterlockedIncrement64(&mdv_replaced);
 }
 /* After the action or a conversation's add: its notification's cutscene starts here, as the UI's
- * StartCutscene would start it. owner is the slot whose client shows it, 0 every client.
+ * StartCutscene would start it. show selects the client, while owner governs replacement.
  * Every client starts every picture and keeps the same table and the same current cutscene: those are the
  * simulation's. Only the render target differs: another player's picture goes to a texture no monitor shows.
  * That needs the gate's ready events (cutscene_ready): X4's own wait for a rendered target would differ. */
-static void mdv_begin(unsigned char *note, unsigned owner) {
+static void mdv_begin(unsigned char *note, unsigned owner, unsigned show) {
     unsigned char *desc = NULL, *interaction = NULL, *manager = NULL, *running = NULL, *cutscene = NULL;
     int id = 0, mode = 0, cid = 0;
     float seconds = 0;
@@ -74,7 +74,7 @@ static void mdv_begin(unsigned char *note, unsigned owner) {
             }
         }
     }
-    const int shown = mdv_shown_here(owner), hidden_target = !shown && cr_armed;
+    const int shown = mdv_shown_here(show), hidden_target = !shown && cr_armed;
     running = NULL;
     memcpy(manager + 0xa8, &running, 8);
     {
@@ -101,6 +101,8 @@ static void mdv_begin(unsigned char *note, unsigned owner) {
     e->id = id;
     e->cutscene = cid;
     e->owner = owner;
+    e->show = show;
+    e->scope = pstk_scope_slot >= 2 && pstk_scope_slot <= PILOT_SLOTS ? (unsigned char)pstk_scope_slot : 0;
     e->seq = ++mdv_seq;
     if (seconds > 0 && mdv_fn.now && mdv_fn.now(&now)) {
         e->end = now + (double)seconds;
@@ -120,11 +122,12 @@ static void mdv_action(void *node, void *exec, void *frame) {
     InterlockedIncrement64(&mdv_actions);
     const int marked = mfs_before();
     original(node, exec, frame);
-    mfs_after(marked, mpp_show_slot());
+    const unsigned owner = mpp_show_slot(), show = mdv_present(owner);
+    mfs_after(marked, show);
     unsigned char *const made = mdv_made;
     mdv_made = outer;
     if (made) {
-        mdv_begin(made, mpp_show_slot());
+        mdv_begin(made, owner, show);
     }
 }
 /* A conversation's call of the add (header, talk): X4's add, then its picture starts as an action's does. */
@@ -136,7 +139,8 @@ __attribute__((noinline)) static void mdv_conv_add(void *note, void *person, voi
     }
     const unsigned owner = cvo_owner_now();
     InterlockedIncrement64(&mdv_conv_adds);
-    mdv_begin((unsigned char *)note, owner ? owner : mpp_show_slot());
+    const unsigned made_by = owner ? owner : mpp_show_slot();
+    mdv_begin((unsigned char *)note, made_by, mdv_present(made_by));
 }
 /* The action's call of the Notification's constructor. */
 __attribute__((noinline)) static void *mdv_make(void *self) {

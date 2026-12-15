@@ -21,6 +21,14 @@ int x4mpp_lua_mpp_unscope(lua_State *L);
 static int lua_mpp_unscope(lua_State *L) {
     return x4mpp_lua_mpp_unscope(L);
 }
+int x4mpp_lua_mpp_actor(lua_State *L);
+static int lua_mpp_actor(lua_State *L) {
+    return x4mpp_lua_mpp_actor(L);
+}
+int x4mpp_lua_mpp_cmd_note(lua_State *L);
+static int lua_mpp_cmd_note(lua_State *L) {
+    return x4mpp_lua_mpp_cmd_note(L);
+}
 int x4mpp_lua_mpp_sched(lua_State *L);
 static int lua_mpp_sched(lua_State *L) {
     return x4mpp_lua_mpp_sched(L);

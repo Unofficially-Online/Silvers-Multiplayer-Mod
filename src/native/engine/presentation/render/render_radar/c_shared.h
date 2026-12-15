@@ -1,3 +1,8 @@
+/* Measure the difference between Camera::GetOffset and the displayed bank by default.
+ * native_gate_render_radar_bars = 'drawn' also corrects the hull and shield bars. */
+#include "presentation/render/render_radar/bars_shared.h"
+#include "presentation/render/render_radar/bars_status.h"
+
 /* Render radar, part: the state, the pins and vtable slots checked, the failure, and an
  * object's vtable as an image offset. */
 

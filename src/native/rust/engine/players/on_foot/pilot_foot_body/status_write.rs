@@ -68,4 +68,8 @@ pub fn status(row: &mut Row) {
     }
     row.key("people").append_int(c_api::people_installed()).append_text("/");
     row.append_int(i32::from(c_api::people_cell())).append_text("/").append_i64(c_api::people_changes());
+    row.key("door_locks").append_int(c_api::locks_installed());
+    row.append_text("/").append_i64(c_api::locks_updates());
+    row.append_text("/").append_i64(c_api::locks_changed());
+    row.append_text("/").append_i64(c_api::locks_faults());
 }

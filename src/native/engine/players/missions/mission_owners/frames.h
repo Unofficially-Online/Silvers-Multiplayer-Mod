@@ -1,3 +1,6 @@
+/* Presentation of a waiting cue signalled by another player. */
+static unsigned mdp_signal_take(const unsigned char *cue);
+
 /* Mission owners, part: the frame rule. */
 
 /* ---- The frame rule: codes, offers of player 1, whose screen, a start's story ---- */
@@ -21,6 +24,7 @@ static unsigned mpp_show_slot(void) {
     }
     return mpp_depth1 || mpp_ai_show_depth[1] ? 1u : mpp_shown_depth ? mpp_shown_slot : 0u;
 }
+#include "players/missions/mission_owners/commands.h"
 /* gate.mpp_story(k, path): the static cue with this path is slot k's from its next frame on (inside slot
  * k's call scope, one cue per ask). gate.mpp_story(0): the ask is over; 1 when its cue was claimed or
  * nothing was asked, 0 when no frame of that cue came or the cue was somebody's already. */
@@ -96,7 +100,11 @@ static void mpp_frame_leave(unsigned code) {
     if (code & MPP_FRAME_AI_SHOW) {
         mpp_ai_show_leave(code);
     }
-    mpp_frame_leave_owner(code & ~(MPP_FRAME_A1 | MPP_FRAME_AI_SHOW | (0xfu << MPP_FRAME_AI_SHOW_SHIFT)));
+    if (code & MPP_FRAME_CMD_SHOW) {
+        mpp_cmd_show_leave(code);
+    }
+    const unsigned shown = MPP_FRAME_AI_SHOW | MPP_FRAME_CMD_SHOW | (0xfu << MPP_FRAME_AI_SHOW_SHIFT);
+    mpp_frame_leave_owner(code & ~(MPP_FRAME_A1 | shown));
     if (code & MPP_FRAME_A1) {
         mpp_a1_leave();
     }
@@ -249,9 +257,11 @@ static unsigned mpp_frame_enter_owner(void *cue) {
     }
     /* Nobody's: a frame of a script shown to a slot presents for it. */
     if (!k) {
-        unsigned shown = 0;
-        if (mpp_shown_count && !scope && (shown = mpp_shown_of(cue)) != 0 &&
-            (!mpp_shown_depth || mpp_shown_slot == shown)) {
+        unsigned shown = scope ? 0 : mdp_signal_take(cue);
+        if (!shown && !scope && mpp_shown_count) {
+            shown = mpp_shown_of(cue);
+        }
+        if (shown && (!mpp_shown_depth || mpp_shown_slot == shown)) {
             if (!mpp_shown_depth++) {
                 mpp_shown_slot = shown;
             }

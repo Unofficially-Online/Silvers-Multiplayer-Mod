@@ -58,6 +58,9 @@ static int uics_arm(void) {
     }
     uics_menus = uics_transports = 0;
     uics_scans = 0;
+    uics_crate_stale = 0;
+    uics_crate_applied = 0;
+    uics_consoles = 0;
     /* "Go to Ship" (header, go to). */
     uics_teleport_index = UINT_MAX;
     for (unsigned i = 0; i < uiguard_count && i < UIGUARD_MAX; i++) {
@@ -70,7 +73,7 @@ static int uics_arm(void) {
     if (uics_teleport_index != UINT_MAX && !uiguard_claim(uics_teleport_index, uics_teleport_decide)) {
         uics_teleport_index = UINT_MAX;
     }
-    uics_goto_captured = uics_goto_refused = uics_goto_applied = uics_goto_stale = 0;
+    uics_goto_captured = uics_goto_refused = uics_goto_applied = uics_goto_stale = uics_goto_suits = 0;
     /* A station's control panel (header, hack): the question's Yes, with the execute and the query pinned. */
     uics_hack_index = UINT_MAX;
     uics_hack_pinned =
@@ -102,6 +105,7 @@ static int uics_arm(void) {
                                UICS_CONTROL_EXECUTE_SHA);
     uics_seat_forced = uics_seat_plain = 0;
     uics_shadow_action = NULL;
+    uics_parts_arm();
     uics_captured = uics_refused = uics_applied = uics_stale = uics_passed = uics_peeks = uics_faults = 0;
     uics_last = 0;
     uics_seat_clicks = 0;
@@ -135,6 +139,80 @@ static void uics_status_part(status_row *row) {
     status_key(row, "instant");
 }
 /* The compslot part of the UI_REPLAY row. */
+static void uics_parts_status(status_row *row) {
+    status_key(row, "parts");
+    status_append_int(row, uics_parts_on);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_pressed);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_toggled);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_moving);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_ended);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_undocked);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_none);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_part_p1);
+    status_key(row, "group_rest");
+    status_append_int(row, uics_group_after_on);
+    status_append_text(row, ":");
+    status_append_int(row, uics_group_update_on);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_group_calls);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_group_rested);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_update_rested);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_group_cuts);
+    status_key(row, "lift");
+    status_append_int(row, pflift_on);
+    status_append_text(row, ":");
+    status_append_i64(row, pflift_windows);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_moved);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_held);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_ended);
+    status_append_text(row, ":");
+    status_append_text(row, pflift_why);
+    status_key(row, "lift_shape");
+    status_append_i64(row, pflift_forced);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_future);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_native);
+    status_key(row, "lift_times");
+    status_append_i64(row, pflift_timed);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_untimed);
+    status_key(row, "lift_hull");
+    status_append_int(row, pflift_hull_on);
+    status_key(row, "lift_floor");
+    status_append_int(row, pflift_floor_on);
+    status_append_text(row, ":");
+    status_append_i64(row, pflift_floor_used);
+    status_append_text(row, "/");
+    status_append_i64(row, pflift_floor_changed);
+}
+static void uics_menu_status(status_row *row) {
+    status_i64(row, "posts_aboard", uics_posts_aboard);
+    status_key(row, "talk");
+    status_append_i64(row, uics_talks);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_talks_taken);
+    status_i64(row, "scans", uics_scans);
+    status_i64(row, "consoles", uics_consoles);
+    status_key(row, "crates");
+    status_append_i64(row, uics_crate_applied);
+    status_append_text(row, ":");
+    status_append_i64(row, uics_crate_stale);
+}
+
 static int uics_status(char *out, size_t capacity) {
     status_row row = status_continue(out, capacity);
     status_key(&row, "compslot");
@@ -184,12 +262,26 @@ static int uics_status(char *out, size_t capacity) {
         status_append_i64(&row, uics_goto_applied);
         status_append_text(&row, ":");
         status_append_i64(&row, uics_goto_stale);
+        status_append_text(&row, ":");
+        status_append_i64(&row, uics_goto_suits);
+        status_append_text(&row, ":");
+        status_append_int(&row, uics_goto_suit_on);
     }
-    status_i64(&row, "posts_aboard", uics_posts_aboard);
-    status_key(&row, "talk");
-    status_append_i64(&row, uics_talks);
-    status_append_text(&row, ":");
-    status_append_i64(&row, uics_talks_taken);
-    status_i64(&row, "scans", uics_scans);
+    uics_menu_status(&row);
+    uics_parts_status(&row);
+    if (uics_door_rest_on) {
+        status_key(&row, "door_rest");
+        status_append_i64(&row, uics_door_opened);
+        status_append_text(&row, "/");
+        status_append_i64(&row, uics_door_closed);
+        status_append_text(&row, "/");
+        status_append_i64(&row, uics_door_busy);
+    }
+    if (pflift_module_on) {
+        status_key(&row, "lift_module");
+        status_append_i64(&row, pflift_module_rides);
+        status_append_text(&row, "/");
+        status_append_i64(&row, pflift_module_missed);
+    }
     return status_end(&row);
 }

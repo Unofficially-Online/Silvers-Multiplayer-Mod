@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: FOBJ, PMOD and NEED: region fields' spawned objects, processing modules, containers'
  * resource needs. Included by session/join/join_world.h only. */
 
@@ -18,10 +19,10 @@
 enum {
     JOIN_FOBJ_UNMAPPED = 1u
 };
+/* in Rust: session/join/join_world/state.rs */
 static int join_fobj_on;
 static uint64_t join_fobj_groups, join_fobj_written, join_fobj_equal, join_fobj_missing, join_fobj_conflict,
         join_fobj_inserted;
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_fobj_cmp(const void *a, const void *b) {
     const join_fobj_rec *x = a, *y = b;
     if (x->region != y->region) {
@@ -36,10 +37,9 @@ static void *join_fobj_alloc_native(size_t n) {
     return ((void *(*)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned))(void *)(X4P(JOIN_FOBJ_ALLOC)))(
             n, 0, 0, 0, 0x10);
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static void *(*join_fobj_alloc)(size_t) = join_fobj_alloc_native; /* tests replace it */
 static uintptr_t join_fobj_region_vt; /* tests: a synthetic region vtable (0: the image's U::Region) */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_fobj_fields(unsigned char *region, uintptr_t f[2]) {
     uintptr_t vt = 0;
     f[0] = f[1] = 0;
@@ -72,9 +72,8 @@ static int join_fobj_list(unsigned char *field, unsigned char **objs, uint32_t *
     }
     return node ? 0 : -1;
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char *join_fobj_objs[JOIN_FOBJ_MAX];
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_capture_fobj(join_tables *t) {
     uint32_t cap = 0;
     for (uint32_t i = 0; i < t->nids; i++) {
@@ -129,9 +128,8 @@ static unsigned char *join_fobj_region(const join_tables *s, const join_tables *
     }
     return r ? join_object(r) : NULL;
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static unsigned char *join_fobj_want[JOIN_FOBJ_MAX];
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_admit_fobj(const join_tables *s, const join_tables *mine) {
     join_fobj_groups = join_fobj_written = join_fobj_equal = join_fobj_missing = join_fobj_conflict =
             join_fobj_inserted = 0;
@@ -211,7 +209,6 @@ static void join_admit_fobj(const join_tables *s, const join_tables *mine) {
         ++join_fobj_written;
     }
 }
-#endif
 
 /* ---- PMOD: the processing modules' due times ---- */
 
@@ -223,10 +220,10 @@ static void join_admit_fobj(const join_tables *s, const join_tables *mine) {
 #define JOIN_PMOD_VTABLE 0x2acec88u
 #define JOIN_PMOD_NEXT 0x390u
 #define JOIN_PMOD_SINCE 0x3c0u
+/* in Rust: session/join/join_world/state.rs */
 static int join_pmod_on;
 static uint64_t join_pmod_written, join_pmod_equal, join_pmod_missing;
 static uintptr_t join_pmod_vt; /* tests: a synthetic vtable (0: the image's U::ProcessingModule) */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_pmod_is(unsigned char *o) {
     uintptr_t vt = 0;
     return o && join_read(o, &vt, 8) &&
@@ -294,7 +291,6 @@ static void join_admit_pmod(const join_tables *s, const join_tables *mine) {
         ++join_pmod_written;
     }
 }
-#endif
 
 /* ---- NEED: the containers' resource needs ---- */
 
@@ -313,12 +309,12 @@ static void join_admit_pmod(const join_tables *s, const join_tables *mine) {
 #define JOIN_NEED_SLOT 1103u
 #define JOIN_NEED_SLOT_FN 0x41a260u
 #define JOIN_NEED_MAX 4096u
+/* in Rust: session/join/join_world/state.rs */
 static int join_need_on;
 static uint64_t join_need_seen, join_need_filled, join_need_equal, join_need_patched, join_need_apart,
         join_need_missing;
 static uintptr_t join_need_vt; /* tests: a synthetic vtable (0: the image's container classes) */
 typedef void (*join_need_fill_fn)(void *container);
-#ifndef X4MP_RUST_JOIN_WORLD
 static void join_need_fill_native(void *container) {
     unsigned char *parameters = NULL;
     double horizon = 0.0;
@@ -329,7 +325,9 @@ static void join_need_fill_native(void *container) {
     ((void (*)(void *, double, unsigned char, int))(void *)(X4P(JOIN_NEED_FILL)))(container, horizon, 1, 0);
 }
 #endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_need_fill_fn join_need_fill = join_need_fill_native; /* tests replace it */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD
 /* A container: its vtable holds Container's own function in slot 1103, which no class of the game
  * overrides. */

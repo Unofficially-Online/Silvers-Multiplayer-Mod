@@ -4,6 +4,7 @@ use x4::data::character_base_class;
 use x4::ffi::put;
 use x4::{Address, Component, Row};
 
+use super::load_clock;
 use super::state::STATE;
 use super::types::{
     AMBIGUOUS, CHARS, CLOCK_ROWS, CharacterBody, DOMAIN, ENTRIES, Entry, KINDS, MOVE_ROWS, PENDING,
@@ -150,6 +151,15 @@ x4::c_api! {
         bclk_rekeyed: Volatile<i64> = STATE.clock.rekeyed;
         bclk_pending_taken: Volatile<i64> = STATE.clock.pending_taken;
         bclk_pending_expired: Volatile<i64> = STATE.clock.pending_expired;
+        bclk_installed: c_int = STATE.clock.installed;
+        bclk_load_mode: Volatile<c_long> = STATE.clock.load_mode;
+        bclk_load_t0: f64 = STATE.clock.load_t0;
+        bclk_load_t0_set: c_int = STATE.clock.load_t0_set;
+        bclk_load_notes: Volatile<i64> = STATE.clock.load_notes;
+        bclk_load_applied: Volatile<i64> = STATE.clock.load_applied;
+        bclk_load_boot: Volatile<i64> = STATE.clock.load_boot;
+        bclk_load_digest: u64 = STATE.clock.load_digest;
+        bclk_load_x4_digest: u64 = STATE.clock.load_x4_digest;
         bclk_now_override: Option<extern "C" fn() -> f64> = STATE.clock.now_override;
         bclk_x4_override: Option<extern "C" fn(c_uint, Opaque, u64, u64) -> f64> = STATE.clock.x4_override;
     }
@@ -170,6 +180,8 @@ x4::c_api! {
             let mut row = Row::begin_c(out, capacity);
             status_write::clock_row_write(index, &mut row)
         };
+        fn bclk_load_arm(mode: c_int) -> c_int = x4::c::flag(load_clock::arm(mode));
+        fn bclk_load_reset() = load_clock::reset();
         fn bclk_arm(rows: c_int, clock: c_int) -> c_int = x4::c::flag(session_arm::clock_arm(rows != 0, clock != 0));
         fn bclk_played(object: Opaque, character: u64, motion: u64, started: c_int, sim: c_int) =
             plays_set::play_set(object, character, motion, started != 0, sim != 0);
@@ -209,6 +221,7 @@ x4::c_api! {
         lua_body_clock_rows = lua_export::body_clock_rows;
         lua_body_clock = lua_export::body_clock;
         lua_body_clock_observe = lua_export::body_clock_observe;
+        lua_body_clock_load = lua_export::body_clock_load;
         lua_body_clock_row = lua_export::body_clock_row;
         lua_move_rng_status = lua_export::move_rng_status;
     }

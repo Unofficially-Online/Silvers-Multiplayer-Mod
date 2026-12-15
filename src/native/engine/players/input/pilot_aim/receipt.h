@@ -1,5 +1,5 @@
 /* Pilot aim, part: every aim of a leased gun folds into the fire receipt (pilot_fire), so an aim that differs
- * between clients parts the digest at its own tick; a hybrid slot's private aims stay out. The edges: the
+ * between clients parts the digest at its own tick. The edges: the
  * last cone tests near the cone's edge, with their inputs, for the status row. */
 
 /* ---- The fold and the edges ---- */
@@ -10,7 +10,6 @@ static unsigned paim_edge_count;
 static uint64_t paim_fold;
 static unsigned paim_fold_count;
 static LONG64 paim_fold_total;
-static int hyb_slot_private(unsigned slot); /* determinism/attention/hybrid.h */
 
 /* ---- Folding an aim ---- */
 
@@ -21,7 +20,7 @@ static uint64_t paim_float_bits(float f) {
 }
 static void paim_fold_note(unsigned slot, unsigned gun, unsigned path, unsigned answer, const float *out,
                            float cosine) {
-    if (slot < 1 || slot > PILOT_SLOTS || hyb_slot_private(slot)) {
+    if (slot < 1 || slot > PILOT_SLOTS) {
         return;
     }
     const uint64_t point = out ? (paim_float_bits(out[0]) << 32 | paim_float_bits(out[1])) : 0;

@@ -56,6 +56,11 @@ const inline_capacity  2  status=proposed  -- the capacity while the faction poi
 
 class player
 const blueprint_entry_size  0x40  status=proposed  -- one entry of the blueprints vector (+0x7320), the ware first: FindBlueprint 0x721c00 steps by it (its pin holds the stride)
+const known_first  0x499  status=proposed  -- the known lists, one {begin,end,capacity} of 16-byte entries per library type, at player + (type + 0x499) * 0x18 (read by 0x154720)
+const known_list_size  0x18  status=proposed  -- one known list: {begin, end, capacity}
+const known_researchables  33  status=proposed  -- the library type 'researchables' (asked of library_type_of_name at arm)
+rva known_read  0x154720  status=proposed  -- the known-item read on the universe's player (IsKnownItem, add_encyclopedia_entry): the list at (type + 0x499) * 0x18; its bytes 0x1a after it start are compared at arm
+rva library_type_of_name  0x30dbf0  status=proposed  -- (unused, {text, length}*) -> the library type of that name, 0 for none
 pin post_flight_started_whole  0x70eb10  len=0xe6  in=post_flight_started  status=proposed  -- the whole of post_flight_started 0x70eb10: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
 pin post_flight_stopped_whole  0x70ec00  len=0xe6  in=post_flight_stopped  status=proposed  -- the whole of post_flight_stopped 0x70ec00: 0xe6 bytes (the atlas's function bounds; .pdata start chunk 0xe6)
 pin input_action_handler_whole  0x71bac0  len=0xb77  in=input_action_handler  status=proposed  -- the whole of input_action_handler 0x71bac0: 0xb77 bytes (the atlas's function bounds; .pdata start chunk 0xb77)

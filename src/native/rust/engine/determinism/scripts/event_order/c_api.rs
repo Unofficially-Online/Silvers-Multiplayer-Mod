@@ -87,6 +87,7 @@ x4::c_api! {
         fn event_order_arm() -> c_int = flag(entry_install::arm());
         fn event_order_rows_arm_from(ticks: c_uint, from: u64) -> c_int = flag(rows_record::arm(ticks, from));
         fn event_order_rows_arm(ticks: c_uint) -> c_int = flag(rows_record::arm(ticks, 0));
+        fn event_order_rows_ring() -> c_int = flag(rows_record::arm_ring());
         fn event_order_row(index: u64, out: *mut c_char, capacity: usize) -> c_int =
             entry(index, out, capacity);
         fn event_order_status(out: *mut c_char, capacity: usize) -> c_int =
@@ -134,6 +135,8 @@ x4::c_api! {
         original_word: u64 = "event_order_original_word";
         patched_word: u64 = "event_order_patched_word";
         next: u64 = "event_order_next";
+        now_source: Address = "event_order_now_source";
+        now_event: Address = "event_order_now_event";
         marked: u64 = "event_order_marked";
         calls: u64 = "event_order_calls";
         passes: u64 = "event_order_passes";

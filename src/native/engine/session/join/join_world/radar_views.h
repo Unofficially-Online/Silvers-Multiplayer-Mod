@@ -1,9 +1,10 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: GRAVD, GRAVB and VIEWL (version 13). Included by session/join/join_world.h only. */
 
 /* ---- GRAVD: the cached parents of ships (version 13) ---- */
 
+/* in Rust: session/join/join_world/radar_views.rs */
 /* Every ship's cached parent in both views of the view cache. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_views.rs */
 static int join_is_ship_vt(uintptr_t vt) {
     static const uint32_t ships[] = {0x2b7feb8u /* ShipSmall */, 0x2b82440u /* ShipMedium */,
                                      0x2b9bff8u /* ShipLarge */, 0x2b99a88u /* ShipExtraLarge */,
@@ -15,8 +16,7 @@ static int join_is_ship_vt(uintptr_t vt) {
     }
     return 0;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
+/* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravd_cmp(const void *a, const void *b) {
     const join_gravd_rec *x = a, *y = b;
     if (x->portable != y->portable) {
@@ -24,8 +24,7 @@ static int join_gravd_cmp(const void *a, const void *b) {
     }
     return x->rel < y->rel ? -1 : x->rel > y->rel;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_views.rs */
+/* in Rust: session/join/join_world/radar_views.rs */
 static void join_capture_gravd(join_tables *t) {
     const uint32_t cur = join_view_index();
     uint32_t cap = 0;
@@ -61,7 +60,6 @@ static void join_capture_gravd(join_tables *t) {
         qsort(t->gravd, t->ngravd, sizeof(*t->gravd), join_gravd_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVB: the radar's mapped bounds maps (version 13) ---- */
 
@@ -74,12 +72,14 @@ static void join_capture_gravd(join_tables *t) {
 #define JOIN_GRAVB_BASE 0x6e90u
 #define JOIN_GRAVB_INSERT 0x10beb90u
 #define JOIN_GRAVB_MAX 4096u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_gravb_written, join_gravb_equal, join_gravb_missing, join_gravb_unmapped;
+/* in Rust: native_calls.rs */
 static void *join_gravb_insert_native(void *map, uint64_t *key) {
     return ((void *(*)(void *, uint64_t *))(void *)(X4P(JOIN_GRAVB_INSERT)))(map, key);
 }
 static void *(*join_gravb_insert)(void *, uint64_t *) = join_gravb_insert_native;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_views.rs */
+/* in Rust: session/join/join_world/radar_views.rs */
 /* The in-order successor of a node (NULL on a fault; the header at the end). */
 static unsigned char *join_gravb_next(unsigned char *head, unsigned char *node) {
     unsigned char *next = NULL;
@@ -198,7 +198,6 @@ static void join_admit_gravb(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- VIEWL: the live view and player view flags (version 13) ---- */
 
@@ -210,9 +209,10 @@ static void join_admit_gravb(const join_tables *s, const join_tables *mine) {
 #define JOIN_VIEWL_FLAGS 0x3c8u
 #define JOIN_VIEWL_SLOT 0xbb8u /* entered live view; +8 left, +0x18 entered player view, +0x20 left */
 #define JOIN_VIEWL_BASE 0x6d1020u
+/* in Rust: session/join/join_world/state.rs */
 static int join_viewl_on;
 static uint64_t join_viewl_entered, join_viewl_left, join_viewl_equal, join_viewl_other, join_viewl_missing;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/radar_views.rs */
+/* in Rust: session/join/join_world/radar_views.rs */
 /* The object's vtable when it is of the handler family (its slot JOIN_VIEWL_SLOT the base handler), else
  * NULL. */
 static uintptr_t *join_viewl_vtable(unsigned char *object) {
@@ -330,12 +330,11 @@ static void join_admit_viewl(const join_tables *s, const join_tables *mine) {
         join_viewl_apply(object, vt, none, time);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- GRAVD's shape check ---- */
 
+/* in Rust: session/join/join_world/shapes_census.rs */
 /* By (ship, view) each once, view 0 or 1, known flags, a parent exactly without NONE or UNMAPPED. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_census.rs */
 static int join_gravd_shape(const join_gravd_rec *g, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
         const join_gravd_rec *r = &g[i];
@@ -346,4 +345,4 @@ static int join_gravd_shape(const join_gravd_rec *g, uint32_t n) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

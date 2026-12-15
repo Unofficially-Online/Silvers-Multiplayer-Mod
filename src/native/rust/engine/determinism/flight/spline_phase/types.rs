@@ -7,10 +7,6 @@ pub const STOP_REASON: u32 = 199;
 pub const STUB: u32 = 0x00;
 /// The route entry's trampoline: X4's seven bytes, then the jump back (SCW_TRAMP).
 pub const TRAMP: u32 = 0x20;
-/// The first transform site's stub; the second follows XFORM_STRIDE later (SCW_XFORM_STUB).
-pub const XFORM_STUB: u32 = 0x40;
-/// The distance between the transform stubs.
-pub const XFORM_STRIDE: u32 = 0x20;
 /// The steering path job's stub (SCW_STEER_STUB).
 pub const STEER_STUB: u32 = 0x80;
 /// The steering path job's trampoline (SCW_STEER_TRAMP).
@@ -33,35 +29,15 @@ pub const CALL_OPCODE: u8 = 0xe8;
 pub const INT3: u8 = 0xcc;
 /// The patched entries: the route request's and the steering path job's (SCW_ENTRIES).
 pub const ENTRIES: usize = 2;
-/// The route job's two calls of the transform getter (SCW_XFORM_SITES).
-pub const XFORM_SITES: usize = 2;
 /// A held job runs anyway after this long (SCW_PHASE_WAIT_MS).
 pub const PHASE_WAIT_MS: u32 = 10000;
 /// A drain longer than this stops the gate (SCW_DRAIN_MS).
 pub const DRAIN_MS: u32 = 5000;
-/// The keys a queue snapshot lists (SCW_LIST_KEYS).
-pub const LIST_KEYS: usize = 24;
-/// A snapshot's key list: nine characters per key and the end (C's `9 * SCW_LIST_KEYS + 2`).
-pub const LIST_BYTES: usize = 9 * LIST_KEYS + 2;
-/// FNV-1a's offset basis (SCW_FNV_BASIS).
-pub const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-/// FNV-1a's prime.
-pub const FNV_PRIME: u64 = 0x0100_0000_01b3;
-/// The phase point of no drain (scw_point).
-pub const POINT_NONE: i32 = 9;
-/// scw_parked: the calculator waits in the route hook.
-pub const PARKED_ROUTE: i32 = 1;
-/// scw_parked: the calculator waits in the steering hook.
-pub const PARKED_STEER: i32 = 2;
 /// The reach a stub keeps from the end of rel32's range (C's `INT32_MIN + 0x2000`, `INT32_MAX - 0x2000`).
 pub const REACH_MARGIN: i64 = 0x2000;
 /// Switch attempts before giving up (the thread freezer may find a thread inside a window).
 pub const SWITCH_ATTEMPTS: u32 = 200;
-/// The drain's row buffer (C's `char row[1000]`).
-pub const DRAIN_ROW: usize = 1000;
-/// A job's row buffer (C's `char jr[200]`).
-pub const JOB_ROW: usize = 200;
-/// A hook's row buffer (C's `char row[320]`).
-pub const HOOK_ROW: usize = 320;
 /// WaitForSingleObject's answer when the event is set.
 pub const WAIT_OBJECT_0: u32 = 0;
+/// Maximum worker delay in the synthetic phase fixture.
+pub const DELAY_MAX_MS: u32 = 200;

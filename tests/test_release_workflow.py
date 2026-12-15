@@ -77,9 +77,9 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertRegex(on, r'\Aon:\n  workflow_dispatch:\n    inputs:\n')
         self.assertEqual(re.findall(r'(?m)^  ([a-z_]+):', on), ['workflow_dispatch'])
         self.assertNotIn('tags:', self.text)
-        self.assertEqual(sorted(self.jobs), ['draft', 'kit'])
+        self.assertEqual(sorted(self.jobs), ['draft', 'kit', 'linux'])
         self.assertIn('runs-on: windows-2022', self.jobs['kit'])
-        self.assertIn('needs: kit', self.jobs['draft'])
+        self.assertIn('needs: [kit, linux]', self.jobs['draft'])
         self.assertIn('if: ${{ inputs.draft_release }}', self.jobs['draft'])
 
     def test_the_inputs(self):
@@ -161,6 +161,35 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertLess(draft.index('gh release view "$tag"'), draft.index('gh release create'))
         self.assertLess(draft.index('git ls-remote --exit-code --tags'), draft.index('gh release create'))
 
+    def test_the_linux_package_is_the_installers_kit(self):
+        linux = self.jobs['linux']
+        self.assertIn('needs: kit', linux)
+        self.assertIn('runs-on: ubuntu-24.04', linux)
+        self.assertNotIn('permissions:', linux)
+        self.assertNotIn('github.token', linux)
+        self.assertIn('ref: ${{ needs.kit.outputs.commit }}', linux)
+        self.assertIn('X4MP_RELEASE: ${{ needs.kit.outputs.release }}', linux)
+        self.assertIn("python-version: '3.10'", linux)   # the oldest Python the package supports (linuxplat.MIN_PYTHON)
+        self.assertIn('-p test_linux_proton.py', linux)
+        # made ONCE, by the kit job beside the Mac package from the kit the installer is made from (not a second
+        # build here); this job checks that very package on Linux
+        self.assertNotIn('--kit', linux)
+        self.assertIn('name: x4-online-${{ inputs.version }}\n', linux)
+        for ext in ('tar.gz', 'run'):
+            self.assertIn(f'make_linux_package.py --check "dist/X4-Online-$X4MP_VERSION-linux-proton.{ext}"', linux)
+        self.assertEqual(linux.count('--expect-release "$X4MP_RELEASE"'), 2)
+        kit = self.jobs['kit']
+        make = kit.index('python -B tools/make_linux_package.py --kit $env:X4MP_KIT --version $env:X4MP_VERSION --out dist'
+                         ' --run --expect-release $env:X4MP_RELEASE')
+        self.assertLess(kit.index('tools/make_mac_package.py --msi $msi'), make)
+        self.assertLess(make, kit.index('SHA256SUMS.txt'))   # its sums in the one SHA256SUMS.txt
+        self.assertIn('Linux package SHA-256', kit)
+        self.assertIn("'test_linux_proton.py'", kit)
+        draft = self.jobs['draft']
+        self.assertNotIn('-linux-proton\n', draft)   # no second artifact: the kit job's holds every file
+        self.assertLess(draft.index('[ -f "$linux.tar.gz" ] && [ -f "$linux.run" ]'), draft.index('gh release create'))
+        self.assertIn('"$msi" "$mac" "$linux.tar.gz" "$linux.run"', draft)
+
     def test_no_expression_is_pasted_into_a_script(self):
         scripts = run_scripts(self.text)
         self.assertGreaterEqual(len(scripts), 6)
@@ -189,6 +218,21 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertEqual(kit.count('uses: actions/upload-artifact@v4'), 2)
         self.assertIn('include-hidden-files: true', kit)
         self.assertNotIn('gh release', kit)
+
+    def test_every_release_has_the_mac_package_of_its_own_installer(self):
+        """The owner, 11 Dec: every release publishes the Mac (CrossOver) zip beside the MSI, made from that same MSI."""
+        kit = self.jobs['kit']
+        make = kit.index('python -B tools/make_mac_package.py --msi $msi --out dist')
+        self.assertLess(kit.index('tools/make_playtest_msi.py --kit'), make)
+        self.assertLess(make, kit.index('SHA256SUMS.txt'))   # its sum in the list
+        self.assertIn('$macZip = "dist\\X4-Online-$env:X4MP_VERSION-mac-crossover.zip"', kit)
+        self.assertIn('Mac package SHA-256', kit)
+        self.assertIn("'test_mac_package.py'", kit)
+        draft = self.jobs['draft']
+        self.assertIn('mac="dist/X4-Online-$X4MP_VERSION-mac-crossover.zip"', draft)
+        (create,) = re.findall(r'gh release create [^\n]*', draft.replace('\\\n', ' '))
+        self.assertIn('"$msi" "$mac"', create)
+        self.assertLess(draft.index('[ -f "$msi" ] && [ -f "$mac" ]'), draft.index('gh release create'))
 
     def test_the_dll_is_checked_against_the_tested_one_before_packaging(self):
         kit = self.jobs['kit']

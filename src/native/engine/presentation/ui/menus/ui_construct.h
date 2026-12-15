@@ -3,7 +3,7 @@
  * every client rebuilds it and runs X4's own commit path. The construction ID counter stays the same on
  * every client while players edit. Part of the UI build family (ui_build.h).
  * Turn on: the build family of native_gate_ui_replay (on in every session; stops as the replay does).
- * Limits: at most 200 entries per plan; a plan made against another base or plot is skipped everywhere.
+ * Limits: 200 entries in short mode and 8,192 in long mode. A changed base or plot skips the plan.
  * History: docs/native/history/ui_construct.md */
 
 #ifndef X4MP_RUST_UI_CONSTRUCT /* the C module; Rust: src/native/rust/engine */

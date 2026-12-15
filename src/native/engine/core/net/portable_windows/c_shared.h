@@ -16,3 +16,9 @@ static SRWLOCK portable_native_import_lock = SRWLOCK_INIT;
  * inverse of the world identity map, which permits aliases. */
 static portable_native_inverse *portable_native_inverse_ids;
 static unsigned portable_native_inverse_count;
+
+#include "determinism/float/portable_import_capability.h"
+/* The Euler import required a correction step which the Windows gate no longer provides. */
+static inline int portable_needs_rotation(void) {
+    return portable_native_configured && !strcmp(portable_native_contract_text, X4ROT_IMPORT_CONTRACT_SHA256);
+}

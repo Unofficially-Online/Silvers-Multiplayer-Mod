@@ -6,6 +6,7 @@ use core::ptr::NonNull;
 
 use crate::mem::Plain;
 
+#[cfg(windows)]
 unsafe extern "C" {
     fn qsort_s(
         base: *mut c_void,
@@ -25,6 +26,12 @@ unsafe extern "C" {
     fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
     fn _msize(block: *mut c_void) -> usize;
 }
+#[cfg(not(windows))]
+unsafe extern "C" {
+    fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
+}
+#[cfg(not(windows))]
+use crate::platform::crt::{_msize, bsearch_s, qsort_s};
 
 extern "C" fn compare_items<T, F: Fn(&T, &T) -> i32>(
     context: *mut c_void,

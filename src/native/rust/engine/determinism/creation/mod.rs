@@ -3,6 +3,7 @@
 
 // Modules (one line each, sorted).
 pub mod guidance_local;
+pub mod id_maps;
 pub mod macro_arena;
 pub mod registry;
 pub mod runtime_ids;

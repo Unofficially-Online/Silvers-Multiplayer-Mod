@@ -56,6 +56,8 @@ pub fn status(row: &mut Row) {
     row.append_i64(c_api::cancel_refused());
     row.append_text("/");
     row.append_i64(c_api::cancel_passed());
+    row.append_text("/");
+    row.append_i64(c_api::cancel_sent());
     row.append_text(":");
     row.append_ctext(c_api::cancel_why());
     row.key("ends");
@@ -68,4 +70,50 @@ pub fn status(row: &mut Row) {
     row.append_i64(count(&STATE.ended_dispatches));
     row.uint("grace", STATE.owner_grace.get());
     row.i64("again", count(&STATE.again));
+    if row.fits() {
+        row.write_part(c_api::cancel_part);
+    }
+    row.i64("md", count(&STATE.md_taken));
+    row.append_text("/");
+    if STATE.start_installed.get() != 0 {
+        row.append_i64(count(&STATE.md_queued));
+    } else {
+        row.append_text("-");
+    }
+    mode_status(row);
+    end_status(row);
+}
+
+/// Report both setup calls together and the optional turn independently.
+fn mode_status(row: &mut Row) {
+    if c_api::mode_installed() != 0 {
+        row.int("mode", c_api::mode_last()).append_text("/").append_uint(c_api::mode_owner());
+        for value in [c_api::mode_calls(), c_api::mode_scoped(), c_api::mode_inside(), c_api::mode_unscoped()]
+        {
+            row.append_text("/").append_i64(value);
+        }
+    } else {
+        row.text("mode", "-");
+    }
+    if c_api::turn_installed() != 0 {
+        row.i64("turn", c_api::turn_ours()).append_text("/").append_i64(c_api::turn_x4());
+        row.append_text("/").append_i64(c_api::turn_failed());
+        row.append_text(" ").append_fixed(f64::from(c_api::turn_last(0)), 2);
+        row.append_text(",").append_fixed(f64::from(c_api::turn_last(1)), 2);
+    } else {
+        row.text("turn", "-");
+    }
+}
+
+/// Include all four end counters only when both call sites were installed.
+fn end_status(row: &mut Row) {
+    if c_api::end_installed() != 0 {
+        row.i64("end", c_api::end_calls());
+        for count in [c_api::end_scoped(), c_api::end_inside(), c_api::end_unscoped()] {
+            row.append_text("/").append_i64(count);
+        }
+    } else {
+        row.text("end", "-");
+    }
+    row.i64("look", c_api::look_stale()).append_text("/").append_uint(c_api::look_slot());
 }

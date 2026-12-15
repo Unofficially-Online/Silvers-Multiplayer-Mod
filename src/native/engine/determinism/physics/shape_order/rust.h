@@ -114,6 +114,8 @@ uint64_t *x4sorder_state_sorder_held(void);
 #define sorder_held (*x4sorder_state_sorder_held())
 uint64_t *x4sorder_state_sorder_held_full(void);
 #define sorder_held_full (*x4sorder_state_sorder_held_full())
+uint64_t *x4sorder_state_sorder_direct(void);
+#define sorder_direct (*x4sorder_state_sorder_direct())
 volatile int64_t *x4sorder_state_sorder_waiting(void);
 #define sorder_waiting (*x4sorder_state_sorder_waiting())
 uint32_t (*x4sorder_state_sorder_hang_types(void))[16];
@@ -224,6 +226,10 @@ static inline uint8_t *sorder_entry(const sorder_loader *loader, uint64_t key) {
 sorder_loader x4sorder_sorder_native_loader(void);
 static inline sorder_loader sorder_native_loader(void) {
     return x4sorder_sorder_native_loader();
+}
+sorder_loader x4sorder_sorder_shape_loader(void);
+static inline sorder_loader sorder_shape_loader(void) {
+    return x4sorder_sorder_shape_loader();
 }
 int x4sorder_sorder_scene_first(uint8_t *scene);
 static inline int sorder_scene_first(uint8_t *scene) {

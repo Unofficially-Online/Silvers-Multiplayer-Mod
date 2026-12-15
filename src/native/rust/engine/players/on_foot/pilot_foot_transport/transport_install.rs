@@ -1,5 +1,6 @@
 //! Install and restore: pins checked, the carry's call site re-pointed through pilot_present's site install, then
 //! the dispatch's vtable slot swapped (the site back when the swap fails); off: both back.
+use x4::c::c_int;
 use x4::data::{
     component, container, entity, perform_transporter_transition_event, transport_player_to_target_action,
 };
@@ -44,6 +45,10 @@ pub fn install(on: bool) {
         }
         STATE.current.set(0);
         c_api::counters_clear();
+        // X4LS_BOOTH_DOORS=0 restores the old door pass during a carry
+        let mut setting = [0u8; 8];
+        let off = x4::net::environment_variable(c"X4LS_BOOTH_DOORS", &mut setting) == 1 && setting[0] == b'0';
+        c_api::doors_arm(c_int::from(!off));
         if c_api::site_install() == 0 {
             return;
         }

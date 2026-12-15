@@ -115,6 +115,7 @@ fn zero_counters() {
         counter.set(0);
     }
     c.mass_forced.set(0);
+    c.direct.set(0);
     for counter in [&c.resident, &c.invalid, &c.unloaded, &c.boot_moves, &c.boot_forced, &c.boot_loads] {
         counter.set(0);
     }

@@ -54,34 +54,16 @@ size_t *x4nlh_state_nlh_text_used(void);
 #define nlh_text_used (*x4nlh_state_nlh_text_used())
 const char **x4nlh_state_nlh_stage(void);
 #define nlh_stage (*x4nlh_state_nlh_stage())
-volatile long *x4nlh_state_nrw_watching(void);
-#define nrw_watching (*x4nlh_state_nrw_watching())
-uint64_t *x4nlh_state_nrw_from(void);
-#define nrw_from (*x4nlh_state_nrw_from())
-uint64_t *x4nlh_state_nrw_to(void);
-#define nrw_to (*x4nlh_state_nrw_to())
-uint64_t *x4nlh_state_nrw_owner_only(void);
-#define nrw_owner_only (*x4nlh_state_nrw_owner_only())
-volatile int64_t *x4nlh_state_nrw_calls_ui(void);
-#define nrw_calls_ui (*x4nlh_state_nrw_calls_ui())
-volatile int64_t *x4nlh_state_nrw_calls_other(void);
-#define nrw_calls_other (*x4nlh_state_nrw_calls_other())
-volatile int64_t *x4nlh_state_nrw_refresh_ui(void);
-#define nrw_refresh_ui (*x4nlh_state_nrw_refresh_ui())
-volatile int64_t *x4nlh_state_nrw_refresh_other(void);
-#define nrw_refresh_other (*x4nlh_state_nrw_refresh_other())
-volatile int64_t *x4nlh_state_nrw_lost(void);
-#define nrw_lost (*x4nlh_state_nrw_lost())
-volatile int64_t *x4nlh_state_nrw_rows(void);
-#define nrw_rows (*x4nlh_state_nrw_rows())
-volatile int64_t *x4nlh_state_nrw_dropped(void);
-#define nrw_dropped (*x4nlh_state_nrw_dropped())
 volatile int64_t *x4nlh_state_nrw_failures(void);
 #define nrw_failures (*x4nlh_state_nrw_failures())
-volatile long *x4nlh_state_nst_counting(void);
-#define nst_counting (*x4nlh_state_nst_counting())
-volatile long *x4nlh_state_nst_owner_on(void);
-#define nst_owner_on (*x4nlh_state_nst_owner_on())
+void (*(*x4nlh_state_nlh_step_native(void)))(void *, const void *, float, double);
+#define nlh_step_native (*x4nlh_state_nlh_step_native())
+int *x4nlh_state_nlh_step_installed(void);
+#define nlh_step_installed (*x4nlh_state_nlh_step_installed())
+uint64_t *x4nlh_state_nlh_steps_held(void);
+#define nlh_steps_held (*x4nlh_state_nlh_steps_held())
+uint64_t *x4nlh_state_nlh_step_tick(void);
+#define nlh_step_tick (*x4nlh_state_nlh_step_tick())
 
 /* ---- Functions ---- */
 
@@ -92,10 +74,6 @@ static inline void nrw_read_before(const uint8_t *nav, uint32_t sel, int have_no
 int x4nlh_nrw_row_kind(char *out, size_t capacity, const char *kind, uint64_t tick, int ui, size_t caller, const nrw_before *b, int won, int held, const char *scope, const char *frames);
 static inline int nrw_row_kind(char *out, size_t capacity, const char *kind, uint64_t tick, int ui, size_t caller, const nrw_before *b, int won, int held, const char *scope, const char *frames) {
     return x4nlh_nrw_row_kind(out, capacity, kind, tick, ui, caller, b, won, held, scope, frames);
-}
-int x4nlh_nrw_row(char *out, size_t capacity, uint64_t tick, int ui, size_t caller, const nrw_before *b, int won, const char *frames);
-static inline int nrw_row(char *out, size_t capacity, uint64_t tick, int ui, size_t caller, const nrw_before *b, int won, const char *frames) {
-    return x4nlh_nrw_row(out, capacity, tick, ui, caller, b, won, frames);
 }
 void x4nlh_nrw_frames(char *out, size_t capacity);
 static inline void nrw_frames(char *out, size_t capacity) {
@@ -158,5 +136,19 @@ static inline int nrw_overlaps(const void *source, size_t bytes) {
 void x4nlh_nrw_unpatch_copy(const void *source, void *copy, size_t bytes);
 static inline void nrw_unpatch_copy(const void *source, void *copy, size_t bytes) {
     x4nlh_nrw_unpatch_copy(source, copy, bytes);
+}
+void x4nlh_nlh_step(void *model, const void *pose, float dt, double time);
+#define nlh_step x4nlh_nlh_step
+int x4nlh_nlh_step_owned(void);
+static inline int nlh_step_owned(void) {
+    return x4nlh_nlh_step_owned();
+}
+int x4nlh_nlh_step_arm(int enabled);
+static inline int nlh_step_arm(int enabled) {
+    return x4nlh_nlh_step_arm(enabled);
+}
+void x4nlh_nlh_step_restore(void);
+static inline void nlh_step_restore(void) {
+    x4nlh_nlh_step_restore();
 }
 #endif /* X4_RUST_SHELL_NAV_LOCAL_HOLD_H */

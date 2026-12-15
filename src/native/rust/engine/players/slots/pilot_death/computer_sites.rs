@@ -2,7 +2,7 @@
 use x4::c::flag;
 use x4::gate;
 
-use super::c_api;
+use super::{bar_sites, c_api, computer_pins};
 
 /// Autopilot posts are required. Player updates and the bar have their own optional pins.
 pub fn arm() -> bool {
@@ -13,13 +13,13 @@ pub fn arm() -> bool {
         || !gate::active()
         || c_api::issued() != 0
         || !gate::on_frame_thread()
-        || c_api::computer_pins() == 0
+        || !computer_pins::pins()
         || c_api::engaged_original() == 0
     {
         return false;
     }
-    c_api::player_pins_set(flag(c_api::player_pins() != 0 && c_api::hazard_original() != 0));
-    let bar = c_api::bar_pins() != 0 && c_api::show_original() != 0 && c_api::hide_original() != 0;
+    c_api::player_pins_set(flag(computer_pins::player_pins() && c_api::hazard_original() != 0));
+    let bar = bar_sites::pins() && c_api::show_original() != 0 && c_api::hide_original() != 0;
     c_api::bar_pins_set(flag(bar));
     c_api::bar_reset();
     c_api::computer_reset();

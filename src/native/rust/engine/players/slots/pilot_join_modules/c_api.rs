@@ -198,6 +198,7 @@ x4::c_api! {
         fn ui_armed() -> c_int = "uirep_armed";
         fn hits_armed() -> c_int = "hitn_armed";
         fn room_attention() -> c_int = "prat_on";
+        fn room_first() -> c_int = "prat_first";
         fn death_delay() -> u32 = "pdeath_delay";
         fn death_suit() -> c_int = "pdeath_suit";
         fn death_dead() -> u32 = "pdeath_dead";

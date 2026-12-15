@@ -6,12 +6,15 @@ use crate::{Ptr, os, sync};
 
 type Protect = unsafe extern "system" fn(Ptr, usize, u32, *mut u32) -> i32;
 
+#[cfg(windows)]
 unsafe extern "system" {
     /// Find the module containing the caller without taking a reference.
     fn GetModuleHandleExA(flags: u32, address: *const c_char, module: *mut Ptr) -> i32;
     /// Return the ANSI path used by the existing status row.
     fn GetModuleFileNameA(module: Ptr, path: *mut c_char, size: u32) -> u32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetModuleHandleExA, GetModuleFileNameA};
 
 unsafe extern "C" {
     /// The selected policy receives the four API arguments followed by the caller.

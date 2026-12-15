@@ -65,6 +65,7 @@ static int pjoin_resume(uint64_t tick, unsigned char *controller) {
         pjoin_seat_unpack(k);
         pjoin_pk_unpack(k);
         pjoin_pctl_unpack(k);
+        pjoin_attn_rebuilt(k);
         if (pslots[k].length != pjoin_store_rx_len[k]) {
             pjoin_resume_why = "store_length";
             return 0;

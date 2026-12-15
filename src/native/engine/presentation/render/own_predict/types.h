@@ -123,6 +123,18 @@ typedef struct {
     double ap_err[3];
     uint64_t ap_checks; /* the autopilot flies now; its own scores (native_gate_own_predict_turns) */
 } opred_rate;
+typedef struct {
+    opred_command cmd;
+    opred_axis axis[OPRED_AXES];
+    opred_rate rate[OPRED_AXES];
+    unsigned valid;
+} opred_models;
+enum {
+    OPRED_SUIT_LEAD,
+    OPRED_SUIT_OFF,
+    OPRED_SUIT_REFIT,
+    OPRED_SUIT_MODES
+};
 enum {
     OPRED_PATH_DEAD,
     OPRED_PATH_CHOSEN,
@@ -205,6 +217,10 @@ typedef struct {
     opred_rate rate[OPRED_AXES];
     double end_dv[OPRED_AXES];
     unsigned rate_mask; /* rate_mask: the axes drawn by their rate model */
+    predict_offset band; /* portion of the correction to ease into the displayed step */
+    unsigned suit;
+    opred_models other;
+    uint64_t suit_ticks, suit_swaps, suit_solver;
 } opred_slot;
 
 /* The rate model (presentation/render/own_predict/rate.h and rate_paths.h). */

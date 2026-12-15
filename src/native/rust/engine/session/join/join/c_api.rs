@@ -539,6 +539,10 @@ pub enum Part {
     Smov,
     /// BAYF (JOIN_SEC_BAYF).
     Bayf,
+    /// Optional shared ID recycling records (JOIN_SEC_RRCS).
+    Rrcs,
+    /// Optional published motion of the view blocks (JOIN_SEC_VIEWM).
+    Viewm,
 }
 
 /// One section as the package writes it: C's kind, its count, its bytes and the payload (C's join_section
@@ -660,6 +664,8 @@ impl Part {
             Part::Turt => part_turt_kind_c(),
             Part::Smov => part_smov_kind_c(),
             Part::Bayf => part_bayf_kind_c(),
+            Part::Rrcs => part_rrcs_kind_c(),
+            Part::Viewm => part_viewm_kind_c(),
         }
     }
 
@@ -768,6 +774,8 @@ impl Part {
             Part::Turt => part_turt_record_c(),
             Part::Smov => part_smov_record_c(),
             Part::Bayf => part_bayf_record_c(),
+            Part::Rrcs => part_rrcs_record_c(),
+            Part::Viewm => part_viewm_record_c(),
         }
     }
 }
@@ -906,6 +914,8 @@ impl TablesOut {
             Part::Turt => hold_turt_c(self.0, block, count),
             Part::Smov => hold_smov_c(self.0, block, count),
             Part::Bayf => hold_bayf_c(self.0, block, count),
+            Part::Rrcs => hold_rrcs_c(self.0, block, count),
+            Part::Viewm => hold_viewm_c(self.0, block, count),
         }
     }
 }
@@ -1037,6 +1047,8 @@ record_tables! {
     smov_records: SmovRecord = records_smov_c;
     /// The BAYF records (t->bayf, t->nbayf).
     bayf_records: BayfRecord = records_bayf_c;
+    /// The VIEWM records (t->viewm, t->nviewm; optional).
+    viewm_records: ViewmRecord = records_viewm_c;
     /// The DEFR records (t->defr, t->ndefr).
     defr_records: DefrRecord = records_defr_c;
     /// The DKEY records (t->dkey, t->ndkey).
@@ -1286,6 +1298,8 @@ impl Tables {
             Part::Turt => section_turt_c(self.0, &mut kind, &mut count, &mut bytes),
             Part::Smov => section_smov_c(self.0, &mut kind, &mut count, &mut bytes),
             Part::Bayf => section_bayf_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Rrcs => section_rrcs_c(self.0, &mut kind, &mut count, &mut bytes),
+            Part::Viewm => section_viewm_c(self.0, &mut kind, &mut count, &mut bytes),
         };
         SectionView { kind, count, bytes, payload: slice(at, bytes as usize) }
     }
@@ -1313,6 +1327,16 @@ impl Tables {
     /// The package's flags (t->flags).
     pub fn flags(self) -> u32 {
         tables_flags_c(self.0)
+    }
+
+    /// The first ROUTE head's flags (t->route[0].flags); None without ROUTE records (t->nroute 0).
+    pub fn route_head_flags(self) -> Option<u32> {
+        (tables_nroute_c(self.0) != 0).then(|| tables_route_head_flags_c(self.0))
+    }
+
+    /// The AGCB records' count (t->nagcb).
+    pub fn agcb_count(self) -> u32 {
+        tables_agcb_count_c(self.0)
     }
 }
 
@@ -1523,13 +1547,11 @@ pub fn module_armed(name: &str) -> bool {
         "character_play" => armed_character_play_c(),
         "region_camera" => armed_region_camera_c(),
         "view_points" => armed_view_points_c(),
-        "hybrid" => armed_hybrid_c(),
         "travel" => armed_travel_c(),
         "path_parallel" => armed_path_parallel_c(),
         "travel_snapshot" => armed_travel_snapshot_c(),
         "path_determinism" => armed_path_determinism_c(),
         "pilot" => armed_pilot_c(),
-        "command_order" => armed_command_order_c(),
         "bullet_cadence" => armed_bullet_cadence_c(),
         "speak_timer" => armed_speak_timer_c(),
         "render_rng" => armed_render_rng_c(),
@@ -1542,7 +1564,6 @@ pub fn module_armed(name: &str) -> bool {
         "warp_rng" => armed_warp_rng_c(),
         "tempzone_order" => armed_tempzone_order_c(),
         "gravidar_wide" => armed_gravidar_wide_c(),
-        "supply_rows" => armed_supply_rows_c(),
         "ui_lazy" => armed_ui_lazy_c(),
         "portable_math" => armed_portable_math_c(),
         "exact_reciprocal" => armed_exact_reciprocal_c(),
@@ -1551,20 +1572,16 @@ pub fn module_armed(name: &str) -> bool {
         "path_budget" => armed_path_budget_c(),
         "path_transforms" => armed_path_transforms_c(),
         "body_pose" => armed_body_pose_c(),
-        "supply_wants" => armed_supply_wants_c(),
         "loadout_order" => armed_loadout_order_c(),
         "order_canon" => armed_order_canon_c(),
         "pick_order" => armed_pick_order_c(),
         "macro_arena" => armed_macro_arena_c(),
         "economy_load" => armed_economy_load_c(),
-        "fp_redirect" => armed_fp_redirect_c(),
         "physics_trace" => armed_physics_trace_c(),
         "shape_order" => armed_shape_order_c(),
         "radar" => armed_radar_c(),
         "gravidar" => armed_gravidar_c(),
         "interrupt" => armed_interrupt_c(),
-        "damage" => armed_damage_c(),
-        "contact" => armed_contact_c(),
         "ai" => armed_ai_c(),
         "agent" => armed_agent_c(),
         "ship" => armed_ship_c(),
@@ -1574,7 +1591,6 @@ pub fn module_armed(name: &str) -> bool {
         "shape" => armed_shape_c(),
         "bullet" => armed_bullet_c(),
         "death" => armed_death_c(),
-        "mass" => armed_mass_c(),
         "flight" => armed_flight_c(),
         "spline" => armed_spline_c(),
         _ => unreachable!("join_audit: no module {name}"),
@@ -2230,6 +2246,16 @@ pub fn created_generation_bump() {
 /// Whether a snapshot fixture is configured (snapshot_configured).
 pub fn snapshot_configured() -> bool {
     snapshot_configured_c() != 0
+}
+
+/// native_gate_join_probe_roles: whether this client carries AGCB's probe banks by role (join_probe_roles_on).
+pub fn probe_roles_on() -> bool {
+    probe_roles_on_c() != 0
+}
+
+/// The package flag of AGCB's probe banks by role (JOIN_FLAG_PROBE_ROLES).
+pub fn flag_probe_roles() -> u32 {
+    flag_probe_roles_c()
 }
 
 /// Fixture actor `a`'s saved ID (snapshot_actors[a].saved).
@@ -3103,6 +3129,8 @@ x4::c_api! {
         fn created_live_add_c(runtime: u64, id: u64, tick: u32) -> c_int = "created_live_add(runtime, id, tick)";
         fn created_generation_bump_c() = "(void)InterlockedIncrement64(&world_created_generation)";
         fn snapshot_configured_c() -> c_int = "snapshot_configured";
+        fn probe_roles_on_c() -> c_int = "join_probe_roles_on";
+        fn flag_probe_roles_c() -> u32 = "JOIN_FLAG_PROBE_ROLES";
         fn fixture_actor_saved_c(a: u32) -> u64 = "snapshot_actors[a].saved";
         fn view_name_c(view: u32) -> CText = "snapshot_view_name(view)";
         fn row_count_c() -> u32 = "join_rx.nrows";
@@ -3253,13 +3281,11 @@ x4::c_api! {
         fn armed_character_play_c() -> c_int = "cplay_installed != 0";
         fn armed_region_camera_c() -> c_int = "rc_installed != 0";
         fn armed_view_points_c() -> c_int = "view_installed != 0";
-        fn armed_hybrid_c() -> c_int = "hyb_armed != 0";
         fn armed_travel_c() -> c_int = "travel_installed != 0";
         fn armed_path_parallel_c() -> c_int = "ppar_installed != 0";
         fn armed_travel_snapshot_c() -> c_int = "tsnap_installed != 0";
         fn armed_path_determinism_c() -> c_int = "path_det_mask != 0";
         fn armed_pilot_c() -> c_int = "pilot_armed != 0";
-        fn armed_command_order_c() -> c_int = "co_armed != 0";
         fn armed_bullet_cadence_c() -> c_int = "bullet_cadence_installed != 0";
         fn armed_speak_timer_c() -> c_int = "speak_timer_installed != 0";
         fn armed_render_rng_c() -> c_int = "render_rng_installed != 0";
@@ -3272,7 +3298,6 @@ x4::c_api! {
         fn armed_warp_rng_c() -> c_int = "wr_installed != 0";
         fn armed_tempzone_order_c() -> c_int = "tz_installed != 0";
         fn armed_gravidar_wide_c() -> c_int = "gwide_active != 0";
-        fn armed_supply_rows_c() -> c_int = "spr_installed != 0";
         fn armed_ui_lazy_c() -> c_int = "ul_installed != 0";
         fn armed_portable_math_c() -> c_int = "pmath_installed != 0";
         fn armed_exact_reciprocal_c() -> c_int = "xrcp_installed != 0";
@@ -3281,20 +3306,16 @@ x4::c_api! {
         fn armed_path_budget_c() -> c_int = "pbud_installed != 0";
         fn armed_path_transforms_c() -> c_int = "ptf_installed != 0";
         fn armed_body_pose_c() -> c_int = "bpose_installed != 0";
-        fn armed_supply_wants_c() -> c_int = "sw_installed != 0";
         fn armed_loadout_order_c() -> c_int = "ll_installed != 0";
         fn armed_order_canon_c() -> c_int = "oc_installed != 0";
         fn armed_pick_order_c() -> c_int = "po_installed != 0";
         fn armed_macro_arena_c() -> c_int = "ma_installed != 0";
         fn armed_economy_load_c() -> c_int = "eco_installed != 0";
-        fn armed_fp_redirect_c() -> c_int = "fr_installed != 0";
         fn armed_physics_trace_c() -> c_int = "ptrace_installed != 0";
         fn armed_shape_order_c() -> c_int = "sorder_installed != 0";
         fn armed_radar_c() -> c_int = "radar_installed != 0";
         fn armed_gravidar_c() -> c_int = "gravidar_installed != 0";
         fn armed_interrupt_c() -> c_int = "interrupt_installed || interrupt_event_installed";
-        fn armed_damage_c() -> c_int = "damage_installed != 0";
-        fn armed_contact_c() -> c_int = "contact_installed != 0";
         fn armed_ai_c() -> c_int = "ai_seeded != 0";
         fn armed_agent_c() -> c_int = "agent_seeded != 0";
         fn armed_ship_c() -> c_int = "ship_seeded != 0";
@@ -3304,7 +3325,6 @@ x4::c_api! {
         fn armed_shape_c() -> c_int = "shape_installed != 0";
         fn armed_bullet_c() -> c_int = "bullet_installed != 0";
         fn armed_death_c() -> c_int = "death_installed != 0";
-        fn armed_mass_c() -> c_int = "mass_installed != 0";
         fn armed_flight_c() -> c_int = "flight_installed != 0";
         fn armed_spline_c() -> c_int = "spline_installed != 0";
         fn wide_length_c(path: *const u16) -> usize = "wcslen(path)";
@@ -3509,6 +3529,7 @@ x4::c_api! {
         fn records_turt_c(t: *mut JoinTables, count: &mut u32) -> *const TurtRecord = "(*count = t->nturt, t->turt)";
         fn records_smov_c(t: *mut JoinTables, count: &mut u32) -> *const SmovRecord = "(*count = t->nsmov, t->smov)";
         fn records_bayf_c(t: *mut JoinTables, count: &mut u32) -> *const BayfRecord = "(*count = t->nbayf, t->bayf)";
+        fn records_viewm_c(t: *mut JoinTables, count: &mut u32) -> *const ViewmRecord = "(*count = t->nviewm, t->viewm)";
         fn records_defr_c(t: *mut JoinTables, count: &mut u32) -> *const DefrRecord = "(*count = t->ndefr, t->defr)";
         fn records_dkey_c(t: *mut JoinTables, count: &mut u32) -> *const DkeyRecord = "(*count = t->ndkey, t->dkey)";
         fn records_spwn_c(t: *mut JoinTables, count: &mut u32) -> *const SpwnRecord = "(*count = t->nspwn, t->spwn)";
@@ -3947,11 +3968,30 @@ x4::c_api! {
         fn part_bayf_record_c() -> usize = "sizeof(join_bayf_rec)";
         fn hold_bayf_c(t: *mut JoinTables, block: *mut u8, count: u32) =
             "(void)(t->bayf = (void *)block, t->nbayf = count)";
+        fn part_rrcs_kind_c() -> u32 = "JOIN_SEC_RRCS";
+        fn part_rrcs_record_c() -> usize = "sizeof(join_rrcs_rec)";
+        fn hold_rrcs_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->rrcs = (void *)block, t->nrrcs = count)";
+        fn part_viewm_kind_c() -> u32 = "JOIN_SEC_VIEWM";
+        fn part_viewm_record_c() -> usize = "sizeof(join_viewm_rec)";
+        fn hold_viewm_c(t: *mut JoinTables, block: *mut u8, count: u32) =
+            "(void)(t->viewm = (void *)block, t->nviewm = count)";
         fn tables_real_c(t: *const JoinTables) -> u64 = "t->gate.real";
         fn tables_save_sha_c(t: *const JoinTables) -> *const u8 = "t->save_sha";
         fn tables_save_bytes_c(t: *const JoinTables) -> u64 = "t->save_bytes";
         fn tables_slot_c(t: *const JoinTables) -> u32 = "t->gate.slot";
         fn tables_flags_c(t: *const JoinTables) -> u32 = "t->flags";
+        fn tables_nroute_c(t: *const JoinTables) -> u32 = "t->nroute";
+        fn tables_route_head_flags_c(t: *const JoinTables) -> u32 = "t->route[0].flags";
+        fn route_forced_flag_c() -> u32 = "JOIN_ROUTE_FORCED";
+        fn flag_fence_ticks_c() -> u32 = "JOIN_FLAG_FENCE_TICKS";
+        fn flag_storage_ticks_c() -> u32 = "JOIN_FLAG_STORAGE_TICKS";
+        fn forced_ref_on_c() -> c_int = "join_forced_ref_on";
+        fn fence_ticks_on_c() -> c_int = "join_fence_ticks_on";
+        fn storage_ticks_on_c() -> c_int = "join_storage_ticks_on";
+        fn join_ids_on_c() -> c_int = "join_ids_on";
+        fn join_anit_on_c() -> c_int = "join_anit_on";
+        fn tables_agcb_count_c(t: *const JoinTables) -> u32 = "t->nagcb";
         fn tables_portable_out_c(t: *mut JoinTables) -> *mut u8 = "t->gate.portable";
         fn buf_failed_c(b: *mut JoinBuf) -> c_int = "b->failed";
         fn buf_size_c(b: *mut JoinBuf) -> usize = "b->size";
@@ -4165,6 +4205,10 @@ x4::c_api! {
             "(*kind = JOIN_SEC_SMOV, *count = t->nsmov, *bytes = (uint64_t)((uint64_t)t->nsmov * sizeof(*t->smov)), (const unsigned char *)(t->smov))";
         fn section_bayf_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
             "(*kind = JOIN_SEC_BAYF, *count = t->nbayf, *bytes = (uint64_t)((uint64_t)t->nbayf * sizeof(*t->bayf)), (const unsigned char *)(t->bayf))";
+        fn section_rrcs_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_RRCS, *count = t->nrrcs, *bytes = (uint64_t)((uint64_t)t->nrrcs * sizeof(*t->rrcs)), (const unsigned char *)(t->rrcs))";
+        fn section_viewm_c(t: *const JoinTables, kind: &mut u32, count: &mut u32, bytes: &mut u64) -> *const u8 =
+            "(*kind = JOIN_SEC_VIEWM, *count = t->nviewm, *bytes = (uint64_t)((uint64_t)t->nviewm * sizeof(*t->viewm)), (const unsigned char *)(t->viewm))";
         fn tables_gravq_c(t: *const JoinTables, i: u32) -> *const u8 = "(const unsigned char *)&t->gravq[i]";
         fn cap_fail_write_c() = "(void)join_fail_cap(JOIN_WHY_PACKAGE_WRITE, \"write\")";
     }
@@ -4372,6 +4416,7 @@ x4::c_api! {
         type join_turt_rec = TurtRecord { portable: portable, next: next };
         type join_smov_rec = SmovRecord { portable: portable, xf: xf };
         type join_bayf_rec = BayfRecord { portable: portable, flag: flag, pad: pad };
+        type join_viewm_rec = ViewmRecord { portable: portable, motion: motion };
         type join_evqt_rec = EvqtRecord { portable: portable, cls: cls, type: event_type, index: index, flags: flags,
                                           time: time };
     }

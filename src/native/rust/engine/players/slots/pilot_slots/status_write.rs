@@ -5,7 +5,7 @@
 use x4::{CText, Row};
 
 use super::types::{HUD_RECENT, PLAYER_SLOTS, VT_SLOTS};
-use super::{c_api, scope_store};
+use super::{c_api, scope_store, wrapped_calls};
 
 /// The FNV-1a 32 of slot k's first store (0 without one), as C hashes `first[0..first_length]`.
 fn first_hash(k: u32) -> u32 {
@@ -51,8 +51,15 @@ fn life(row: &mut Row<'_>) {
         row.append_text(":").append_i64(count);
     }
     row.append_text(":").append_i64(c_api::post_lost());
+    row.append_text(" seat_vector=").append_int(c_api::vector_on());
+    row.append_text(":").append_i64(c_api::vector_restored());
     row.append_text(" bare=").append_i64(c_api::pilot_bare());
     row.append_text(" start_posts=").append_i64(c_api::start_posts());
+    row.append_text(" made=").append_i64(c_api::slots_made());
+    row.append_text(" seat_settle=").append_int(c_api::seat_settle());
+    for count in [c_api::settled(), c_api::settle_restamped(), c_api::settle_left()] {
+        row.append_text("/").append_i64(count);
+    }
 }
 
 /// Each slot's last resolve ("-" resolved, else where it stopped), then what a bare hull lacked.
@@ -91,6 +98,10 @@ fn slot(k: u32, row: &mut Row<'_>) {
         .append_text("=")
         .append_hex_digits(c_api::slot_throttle(k).to_bits(), 8);
     row.append_text("/").append_hex_digits(scope_store::bank_fnv(c_api::slot_record(k).cast_const()), 8);
+    if c_api::pq_checks(k) != 0 || c_api::pq_state(k) != 0 {
+        row.append_text(" pq").append_uint(k).append_text("=").append_hex(c_api::pq_state(k));
+        row.append_text("/").append_hex(c_api::pq_miss(k)).append_text("/").append_i64(c_api::pq_checks(k));
+    }
 }
 
 /// The update and lookup sites, the take flag, the HUD's events, the controller ends, the docking and contact
@@ -171,6 +182,15 @@ pub fn status(row: &mut Row<'_>) {
     sites(row);
     hud_last(row);
     leaves(row);
+    row.write_part(|rest| {
+        let mut part = Row::begin(rest);
+        wrapped_calls::present_text(&mut part);
+        let count = part.end();
+        if count == 0 && !rest.is_empty() {
+            rest[0] = 0;
+        }
+        count
+    });
     row.write_part(c_api::room_attention_part);
     getters(row, " getters_out=", false);
     getters(row, " getters_render=", true);

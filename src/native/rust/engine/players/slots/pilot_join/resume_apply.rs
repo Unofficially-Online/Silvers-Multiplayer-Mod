@@ -11,6 +11,16 @@ use super::types::{
 };
 use super::{c_api, players_decode, pointers_encode, slots_apply, tables_decode, words_apply};
 
+/// Restore the session attention of a rebuilt slot's objects with portable identities.
+pub fn attn_rebuilt(k: u32) {
+    let slot = STATE.received.at(k as usize);
+    for i in 0..slot.n as usize {
+        if slot.created[i] != 0 {
+            c_api::rebuild_attention(slot.ids[i], slot.created[i]);
+        }
+    }
+}
+
 /// Refuse with `why` (pjoin_resume_why) and answer 0.
 fn refuse(why: &'static core::ffi::CStr) -> i32 {
     STATE.resume_why.set(CText::of(why));
@@ -119,6 +129,7 @@ fn slots_rebuild() -> i32 {
         words_apply::seat_unpack(k);
         words_apply::pk_unpack(k);
         words_apply::pctl_unpack(k);
+        attn_rebuilt(k);
         if c_api::slot_length(k) != STATE.store_received_bytes.at(k as usize) {
             return refuse(c"store_length");
         }

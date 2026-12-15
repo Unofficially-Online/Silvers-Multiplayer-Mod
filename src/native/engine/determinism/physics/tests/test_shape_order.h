@@ -6,8 +6,30 @@ typedef struct {
     __attribute__((aligned(16))) unsigned char compound[0x80];
     unsigned char subs[16 * SORDER_SUBSHAPE];
 } test_so_compound;
-static uint32_t test_so_bounds_start, test_so_bounds_count;
-static unsigned test_so_bounds_calls;
+static struct {
+    uint32_t bounds_start, bounds_count;
+    unsigned bounds_calls;
+    __attribute__((aligned(16))) unsigned char system[0x800], scene[0x80];
+    unsigned pass_calls, files;
+    __attribute__((aligned(16))) unsigned char cache[0x100], node[0x40], desc[0x40],
+            entry[2][SORDER_ENTRY_SIZE];
+    unsigned char *manager;
+    uint64_t limits[16];
+    CRITICAL_SECTION sync_lock;
+    HANDLE done;
+    unsigned request_calls, queue_calls, loader_delay, loader_files;
+    uint64_t queue_key;
+    HANDLE thread;
+    uint32_t direct_request[4];
+    unsigned direct_calls, direct_files;
+    DWORD direct_thread;
+    uint64_t notify_update, notify_activation;
+} so_mock = {
+        .loader_files = 1,
+        .queue_key = 0x0000000700012345ULL,
+        .direct_files = 1,
+};
+
 static void test_so_init(test_so_compound *c, const uintptr_t *children, unsigned n) {
     memset(c, 0, sizeof(*c));
     uint64_t count = n;
@@ -55,84 +77,89 @@ static uint64_t test_so_add(void *compound, void *position, void *rotation, void
 }
 static void test_so_bounds(void *compound, uint32_t start, uint32_t count) {
     (void)compound;
-    test_so_bounds_start = start;
-    test_so_bounds_count = count;
-    ++test_so_bounds_calls;
+    so_mock.bounds_start = start;
+    so_mock.bounds_count = count;
+    ++so_mock.bounds_calls;
 }
 /* A step's system with two request maps (root +8, count +0x28 of +0x6c0 and
  * +0x700): the synthetic pre-pass applies one file per call. */
-static __attribute__((aligned(16))) unsigned char test_so_system[0x800], test_so_scene[0x80];
-static unsigned test_so_pass_calls, test_so_files;
 static void test_so_pass(void *scene) {
-    assert(scene == test_so_scene);
-    ++test_so_pass_calls;
-    if (test_so_files && test_so_files != UINT32_MAX) {
-        --test_so_files;
+    assert(scene == so_mock.scene);
+    ++so_mock.pass_calls;
+    if (so_mock.files && so_mock.files != UINT32_MAX) {
+        --so_mock.files;
     }
-    uint64_t count = test_so_files ? test_so_files : 0;
-    void *root = count ? (void *)test_so_system : NULL;
-    memcpy(test_so_system + 0x6c8, &root, 8);
-    memcpy(test_so_system + 0x6e8, &count, 8);
+    uint64_t count = so_mock.files ? so_mock.files : 0;
+    void *root = count ? (void *)so_mock.system : NULL;
+    memcpy(so_mock.system + 0x6c8, &root, 8);
+    memcpy(so_mock.system + 0x6e8, &count, 8);
 }
 /* A file cache (lock at +0, map head at +0x30, one node) and the engine's
  * synchronous load: an asset manager with two entries (types 7 and 8), and a
  * loader thread that puts the file in after a short delay and releases the
  * semaphore (as XLib::AssetLoadThread does after a 0x20 file). */
-static __attribute__((aligned(16))) unsigned char test_so_cache[0x100], test_so_node[0x40],
-        test_so_desc[0x40], test_so_entry[2][SORDER_ENTRY_SIZE];
-static unsigned char *test_so_manager;
-static uint64_t test_so_limits[16];
-static CRITICAL_SECTION test_so_sync_lock;
-static HANDLE test_so_done;
-static unsigned test_so_request_calls, test_so_queue_calls, test_so_loader_delay, test_so_loader_files = 1;
-static uint64_t test_so_queue_key = 0x0000000700012345ULL;
 static void test_so_insert(void) {
-    EnterCriticalSection((CRITICAL_SECTION *)test_so_cache);
-    unsigned char *node = test_so_node;
-    memcpy(test_so_cache + 0x30 + 8, &node, 8);
-    LeaveCriticalSection((CRITICAL_SECTION *)test_so_cache);
+    EnterCriticalSection((CRITICAL_SECTION *)so_mock.cache);
+    unsigned char *node = so_mock.node;
+    memcpy(so_mock.cache + 0x30 + 8, &node, 8);
+    LeaveCriticalSection((CRITICAL_SECTION *)so_mock.cache);
 }
 static DWORD WINAPI test_so_loader(LPVOID unused) {
     (void)unused;
-    Sleep(test_so_loader_delay);
-    if (test_so_loader_files) {
+    Sleep(so_mock.loader_delay);
+    if (so_mock.loader_files) {
         test_so_insert();
     }
-    ReleaseSemaphore(test_so_done, 1, NULL);
+    ReleaseSemaphore(so_mock.done, 1, NULL);
     return 0;
 }
-static HANDLE test_so_thread;
 static uint8_t test_so_queue(void *manager, const uint64_t *key, uint32_t flags) {
-    assert(manager == test_so_manager && *key == test_so_queue_key && flags == SORDER_SYNC_FLAGS);
-    ++test_so_queue_calls;
-    assert((DWORD)(uintptr_t)test_so_sync_lock.OwningThread ==
+    assert(manager == so_mock.manager && *key == so_mock.queue_key && flags == SORDER_SYNC_FLAGS);
+    ++so_mock.queue_calls;
+    assert((DWORD)(uintptr_t)so_mock.sync_lock.OwningThread ==
            GetCurrentThreadId()); /* queued under the engine's lock */
-    if (test_so_loader_delay == UINT32_MAX) {
+    if (so_mock.loader_delay == UINT32_MAX) {
         return 1; /* never finishes */
     }
-    test_so_thread = CreateThread(NULL, 0, test_so_loader, NULL, 0, NULL);
-    assert(test_so_thread);
+    so_mock.thread = CreateThread(NULL, 0, test_so_loader, NULL, 0, NULL);
+    assert(so_mock.thread);
     return 1;
 }
-static void test_so_join(void) {
-    WaitForSingleObject(test_so_thread, 1000);
-    CloseHandle(test_so_thread);
-    test_so_thread = NULL;
+/* Complete the load on the calling thread, optionally without populating the cache. */
+static void test_so_direct(void *manager, const uint32_t *request) {
+    assert(manager == so_mock.manager &&
+           !so_mock.sync_lock.OwningThread);   /* no lock of the queued load held */
+    memcpy(so_mock.direct_request, request, sizeof(so_mock.direct_request));
+    ++so_mock.direct_calls;
+    so_mock.direct_thread = GetCurrentThreadId();
+    if (so_mock.direct_files) {
+        test_so_insert();
+    }
 }
+static void test_so_join(void) {
+    WaitForSingleObject(so_mock.thread, 1000);
+    CloseHandle(so_mock.thread);
+    so_mock.thread = NULL;
+}
+enum {
+    TEST_SO_KEY_AT = 0x28,
+    TEST_SO_MAP = 0x30,
+    TEST_SO_ROOT = 0x38,
+    TEST_SO_BUILT = 0x5ab
+};
 static uint64_t test_so_request(void *cache, void *desc, void *r8, void *r9, uint64_t a5, uint64_t a6,
                                 uint64_t a7) {
-    assert(cache == test_so_cache && desc == test_so_desc && r8 == (void *)8 && r9 == (void *)9 && a5 == 5 &&
+    assert(cache == so_mock.cache && desc == so_mock.desc && r8 == (void *)8 && r9 == (void *)9 && a5 == 5 &&
            a6 == 6 && a7 == 7);
-    ++test_so_request_calls;
+    ++so_mock.request_calls;
     void *root = NULL;
-    memcpy(&root, test_so_cache + 0x38, 8);
-    return root ? 0x5ab : 0; /* built in place when cached */
+    memcpy(&root, so_mock.cache + TEST_SO_ROOT, 8);
+    return root ? TEST_SO_BUILT : 0; /* built in place when cached */
 }
-static uint64_t test_so_notify_update, test_so_notify_activation;
 static void test_so_notify(void *iface, void *body_id, void *com, uint64_t update, uint64_t activation) {
     assert(iface == (void *)0x1d0 && body_id == (void *)0x8 && com == (void *)0x40);
-    test_so_notify_update = update;
-    test_so_notify_activation = activation;
+    so_mock.notify_update = update;
+    so_mock.notify_activation = activation;
 }
 static void test_shape_order(void) {
     uint64_t saved_issued = stats.issued;
@@ -161,7 +188,7 @@ static void test_shape_order(void) {
         assert(test_so_child(&late, i) == test_so_child(&cached, i));
     }
     assert(!memcmp(late.subs, cached.subs, 4 * SORDER_SUBSHAPE)); /* poses moved with their shapes */
-    assert(test_so_bounds_calls == 1 && test_so_bounds_start == 0 && test_so_bounds_count == 4 &&
+    assert(so_mock.bounds_calls == 1 && so_mock.bounds_start == 0 && so_mock.bounds_count == 4 &&
            sorder_moves == 1 && !sorder_cur.pending);
     char text[160];
     assert(sorder_row_text(0, text, sizeof(text)) && strstr(text, "tick=15 from=3 to=0 children=4"));
@@ -171,7 +198,7 @@ static void test_shape_order(void) {
     test_so_init(&t, tail, 3);
     sorder_remove_with(test_so_remove, t.compound, 2);
     sorder_add_with(test_so_add, test_so_bounds, t.compound, NULL, NULL, (void *)0x30, 0, 0);
-    assert(test_so_child(&t, 2) == 0x30 && test_so_bounds_calls == 1 && sorder_moves == 1);
+    assert(test_so_child(&t, 2) == 0x30 && so_mock.bounds_calls == 1 && sorder_moves == 1);
     sorder_add_with(test_so_add, test_so_bounds, t.compound, NULL, NULL, (void *)0x50, 0, 0);
     assert(test_so_child(&t, 3) == 0x50 && sorder_appends == 1);
     /* Boot frames after arming move in place too (long-L17); other threads run natively (the original append order). */
@@ -201,28 +228,28 @@ static void test_shape_order(void) {
     sorder_failures = 0;
     sorder_cur.pending = 0;
     /* Wait mode: the pass repeats until no request waits; place mode never waits; a file that never finishes times out. */
-    unsigned char *system = test_so_system;
-    memcpy(test_so_scene + 0x20, &system, 8);
-    memset(test_so_system, 0, sizeof(test_so_system));
+    unsigned char *system = so_mock.system;
+    memcpy(so_mock.scene + 0x20, &system, 8);
+    memset(so_mock.system, 0, sizeof(so_mock.system));
     sorder_mode = SORDER_PLACE;
-    test_so_files = 3;
-    test_so_pass_calls = 0;
-    sorder_prepass_with(test_so_pass, test_so_scene, 1000);
-    assert(test_so_pass_calls == 1 && !sorder_waits && !test_so_scene[SORDER_SCENE_SYNC] &&
+    so_mock.files = 3;
+    so_mock.pass_calls = 0;
+    sorder_prepass_with(test_so_pass, so_mock.scene, 1000);
+    assert(so_mock.pass_calls == 1 && !sorder_waits && !so_mock.scene[SORDER_SCENE_SYNC] &&
            !sorder_scene_syncs);   /* place: no sync */
     sorder_mode = SORDER_WAIT;
-    test_so_files = 4;
-    test_so_pass_calls = 0;
-    sorder_prepass_with(test_so_pass, test_so_scene, 1000);
-    assert(test_so_pass_calls == 4 && !test_so_files && sorder_waits == 1 && sorder_wait_passes == 3 &&
+    so_mock.files = 4;
+    so_mock.pass_calls = 0;
+    sorder_prepass_with(test_so_pass, so_mock.scene, 1000);
+    assert(so_mock.pass_calls == 4 && !so_mock.files && sorder_waits == 1 && sorder_wait_passes == 3 &&
            sorder_last_pending == 3 && !sorder_failures);
     /* The scene's first admitted step asks its write-back to sync every body (+0x4b), once per scene. */
-    assert(test_so_scene[SORDER_SCENE_SYNC] == 1 && sorder_scene_syncs == 1);
-    test_so_scene[SORDER_SCENE_SYNC] = 0;   /* the step clears it */
-    test_so_pass_calls = 0;
-    sorder_prepass_with(test_so_pass, test_so_scene, 1000);
-    assert(test_so_pass_calls == 1 && sorder_waits == 1);
-    assert(!test_so_scene[SORDER_SCENE_SYNC] && sorder_scene_syncs == 1);
+    assert(so_mock.scene[SORDER_SCENE_SYNC] == 1 && sorder_scene_syncs == 1);
+    so_mock.scene[SORDER_SCENE_SYNC] = 0;   /* the step clears it */
+    so_mock.pass_calls = 0;
+    sorder_prepass_with(test_so_pass, so_mock.scene, 1000);
+    assert(so_mock.pass_calls == 1 && sorder_waits == 1);
+    assert(!so_mock.scene[SORDER_SCENE_SYNC] && sorder_scene_syncs == 1);
     static unsigned char other_scene[0x80];
     memset(other_scene, 0, sizeof(other_scene));
     memcpy(other_scene + 0x20, &system, 8);
@@ -234,19 +261,19 @@ static void test_shape_order(void) {
     assert(!sorder_scene_first(other_scene) && !other_scene[SORDER_SCENE_SYNC] && sorder_scene_syncs == 2);
     --stats.issued;
     sorder_scene_syncs = 1;
-    void *busy = test_so_system;
-    memcpy(test_so_system + 0x708, &busy, 8); /* the second map */
-    test_so_files = UINT32_MAX;
-    sorder_prepass_with(test_so_pass, test_so_scene, 20);
+    void *busy = so_mock.system;
+    memcpy(so_mock.system + 0x708, &busy, 8); /* the second map */
+    so_mock.files = UINT32_MAX;
+    sorder_prepass_with(test_so_pass, so_mock.scene, 20);
     assert(sorder_failures == 1 && !strcmp(sorder_stage, "load_timeout") && sorder_waits == 2);
     sorder_failures = 0;
-    test_so_files = 0;
-    memset(test_so_system + 0x708, 0, 8);
+    so_mock.files = 0;
+    memset(so_mock.system + 0x708, 0, 8);
     boot_phase = 2;
-    test_so_files = 5;
-    test_so_pass_calls = 0;
-    sorder_prepass_with(test_so_pass, test_so_scene, 1000);
-    assert(test_so_pass_calls == 1);
+    so_mock.files = 5;
+    so_mock.pass_calls = 0;
+    sorder_prepass_with(test_so_pass, so_mock.scene, 1000);
+    assert(so_mock.pass_calls == 1);
     boot_phase = 3;
     char sync_status[1024];
     assert(sorder_status(sync_status, sizeof(sync_status)) && strstr(sync_status, " scene_syncs=1"));
@@ -260,51 +287,55 @@ static void test_shape_order(void) {
     /* Sync: a missing file goes through the engine's synchronous load (queued with 0x21 under its lock, the
      * loader's semaphore waited for), then the original finds it; cached files, no-load keys, resident
      * assets and keys outside the manager's table pass straight through; a load that never ends times out. */
-    InitializeCriticalSection((CRITICAL_SECTION *)test_so_cache);
-    memset(test_so_node, 0, sizeof(test_so_node));
-    InitializeCriticalSection(&test_so_sync_lock);
-    test_so_done = CreateSemaphoreW(NULL, 0, 1, NULL);
-    assert(test_so_done);
-    test_so_manager = VirtualAlloc(NULL, SORDER_LOADING + 0x1000u, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(test_so_manager); /* the entry tables and the loading flag */
-    memset(test_so_entry, 0, sizeof(test_so_entry));
-    memset(test_so_limits, 0, sizeof(test_so_limits));
-    test_so_limits[7] = test_so_limits[8] = 0x100000;
-    uintptr_t table7 = (uintptr_t)test_so_entry[0] - 0x12345u * SORDER_ENTRY_SIZE,
-              table8 = (uintptr_t)test_so_entry[1] - 0x54321u * SORDER_ENTRY_SIZE;
-    memcpy(test_so_manager + (SORDER_ENTRY_TABLE + 7u) * 24u, &table7, 8);
-    memcpy(test_so_manager + (SORDER_ENTRY_TABLE + 8u) * 24u, &table8, 8);
-    sorder_loader loader = {test_so_queue, test_so_manager, &test_so_sync_lock, test_so_done,
-                            (const unsigned char *)test_so_limits};
-    assert(sorder_entry(&loader, 0x0000000700012345ULL) == test_so_entry[0] &&
-           sorder_entry(&loader, 0x0000000800054321ULL) == test_so_entry[1]);
+    InitializeCriticalSection((CRITICAL_SECTION *)so_mock.cache);
+    memset(so_mock.node, 0, sizeof(so_mock.node));
+    InitializeCriticalSection(&so_mock.sync_lock);
+    so_mock.done = CreateSemaphoreW(NULL, 0, 1, NULL);
+    assert(so_mock.done);
+    so_mock.manager = VirtualAlloc(NULL, SORDER_LOADING + 0x1000u, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    assert(so_mock.manager); /* the entry tables and the loading flag */
+    memset(so_mock.entry, 0, sizeof(so_mock.entry));
+    memset(so_mock.limits, 0, sizeof(so_mock.limits));
+    so_mock.limits[7] = so_mock.limits[8] = 0x100000;
+    uintptr_t table7 = (uintptr_t)so_mock.entry[0] - 0x12345u * SORDER_ENTRY_SIZE,
+              table8 = (uintptr_t)so_mock.entry[1] - 0x54321u * SORDER_ENTRY_SIZE;
+    memcpy(so_mock.manager + (SORDER_ENTRY_TABLE + 7u) * 24u, &table7, 8);
+    memcpy(so_mock.manager + (SORDER_ENTRY_TABLE + 8u) * 24u, &table8, 8);
+    sorder_loader loader = {test_so_queue,
+                            so_mock.manager,
+                            &so_mock.sync_lock,
+                            so_mock.done,
+                            (const unsigned char *)so_mock.limits,
+                            NULL};
+    assert(sorder_entry(&loader, 0x0000000700012345ULL) == so_mock.entry[0] &&
+           sorder_entry(&loader, 0x0000000800054321ULL) == so_mock.entry[1]);
     assert(!sorder_entry(&loader, 0x0000000000012345ULL) && !sorder_entry(&loader, 0x0000001000012345ULL) &&
            !sorder_entry(&loader, 0x0000000700100000ULL));
     uint32_t low = 0x12345;
-    memcpy(test_so_node + 0x20, &low, 4);
-    test_so_node[0x24] = 7;
+    memcpy(so_mock.node + 0x20, &low, 4);
+    so_mock.node[0x24] = 7;
     uint64_t key = 0x0000000700012345ULL;
-    memcpy(test_so_desc + 0x28, &key, 8);
+    memcpy(so_mock.desc + 0x28, &key, 8);
     sorder_mode = SORDER_SYNC;
-    test_so_loader_delay = 15;
-    test_so_request_calls = test_so_queue_calls = 0;
-    assert(sorder_cached(test_so_cache, 0x30, key) == 0);
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
+    so_mock.loader_delay = 15;
+    so_mock.request_calls = so_mock.queue_calls = 0;
+    assert(sorder_cached(so_mock.cache, 0x30, key) == 0);
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     test_so_join();
-    assert(test_so_queue_calls == 1 && test_so_request_calls == 1 && sorder_loads == 1 &&
+    assert(so_mock.queue_calls == 1 && so_mock.request_calls == 1 && sorder_loads == 1 &&
            sorder_requests == 1 && sorder_load_us > 0 && !sorder_failures);
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
-    assert(test_so_queue_calls == 1 && sorder_cached_hits == 1);
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
+    assert(so_mock.queue_calls == 1 && sorder_cached_hits == 1);
     assert(sorder_files == 1 && sorder_first_loads == 1 && !sorder_repeat_loads &&
            !sorder_held);   /* one file, asked for twice */
     uint64_t other = 0x0000000700012346ULL;
-    memcpy(test_so_desc + 0x28, &other, 8);
-    assert(sorder_cached(test_so_cache, 0x30, other) == 0);
+    memcpy(so_mock.desc + 0x28, &other, 8);
+    assert(sorder_cached(so_mock.cache, 0x30, other) == 0);
     uint64_t lower = 0x0000000600012345ULL;
-    assert(sorder_cached(test_so_cache, 0x30, lower) == 0);
-    memcpy(test_so_desc + 0x28, &key, 8);
+    assert(sorder_cached(so_mock.cache, 0x30, lower) == 0);
+    memcpy(so_mock.desc + 0x28, &key, 8);
     /* The null key: the original's second key at desc+0x30 is loaded and waited for. */
     uint8_t null_gen = X4P(0x2f529dc)[0];
     uint32_t null_low;
@@ -312,18 +343,18 @@ static void test_shape_order(void) {
     X4P(0x2f529dc)[0] = 7;
     uint32_t mine = 0x00012345;
     memcpy(X4P(0x2f529d8), &mine, 4);
-    memset(test_so_cache + 0x38, 0, 8);
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
     uint64_t alt = 0x0000000800054321ULL;
-    memcpy(test_so_desc + 0x30, &alt, 8);
+    memcpy(so_mock.desc + 0x30, &alt, 8);
     low = 0x54321;
-    memcpy(test_so_node + 0x20, &low, 4);
-    test_so_node[0x24] = 8;
-    test_so_queue_key = alt;
-    test_so_loader_delay = 5;
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
+    memcpy(so_mock.node + 0x20, &low, 4);
+    so_mock.node[0x24] = 8;
+    so_mock.queue_key = alt;
+    so_mock.loader_delay = 5;
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     test_so_join();
-    assert(sorder_alt_keys == 1 && sorder_loads == 2 && test_so_queue_calls == 2 && !sorder_failures);
+    assert(sorder_alt_keys == 1 && sorder_loads == 2 && so_mock.queue_calls == 2 && !sorder_failures);
     X4P(0x2f529dc)[0] = null_gen;
     memcpy(X4P(0x2f529d8), &null_low, 4);
     /* A no-load key passes through untouched. */
@@ -332,85 +363,85 @@ static void test_shape_order(void) {
     memcpy(&skip_low, X4P(0x31beb00), 4);
     X4P(0x31beb04)[0] = 7;
     memcpy(X4P(0x31beb00), &mine, 4);
-    memset(test_so_cache + 0x38, 0, 8);
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0);
-    assert(sorder_passed == 1 && test_so_queue_calls == 2);
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == 0);
+    assert(sorder_passed == 1 && so_mock.queue_calls == 2);
     X4P(0x31beb04)[0] = skip_gen;
     memcpy(X4P(0x31beb00), &skip_low, 4);
     low = 0x12345;
-    memcpy(test_so_node + 0x20, &low, 4);
-    test_so_node[0x24] = 7;
-    test_so_queue_key = key;
+    memcpy(so_mock.node + 0x20, &low, 4);
+    so_mock.node[0x24] = 7;
+    so_mock.queue_key = key;
     /* A resident asset (not in the cache) and keys the manager rejects are not queued. */
     void *resident = (void *)0x77;
-    memcpy(test_so_entry[0], &resident, 8);
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0);
-    assert(sorder_resident == 1 && test_so_queue_calls == 2);
-    memset(test_so_entry[0], 0, 8);
+    memcpy(so_mock.entry[0], &resident, 8);
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == 0);
+    assert(sorder_resident == 1 && so_mock.queue_calls == 2);
+    memset(so_mock.entry[0], 0, 8);
     uint64_t typeless = 0x0000000000012345ULL, beyond = 0x0000000700100000ULL;
-    memcpy(test_so_desc + 0x28, &typeless, 8);
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 1000);
-    memcpy(test_so_desc + 0x28, &beyond, 8);
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 1000);
+    memcpy(so_mock.desc + 0x28, &typeless, 8);
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 1000);
+    memcpy(so_mock.desc + 0x28, &beyond, 8);
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 1000);
     sorder_loader unmanaged = loader;
     unmanaged.manager = NULL;
-    memcpy(test_so_desc + 0x28, &key, 8);
-    sorder_request_with(test_so_request, &unmanaged, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 1000);
-    assert(sorder_invalid == 3 && test_so_queue_calls == 2 && !sorder_failures);
+    memcpy(so_mock.desc + 0x28, &key, 8);
+    sorder_request_with(test_so_request, &unmanaged, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 1000);
+    assert(sorder_invalid == 3 && so_mock.queue_calls == 2 && !sorder_failures);
     /* A load that ends without the file in the cache: counted, the original asks as usual. */
-    test_so_loader_files = 0;
-    test_so_loader_delay = 5;
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0);
+    so_mock.loader_files = 0;
+    so_mock.loader_delay = 5;
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == 0);
     test_so_join();
-    assert(sorder_unloaded == 1 && sorder_loads == 2 && test_so_queue_calls == 3 && !sorder_failures);
-    test_so_loader_files = 1;
-    test_so_loader_delay = UINT32_MAX;
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 20) == 0);
-    assert(sorder_failures == 1 && !strcmp(sorder_stage, "sync_timeout") && test_so_queue_calls == 4);
+    assert(sorder_unloaded == 1 && sorder_loads == 2 && so_mock.queue_calls == 3 && !sorder_failures);
+    so_mock.loader_files = 1;
+    so_mock.loader_delay = UINT32_MAX;
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 20) == 0);
+    assert(sorder_failures == 1 && !strcmp(sorder_stage, "sync_timeout") && so_mock.queue_calls == 4);
     sorder_failures = 0;
     sorder_mode = SORDER_WAIT;
-    test_so_request_calls = 0;
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 20);
-    assert(test_so_request_calls == 1 && test_so_queue_calls == 4); /* not sync: straight to the original */
+    so_mock.request_calls = 0;
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 20);
+    assert(so_mock.request_calls == 1 && so_mock.queue_calls == 4); /* not sync: straight to the original */
     /* The snapshot's boot frames (boot phase 2): while the manager's loading flag is set X4 loads synchronously itself (the
      * original, boot_native=); once it is clear the file is loaded and waited for as in an admitted frame (boot_loads=).
      * Without boot mode or before the load (phase 1): the original. */
     sorder_mode = SORDER_SYNC;
     boot_mode = 1;
     boot_phase = 2;
-    test_so_request_calls = 0;
-    test_so_manager[SORDER_LOADING] = 1;
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 20);
-    assert(test_so_request_calls == 1 && test_so_queue_calls == 4 && sorder_boot_native == 1 &&
+    so_mock.request_calls = 0;
+    so_mock.manager[SORDER_LOADING] = 1;
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 20);
+    assert(so_mock.request_calls == 1 && so_mock.queue_calls == 4 && sorder_boot_native == 1 &&
            !sorder_boot_loads);
-    test_so_manager[SORDER_LOADING] = 0;
-    memset(test_so_cache + 0x38, 0, 8);
-    test_so_loader_delay = 5; /* not cached: a load */
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
+    so_mock.manager[SORDER_LOADING] = 0;
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    so_mock.loader_delay = 5; /* not cached: a load */
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     test_so_join();
-    assert(test_so_request_calls == 2 && test_so_queue_calls == 5 && sorder_boot_loads == 1 &&
+    assert(so_mock.request_calls == 2 && so_mock.queue_calls == 5 && sorder_boot_loads == 1 &&
            sorder_loads == 3 && !sorder_failures);
     char boot_status[1024];
     assert(sorder_status(boot_status, sizeof(boot_status)) &&
            strstr(boot_status, " boot_loads=1 boot_native=1"));
     boot_mode = 0;
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 20);
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 20);
     boot_mode = 1;
     boot_phase = 1;
-    sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                        (void *)9, 5, 6, 7, 20);
-    assert(test_so_request_calls == 4 && test_so_queue_calls == 5 && sorder_boot_native == 1);
+    sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT, TEST_SO_MAP,
+                        (void *)8, (void *)9, 5, 6, 7, 20);
+    assert(so_mock.request_calls == 4 && so_mock.queue_calls == 5 && sorder_boot_native == 1);
     boot_phase = 3;
     /* Keep: the file the builder gets (cached or loaded) takes one more reference (count +8 of the node's file +0x28), once
      * per file; a file collected without keep and loaded again counts as a repeat load. The layout check refuses keep on
@@ -420,63 +451,111 @@ static void test_shape_order(void) {
     uint32_t refs = 1;
     memcpy(test_so_file + 8, &refs, 4);
     void *file_at = test_so_file;
-    memcpy(test_so_node + 0x28, &file_at, 8);
+    memcpy(so_mock.node + 0x28, &file_at, 8);
     uint64_t files0 = sorder_files, first0 = sorder_first_loads, repeat0 = sorder_repeat_loads;
-    memset(test_so_cache + 0x38, 0, 8);
-    test_so_loader_delay = 5; /* collected (keep off): the next ask loads it again */
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    so_mock.loader_delay = 5; /* collected (keep off): the next ask loads it again */
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     test_so_join();
     assert(sorder_repeat_loads == repeat0 + 1 && sorder_first_loads == first0 && sorder_files == files0 &&
            !sorder_held && !sorder_failures);
     sorder_keep_on = 1;
     for (unsigned i = 0; i < 2; i++) {
-        assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30,
-                                   (void *)8, (void *)9, 5, 6, 7, 1000) == 0x5ab);
+        assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                                   TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     }
     memcpy(&refs, test_so_file + 8, 4);
     assert(refs == 2 && sorder_held == 1 && !sorder_failures); /* held once */
     uint64_t fresh = 0x0000000700012346ULL;
-    memcpy(test_so_desc + 0x28, &fresh, 8);
+    memcpy(so_mock.desc + 0x28, &fresh, 8);
     low = 0x12346;
-    memcpy(test_so_node + 0x20, &low, 4);
-    memset(test_so_cache + 0x38, 0, 8);
-    test_so_queue_key = fresh; /* a new file: loaded, then held */
-    assert(sorder_request_with(test_so_request, &loader, test_so_cache, test_so_desc, 0x28, 0x30, (void *)8,
-                               (void *)9, 5, 6, 7, 1000) == 0x5ab);
+    memcpy(so_mock.node + 0x20, &low, 4);
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    so_mock.queue_key = fresh; /* a new file: loaded, then held */
+    assert(sorder_request_with(test_so_request, &loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 1000) == TEST_SO_BUILT);
     test_so_join();
     memcpy(&refs, test_so_file + 8, 4);
     assert(refs == 3 && sorder_held == 2 && sorder_first_loads == first0 + 1 && sorder_files == files0 + 1);
     char keep_status[1536];
     assert(sorder_status(keep_status, sizeof(keep_status)) && strstr(keep_status, " keep=1 files=") &&
            strstr(keep_status, " held=2 held_full=0"));
-    memset(test_so_node + 0x28, 0, 8);
+    memset(so_mock.node + 0x28, 0, 8);
     sorder_keep_on = 0;
-    test_so_queue_key = key;
-    memcpy(test_so_desc + 0x28, &key, 8);
+    so_mock.queue_key = key;
+    memcpy(so_mock.desc + 0x28, &key, 8);
     low = 0x12345;
-    memcpy(test_so_node + 0x20, &low, 4);
+    memcpy(so_mock.node + 0x20, &low, 4);
     memset(sorder_seen, 0, sizeof(sorder_seen));
     sorder_files = sorder_first_loads = sorder_repeat_loads = sorder_held = sorder_held_full = 0;
-    CloseHandle(test_so_done);
-    DeleteCriticalSection(&test_so_sync_lock);
-    VirtualFree(test_so_manager, 0, MEM_RELEASE);
-    test_so_manager = NULL;
+    /* A stalled loader cannot delay a direct request. An absent file still counts as unloaded. */
+    assert(!sorder_direct_target());
+    /* Read X4LAN_SHAPE_DIRECT once. Only zero selects the queue. */
+    sorder_direct_env = 0;
+    assert(SetEnvironmentVariableA("X4LAN_SHAPE_DIRECT", "0") && !sorder_direct_allowed() &&
+           !sorder_direct_allowed());
+    assert(SetEnvironmentVariableA("X4LAN_SHAPE_DIRECT", NULL));
+    assert(!sorder_direct_allowed()); /* read once */
+    sorder_direct_env = 0;
+    assert(sorder_direct_allowed());
+    sorder_direct_env = 0;
+    sorder_loader direct_loader = loader;
+    direct_loader.direct = test_so_direct;
+    so_mock.loader_delay = UINT32_MAX;
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    const unsigned queued0 = so_mock.queue_calls;
+    const uint64_t loads0 = sorder_loads, unloaded0 = sorder_unloaded;
+    assert(sorder_request_with(test_so_request, &direct_loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 20) == TEST_SO_BUILT);
+    assert(so_mock.direct_calls == 1 && so_mock.queue_calls == queued0 && sorder_loads == loads0 + 1 &&
+           sorder_direct == 1 && !sorder_failures);
+    assert(so_mock.direct_thread == GetCurrentThreadId() && so_mock.direct_request[0] == (uint32_t)key &&
+           so_mock.direct_request[1] == (uint32_t)(key >> 32) &&
+           so_mock.direct_request[2] == SORDER_SYNC_FLAGS &&
+           so_mock.direct_request[3] == SORDER_DIRECT_QUEUE);
+    assert(sorder_request_with(test_so_request, &direct_loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 20) == TEST_SO_BUILT);
+    assert(so_mock.direct_calls == 1); /* cached now: no second load */
+    so_mock.direct_files = 0;
+    memset(so_mock.cache + TEST_SO_ROOT, 0, 8);
+    assert(sorder_request_with(test_so_request, &direct_loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                               TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 20) == 0);
+    assert(so_mock.direct_calls == 2 && sorder_unloaded == unloaded0 + 1 && sorder_loads == loads0 + 1 &&
+           sorder_direct == 2 && !sorder_failures);
+    so_mock.direct_files = 1;
+    void *resident_direct = (void *)0x77;
+    memcpy(so_mock.entry[0], &resident_direct, 8); /* resident: no load either way */
+    sorder_request_with(test_so_request, &direct_loader, so_mock.cache, so_mock.desc, TEST_SO_KEY_AT,
+                        TEST_SO_MAP, (void *)8, (void *)9, 5, 6, 7, 20);
+    assert(so_mock.direct_calls == 2);
+    memset(so_mock.entry[0], 0, 8);
+    char direct_status[1536];
+    assert(sorder_status(direct_status, sizeof(direct_status)) &&
+           strstr(direct_status, " held_full=0 direct=2"));
+    so_mock.loader_delay = 5;
+    sorder_direct = 0;
+    memset(sorder_seen, 0, sizeof(sorder_seen));
+    sorder_files = sorder_first_loads = sorder_repeat_loads = sorder_held = sorder_held_full = 0;
+    CloseHandle(so_mock.done);
+    DeleteCriticalSection(&so_mock.sync_lock);
+    VirtualFree(so_mock.manager, 0, MEM_RELEASE);
+    so_mock.manager = NULL;
     /* Every mode: the apply's NotifyShapeChanged always asks for new mass properties (live frames only). */
     sorder_notify_with(test_so_notify, (void *)0x1d0, (void *)0x8, (void *)0x40, 0xab00, 1);
-    assert(test_so_notify_update == 0xab01 && test_so_notify_activation == 1 && sorder_mass_forced == 1);
+    assert(so_mock.notify_update == 0xab01 && so_mock.notify_activation == 1 && sorder_mass_forced == 1);
     sorder_notify_with(test_so_notify, (void *)0x1d0, (void *)0x8, (void *)0x40, 1, 0);
-    assert(test_so_notify_update == 1 && sorder_mass_forced == 1);
+    assert(so_mock.notify_update == 1 && sorder_mass_forced == 1);
     boot_phase = 2;
     sorder_notify_with(test_so_notify, (void *)0x1d0, (void *)0x8, (void *)0x40, 0,
                        1); /* boot frames too (long-L17) */
-    assert(test_so_notify_update == 1 && sorder_mass_forced == 2 && sorder_boot_forced == 1);
+    assert(so_mock.notify_update == 1 && sorder_mass_forced == 2 && sorder_boot_forced == 1);
     boot_phase = 3;
     ui_thread = GetCurrentThreadId() + 1;
     sorder_notify_with(test_so_notify, (void *)0x1d0, (void *)0x8, (void *)0x40, 0, 1);
-    assert(test_so_notify_update == 0 && sorder_mass_forced == 2);
+    assert(so_mock.notify_update == 0 && sorder_mass_forced == 2);
     ui_thread = GetCurrentThreadId();
-    DeleteCriticalSection((CRITICAL_SECTION *)test_so_cache);
+    DeleteCriticalSection((CRITICAL_SECTION *)so_mock.cache);
     sorder_requests = sorder_cached_hits = sorder_loads = sorder_load_us = sorder_load_max_us =
             sorder_passed = sorder_alt_keys = sorder_mass_forced = 0;
     sorder_resident = sorder_invalid = sorder_unloaded = sorder_boot_moves = sorder_boot_forced =
@@ -541,6 +620,8 @@ static void test_shape_order(void) {
     boot_phase = saved_phase;
     printf("shape order in-place replacement/native/fail-closed/swap tests PASS\n");
 }
+#include "x4/tests/test_shape_direct.h"
+
 static void test_shape_order_native_image(const char *path) {
     FILE *file = fopen(path, "rb");
     assert(file);
@@ -595,6 +676,7 @@ static void test_shape_order_native_image(const char *path) {
            X4REL(0x14bad80u, *(int32_t *)(X4P(0x14bad7c))) == SORDER_QUEUE);
     assert(!memcmp(X4P(0x14bad85), "\x48\x8b\x0d", 3) &&
            X4REL(0x14bad8cu, *(int32_t *)(X4P(0x14bad88))) == SORDER_SYNC_DONE);
+    test_shape_direct_image();
     /* The loader releases the semaphore after a 0x20 file; the semaphore is CreateSemaphoreW(0, 0, 1, 0), the lock set up at startup. */
     assert(!memcmp(X4P(0x14dc8c5), "\x40\xf6\xc6\x20", 4) &&
            X4REL(0x14dc8d9u, *(int32_t *)(X4P(0x14dc8d5))) == SORDER_SYNC_DONE);

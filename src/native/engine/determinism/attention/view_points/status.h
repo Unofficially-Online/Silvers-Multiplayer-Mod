@@ -76,5 +76,33 @@ static int view_status(char *out, size_t capacity) {
             view_connect_call.installed, (long long)view_points_sites.connect_raises,
             (long long)view_points_sites.connect_calls, view_points_latched.suits, pilot_view_present,
             view_points_source.nobody_mask, (unsigned long long)view_points_source.nobody);
+    if (n > 0 && (size_t)n < capacity) {
+        unsigned inside = 0;
+        uint64_t zone_id = 0;
+        int level = -1;
+        const x4_component parent = stats.slot >= 1 ? view_slot_parent(stats.slot) : x4_component_none();
+        const x4_component zone = view_zone_of(parent);
+        if (!x4_is_null(zone)) {
+            const x4_u64 id = x4_component_runtime_id(zone);
+            const x4_i32 attention = x4_component_attention(zone);
+            zone_id = id.ok ? id.value : 0;
+            level = attention.ok ? attention.value : -1;
+            for (unsigned i = 0; i < view_count && i < VIEW_MAX; ++i) {
+                const x4_u64 live = x4_component_runtime_id(view_points[i]);
+                if (live.ok && live.value == view_ids[i] && x4_same(view_zone_of(view_points[i]), zone)) {
+                    ++inside;
+                }
+            }
+        }
+        const int more =
+                snprintf(out + n, capacity - (size_t)n, " follow=%u/%llu here=%u:%llx:%d:%u",
+                         view_points_latched.followed, (unsigned long long)view_points_latched.follow_latches,
+                         (unsigned)stats.slot, (unsigned long long)zone_id, level, inside);
+        if (more > 0 && (size_t)(n + more) < capacity) {
+            n += more;
+        } else {
+            out[n] = 0;
+        }
+    }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }

@@ -36,7 +36,7 @@ STEPS = [{'player': k, 'step': step, 'ok': True, 'tries': 1, 'rows': {}, 'menu':
 
 
 class ReportTests(unittest.TestCase):
-    def run_report(self, first, second, steps=STEPS):
+    def run_report(self, first, second, steps=STEPS, plan_watch=False):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             (folder / 'relay.log').write_text('NATIVE_GATE tick=900 failure=none done=False\n')
@@ -46,7 +46,7 @@ class ReportTests(unittest.TestCase):
             logs[1].write_text(second)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                failed = sbt.report(logs, folder, steps)
+                failed = sbt.report(logs, folder, steps, plan_watch=plan_watch)
         return failed, out.getvalue()
 
     def good(self):
@@ -59,6 +59,23 @@ class ReportTests(unittest.TestCase):
         self.assertIn('station ABC-123: its module stands on both clients from the reading of tick 600', text)
         self.assertIn('the 3 station readings both clients took to tick 900 are the same', text)
         self.assertIn('the 2 build calls ran on both clients', text)
+
+    def test_plan_watch_compares_the_order_macro_and_game_time_of_every_event(self):
+        add = '[X4LAN] UI_PLAN_MD_EVENT screen=AddFloatingItemsToConstructionPlan macro=dock time=40.5\n'
+        remove = '[X4LAN] UI_PLAN_MD_EVENT screen=RemoveMacroFromConstructionPlan macro=dock time=42\n'
+        events = add + remove
+        good = self.good()
+        failed, text = self.run_report(good + events, good + events, plan_watch=True)
+        self.assertEqual(failed, 0, text)
+        self.assertIn('the 2 plan events reached MD', text)
+        for other in (remove + add, add, events.replace('dock', 'storage'), events.replace('40.5', '40.6')):
+            with self.subTest(other=other):
+                failed, text = self.run_report(good + events, good + other, plan_watch=True)
+                self.assertEqual(failed, 1, text)
+                self.assertIn('plan events differ', text)
+        failed, text = self.run_report(good, good, plan_watch=True)
+        self.assertEqual(failed, 1, text)
+        self.assertIn('no plan event', text)
 
     def test_a_station_built_one_reading_earlier_on_one_client_fails_by_name(self):
         # what run sb2 showed: one client took the building material a portion ahead and stood a reading earlier
@@ -91,6 +108,17 @@ class PlanTests(unittest.TestCase):
         for op in ('station_kit', 'wallet', 'station_wares', 'builder_warp', 'station_look'):
             self.assertIn(op, ops)
         self.assertTrue(all(row[0] < 5 * 1800 for row in plan[0]))
+
+    def test_plan_watch_only_adds_the_cue_once_per_client_when_requested(self):
+        watch = (100, 'ui_raw', 'X4LAN_UiReplay', 'PlanWatch', 1)
+        for mode in ('coop', 'factions'):
+            plain = sbt.plan(5, mode)
+            watched = sbt.plan(5, mode, plan_watch=True)
+            self.assertEqual(len(watched), 2)
+            for base, rows in zip(plain, watched):
+                self.assertNotIn(watch, base)
+                self.assertEqual(rows.count(watch), 1)
+                self.assertEqual(rows, sorted([*base, watch], key=lambda row: row[0]))
 
     def test_a_faction_per_player_gets_each_its_own_fixtures(self):
         one, two = sbt.plan(5, 'factions')

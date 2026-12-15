@@ -54,6 +54,15 @@ static int created_allocate(int rows) {
     if (rows && !created_ring) {
         created_ring = created_alloc(sizeof(*created_ring) * CREATED_LOG);
     }
+    SESSION_BUFFER(created_pending);
+    SESSION_BUFFER(created_batch);
+    SESSION_BUFFER(created_live);
+    SESSION_BUFFER(created_by_runtime);
+    SESSION_BUFFER(created_by_id);
+    SESSION_BUFFER(created_candidates);
+    SESSION_BUFFER(created_parents);
+    SESSION_BUFFER(created_ordinals);
+    SESSION_BUFFER(created_ring);
     return created_pending && created_batch && created_live && created_by_runtime && created_by_id &&
            created_candidates && created_parents && created_ordinals && (!rows || created_ring);
 }

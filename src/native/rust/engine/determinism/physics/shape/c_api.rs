@@ -37,11 +37,6 @@ pub fn actor_is_ship(actor: u32) -> bool {
     actor_is_ship_c(actor) != 0
 }
 
-/// The registry sees the owner of body record `record` (the SHAPE kind, field 0).
-pub fn registry_observe_owner(record: Address) {
-    registry_observe_owner_c(record);
-}
-
 /// The session seed of one keyed update (core/seed.h's actor_seed: stream = the record, detail 0).
 pub fn actor_seed(domain: u64, tick: u64, actor: u32, which: u32, calls: u64) -> u64 {
     actor_seed_c(domain, tick, actor, which, calls)
@@ -173,7 +168,6 @@ x4::c_api! {
         fn actor_id_c(slot: c_uint) -> u64 = "actor_ids[slot]";
         fn actor_is_dock_c(actor: c_uint) -> c_int = "actor_is_dock(actor)";
         fn actor_is_ship_c(actor: c_uint) -> c_int = "actor_is_ship(actor)";
-        fn registry_observe_owner_c(record: Address) = "registry_observe_owner(record, 0, REGISTRY_SHAPE)";
         fn actor_seed_c(domain: u64, tick: u64, actor: c_uint, which: c_uint, calls: u64) -> u64 =
             "actor_seed(domain, tick, actor, which, calls, 0)";
         fn step_dt_c() -> f64 = "gate_step_dt()";

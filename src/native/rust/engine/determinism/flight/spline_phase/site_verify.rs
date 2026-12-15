@@ -1,8 +1,7 @@
-//! Who holds the entries and the transform calls, the pins (both entries' heads, the calculator loop's lock, call,
+//! Who holds the two entries, the pins (both entries' heads, the calculator loop's lock, call,
 //! publication and count), and the tick check (C: scw_patch_bytes_at, scw_entry_state, scw_state,
-//! scw_loop_pins, scw_steer_loop_pins, scw_pins, scw_xform_rel, scw_xform_state, scw_xform_pins, scw_owned,
+//! scw_loop_pins, scw_steer_loop_pins, scw_pins, scw_owned,
 //! scw_check).
-use x4::data::component::proposed::function::GET_WORLD_TRANSFORM;
 use x4::data::spline_calculator::global::{ROUTE_QUEUE_COUNT, ROUTE_QUEUE_LOCK};
 use x4::data::spline_calculator::global::{STEER_QUEUE_COUNT, STEER_QUEUE_LOCK};
 use x4::data::spline_calculator::proposed::pin::RUN_HEAD;
@@ -14,13 +13,12 @@ use x4::data::spline_calculator::site::PUBLISH_ROUTE_CALL_SITE;
 use x4::data::steering_flight_control_model::proposed::pin::DOCK_PATH_JOB_HEAD;
 use x4::facts::Function;
 use x4::image::{address, rel};
-use x4::{Address, CText, Ordering};
+use x4::{CText, Ordering};
 
-use super::c_api::{ENTRY_RVAS, STUBS, XFORM_SITE_RVAS};
+use super::c_api::{ENTRY_RVAS, STUBS};
 use super::page_write::{entry_distance, page_ok, page_reaches};
 use super::state::STATE;
-use super::types::XFORM_STUB;
-use super::types::{CALL_OPCODE, ENTRY_BYTES, INT3, JUMP_OPCODE, ORIGINAL, XFORM_SITES, XFORM_STRIDE};
+use super::types::{CALL_OPCODE, ENTRY_BYTES, INT3, JUMP_OPCODE, ORIGINAL};
 
 /// `lea rcx, [rip+d32]`'s first bytes (the loop's lock).
 const LEA_RCX: [u8; 3] = [0x48, 0x8d, 0x0d];
@@ -158,60 +156,14 @@ pub fn pins_ok() -> bool {
     head_ok(&DOCK_PATH_JOB_HEAD) && steer_loop_ok()
 }
 
-/// Transform site `i`'s rel32 to `target` (C's scw_xform_rel: the difference cut to 32 bits).
-pub fn xform_rel(i: usize, target: Address) -> i32 {
-    (target.value() as i64).wrapping_sub(address(XFORM_SITE_RVAS[i]).value() as i64 + CALL_BYTES as i64)
-        as i32
-}
-
-/// The transform getter X4's sites call.
-pub fn xform_target() -> Address {
-    address(GET_WORLD_TRANSFORM.rva)
-}
-
-/// Transform site `i`'s stub on our page.
-pub fn xform_stub(i: usize) -> Address {
-    STATE.page.get().offset((XFORM_STUB + XFORM_STRIDE * i as u32) as usize)
-}
-
-/// Transform site `i`: 0 X4's call, 1 ours, -1 anything else (C's scw_xform_state; a plain read).
-pub fn xform_state(i: usize) -> i32 {
-    let now = address(XFORM_SITE_RVAS[i]).load_plain::<[u8; CALL_BYTES]>();
-    if now[0] != CALL_OPCODE {
-        return -1;
-    }
-    let d = i32::from_le_bytes(disp(&now, 1));
-    if d == xform_rel(i, xform_target()) {
-        return 0;
-    }
-    if !STATE.page.get().is_null() && d == xform_rel(i, xform_stub(i)) { 1 } else { -1 }
-}
-
-/// Both transform sites hold X4's call of the getter (C's scw_xform_pins; guarded reads).
-pub fn xform_pins_ok() -> bool {
-    (0..XFORM_SITES).all(|i| {
-        let Some(now) = address(XFORM_SITE_RVAS[i]).read::<[u8; CALL_BYTES]>() else {
-            return false;
-        };
-        now[0] == CALL_OPCODE && i32::from_le_bytes(disp(&now, 1)) == xform_rel(i, xform_target())
-    })
-}
-
-/// Not installed, or both entries ours, the page intact and the transform sites ours while on (C's scw_owned).
+/// An installed phase owns both entry jumps and the complete trampoline page.
 pub fn owned() -> bool {
-    if !STATE.installed.is_set() {
-        return true;
-    }
-    if entries_state() != 1 || !page_ok() {
-        return false;
-    }
-    (0..XFORM_SITES).all(|i| !STATE.watch.xform_on.is_set() || xform_state(i) == 1)
+    !STATE.installed.is_set() || (entries_state() == 1 && page_ok())
 }
 
 /// Every gate tick: the rows flushed; false (stop) when a failure was counted or a site or the page changed (C's
 /// scw_check).
 pub fn check() -> bool {
-    super::c_api::flush();
     if STATE.watch.failures.load(Ordering::SeqCst) != 0 {
         return false;
     }

@@ -1,6 +1,7 @@
 //! Render-only presentation, camera banks, motion clocks and display diagnostics.
 mod attachments_follow;
 mod banks_read;
+mod best_clock;
 mod blocks_apply;
 mod c_api;
 mod camera_apply;

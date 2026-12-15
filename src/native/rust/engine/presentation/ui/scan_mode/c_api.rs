@@ -13,8 +13,8 @@ use x4::{Address, CText};
 use super::state::STATE;
 use super::types::{GRACE_SECONDS, RATE};
 use super::{
-    diagnosis_write, hook_install, hook_restore, lua_export, mode_apply, mode_read, pins_verify, scan_apply,
-    status_write,
+    diagnosis_write, hook_install, hook_restore, hud_apply, lua_export, mode_apply, mode_read, pins_verify,
+    scan_apply, status_write,
 };
 
 /// X4's can-scan test (player, target, 0) (C: scm_fns.can).
@@ -283,6 +283,8 @@ x4::c_api! {
         fn scm_scan_pins() -> c_int = flag(pins_verify::scan_pins());
         fn scm_mode_on(slot: c_uint) -> c_int = flag(mode_read::mode_on(slot));
         fn scm_scan_step(player: Address, now: f64) -> c_int = scan_apply::scan_step(player, now);
+        fn scm_level_result(prior: c_int, own: c_int) -> c_int = hud_apply::result(prior, own);
+        fn scm_hud_edges(k: c_uint, player: Address, ship: Address, now: f64) = hud_apply::edges(k, player, ship, now);
         fn scm_frame_slot(k: c_uint, now: f64) -> c_int = mode_apply::frame_slot(k, now);
         fn scm_scan_script() -> c_int = flag(scan_apply::scan_script());
         fn scm_scan_diag(out: *mut c_char, capacity: usize) -> c_int = row_length(out, capacity, diagnosis_write::diagnosis);
@@ -313,6 +315,35 @@ x4::c_api! {
         fn unavailable_c() -> u64 = "scm_unavailable";
         fn slot_player_c(k: c_uint) -> Address = "(unsigned char *)(uintptr_t)uirep_slot_player(k)";
         fn slot_record_player_c(k: c_uint) -> Address = "pslots[k].player";
+        fn level_reset_c() = "(void)(scm_levels.asks = scm_levels.raised = 0)";
+        fn level_install_c() -> c_int = "scm_level_install()";
+        fn level_restore_c() = "scm_level_restore()";
+        fn level_installed_c() -> c_int = "scm_levels.installed";
+        fn level_ask_c() = "(void)InterlockedIncrement64(&scm_levels.asks)";
+        fn level_raise_c() = "(void)InterlockedIncrement64(&scm_levels.raised)";
+        fn level_asks_c() -> i64 = "scm_levels.asks";
+        fn level_raised_c() -> i64 = "scm_levels.raised";
+        fn hud_ship_c(k: c_uint) -> Address = "(unsigned char *)pslots[k].ship";
+        fn hud_slot_c() -> c_uint = "pstk_capture_slot";
+        fn hud_wanted_c() -> c_int = "scm_hud.wanted";
+        fn hud_want_c(wanted: c_int) = "(void)(scm_hud.wanted = wanted)";
+        fn hud_on_c() -> c_int = "scm_hud.on";
+        fn hud_enable_c() = "(void)(scm_hud.on = 1)";
+        fn hud_reset_c() = "scm_hud_reset()";
+        fn hud_install_c() -> c_int = "scm_hud_install()";
+        fn hud_uninstall_c() = "(void)scm_hud_uninstall()";
+        fn hud_installed_c() -> c_int = "scm_hud.installed";
+        fn hud_why_c() -> CText = "scm_hud.why";
+        fn hud_reason_c(reason: CText) = "(void)(scm_hud.why = reason)";
+        fn hud_finish_c(player: Address) = "(void)(scm_hud.finished_player = player)";
+        fn hud_finished_c(player: Address) -> c_int = "player && scm_hud.finished_player == player";
+        fn hud_target_c() -> Address = "scm_hud.target";
+        fn hud_set_target_c(target: Address) = "(void)(scm_hud.target = target)";
+        fn hud_deliver_c(kind: c_uint, ship: Address, target: Address, now: f64) = "scm_hud_deliver(kind, ship, target, now)";
+        fn hud_kept_c() -> i64 = "scm_hud.kept";
+        fn hud_delivered_c(kind: c_uint) -> i64 = "scm_hud.delivered[kind]";
+        fn hud_presented_c() -> i64 = "scm_hud.presented";
+        fn hud_faults_c() -> i64 = "scm_hud.faults";
         fn slot_runtime_c(k: c_uint) -> u64 = "pslots[k].runtime";
         fn slot_walking_c(k: c_uint) -> c_int = "pslots[k].walking";
         fn slot_activity_off_c(k: c_uint) = "uirep_set_activity(&pslots[k], 0)";

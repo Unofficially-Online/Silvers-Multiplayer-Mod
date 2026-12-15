@@ -5,6 +5,38 @@
 static void *tp_target(unsigned call) {
     return X4P(rc_calls[call].target);
 }
+/* A menu can hide this call on one client. In view mode the renderer must neither advance
+ * a member window nor overwrite the simulation time. A nested hold belongs to its caller. */
+static void tp_render(void *network, void *zone, void *view) {
+    InterlockedIncrement64(&rc_stub_calls[TP_RENDER_CALL]);
+    if (tp_mode != TP_VIEW || !network || tp_ours()) {
+        tp_update(network, zone, view);
+        return;
+    }
+    unsigned char *objects[128];
+    double times[128];
+    unsigned char held[128];
+    const unsigned n = tq_objects(network, objects, 128);
+    unsigned count = 0;
+    for (unsigned k = 0; k < n; k++) {
+        held[k] = tp_read_time(objects[k], &times[k]) && times[k] != TP_E8_HELD;
+        if (held[k]) {
+            tp_write_time(objects[k], TP_E8_HELD);
+            count++;
+        }
+    }
+    tp_update(network, zone, view);
+    for (unsigned k = 0; k < n; k++) {
+        if (held[k]) {
+            tp_write_time(objects[k], times[k]);
+        }
+    }
+    InterlockedIncrement64(&tp_render_state.calls);
+    InterlockedExchangeAdd64(&tp_render_state.held, (LONG64)count);
+    if (n >= 128) {
+        InterlockedIncrement64(&tp_render_state.full);
+    }
+}
 /* 0x3dde10(a, out, b, flag): a's transform in b's frame. Ours: from the simulation, both in a's cluster at
  * the thread's time. The same float sums on every client: keep their order. */
 static void *tp_relative_at(void *a, float *out, void *b, unsigned char flag, unsigned call) {

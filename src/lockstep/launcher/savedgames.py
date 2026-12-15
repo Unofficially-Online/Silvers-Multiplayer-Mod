@@ -178,6 +178,7 @@ def entry(sidecar, save=None):
             'mode': session.get('mode') if session.get('mode') in ('coop', 'factions') else 'coop',
             'players': int(session['players']) - len(left_out), 'left_out': left_out, 'names': names, 'tick': int(data.get('tick') or 0),
             'own_slot': own if own and 1 <= own <= 8 else None, 'by': by,
+            'mods': recipe.get('mods') if isinstance(recipe.get('mods'), list) else [],   # the game's mods (mods.py)
             'played_s': int(played / hz), 'saved_at': collected_time(data, sidecar)}
 
 

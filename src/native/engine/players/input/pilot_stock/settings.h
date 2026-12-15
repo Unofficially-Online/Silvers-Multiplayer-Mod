@@ -7,11 +7,18 @@
  * sampled through its own evaluator (its points live on the heap). */
 /* Option bytes: auto roll, stop ship in menus, aim assist (eight), collision avoidance, boost toggle, shoot
  * at the cursor. */
+static uint32_t pstk_one_way_bits(uint32_t value) {
+    float f;
+    memcpy(&f, &value, 4);
+    f = (f + 1.0f) * 0.5f;
+    memcpy(&value, &f, 4);
+    return value;
+}
 static const unsigned pstk_options[] = {0x2f4b9be, 0x2f4b9bf, 0x2f4b9c0, 0x2f4b9c1, 0x2f4b9c2,
                                         0x2f4b9c3, 0x2f4b9c4, 0x2f4b9c5, 0x2f4b9c6, 0x2f4b9c7,
                                         0x2f4b9cc, 0x38f52d7, 0x38f52d8};
-/* Input object fields: throttle axis mode, inverted steering (two), yaw into roll (four). */
-static const unsigned pstk_input_fields[] = {0x8e20, 0x905b, 0x905c, 0x912c, 0x912d, 0x912e, 0x912f};
+/* Input object fields: inverted steering (two), yaw into roll (four). */
+static const unsigned pstk_input_fields[] = {0x905b, 0x905c, 0x912c, 0x912d, 0x912e, 0x912f};
 /* Input configuration fields (offset, size): the control settings, then aim assist angle and range. */
 static const struct {
     unsigned offset, size;

@@ -101,5 +101,6 @@ pub fn add(object: Address, kind: u32, flags: Address, truncation: u32, interval
         return;
     }
     let original = STATE.original_test.get().unwrap_or_else(c_api::trampoline);
+    crate::presentation::render::cache_prefetch::cache_verify::adding(object);
     c_api::call_original(original, object, kind, flags, truncation, interval);
 }

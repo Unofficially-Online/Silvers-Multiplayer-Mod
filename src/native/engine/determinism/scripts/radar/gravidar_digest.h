@@ -331,6 +331,10 @@ static int gdig_arm(double rows) {
     if (rows && (!gdig_table || !gdig_ring)) {
         return 0;
     }
+    if (rows) {
+        SESSION_BUFFER(gdig_table);
+        SESSION_BUFFER(gdig_ring);
+    }
     if (gdig_table) {
         memset(gdig_table, 0, sizeof(*gdig_table) * GDIG_TABLE);
     }

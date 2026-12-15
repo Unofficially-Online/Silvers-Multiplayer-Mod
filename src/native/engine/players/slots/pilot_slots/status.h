@@ -169,9 +169,11 @@ static int pslot_hook_intact(void) {
 
 /* ---- The take-1 seat pass ---- */
 
+#include "players/slots/pilot_slots/seat/seat_settle.h"
+
 static int pslot_seat_all(uint64_t take) {
     for (unsigned k = 2; k <= PILOT_SLOTS; k++) {
-        if ((pslot_mask >> (k - 1) & 1u) && pilot_slot_enrolled(k, take) && !pslot_seat(k)) {
+        if ((pslot_mask >> (k - 1) & 1u) && pilot_slot_enrolled(k, take) && !pslot_seat_start(k)) {
             return 0;
         }
     }
@@ -430,6 +432,7 @@ static int pslot_pass(uint64_t tick) {
             return 0;
         }
         prat_pass(); /* a seated slot's room below inroom: X4 recomputes it (pilot_room_attention) */
+        ppat_pass();
         amw_pass(tick); /* every player's mission waypoint from its active mission (mission_waypoint) */
         ofd_pass(tick); /* every player's mission offers discovered alike on every client (offer_discovery) */
         eev_pass(tick, take); /* ships whose engine-parameter refresh was lost get it back (engine_event) */
@@ -535,6 +538,7 @@ static int pslot_arm_using(unsigned mask) {
     pslot_leave_parent_id = pslot_leave_at_id = 0;
     pslot_unseat_kept = 0;
     prat_reset();
+    ppat_reset();
     pslot_armed = 1;
     return 1;
 }
@@ -599,15 +603,19 @@ static int pslot_status(char *out, size_t capacity) {
     int n = snprintf(
             out, capacity,
             " slots=%s slots_why=%s slots_mask=%x hook=%d updates=%lld/%lld routes=%lld/%lld/%lld canonical_gone=%lld"
-            " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld bare=%lld start_posts=%lld",
+            " seat_live=%d:%lld:%lld first_stores=%d:%lld:%lld post=%d:%lld:%lld:%lld:%lld:%lld"
+            " seat_vector=%d:%lld bare=%lld start_posts=%lld made=%lld"
+            " seat_settle=%d/%lld/%lld/%lld",
             pslot_stage, pslot_why, pslot_mask, pslot_hook_installed, (long long)pslot_updates,
             (long long)pslot_hook_calls, (long long)pslot_route_hits[0], (long long)pslot_route_hits[1],
             (long long)pslot_route_hits[2], (long long)pslot_canonical_gone, pslot_seat_live_pose,
             (long long)pslot_seat_live_seats, (long long)pslot_seat_live_cleared, pslot_first_stores,
             (long long)pslot_first_absent, (long long)pslot_take_flags, pslot_post_on,
             (long long)pslot_post_swaps, (long long)pslot_post_same, (long long)pslot_post_taken,
-            (long long)pslot_post_unreadable, (long long)pslot_post_lost, (long long)pilot_bare,
-            (long long)pslot_start_posts);
+            (long long)pslot_post_unreadable, (long long)pslot_post_lost, pslot_vector_on,
+            (long long)pslot_vector_restored, (long long)pilot_bare, (long long)pslot_start_posts,
+            (long long)pilot_slots_made, pslot_seat_settle, (long long)pslot_settled,
+            (long long)pslot_settle_restamped, (long long)pslot_settle_left);
     /* each slot's last resolve ("-" resolved, else where it stopped), then what a bare hull lacked */
     for (unsigned i = 0; n > 0 && (size_t)n < capacity && i < pilot_slot_count && i < PILOT_SLOTS; i++) {
         n += snprintf(out + n, capacity - (size_t)n, "%s%u:%s%s%s", i ? "," : " resolve=", i + 1,
@@ -641,6 +649,17 @@ static int pslot_status(char *out, size_t capacity) {
             more = n > 0 && (size_t)n < capacity ? snprintf(out + n, capacity - (size_t)n, " u%u=%08x/%08x",
                                                             k, bits, pslot_bank_fnv(s))
                                                  : -1;
+            if (more < 0) {
+                return 0;
+            }
+            n += more;
+        }
+        if (pslot_pq_checks[k] || pslot_pq_state[k]) {
+            if (n <= 0 || (size_t)n >= capacity) {
+                return 0;
+            }
+            more = snprintf(out + n, capacity - (size_t)n, " pq%u=%x/%x/%lld", k, pslot_pq_state[k],
+                            pslot_pq_miss[k], (long long)pslot_pq_checks[k]);
             if (more < 0) {
                 return 0;
             }
@@ -701,7 +720,16 @@ static int pslot_status(char *out, size_t capacity) {
         }
         n += more;
     }
+    if (n > 0 && (size_t)n < capacity) {
+        const int written = pslot_present_text(out + n, capacity - (size_t)n);
+        if (written > 0) {
+            n += written;
+        } else {
+            out[n] = 0;
+        }
+    }
     n = prat_status(out, capacity, n);
+    n = ppat_status(out, capacity, n);
     for (unsigned i = 0, first = 1; n > 0 && (size_t)n < capacity && i < PSLOT_VT_SLOTS; i++) {
         if (!pslot_getter_out[i]) {
             continue;

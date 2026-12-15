@@ -1,6 +1,5 @@
-//! What path determinism keeps. Armed on the UI thread; the walk, the stamping and the budget run on MoveWorker;
-//! nav_refresh_watch reads the published set on any thread. Two statics: the small state, and the big tables kept
-//! all zero so they stay in .bss (a single State with nonzero fields would put 15 MB into the DLL's data).
+//! The UI arms the walk. MoveWorker owns the walk, stamping and budget.
+//! Keep zero-filled tables separate from nonzero state so they stay in .bss.
 use x4::{Address, AtomicI32, AtomicI64, AtomicU32, CText, Cell, Flag};
 
 use super::c_api::{CursorAfter, SlotTest};
@@ -16,12 +15,16 @@ pub struct Switches {
     pub restamp: AtomicI32,
     /// native_gate_path_det_fast: 1 on, 2 check.
     pub fast: AtomicI32,
-    /// The diagnostic's batched split on: publish the walk's controllers.
-    pub set_on: AtomicI32,
 }
 
 /// The walk over the batches (MoveWorker): its thread, and the previous walk's members it compares with.
 pub struct Walk {
+    /// Skip unchanged sequence records (1) or check them against full writes (2).
+    pub collect: Cell<u32>,
+    /// Fully validated members whose records can be retained.
+    pub retained: Cell<u64>,
+    /// Retained candidates that differ from a fresh record in verify mode.
+    pub mismatches: Cell<u64>,
     /// The walk's thread (0 before the first walk).
     pub thread: AtomicU32,
     /// Inside the walk now.
@@ -140,14 +143,6 @@ pub struct Early {
     pub slot_test: Cell<SlotTest>,
 }
 
-/// Which of the two controller sets is published, and their counts (readers on any thread).
-pub struct Published {
-    /// Which of the two sets is published.
-    pub index: AtomicI32,
-    /// Each set's count.
-    pub count: [AtomicI32; 2],
-}
-
 /// The last frame's microseconds (status).
 pub struct Timings {
     /// The walk's microseconds.
@@ -179,8 +174,6 @@ pub struct State {
     pub budget: Budget,
     /// The early-read test.
     pub early: Early,
-    /// The published controller sets.
-    pub published: Published,
     /// The timings.
     pub timings: Timings,
     /// Failures (gate.c reads).
@@ -189,15 +182,13 @@ pub struct State {
     pub stage: Cell<CText>,
 }
 
-/// The big tables, all zero at start (C's static arrays; MoveWorker writes, the watch reads the sets).
+/// The big tables, all zero at start (C's static arrays, written on MoveWorker).
 #[repr(C, align(16))]
 pub struct Tables {
     /// The stamping order.
     pub items: Cell<[Item; CAPACITY]>,
     /// The radix sort's other buffer.
     pub sort_tmp: Cell<[Item; CAPACITY]>,
-    /// The two published controller sets (sorted addresses).
-    pub set: Cell<[[Address; CAPACITY]; 2]>,
     /// The previous walk's members.
     pub seq: Cell<[Member; CAPACITY]>,
     /// The radix sort's byte counts (C's static local).
@@ -211,9 +202,11 @@ pub static STATE: State = State {
         mask: Cell::new(0),
         restamp: AtomicI32::new(0),
         fast: AtomicI32::new(0),
-        set_on: AtomicI32::new(0),
     },
     walk: Walk {
+        collect: Cell::new(0),
+        retained: Cell::new(0),
+        mismatches: Cell::new(0),
         thread: AtomicU32::new(0),
         inside: AtomicI32::new(0),
         members: Cell::new(0),
@@ -273,7 +266,6 @@ pub static STATE: State = State {
         refreshed: Cell::new(0),
         slot_test: Cell::new(None),
     },
-    published: Published { index: AtomicI32::new(0), count: [AtomicI32::new(0), AtomicI32::new(0)] },
     timings: Timings {
         collect_us: Cell::new(0),
         sort_us: Cell::new(0),
@@ -289,7 +281,6 @@ pub static STATE: State = State {
 pub static TABLES: Tables = Tables {
     items: Cell::new([Item::ZERO; CAPACITY]),
     sort_tmp: Cell::new([Item::ZERO; CAPACITY]),
-    set: Cell::new([[Address::NULL; CAPACITY]; 2]),
     seq: Cell::new([Member::ZERO; CAPACITY]),
     counts: Cell::new([[0; 256]; 9]),
 };

@@ -1,7 +1,8 @@
 //! The package's world records the shape checks read (C's session/join/join/records.h, field for field; c_api
 //! `layouts` checks every size and offset against C). The net lane's session/join/join keeps its own mirror: a
 //! module reaches another only through C names, so the types are written twice and checked twice.
-use x4::c::c_char;
+use x4::Address;
+use x4::c::{Opaque, c_char, c_int, c_uint, uintptr_t, void};
 
 /// PATH: a batch vector's record (C's JOIN_PATH_KIND_MANAGER).
 pub const PATH_KIND_MANAGER: u32 = 0;
@@ -58,6 +59,22 @@ pub const ROUTE_SUB_CONN: u32 = 0x80;
 pub const ROUTE_OTHER: u32 = 0x100;
 /// ROUTE: an Agent with a linear model (C's JOIN_ROUTE_LINEAR).
 pub const ROUTE_LINEAR: u32 = 0x200;
+/// ROUTE: a head carrying the forced reference at data[16..24] (C's JOIN_ROUTE_FORCED).
+pub const ROUTE_FORCED: u32 = 0x400;
+/// ROUTE: the flags bit of an unmapped forced reference (C's JOIN_ROUTE_FORCE_BIT).
+pub const ROUTE_FORCE_BIT: u32 = 11;
+/// ROUTE: the forced reference had no portable ID (C's JOIN_ROUTE_FORCE_UNMAPPED).
+pub const ROUTE_FORCE_UNMAPPED: u32 = 1 << ROUTE_FORCE_BIT;
+/// ROUTE: where a head's data holds the forced reference (C's JOIN_ROUTE_FORCE_AT).
+pub const ROUTE_FORCE_AT: usize = 16;
+/// Package flag: AGCB's probe banks in read/write order with portable targets (C's JOIN_FLAG_PROBE_ROLES,
+/// native_gate_join_probe_roles).
+pub const FLAG_PROBE_ROLES: u32 = 2;
+/// Package flag: ANIT payloads mark a verified first fence tick (C's JOIN_FLAG_FENCE_TICKS).
+pub const FLAG_FENCE_TICKS: u32 = 4;
+/// Package flag: ANIT storage payloads name their ship and storage by 1-based IDS positions (C's
+/// JOIN_FLAG_STORAGE_TICKS).
+pub const FLAG_STORAGE_TICKS: u32 = 8;
 
 /// The flight parameter slots of a PARAM record (C's JOIN_PARAM_ROLES).
 pub const PARAM_ROLES: usize = 3;
@@ -218,7 +235,7 @@ pub struct PoseRecord {
 
 /// A SHIELD record: a shield group's census fields beyond value and changed time.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct ShieldRecord {
     /// The object's portable key.
     pub portable: u64,
@@ -668,7 +685,7 @@ pub struct UndkRecord {
     pub portable: u64,
     /// The behaviour's runtime ID as a portable ID (C's ref).
     pub reference: u64,
-    /// Bit 0: the ID has no portable ID; UNDK_RAW / UNDK_HEAP << k: how embedded slot k rides.
+    /// Bit 0 marks an unmapped ID. Bits 1..4 describe the two embedded pointers. Bit 5 selects docking.
     pub flags: u32,
     /// 0 (C's reserved).
     pub reserved: u32,
@@ -900,6 +917,57 @@ pub struct EvqtRecord {
     pub time: u64,
 }
 
+/// The type-19 listeners one inspection keeps (C's JOIN_ANIT_LIMIT).
+pub const ANIT_LIMIT: usize = 8;
+
+/// One inspected type-19 listener (C's join_anit_listener, native_gate_join_storage_ticks).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AnitListener {
+    /// The state key it waits for (0: an unknown class).
+    pub key: u64,
+    /// A fence's or storage listener's ship, portable.
+    pub target: u64,
+    /// A storage listener's storage, portable.
+    pub storage: u64,
+    /// A storage or retrieval listener's bay, portable.
+    pub bay: u64,
+    /// The ship's runtime ID as read.
+    pub ship_id: u64,
+    /// The storage's runtime ID as read.
+    pub storage_id: u64,
+    /// Its vtable's 9.00 RVA.
+    pub cls: u32,
+    /// Bits 1 target, 2 storage, 4 bay: unread, or a runtime ID without a portable key.
+    pub missing: u32,
+}
+
+/// A source's type-19 listeners in order and a bay's state (C's join_anit_list).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AnitList {
+    /// The listeners, `count` of them.
+    pub item: [AnitListener; ANIT_LIMIT],
+    /// The listeners read.
+    pub count: u32,
+    /// 1: the list was cut or unread.
+    pub partial: u32,
+    /// A bay's state (+0x368), else 0.
+    pub bay_state: u32,
+}
+
+/// The joiner's runtime IDs a restored storage or retrieval listener names (C's join_anit_refs).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AnitRefs {
+    /// The ship (0 for a retrieval).
+    pub ship: u64,
+    /// The storage (0 for a retrieval).
+    pub storage: u64,
+    /// The bay.
+    pub bay: u64,
+}
+
 /// A GRAVD record: a ship's cached parent in one view.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -990,6 +1058,16 @@ pub struct ViewpRecord {
     pub portable: u64,
     /// The pose's bytes.
     pub pose: [u8; 0x40],
+}
+
+/// A VIEWM record: a component's published motion (view block +0x50..+0x6f), the current view's and the other's.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ViewmRecord {
+    /// The component's portable key.
+    pub portable: u64,
+    /// The motion's bytes: [0] the current view's, [1] the other's.
+    pub motion: [[u8; 0x20]; 2],
 }
 
 /// A SPEC record: one view cache specification entry.
@@ -1588,3 +1666,206 @@ pub struct DefrRecord {
     /// DEFR_TRADE or DEFR_UNIT.
     pub flags: u32,
 }
+
+// ---- the state records C declared without a name (join_world/types.h names them) ----
+
+/// A level fix at level 7 or more the admission kept (C's join_attn_high_id; admit/attention.h).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AttnHighId {
+    /// The object's portable key.
+    pub portable: u64,
+    /// The joiner's level.
+    pub from: u32,
+    /// The session's level.
+    pub to: u32,
+}
+
+/// A VIEWF histogram line: a view, the joiner's and session's words, how often (C's join_viewf_hist_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ViewfHist {
+    /// The view's relation.
+    pub rel: u32,
+    /// The joiner's word.
+    pub have: u32,
+    /// The session's word.
+    pub want: u32,
+    /// How often.
+    pub n: u64,
+}
+
+/// The T+1 probe's linear models and counts (C's join_t1_state; agent.h).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct T1Probe {
+    /// The listed models (a C-heap list; NULL when none).
+    pub items: *mut super::agent_state::T1Item,
+    /// Entries in `items`.
+    pub n: u32,
+    /// `items`' capacity.
+    pub cap: u32,
+    /// The models listed at T.
+    pub listed: u32,
+    /// Armed until the probe after T+1 ran.
+    pub armed: c_int,
+    /// The step T the probe was armed at.
+    pub tick: u64,
+    /// Models read again after T+1.
+    pub probed: u64,
+    /// Of them: a full update in that step.
+    pub stepped: u64,
+    /// Of them: a leg started in that step.
+    pub newleg: u64,
+    /// Of them: a SetState since its leg started.
+    pub pending: u64,
+    /// Of them: another target than at T.
+    pub retarget: u64,
+    /// Models gone at T+1.
+    pub missing: u64,
+}
+
+/// The steering / spline Agents the T+1 probe lists at most (C's JOIN_T1X).
+pub const T1X: usize = 32;
+/// One T+1 row's bytes (C's sizeof join_t1x.rows[0]).
+pub const T1X_ROW: usize = 300;
+
+/// The T+1 probe's steering and spline Agents and their rows (C's join_t1x_rows; agent.h).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct T1Rows {
+    /// The Agents' runtime IDs.
+    pub runtime: [u64; T1X],
+    /// The Agents' portable keys.
+    pub portable: [u64; T1X],
+    /// Agents listed.
+    pub n: c_uint,
+    /// Rows written.
+    pub nrows: c_uint,
+    /// The rows (gate.join_t1_row), each a C string.
+    pub rows: [[c_char; T1X_ROW]; T1X],
+}
+
+/// X4's Junction calls HWCF uses: set by the pins at the first admission or by a test (C's join_hwcf_calls).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HwcfCalls {
+    /// The Junction's constructor (self, fraction, highway).
+    pub ctor: Option<extern "C" fn(Opaque, f32, Opaque) -> Opaque>,
+    /// The Junction vector's insert (vector, at, &fraction, &highway).
+    pub insert: Option<extern "C" fn(Opaque, Opaque, *const f32, *const *mut void) -> Opaque>,
+    /// The Junction's destructor (self, flags).
+    pub dtor: Option<extern "C" fn(Opaque, c_uint) -> Opaque>,
+    /// 1 once set.
+    pub pinned: c_int,
+}
+
+/// X4's allocator SMOV builds a movement with: set by the pin or by a test (C's join_smov_calls).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SmovCalls {
+    /// The allocator (size, three words, alignment).
+    pub alloc: Option<extern "C" fn(usize, uintptr_t, uintptr_t, uintptr_t, c_uint) -> Opaque>,
+    /// 1 once set.
+    pub pinned: c_int,
+}
+
+/// One OMGS mask: a controller range the capture zeroes (C's join_omgs_mask_t).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OmgsMask {
+    /// The range's offset in the controller.
+    pub at: u16,
+    /// Its length.
+    pub len: u16,
+}
+
+/// BUPD's class test of one vtable, once a capture (C's join_bupd_seen_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BupdSeen {
+    /// The vtable.
+    pub vtable: usize,
+    /// 1 when its class is a build update.
+    pub bupd: c_int,
+}
+
+/// A SHOOT record whose controller the joiner lacked at the admission (C's join_shoot_late_rec).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ShootLate {
+    /// The weapon's runtime ID.
+    pub runtime: u64,
+    /// The controller's vtable (an image offset).
+    pub ctl_vt: u32,
+}
+
+/// An extra created object, its highest extra ancestor and the first parent outside that set.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Extra {
+    /// Local identity.
+    pub runtime: u64,
+    /// Key absent from the package.
+    pub portable: u64,
+    /// Runtime ID at the top of the extra subtree.
+    pub root: u64,
+    /// Local component.
+    pub object: Address,
+    /// Parent of the root.
+    pub attach: Address,
+    /// Class address, zero when the object is unavailable.
+    pub vtable: usize,
+}
+
+x4::plain_struct!(Extra { runtime, portable, root, object, attach, vtable });
+
+/// A run of extra objects after sorting by root and runtime ID.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ExtraGroup {
+    /// Root runtime ID.
+    pub root: u64,
+    /// Number of entries in the run.
+    pub n: u32,
+    /// Start of the run.
+    pub at: u32,
+}
+
+x4::plain_struct!(ExtraGroup { root, n, at });
+
+/// A pending shield group indexed by runtime IDs, in C's join_shgr_wait.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ShgrWait {
+    /// Runtime ID of the container.
+    pub container: u64,
+    /// Runtime ID of the docked child.
+    pub child: u64,
+    /// The second group key.
+    pub key: u32,
+    /// Reserved, always zero.
+    pub pad: u32,
+    /// Shield value to restore.
+    pub value: f64,
+    /// Time of the last change.
+    pub changed: f64,
+}
+
+/// A pending pathing agent in the placement plan (C's join_path_node, admit/path.h).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PathNode {
+    /// Portable key of the agent's owner.
+    pub key: u64,
+    /// Address of the ring node.
+    pub node: usize,
+    /// Original position in the pending list.
+    pub order: u32,
+    /// One if assigned to a package record.
+    pub used: u8,
+    /// C tail padding, cleared by calloc.
+    pub pad: [u8; 3],
+}
+
+x4::plain_struct!(PathNode { key, node, order, used, pad });

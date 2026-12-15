@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* World identity, part: X4's import function, the table's and the caches' sizes and records, the key classes
  * (determinism/creation/world_identity.h). Both builds include it: the C module and the Rust shell. */
 

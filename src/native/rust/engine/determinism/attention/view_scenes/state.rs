@@ -3,7 +3,7 @@
 //!
 //! Owners: the frame thread makes the scenes and keeps the table at the latch; X4's threads read the table in slot
 //! 943's answer (entries publish `sector` last); counters marked "any thread" are atomics. Never a `&mut` into it.
-use x4::{AtomicI32, AtomicI64, Cell, Flag};
+use x4::{Address, AtomicI32, AtomicI64, Cell, Flag};
 
 use super::c_api::{SceneAnchor, SceneCreate, VIEW_POINTS_MAX};
 use super::types::*;
@@ -65,12 +65,30 @@ pub struct State {
     pub scoped_home: Cell<u64>,
     /// X4's scoped answers put right: other.
     pub scoped_other: Cell<u64>,
-    /// 1 'latch' (A on the latch), 0 'native' (X4's camera call).
+    /// 1 'latch' (all managed scenes), 0 'native' (X4's camera call).
     pub anchor_latch: Flag,
-    /// X4's camera anchor calls left out in 'latch'.
+    /// Camera anchor calls suppressed for A in latch mode.
     pub anchor_camera: Cell<u64>,
     /// A moved to view point 1's zone at the latch.
     pub anchor_home: Cell<u64>,
+    /// Camera moves suppressed on a table scene, including during its release grace period.
+    pub table_camera: Cell<u64>,
+    /// Last issued step at which a local camera tried to move a table scene.
+    pub table_camera_tick: Cell<u64>,
+    /// native_gate_teleport_arrival_scene: a teleport's arrival makes its sector's table scene at once.
+    pub arrival_on: Flag,
+    /// A teleport's arrival room until the next latch (NULL none).
+    pub arrival_room: Cell<Address>,
+    /// The arriving slot's view index.
+    pub arrival_view: Cell<u32>,
+    /// Arrivals noted.
+    pub arrivals: Cell<u64>,
+    /// Table scenes made for an arrival.
+    pub arrival_made: Cell<u64>,
+    /// X4LS_SCENE_A_KEEP: A's own sector keeps A (on unless "0"; read when the scenes are made).
+    pub a_keep_on: Flag,
+    /// Slot-943 answers kept on A by it.
+    pub a_keeps: Cell<u64>,
     /// A pinned at the latch.
     pub pins_latch: Cell<u64>,
     /// A pinned at slot 943's question.
@@ -133,6 +151,15 @@ pub static STATE: State = State {
     anchor_latch: Flag::new(true),
     anchor_camera: Cell::new(0),
     anchor_home: Cell::new(0),
+    table_camera: Cell::new(0),
+    table_camera_tick: Cell::new(0),
+    arrival_on: Flag::new(true),
+    arrival_room: Cell::new(Address::NULL),
+    arrival_view: Cell::new(0),
+    arrivals: Cell::new(0),
+    arrival_made: Cell::new(0),
+    a_keep_on: Flag::new(true),
+    a_keeps: Cell::new(0),
     pins_latch: Cell::new(0),
     pins_ask: Cell::new(0),
     anchor_ask: Cell::new(0),

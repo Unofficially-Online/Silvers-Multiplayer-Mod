@@ -141,22 +141,27 @@ static int ptrace_arm(unsigned rows) {
     if (!ptrace_list) {
         ptrace_list = VirtualAlloc(NULL, sizeof(*ptrace_list) * PTRACE_BODIES, MEM_COMMIT | MEM_RESERVE,
                                    PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_list);
     }
     if (!ptrace_ids) {
         ptrace_ids = VirtualAlloc(NULL, sizeof(*ptrace_ids) * PTRACE_BODIES, MEM_COMMIT | MEM_RESERVE,
                                   PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_ids);
     }
     if (!ptrace_step_ring) {
         ptrace_step_ring = VirtualAlloc(NULL, sizeof(*ptrace_step_ring) * PTRACE_STEP_RING,
                                         MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_step_ring);
     }
     if (!ptrace_body_ring) {
         ptrace_body_ring = VirtualAlloc(NULL, sizeof(*ptrace_body_ring) * PTRACE_BODY_RING,
                                         MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_body_ring);
     }
     if (!ptrace_contact_ring) {
         ptrace_contact_ring = VirtualAlloc(NULL, sizeof(*ptrace_contact_ring) * PTRACE_CONTACT_RING,
                                            MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_contact_ring);
     }
     if (!ptrace_stub) {
         ptrace_stub = ptrace_alloc_near(PTRACE_CALL, PTRACE_STUB_SIZE);
@@ -208,6 +213,7 @@ static int ptrace_children_arm(unsigned ticks, unsigned from) {
     if (!ptrace_child_ring) {
         ptrace_child_ring = VirtualAlloc(NULL, sizeof(*ptrace_child_ring) * PTRACE_CHILD_RING,
                                          MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        SESSION_BUFFER(ptrace_child_ring);
     }
     if (!ptrace_child_ring) {
         ptrace_stage = "memory";

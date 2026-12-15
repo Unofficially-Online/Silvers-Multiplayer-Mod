@@ -38,6 +38,7 @@ type DescribeFn = unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> i32;
 /// NtQueryInformationThread (ntdll, looked up by name as C does).
 type QueryFn = unsafe extern "system" fn(*mut c_void, i32, *mut c_void, u32, *mut u32) -> i32;
 
+#[cfg(windows)]
 unsafe extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void;
@@ -49,6 +50,8 @@ unsafe extern "system" {
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
     fn SwitchToThread() -> i32;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{GetModuleHandleW, GetProcAddress, CreateToolhelp32Snapshot, Thread32First, Thread32Next, GetCurrentProcessId, OpenThread, LocalFree, SwitchToThread};
 
 /// The answer of `tls_slot_by_name`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -86,9 +86,7 @@ static void render_rng_execute(render_rng_fn original, void *self, volatile uint
     const int foot = rfoot_enter();
     const int radar = rradar_enter();
     const int aimed = paimp_enter();
-    mwatch_render();   /* diagnostic (native_gate_map_watch): the map camera's bank as drawn */
     dclk_frame_enter();   /* native_gate_display_clock: this frame's display time for the named draws */
-    fxc_render();      /* diagnostic (native_gate_fx_clock): the clocks and effects a drawn frame sees */
     const int ring = scl_ring_enter();
     __try {
         if (split) {

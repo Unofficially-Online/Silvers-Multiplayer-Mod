@@ -58,9 +58,27 @@ static uint64_t fpred_samples, fpred_steps, fpred_predictions, fpred_short, fpre
 static uint64_t fpred_walls_met;
 static double fpred_corr_m_sum, fpred_corr_m_max, fpred_corr_rad_sum, fpred_corr_rad_max, fpred_err_m_sum,
         fpred_err_m_max, fpred_err_rad_sum, fpred_err_rad_max;
-static int fpred_frame_valid, fpred_last_valid;
-static rdisp_xf fpred_frame_pose;
-static double fpred_last_pos[3];
+static struct {
+    int frame_valid, last_valid;
+    rdisp_xf frame_pose;
+    double last_pos[3];
+    int scale_on, live;
+    rdisp_xf shown;
+    double cp_m, cr_rad;
+    uint64_t step;
+    fpred_fit fit[2];
+} fpred_eye;
+#define fpred_frame_valid fpred_eye.frame_valid
+#define fpred_last_valid fpred_eye.last_valid
+#define fpred_frame_pose fpred_eye.frame_pose
+#define fpred_last_pos fpred_eye.last_pos
+#define fpred_raw_scale_on fpred_eye.scale_on
+#define fpred_raw_fit fpred_eye.fit
+#define fpred_step_n fpred_eye.step
+#define fpred_step_cp_m fpred_eye.cp_m
+#define fpred_step_cr_rad fpred_eye.cr_rad
+#define fpred_last_shown fpred_eye.shown
+#define fpred_live_now fpred_eye.live
 /* the key-to-motion latency */
 static int fpred_lat_open, fpred_lat_disp_done, fpred_lat_sim_done;
 static uint64_t fpred_lat_tick, fpred_lat_n[2], fpred_lat_timeouts;
@@ -74,6 +92,7 @@ static uint64_t fpred_row_seq;
 #include "players/on_foot/foot_predict/model.h"
 #include "players/on_foot/foot_predict/guard.h"
 #include "players/on_foot/foot_predict/mouse.h"
+#include "players/on_foot/foot_predict/spread.h"
 #include "players/on_foot/foot_predict/display.h"
 #include "players/on_foot/foot_predict/arming.h"
 #else

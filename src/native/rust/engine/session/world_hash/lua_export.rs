@@ -275,6 +275,16 @@ pub fn record_write_row(lua: &mut Lua) -> i32 {
     1
 }
 
+/// Export the first published snapshot for a split during the first few steps.
+pub fn record_first_whole(lua: &mut Lua) -> i32 {
+    if !accept_ui() || !records_write::first_whole() {
+        lua.push_nil();
+        lua.push_text(STATE.record.stage.get().bytes().expect("world_record_stage"));
+        return 2;
+    }
+    record_status_row(lua)
+}
+
 /// gate.world_record_status(): the record files' status row.
 pub fn record_status_row(lua: &mut Lua) -> i32 {
     let mut out = [0u8; 256];

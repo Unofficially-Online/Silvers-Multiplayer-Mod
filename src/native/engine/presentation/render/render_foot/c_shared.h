@@ -31,7 +31,56 @@ static uint64_t rfoot_places, rfoot_place_other_room, rfoot_place_snaps, rfoot_f
 static uint64_t rfoot_floors, rfoot_airborne, rfoot_no_floor, rfoot_lift_wild, rfoot_lifted, rfoot_landings;
 static int rfoot_own_ground = -1;
 static uint64_t rfoot_own_ground_tick; /* this client's own player at the last walking sample */
-static double rfoot_disp_max, rfoot_lift_max;
+static struct {
+    double displacement, lift_max, carry_max;
+    uint64_t carried;
+    uint64_t part_fixed, part_tries, part_far;
+    double part_max;
+    int pivot;
+    double pivot_time, turn_max;
+    uint64_t pivot_frames, pivot_held;
+} rfoot_heights = {.pivot_time = -1.0};
+#define rfoot_pivot rfoot_heights.pivot
+#define rfoot_tp rfoot_heights.pivot_time
+#define rfoot_pivot_turn_max rfoot_heights.turn_max
+#define rfoot_pivot_frames rfoot_heights.pivot_frames
+#define rfoot_pivot_held rfoot_heights.pivot_held
+#define rfoot_disp_max rfoot_heights.displacement
+#define rfoot_lift_max rfoot_heights.lift_max
+#define rfoot_carry_max rfoot_heights.carry_max
+#define rfoot_carried rfoot_heights.carried
+#define rfoot_part_fixed rfoot_heights.part_fixed
+#define rfoot_part_tries rfoot_heights.part_tries
+#define rfoot_part_far rfoot_heights.part_far
+#define rfoot_part_max rfoot_heights.part_max
+
+/* Query the actual pose relative to the moving node's parent. Keep the aligned buffer and SEH on
+ * the engine side of the bridge. Both builds use the transport module's pinned relative transform. */
+static unsigned char *rfoot_ride_player(unsigned slot) {
+    return slot == 1 ? pslot_p1 : slot <= PILOT_SLOTS ? pslots[slot].player : NULL;
+}
+static int rfoot_ride_time(double *now) {
+    return pftr_relative && pnat_fn.time && pnat_fn.time(now);
+}
+static int rfoot_ride_sample(unsigned char *player, double now, unsigned char *frame, float out[16]) {
+    __attribute__((aligned(16))) float m[16] = {0};
+    m[4] = m[9] = m[14] = 1.0f;
+    ++rfoot_part_tries;
+    __try {
+        pftr_relative(player, m, now, frame, 0);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        return 0;
+    }
+    if (!rdisp_finite(m)) {
+        return 0;
+    }
+    memcpy(out, m, sizeof(m));
+    return 1;
+}
+static void rfoot_ride_local(const rdisp_xf *real, const rdisp_xf *inverse, rdisp_xf *out) {
+    rdisp_compose(real, inverse, out);
+}
 
 /* ---- Pins, the failure, the own slot, the mode in effect ---- */
 
@@ -57,3 +106,17 @@ static const struct {
          "164cd826a94849b9001bbc22dcec9b464597ec23efa33849b017808991bf22ca"}, /* the FPC's update: ground state -> +0x220 */
         {0xd811b7u, 0x1au,
          "a97dfac6e270adb01091755f0cd5b986fe8a2b1d7b1f1cdc3ceac637fc6c589f"}}; /* ...its vertical speed -> +0x94 */
+
+/* A slot's walking player's FirstPersonController (slot 1: X4's player's movement controller), NULL when it
+ * has none. */
+static unsigned char *rfoot_player_fpc(unsigned slot) {
+    unsigned char *fpc = NULL;
+    void *vt = NULL;
+    if (slot != 1) {
+        return pfslot_walking_fpc(slot);
+    }
+    return pslot_p1 && sample_read(pslot_p1 + RFOOT_MOVEMENT, &fpc, 8) && fpc && sample_read(fpc, &vt, 8) &&
+                           vt == (void *)(X4P(RFOOT_FPC_VTABLE))
+                   ? fpc
+                   : NULL;
+}

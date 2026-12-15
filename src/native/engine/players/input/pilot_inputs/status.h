@@ -97,13 +97,6 @@ static int pilot_status(char *out, size_t capacity) {
             }
         }
     }
-    if (n > 0 && (size_t)n < capacity && pilot_device_armed) {
-        int more = pilot_device_status(out + n, capacity - (size_t)n);
-        if (!more) {
-            return 0;
-        }
-        n += more;
-    }
     if (n > 0 && (size_t)n < capacity && pnat_armed) {
         int more = pnat_status(out + n, capacity - (size_t)n);
         if (!more) {

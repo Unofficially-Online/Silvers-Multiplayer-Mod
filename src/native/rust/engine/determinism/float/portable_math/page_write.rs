@@ -24,6 +24,7 @@ pub fn alloc_page() -> Address {
 /// The page filled with int3 and every entry's stub, made executable and flushed; false when a protection
 /// change failed.
 pub fn write_page() -> bool {
+    STATE.trig.configure();
     CodePage::<PAGE>::from_c(STATE.page.get().as_c()).is_some_and(|page| {
         page.write(|writer| {
             writer.fill_int3(0, PAGE as u32)

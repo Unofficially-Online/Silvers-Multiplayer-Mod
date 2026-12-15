@@ -66,6 +66,10 @@ pub fn status(row: &mut Row<'_>) {
     row.i64("failures", STATE.failures.load(Ordering::SeqCst));
     row.int("restored", STATE.restored.get());
     row.u64("pass_live", STATE.pass_live.get());
+    row.key("tls");
+    row.append_u64(STATE.tls_steps.get());
+    row.append_text("/");
+    row.append_u64(STATE.tls_fixed.get());
 }
 
 /// The last step's MoveWorker frame (sim_us) split into slot 10 and the rest, plus the render-only frames of the

@@ -56,3 +56,28 @@ pub fn tick_now(lua: &mut Lua) -> i32 {
     lua.push_number(STATE.units.get() as f64);
     4
 }
+
+/// Configure the half-open recovery window. A zero end disables the feature.
+pub fn pace_debt(lua: &mut Lua) -> i32 {
+    let a = lua.number(1);
+    let b = lua.number(2);
+    let ok = a >= 0.0 && b >= a && b <= 1e15 && a == x4::float::floor(a) && b == x4::float::floor(b);
+    if ok {
+        super::c_api::set_debt_from(x4::float::to_u64_c(a));
+        super::c_api::set_debt_to(x4::float::to_u64_c(b));
+    }
+    lua.push_flag(ok);
+    1
+}
+
+/// Report the same counters as the native gate.
+pub fn pace_status(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; 512];
+    let n = super::c_api::pace_row(out.as_mut_ptr().cast(), out.len());
+    if n > 0 {
+        lua.push_text(&out[..n as usize]);
+    } else {
+        lua.push_nil();
+    }
+    1
+}

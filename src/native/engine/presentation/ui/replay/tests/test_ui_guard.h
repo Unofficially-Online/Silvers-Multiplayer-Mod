@@ -532,6 +532,61 @@ static void test_ui_guard(void) {
         assert(!uiinv_drop_event(NULL, w, UIINV_DROP_WARES, out, &why) &&
                !strcmp(why, "too_long")); /* more than an event holds */
         assert(!uiinv_drop_event("", w, 1, out, &why) && !strcmp(why, "lockbox"));
+        /* Multipart drops preserve the original short event and send every ware in order. */
+        {
+            static uiinv_drop_piece pc[UIINV_DROP_EVENTS];
+            uiinv_ware_amount many[UIINV_DROP_WARES_MAX + 1];
+            double v = 0;
+            for (unsigned i = 0; i < UIINV_DROP_WARES_MAX + 1; i++) {
+                many[i].ware = "inv_a_ware_with_a_long_name";
+                many[i].amount = (int32_t)i + 1;
+            }
+            assert(UIINV_KINDS == 14u);
+            assert(uiinv_drop_events(NULL, w, 2, pc, &why) == 1 && pc[0].length == sizeof(want) &&
+                   !memcmp(pc[0].data, want, sizeof(want)));
+            assert(uiinv_drop_events("box", many, 8, pc, &why) == 3);
+            assert(pc[0].data[0] == UIINV_KIND_DROP_PART && pc[0].data[1] == 9 &&
+                   pc[0].data[2] == UIINV_TAG_TRUE && pc[0].length == 3 + 4 * 38);
+            assert(pc[1].data[0] == UIINV_KIND_DROP_PART && pc[1].data[1] == 3 &&
+                   pc[1].data[2] == UIINV_TAG_FALSE && pc[1].length == 3 + 38);
+            assert(pc[2].data[0] == UIINV_KIND_DROP && pc[2].data[1] == 8 &&
+                   pc[2].data[2] == UIINV_TAG_NUMBER);
+            memcpy(&v, pc[2].data + 3, 8);
+            assert(v == 5.0 && pc[2].data[11] == UIINV_TAG_STRING && pc[2].data[12] == 3 &&
+                   !memcmp(pc[2].data + 13, "box", 3));
+            memcpy(&v, pc[2].data + pc[2].length - 8, 8);
+            assert(v == 8.0 && pc[2].length == 16 + 3 * 38);
+            memcpy(&v, pc[0].data + 3 + 2 + 27 + 1, 8);
+            assert(v == 1.0);
+            unsigned events = uiinv_drop_events(NULL, many, UIINV_DROP_WARES_MAX, pc, &why), wares = 0;
+            assert(events > 1 && events <= UIINV_DROP_EVENTS);
+            for (unsigned i = 0; i < events; i++) {
+                assert(pc[i].length <= UIREP_EVENT_FIT && pc[i].data[1] <= 32);
+                wares += (pc[i].data[1] - (i + 1 < events ? 1u : 2u)) / 2u;
+            }
+            assert(wares == UIINV_DROP_WARES_MAX);
+            assert(!uiinv_drop_events(NULL, many, UIINV_DROP_WARES_MAX + 1, pc, &why) &&
+                   !strcmp(why, "too_many"));
+            assert(!uiinv_drop_events(NULL, many, 0, pc, &why) && !strcmp(why, "wares") &&
+                   !uiinv_drop_events(NULL, NULL, 3, pc, &why));
+            many[20].amount = 0;
+            assert(!uiinv_drop_events(NULL, many, 30, pc, &why) && !strcmp(why, "amount"));
+            many[20].amount = 21;
+            many[3].ware = "inv_a_ware_name_longer_than_the_codecs_string_of_sixty_four_bytes_x";
+            assert(!uiinv_drop_events(NULL, many, 4, pc, &why) && !strcmp(why, "too_long"));
+            many[3].ware = "inv_a_ware_with_a_long_name";
+            assert(!uiinv_drop_events("", many, 20, pc, &why) && !strcmp(why, "lockbox"));
+            unsigned saved = uirep_families;
+            uint16_t captured = 0;
+            unsigned char section[UIREP_HEAD + 2 + UIREP_EVENT_FIT] = {UIREP_VERSION,  1, 0, 1,
+                                                                       UIINV_OP_CLICK, 0};
+            assert(uiinv_drop_events(NULL, many, 8, pc, &why) > 1);
+            section[UIREP_HEAD + 1] = (unsigned char)pc[0].length;
+            memcpy(section + UIREP_HEAD + 2, pc[0].data, pc[0].length);
+            uirep_families = UIREP_FAMILY_INVENTORY;
+            assert(uirep_section_ok(1, section, UIREP_HEAD + 2 + pc[0].length, &captured, &why));
+            uirep_families = saved;
+        }
         w[1].amount = 0;
         assert(!uiinv_drop_event(NULL, w, 2, out, &why) && !strcmp(why, "amount"));
         w[1].amount = 1;
@@ -654,6 +709,23 @@ static void test_ui_guard(void) {
                     }
                     assert(rows > 20 && uiinv_record_length < UIINV_RECORD_MAX);
                 } /* full: refused, never overrun */
+                /* Confirming the largest basket includes its money row and every blueprint. */
+                {
+                    char ware[UIINV_WARE_MAX + 1];
+                    memset(ware, 'b', UIINV_WARE_MAX);
+                    ware[UIINV_WARE_MAX] = 0;
+                    uiinv_record_length = 0;
+                    uiinv_record[0] = 0;
+                    frame[4] = (uint64_t)-2000000000000ll;
+                    assert(uiinv_record_call(0, frame));
+                    frame[4] = (uint64_t)(uintptr_t)ware;
+                    for (unsigned i = 0; i < UIINV_RECORD_ITEMS; i++) {
+                        assert(uiinv_record_call(1, frame));
+                    }
+                    const char prefix[] = "AddPlayerMoney\t-2000000000000\nLearnBlueprint\tbbbb";
+                    assert(uiinv_record_length < UIINV_RECORD_MAX &&
+                           !strncmp(uiinv_record, prefix, sizeof(prefix) - 1));
+                }
                 uiinv_record_length = 0;
                 uiinv_record[0] = 0;
                 ui_thread = t;

@@ -14,6 +14,15 @@ use super::c_api::{self, PslotSlot};
 use super::types::{CALLER_RING, CALLER_TABLE, PLAYER_SLOTS, RETIRED, VT_SLOTS};
 use super::{construct, hooks, pilot_post, scope, scope_store, seat, update};
 
+/// At the start menu the old world is gone. Drop each extra reference exactly once.
+pub fn drop_players() -> i32 {
+    let mut count = 0;
+    for k in others() {
+        count += i32::from(construct::drop_player(k, c_api::slot_record(k).cast_const()));
+    }
+    count
+}
+
 /// The most frames a stop found off the frame thread waits for the frame thread to release the seats (C's
 /// PSLOT_STOP_WAIT).
 pub const STOP_WAIT: u32 = 120;
@@ -310,6 +319,7 @@ pub fn pass(tick: u64) -> bool {
             return false;
         }
         c_api::room_attention_pass(); // a seated slot's room below inroom: X4 recomputes it
+        c_api::player_attention_pass();
         c_api::waypoint_pass(tick); // every player's mission waypoint from its active mission
         c_api::offer_pass(tick); // every player's mission offers discovered alike on every client
         c_api::engine_event_pass(tick, take); // ships whose engine-parameter refresh was lost get it back
@@ -415,6 +425,7 @@ fn arm_clear(mask: u32) {
     c_api::leave_ids_set(0, 0);
     c_api::unseat_kept_clear();
     c_api::room_attention_reset();
+    c_api::player_attention_reset();
 }
 
 /// Arming (C's pslot_arm_using; Lua, before the first admitted tick, pins checked by the caller): slots 2..N

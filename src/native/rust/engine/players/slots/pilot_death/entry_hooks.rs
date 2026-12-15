@@ -79,16 +79,14 @@ pub fn cancel(base: Address, manager: Opaque) -> u8 {
     call(manager, 0)
 }
 
-/// Both seating ranges exclude the end. Docked seating has one additional return site.
+/// The test override and the live handler use the same site decision.
 fn menu_site(ret: Address) -> bool {
     let at = caller(ret);
     let test = c_api::menu_site_test();
     if test >= 0 {
         return test != 0;
     }
-    let helper = proposed::function::SEAT_HELPER.rva as usize..proposed::SEAT_HELPER_END as usize;
-    let seat = proposed::function::ENTER_CONTROL_POSITION.rva as usize..proposed::SEAT_END as usize;
-    helper.contains(&at) || seat.contains(&at) || at == proposed::DOCKED_SEAT_MENU_RETURN as usize
+    super::menu_site::simulation(at)
 }
 
 /// Preserve another player's conversation. Cancel our own on every client before testing local ownership.

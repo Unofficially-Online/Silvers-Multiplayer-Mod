@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: STEER, STEERPT, UNDK and the steering capture (version 9). Included by
  * session/join/join_world.h only. */
 
@@ -18,18 +19,21 @@
 #define JOIN_STEER_JOB_AT 0x388u /* the pending async path job (0 none) */
 #define JOIN_STEER_LIST 2u /* STEERPT's points: ROUTE point records with list 2 */
 /* join_steer_range: session/join/join_world/types.h */
-static const join_steer_range join_steer_ranges[] = {
+#define JOIN_STEER_NRANGES 14u /* the facts table steering_flight_control_model.step_state */
+/* in Rust: x4 facts (port_tail_join.facts), read by steers_carry.rs */
+static const join_steer_range join_steer_ranges[JOIN_STEER_NRANGES] = {
         {0x20, 0x40, 1},  {0x68, 8, 0},     {0xa8, 12, 0},    {0xb8, 0x60, 0}, {0x120, 0xa0, 1},
         {0x1c0, 8, 0},    {0x1d0, 0x20, 0}, {0x1f0, 0x80, 1}, {0x270, 4, 0},   {0x280, 0x80, 1},
         {0x330, 0x14, 0}, {0x350, 0x10, 1}, {0x378, 9, 0},    {0x390, 8, 0}};
-#define JOIN_STEER_NRANGES ((unsigned)(sizeof(join_steer_ranges) / sizeof(*join_steer_ranges)))
+#define JOIN_STEER_NCLASSES 13u /* the steering behaviours with a constructor_fields facts table */
+/* in Rust: x4 facts (port_tail_join.facts), read by steers_carry.rs */
 typedef struct {
     uint32_t vtable;
     uint32_t n;
     join_steer_range r[5];
 } join_steer_class;
 /* The behaviour classes and the fields each one's constructor writes. */
-static const join_steer_class join_steer_classes[] = {
+static const join_steer_class join_steer_classes[JOIN_STEER_NCLASSES] = {
         /* GenericSteeringBehaviour (0x20 bytes) */
         {0x2c4edc0u, 2, {{0x10, 2, 0}, {0x18, 1, 0}}},
         /* DogfightBehaviour1 (0x80 bytes) */
@@ -57,8 +61,6 @@ static const join_steer_class join_steer_classes[] = {
         {0x2c4ed00u, 5, {{0x10, 2, 0}, {0x18, 4, 0}, {0x20, 0x10, 0}, {0x30, 0x10, 1}, {0x40, 1, 0}}},
         /* MiningBehaviour (0x60 bytes): a drawn sign */
         {0x2c4e6c0u, 3, {{0x10, 2, 0}, {0x18, 8, 0}, {0x20, 0x40, 1}}}};
-#define JOIN_STEER_NCLASSES ((unsigned)(sizeof(join_steer_classes) / sizeof(*join_steer_classes)))
-#ifndef X4MP_RUST_JOIN_WORLD
 static __attribute__((unused)) unsigned join_steer_bytes(const join_steer_range *r, unsigned n) {
     unsigned b = 0;
     for (unsigned i = 0; i < n; i++) {
@@ -78,7 +80,8 @@ static int join_steer_class_of(uint32_t vtable) {
     }
     return -1;
 }
-/* The carried bytes of `at` (a model or a behaviour) into out, in range order. 0 unreadable. */
+#endif /* X4MP_RUST_JOIN_WORLD */
+/* Shared with load_steer even when the join capture uses Rust. Copy a model or behaviour in range order. */
 static int join_steer_read(const unsigned char *at, const join_steer_range *r, unsigned n,
                            unsigned char *out) {
     unsigned o = 0;
@@ -98,9 +101,9 @@ static int join_steer_read(const unsigned char *at, const join_steer_range *r, u
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD
 static int join_poke(uintptr_t at, const void *want, size_t n); /* the joiner's write, in the second half */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/steer_capture.rs */
+/* in Rust: session/join/join_world/steer_capture.rs */
 /* The carried bytes back into `at` (the joiner's); 1 when one differed. */
 static int join_steer_write(unsigned char *at, const join_steer_range *r, unsigned n,
                             const unsigned char *in) {
@@ -118,8 +121,6 @@ static int join_steer_write(unsigned char *at, const join_steer_range *r, unsign
     }
     return changed;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD
 static __attribute__((unused)) int join_steer_zero(const unsigned char *p, size_t n) {
     for (size_t i = 0; i < n; i++) {
         if (p[i]) {
@@ -128,12 +129,11 @@ static __attribute__((unused)) int join_steer_zero(const unsigned char *p, size_
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The model's two constructor draws are each process's own (keyed for fixture actors only): the record holds
  * zeros there and the joiner keeps its own, as each present client does. */
 #define JOIN_STEER_LOCAL 0x33cu
 #define JOIN_STEER_LOCAL_LEN 8u
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/steer_capture.rs */
+/* in Rust: session/join/join_world/steer_capture.rs */
 /* A model byte's place among the carried bytes; -1: not carried. */
 static int join_steer_packed_at(unsigned at) {
     unsigned o = 0;
@@ -150,9 +150,8 @@ static int join_steer_packed_at(unsigned at) {
     }
     return -1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_flight.rs */
 /* A STEERPT point record as ROUTE's points are (join_route_shape), list 2. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_steer_point_shape(const join_route_rec *p, uint64_t portable, uint32_t index) {
     static const unsigned char zero[0x40];
     if (p->portable != portable || p->kind != JOIN_ROUTE_POINT || p->list != JOIN_STEER_LIST ||
@@ -168,11 +167,10 @@ static int join_steer_point_shape(const join_route_rec *p, uint64_t portable, ui
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/shapes_flight.rs */
 /* STEER: exactly one record per FLIGHT record of a steering model, in its order; unused bytes 0; a
  * behaviour's state only as its class carries it; an ID beside its unmapped bit refused. STEERPT: exactly the
  * points each names (none when flagged). */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_steer_shape(const join_flight_rec *f, uint32_t nf, const join_steer_rec *s, uint32_t ns,
                             const join_route_rec *p, uint32_t np) {
     const unsigned model = join_steer_bytes(join_steer_ranges, JOIN_STEER_NRANGES);
@@ -223,13 +221,12 @@ static int join_steer_shape(const join_flight_rec *f, uint32_t nf, const join_st
     }
     return k == ns && j == np;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/steer_capture.rs */
+/* in Rust: session/join/join_world/steer_capture.rs */
 static int join_steer_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_steer_rec *)a)->portable, y = ((const join_steer_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+/* in Rust: session/join/join_world/state.rs */
 /* The saver: a steering model's STEER record and its path's STEERPT points. 0 with join_fault. The points'
  * scratch stays C (the Rust saver reaches it by import). */
 static join_route_rec join_steer_points[JOIN_ROUTE_POINTS];
@@ -240,35 +237,44 @@ static join_route_rec join_steer_points[JOIN_ROUTE_POINTS];
  * the joiner restarted the undock a tick late. Its ID rides as a portable ID, its embedded vtables as RVAs;
  * the heap pointer at its end stays the joiner's. Status undk=on:written:equal:missing:unmapped. */
 #define JOIN_UNDK_VTABLE 0x2c4e0b0u
+/* the C twin's only */
 static uint64_t join_runtime_of(const join_tables *mine, uint64_t portable); /* the second half */
 static unsigned char *join_nav_agent(const unsigned char *object); /* agent.h */
 #define JOIN_UNDK_FROM 0x10u
+/* in Rust: session/join/join_world/state.rs */
 static int join_undk_on;
 static uint64_t join_undk_written, join_undk_equal, join_undk_missing, join_undk_unmapped;
 static uint32_t join_undk_capn;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/steer_capture.rs */
+/* A docking ship uses the base class. Carry only +0x10..+0xcf in the fixed-size UNDK record (the switch and its
+ * counters: types.h, both builds). */
+#define JOIN_DOCKP_VTABLE 0x2c4d850u
+#define JOIN_DOCKP_BYTES 0xc0u
+/* in Rust: session/join/join_world/steer_capture.rs */
 static const unsigned join_undk_vt_at[2] = {
         0x38u, 0x98u}; /* the embedded objects' vtables when set (offsets in the behaviour) */
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The two qwords hold an image vtable on some containers and a float on others. Flags: 2 or 4, the slot rides
  * raw; 8 or 16, a heap pointer (an aligned value above 4 GB), where the joiner keeps its own. */
 enum {
     JOIN_UNDK_RAW = 2u,
-    JOIN_UNDK_HEAP = 8u
+    JOIN_UNDK_HEAP = 8u,
+    JOIN_UNDK_DOCK = 0x20u
 };
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/steer_capture.rs */
+/* in Rust: session/join/join_world/steer_capture.rs */
 static int join_undk_cmp(const void *a, const void *b) {
     uint64_t x = ((const join_undk_rec *)a)->portable, y = ((const join_undk_rec *)b)->portable;
     return x < y ? -1 : x > y;
 }
-static int join_undk_push(join_tables *t, const unsigned char *behaviour, uint64_t portable) {
+static int join_undk_push(join_tables *t, const unsigned char *behaviour, uint64_t portable, int dock) {
     join_undk_rec r;
     memset(&r, 0, sizeof(r));
     r.portable = portable;
     uint64_t id = 0;
     uint32_t f = 0;
-    if (!join_read(behaviour + JOIN_UNDK_FROM, r.state, JOIN_UNDK_BYTES)) {
+    if (!join_read(behaviour + JOIN_UNDK_FROM, r.state, dock ? JOIN_DOCKP_BYTES : JOIN_UNDK_BYTES)) {
         return 1;
+    }
+    if (dock) {
+        r.flags |= JOIN_UNDK_DOCK;
     }
     memcpy(&id, r.state + 8, 8);
     memset(r.state + 8, 0, 8);
@@ -328,36 +334,39 @@ static int join_undk_write(unsigned char *behaviour, const join_undk_rec *r, con
         }
         memcpy(slot, &v, 8);
     }
-    return join_poke((uintptr_t)(behaviour + JOIN_UNDK_FROM), want, sizeof(want));
+    size_t n = (r->flags & JOIN_UNDK_DOCK) ? JOIN_DOCKP_BYTES : JOIN_UNDK_BYTES;
+    return join_poke((uintptr_t)(behaviour + JOIN_UNDK_FROM), want, n);
 }
 static void join_admit_undk(const join_tables *s, const join_tables *mine) {
     join_undk_written = join_undk_equal = join_undk_missing = join_undk_unmapped = 0;
-    if (!join_undk_on) {
-        return;
-    }
+    join_dockp_written = join_dockp_equal = join_dockp_missing = join_dockp_unmapped = 0;
     for (uint32_t i = 0; i < s->nundk; i++) {
         const join_undk_rec *r = &s->undk[i];
+        const int dock = (r->flags & JOIN_UNDK_DOCK) != 0;
+        if (dock ? !join_dockp_on : !join_undk_on) {
+            continue;
+        }
         unsigned char *object = join_object(join_runtime_of(mine, r->portable)),
                       *agent = object ? join_nav_agent(object) : NULL, *model = NULL, *beh = NULL;
         uintptr_t mvt = 0, bvt = 0;
         if (!agent || !join_read(agent + JOIN_AGENT_MODEL, &model, 8) || !model ||
             !join_read(model, &mvt, 8) || mvt != (uintptr_t)X4P(JOIN_STEER_VTABLE) ||
             !join_read(model + JOIN_STEER_BEHAVIOURS, &beh, 8) || !beh || !join_read(beh, &bvt, 8) ||
-            bvt != (uintptr_t)X4P(JOIN_UNDK_VTABLE)) {
+            bvt != (uintptr_t)X4P(dock ? JOIN_DOCKP_VTABLE : JOIN_UNDK_VTABLE)) {
 #ifdef JW_PLANT_R1UNDK
-            ++join_undk_unmapped;
+            ++*(dock ? &join_dockp_unmapped : &join_undk_unmapped);
 #else
-            ++join_undk_missing;
+            ++*(dock ? &join_dockp_missing : &join_undk_missing);
 #endif
             continue;
         }
         const int w = join_undk_write(beh, r, mine);
         if (w < 0) {
-            ++join_undk_unmapped;
+            ++*(dock ? &join_dockp_unmapped : &join_undk_unmapped);
         } else if (w) {
-            ++join_undk_written;
+            ++*(dock ? &join_dockp_written : &join_undk_written);
         } else {
-            ++join_undk_equal;
+            ++*(dock ? &join_dockp_equal : &join_undk_equal);
         }
     }
 }
@@ -412,7 +421,9 @@ static int join_capture_steer(join_tables *t, const unsigned char *agent, const 
             return join_note("steer,id=%llx,check=behaviour_vtable,slot=%u", (unsigned long long)portable, b);
         }
         r.behaviour[b] = (uint32_t)(X4R(vtable));
-        if (!b && r.behaviour[b] == JOIN_UNDK_VTABLE && !join_undk_push(t, behaviour, portable)) {
+        const int dock = r.behaviour[b] == JOIN_DOCKP_VTABLE && join_dockp_on;
+        if (!b && (r.behaviour[b] == JOIN_UNDK_VTABLE || dock) &&
+            !join_undk_push(t, behaviour, portable, dock)) {
             return join_note("memory"); /* UNDK */
         }
         const int c = join_steer_class_of(r.behaviour[b]);
@@ -480,4 +491,4 @@ static int join_capture_steer(join_tables *t, const unsigned char *agent, const 
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

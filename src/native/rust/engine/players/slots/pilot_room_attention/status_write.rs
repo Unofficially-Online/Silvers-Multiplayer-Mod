@@ -26,4 +26,27 @@ pub fn part(row: &mut Row) {
     row.append_i64(STATE.asked.load(Ordering::SeqCst)).append_text("/");
     row.append_i64(STATE.raised.load(Ordering::SeqCst)).append_text("/");
     row.append_i64(STATE.recomputed.load(Ordering::SeqCst)).append_text(" rat_why=").append_chars(&why);
+    row.append_text(" rat1=").append_int(c_api::first()).append_text(":");
+    row.append_i64(STATE.raised_first.load(Ordering::SeqCst));
+}
+
+/// Counters followed by the latest player, parent, computer, AI context and wake readings in slot order.
+pub fn players(row: &mut Row) {
+    row.append_text(" pat=").append_int(STATE.player_on.get()).append_text(":");
+    row.append_i64(STATE.checks.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.runs.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.children.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.still.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.refused.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.notlive.load(Ordering::SeqCst));
+    row.append_text("/").append_i64(STATE.faults.load(Ordering::SeqCst));
+    for k in 1..=c_api::PLAYER_SLOTS {
+        if STATE.seen_mask.get() & (1 << k) == 0 {
+            continue;
+        }
+        let [player, parent, child, selected, wake] = STATE.seen.at(k);
+        row.append_text(" pat").append_uint(k as u32).append_text("=").append_int(player);
+        row.append_text("/").append_int(parent).append_text("/").append_int(child);
+        row.append_text("/").append_int(selected).append_text("/").append_hex(wake as u32);
+    }
 }

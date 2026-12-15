@@ -2,7 +2,7 @@
 //! of a stop 3, the observer's losses and the view cache's slots. Their state stays C's (core/gate/state.h), the
 //! other modules' counters are asked of C.
 use x4::lua::Lua;
-use x4::{Row, float, image};
+use x4::{CText, Row, float, image};
 
 use super::c_api;
 use super::memory_read::read_local;
@@ -114,6 +114,27 @@ pub fn view_slots(lua: &mut Lua) -> i32 {
             row.len()
         };
         lua.push_text(&out[..n]);
+    } else {
+        lua.push_nil();
+    }
+    1
+}
+
+/// gate.radar_warm(): arms the radar warm-up on the UI thread (native_gate_radar_warm, radar_walk/c_kept_warm.h).
+pub fn radar_warm(lua: &mut Lua) -> i32 {
+    let armed = accept_ui() && c_api::radar_warm_arm_c() != 0;
+    lua.push_number(f64::from(i32::from(armed)));
+    1
+}
+
+/// gate.radar_warm_status(): the warm-up's status row (cut and marked when it does not fit), nil without one.
+pub fn radar_warm_status(lua: &mut Lua) -> i32 {
+    let mut out = [0u8; 512];
+    let answer = c_api::radar_warm_status_c(out.as_mut_ptr().cast(), out.len());
+    let name = CText::of(c"radar_warm_status");
+    let n = c_api::status_done_c(name, out.as_mut_ptr().cast(), out.len(), answer);
+    if n != 0 {
+        lua.push_text(&out[..(n.max(0) as usize).min(out.len())]);
     } else {
         lua.push_nil();
     }

@@ -2,12 +2,44 @@
 
 /* ---- The walking character's scene ---- */
 
+/* A teleport's arrival (native_gate_teleport_arrival_scene; players/slots/pilot_teleport/apply.h, board.h):
+ * P_k is moved into a room inside the tick while its latched view point stays in the sector it left until the
+ * next latch; its walking character is moved into its zone's scene before each walking update
+ * (vsc_fpc_rescene), and with no scene there it stayed in the old sector and fell. The arrival is noted (the
+ * room, the slot's view index) until the next latch and makes its sector's table scene at once
+ * (vsc_lazy_scene takes it as a latched view point there), anchored at the room's zone. The same tick on every
+ * client.
+ * Status arrival:<noted>/<scenes made>. */
+static void vsc_arrival_note(unsigned slot, void *room) {
+    if (!vsc_arrival_on || !vsc_armed || !room || slot < 2 ||
+        !InterlockedCompareExchange(&vsc_active, 0, 0)) {
+        return;
+    }
+    for (unsigned i = 1; i < view_count && i < VIEW_MAX; i++) {
+        if (view_slots[i] != slot) {
+            continue;
+        }
+        vsc_arrival_room = room;
+        vsc_arrival_view = i;
+        ++vsc_arrivals;
+        /* The first placement can precede the latch: the character gets a destination scene now. Making the
+         * scene alone does not perform the player's room entry. */
+        void *const zone = rc_ancestor(room, 0x6d), *const sector = rc_ancestor(room, 0x58);
+        if (zone && sector && !vsc_scene_of(zone)) {
+            (void)vsc_lazy_scene(sector);
+        }
+        return;
+    }
+}
+
 /* Before a walking update (players/on_foot/pilot_foot_slots.h, X4's own FPC and each walking slot's in its
  * scope): the FPC's character into the scene its player's zone answers now, when it was made in another. The
  * character is X4's JPH::CharacterVirtual behind the wrapper at FPC+0x270 ([wrapper]+8; 0xc3080, 0x13fbbc0):
  * its PhysicsSystem at +0x18 (the scene's, scene+0x20), its inner body ID at +0x180 (-1: none; else it stays
- * where it is: counted). Its position comes from the FPC's pose in the update itself (0xc4820). */
-static void vsc_fpc_rescene(unsigned char *fpc) {
+ * where it is: counted). Its position comes from the FPC's pose in the update itself (0xc4820). With a
+ * destination (a walking slot's room entry, players/slots/pilot_teleport/apply.h): that room's zone's scene,
+ * before X4's handler places the character there. */
+static void vsc_fpc_rescene_at(unsigned char *fpc, unsigned char *destination) {
     unsigned char made = 0, *owner = NULL, *wrapper = NULL, *holder = NULL, *character = NULL, *now = NULL,
                   *system = NULL;
     uint32_t inner = 0;
@@ -17,7 +49,8 @@ static void vsc_fpc_rescene(unsigned char *fpc) {
         !read_local(fpc + VSC_FPC_OWNER, &owner, 8) || !owner) {
         return;
     }
-    unsigned char *const zone = rc_ancestor(owner, 0x6d), *const scene = vsc_scene_of(zone);
+    unsigned char *const zone = rc_ancestor(destination ? destination : owner, 0x6d);
+    unsigned char *const scene = vsc_scene_of(zone);
     if (!read_local(wrapper + 8, &now, 8) || now == scene) {
         return;
     }
@@ -33,6 +66,9 @@ static void vsc_fpc_rescene(unsigned char *fpc) {
     memcpy(character + VSC_CV_SYSTEM, &system, 8);
     memcpy(wrapper + 8, &scene, 8);
     InterlockedIncrement64(&vsc_fpc_moved);
+}
+static void vsc_fpc_rescene(unsigned char *fpc) {
+    vsc_fpc_rescene_at(fpc, NULL);
 }
 /* The walking update's and the placement's read of g_PhysicsSceneA (mov rbx,[rip -> 0x38f0748], rsi = the FPC
  * in both functions): the scene of the FPC's character instead, A when it has none. No call, no stack:

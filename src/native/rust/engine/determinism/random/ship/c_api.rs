@@ -41,11 +41,6 @@ pub fn actor_id(slot: u32) -> u64 {
     actor_id_c(slot)
 }
 
-/// The registry sees a ship (registry_observe_object, the SHIP kind).
-pub fn registry_observe_ship(this: Opaque) {
-    registry_observe_ship_c(this);
-}
-
 /// actor_all keys the other ships' Moves.
 pub fn actor_all_on() -> bool {
     actor_all_on_c() != 0
@@ -149,7 +144,6 @@ x4::c_api! {
             "hash_ok(X4P(SHIP_MOVE), 1503, \"a0346a6203409b640354b5bef3df9521b06d53da40fd23a1c701e562a863ec8b\")";
         fn actor_component_c(slot: c_uint) -> Address = "actor_components[slot]";
         fn actor_id_c(slot: c_uint) -> u64 = "actor_ids[slot]";
-        fn registry_observe_ship_c(this: Opaque) = "registry_observe_object(this, REGISTRY_SHIP)";
         fn actor_all_on_c() -> c_int = "actor_all_on()";
         fn actor_all_ship_execute_c(original: Option<extern "C" fn(Opaque)>, this: Opaque) =
             "actor_all_ship_execute(original, this, actor_all_tls_rng())";

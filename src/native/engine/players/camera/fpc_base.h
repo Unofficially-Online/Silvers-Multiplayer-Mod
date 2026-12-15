@@ -23,7 +23,7 @@
  *   fpcb_restore()                     core/gate.c, at the stop
  *   fpcb_pin_hash(base, rva, ...)      other modules' pins: X4's own bytes where this module patched
  *   fpcb_status(out, size)             gate.fpc_base_status(): the probe's FPC_BASE row
- *   fpcb_uiw_*, fpcb_at_seat           read and zeroed by diagnostics/watches/map_watch.h's rows */
+ *   fpcb_at_seat                        shared between the canonical update and UI link poses */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_fpc_base    true (default) | 'observe': counts the same calls and lets them through

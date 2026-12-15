@@ -109,6 +109,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_aim_unfocused), vola
 _Static_assert(_Generic(&(pstk_aim_unfocused), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_aim_unfocused: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_local_unfocused), volatile int64_t), "c_api.rs state pstk_local_unfocused: not the C type");
 _Static_assert(_Generic(&(pstk_local_unfocused), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_local_unfocused: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_quiet_kept), volatile int64_t), "c_api.rs state pstk_quiet_kept: not the C type");
+_Static_assert(_Generic(&(pstk_quiet_kept), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state pstk_quiet_kept: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_fire_tick), uint64_t[PILOT_SLOTS]), "c_api.rs state pstk_fire_tick: not the C type");
 _Static_assert(_Generic(&(pstk_fire_tick), volatile uint64_t (*)[PILOT_SLOTS]: 1, default: 0) == 0, "c_api.rs state pstk_fire_tick: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_fire_on), uint8_t[PILOT_SLOTS]), "c_api.rs state pstk_fire_on: not the C type");
@@ -150,6 +152,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_settings_using), uin
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_frame_text), int (char *out, size_t capacity)), "c_api.rs function pstk_frame_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_status), int (char *out, size_t capacity)), "c_api.rs function pstk_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_hitch_mark), uint8_t (uint64_t now)), "c_api.rs function pstk_hitch_mark: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_one_way_bits), uint32_t (uint32_t value)), "c_api.rs function pstk_one_way_bits: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pflook_merge), int (unsigned id, float value)), "c_api.rs function pflook_merge: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_record_event), int (unsigned kind, unsigned id, uint32_t value)), "c_api.rs function pstk_record_event: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_focused), int (void)), "c_api.rs function pstk_focused: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_is_fire), int (unsigned kind, int id)), "c_api.rs function pstk_is_fire: not the C prototype");

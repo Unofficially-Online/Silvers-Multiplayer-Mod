@@ -41,10 +41,14 @@ pub struct Before {
     pub source: Cell<LatchSource>,
     /// Dead slots' spacesuits in the latched set.
     pub suits: Cell<u32>,
+    /// Players whose view point followed them into a different zone.
+    pub followed: Cell<u32>,
+    /// Latches with at least one such player.
+    pub follow_latches: Cell<u64>,
     /// Runtime IDs of `points`.
     pub ids: Cell<[u64; POINTS_MAX]>,
 }
-x4::cell_struct!(Before { points, zones, zone_ids, count, source, suits, ids });
+x4::cell_struct!(Before { points, zones, zone_ids, count, source, suits, followed, follow_latches, ids });
 
 /// Phantom players' ships at the last latch (C's struct view_points_phantom_set). Written by the latch.
 #[repr(C)]
@@ -312,6 +316,8 @@ pub static STATE: State = State {
         count: Cell::new(0),
         source: Cell::new(LatchSource::NONE),
         suits: Cell::new(0),
+        followed: Cell::new(0),
+        follow_latches: Cell::new(0),
         ids: Cell::new([0; POINTS_MAX]),
     },
     phantom_ships: PhantomShips {

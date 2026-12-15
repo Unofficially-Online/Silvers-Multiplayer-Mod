@@ -21,6 +21,30 @@ fn resolve_context_highway(context_kind: u32, ctx: Address) -> Option<Address> {
     find_highway(object)
 }
 
+/// A rider only while the ship is in this highway.
+fn rider(ship: Address, highway: Address) -> Address {
+    if !ship.is_null() && is_in_highway(ship, highway) { ship } else { Address::NULL }
+}
+
+/// Record the camera difference without letting it choose the rider.
+fn note_local(i: u32, highway: Address, native: Address, player: Address) {
+    let seen = rider(native, highway);
+    if seen != player {
+        STATE.camera_local.fetch_add(1, Ordering::SeqCst);
+        STATE.local_mask.fetch_or(1 << i, Ordering::SeqCst);
+        STATE.last_local_ids[0].set(read_id(highway));
+        STATE.last_local_ids[1].set(read_id(seen));
+        STATE.last_local_ids[2].set(read_id(player));
+        STATE.last_local_site.swap(i as i32, Ordering::SeqCst);
+        STATE.last_local_tick.swap(super::c_api::issued() as i64, Ordering::SeqCst);
+    }
+}
+
+/// The first slot backs up a missing rider, with X4's answer used until the slot is resolved.
+fn fallback(first: Address, native: Address) -> Address {
+    if first.is_null() { native } else { first }
+}
+
 /// The camera and ship kinds of site `i`: X4's call (rcx `unused`, out in rdx) answered, then `*out` replaced by
 /// the context's highway player, or at an add / remove by the entering / leaving slot ship. Returns X4's result.
 pub fn resolve_out(i: u32, unused: Address, out: Address, ctx: Address, highway_object: Address) -> Address {
@@ -31,27 +55,34 @@ pub fn resolve_out(i: u32, unused: Address, out: Address, ctx: Address, highway_
         return answer;
     }
     let native = out.load_plain::<Address>();
+    let first = if super::c_api::first_ship().is_null() { native } else { super::c_api::first_ship() };
     let context_kind = site_context(i);
     if context_kind == context::OBJECT || context_kind == context::CONTROLLER {
         let Some(at) = resolve_context_highway(context_kind, ctx) else {
             STATE.no_highway.fetch_add(1, Ordering::SeqCst);
+            out.store_plain(first);
             return answer;
         };
-        let player = find_player(at, native);
+        let player = find_player(at);
+        note_local(i, at, native, player);
         if !player.is_null() && player != native {
-            out.store_plain(player);
             STATE.follow.fetch_add(1, Ordering::SeqCst);
         }
+        out.store_plain(fallback(player, first));
         return answer;
     }
     // A ship entering or leaving: every slot ship that enters (never the scene's traffic), recorded when its
     // highway has no player yet; a leaving one that was the recorded player.
-    if ctx.is_null() || ctx == native || highway_object.is_null() || find_slot(ctx) == 0 {
+    if !highway_object.is_null() {
+        note_local(i, highway_object, rider(native, highway_object), rider(first, highway_object));
+    }
+    out.store_plain(first);
+    if ctx.is_null() || ctx == first || highway_object.is_null() || find_slot(ctx) == 0 {
         return answer;
     }
     if context_kind == context::ADD {
-        let beside_native = !native.is_null() && is_in_highway(native, highway_object);
-        if !beside_native && set_record(highway_object, ctx) {
+        let beside_first = !first.is_null() && is_in_highway(first, highway_object);
+        if !beside_first && set_record(highway_object, ctx) {
             STATE.players.fetch_add(1, Ordering::SeqCst);
         } else {
             // Beside X4's own player or another slot's recorded one (or the table full).
@@ -87,4 +118,17 @@ pub fn resolve_id(_i: u32, rcx: Address, id: u64) -> u64 {
         return answer;
     }
     answer
+}
+
+#[cfg(test)]
+mod rider_tests {
+    use super::{Address, fallback};
+
+    /// Use slot order when the local camera follows a different rider.
+    #[test]
+    fn a_resolved_first_ship_wins_over_a_local_camera() {
+        let first = Address::new(1);
+        assert!(fallback(first, Address::new(2)) == first);
+        assert!(fallback(Address::NULL, first) == first);
+    }
 }

@@ -12,6 +12,250 @@
 #endif
 #include "players/input/pilot_inputs/types.h"
 
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct pilot_record pilot_record;
+typedef struct pilot_slot pilot_slot;
+typedef struct pilot_staged pilot_staged;
+typedef struct pilot_local pilot_local;
+typedef void *(*pilot_find_fn)(void *, uint64_t, unsigned);
+struct pilot_record {
+    uint8_t mode;
+    uint8_t buttons;
+    uint16_t capture16;
+    int16_t q[7];
+    uint8_t pad[6];
+    uint64_t target;
+};
+struct pilot_slot {
+    uint64_t saved;
+    uint64_t runtime;
+    unsigned char *object;
+    unsigned char *agent;
+    unsigned char *solver;
+    pilot_record record;
+    uint32_t resolved;
+    uint32_t driving;
+    uint32_t player;
+    uint32_t reversed;
+    uint32_t seen;
+    uint32_t dead;
+    uint32_t renewed;
+    uint32_t bare;
+    const char *why;
+    const char *bare_why;
+    unsigned char *found;
+    int64_t applied[2];
+};
+struct pilot_staged {
+    uint64_t tick;
+    uint32_t present;
+    uint8_t bytes[8ull][28ull];
+};
+struct pilot_local {
+    uint64_t capture;
+    uint64_t apply;
+    uint32_t used;
+    uint8_t bytes[28ull];
+};
+
+/* ---- State: the Rust fields under the C names ---- */
+
+pilot_slot (*x4pinput_state_pilot_slots(void))[PILOT_SLOTS];
+#define pilot_slots (*x4pinput_state_pilot_slots())
+pilot_staged (*x4pinput_state_pilot_ring(void))[PILOT_RING];
+#define pilot_ring (*x4pinput_state_pilot_ring())
+pilot_local (*x4pinput_state_pilot_locals(void))[PILOT_LOCAL_RING];
+#define pilot_locals (*x4pinput_state_pilot_locals())
+unsigned *x4pinput_state_pilot_slot_count(void);
+#define pilot_slot_count (*x4pinput_state_pilot_slot_count())
+unsigned *x4pinput_state_pilot_source(void);
+#define pilot_source (*x4pinput_state_pilot_source())
+unsigned *x4pinput_state_pilot_delay(void);
+#define pilot_delay (*x4pinput_state_pilot_delay())
+unsigned *x4pinput_state_pilot_suppress(void);
+#define pilot_suppress (*x4pinput_state_pilot_suppress())
+unsigned (*(*x4pinput_state_pilot_delay_of(void)))(uint64_t);
+#define pilot_delay_of (*x4pinput_state_pilot_delay_of())
+int (*(*x4pinput_state_pilot_quiet_of(void)))(uint64_t);
+#define pilot_quiet_of (*x4pinput_state_pilot_quiet_of())
+int *x4pinput_state_pilot_held(void);
+#define pilot_held (*x4pinput_state_pilot_held())
+uint64_t *x4pinput_state_pilot_start(void);
+#define pilot_start (*x4pinput_state_pilot_start())
+uint64_t *x4pinput_state_pilot_stop(void);
+#define pilot_stop (*x4pinput_state_pilot_stop())
+uint64_t *x4pinput_state_pilot_frames(void);
+#define pilot_frames (*x4pinput_state_pilot_frames())
+uint64_t *x4pinput_state_pilot_frame_tick(void);
+#define pilot_frame_tick (*x4pinput_state_pilot_frame_tick())
+uint64_t *x4pinput_state_pilot_original_word(void);
+#define pilot_original_word (*x4pinput_state_pilot_original_word())
+uint64_t *x4pinput_state_pilot_patched_word(void);
+#define pilot_patched_word (*x4pinput_state_pilot_patched_word())
+int *x4pinput_state_pilot_armed(void);
+#define pilot_armed (*x4pinput_state_pilot_armed())
+int *x4pinput_state_pilot_installed(void);
+#define pilot_installed (*x4pinput_state_pilot_installed())
+int *x4pinput_state_pilot_restored(void);
+#define pilot_restored (*x4pinput_state_pilot_restored())
+int *x4pinput_state_pilot_controls_owned(void);
+#define pilot_controls_owned (*x4pinput_state_pilot_controls_owned())
+int *x4pinput_state_pilot_capture_checked(void);
+#define pilot_capture_checked (*x4pinput_state_pilot_capture_checked())
+int *x4pinput_state_pilot_suppress_checked(void);
+#define pilot_suppress_checked (*x4pinput_state_pilot_suppress_checked())
+uint32_t *x4pinput_state_pilot_controls_base(void);
+#define pilot_controls_base (*x4pinput_state_pilot_controls_base())
+uint32_t *x4pinput_state_pilot_controls_seen(void);
+#define pilot_controls_seen (*x4pinput_state_pilot_controls_seen())
+unsigned *x4pinput_state_pilot_controls_contexts(void);
+#define pilot_controls_contexts (*x4pinput_state_pilot_controls_contexts())
+unsigned *x4pinput_state_pilot_controls_flight(void);
+#define pilot_controls_flight (*x4pinput_state_pilot_controls_flight())
+unsigned *x4pinput_state_pilot_controls_authority(void);
+#define pilot_controls_authority (*x4pinput_state_pilot_controls_authority())
+int64_t *x4pinput_state_pilot_controls_retakes(void);
+#define pilot_controls_retakes (*x4pinput_state_pilot_controls_retakes())
+int64_t *x4pinput_state_pilot_controls_ui_passes(void);
+#define pilot_controls_ui_passes (*x4pinput_state_pilot_controls_ui_passes())
+int64_t *x4pinput_state_pilot_controls_refreshes(void);
+#define pilot_controls_refreshes (*x4pinput_state_pilot_controls_refreshes())
+int64_t *x4pinput_state_pilot_neutral(void);
+#define pilot_neutral (*x4pinput_state_pilot_neutral())
+uint32_t **x4pinput_state_pilot_controls_counter_ptr(void);
+#define pilot_controls_counter_ptr (*x4pinput_state_pilot_controls_counter_ptr())
+int *x4pinput_state_pilot_controls_present(void);
+#define pilot_controls_present (*x4pinput_state_pilot_controls_present())
+volatile long *x4pinput_state_pilot_live(void);
+#define pilot_live (*x4pinput_state_pilot_live())
+volatile int64_t *x4pinput_state_pilot_failures(void);
+#define pilot_failures (*x4pinput_state_pilot_failures())
+volatile int64_t *x4pinput_state_pilot_open(void);
+#define pilot_open (*x4pinput_state_pilot_open())
+volatile int64_t *x4pinput_state_pilot_restore_open(void);
+#define pilot_restore_open (*x4pinput_state_pilot_restore_open())
+volatile int64_t *x4pinput_state_pilot_calls(void);
+#define pilot_calls (*x4pinput_state_pilot_calls())
+volatile int64_t *x4pinput_state_pilot_frame_applied(void);
+#define pilot_frame_applied (*x4pinput_state_pilot_frame_applied())
+volatile int64_t *x4pinput_state_pilot_frame_receipt(void);
+#define pilot_frame_receipt (*x4pinput_state_pilot_frame_receipt())
+volatile int64_t *x4pinput_state_pilot_applied(void);
+#define pilot_applied (*x4pinput_state_pilot_applied())
+volatile int64_t *x4pinput_state_pilot_receipt(void);
+#define pilot_receipt (*x4pinput_state_pilot_receipt())
+volatile int64_t *x4pinput_state_pilot_missing(void);
+#define pilot_missing (*x4pinput_state_pilot_missing())
+volatile int64_t *x4pinput_state_pilot_late(void);
+#define pilot_late (*x4pinput_state_pilot_late())
+volatile int64_t *x4pinput_state_pilot_unresolved(void);
+#define pilot_unresolved (*x4pinput_state_pilot_unresolved())
+volatile int64_t *x4pinput_state_pilot_no_solver(void);
+#define pilot_no_solver (*x4pinput_state_pilot_no_solver())
+volatile int64_t *x4pinput_state_pilot_bad_limits(void);
+#define pilot_bad_limits (*x4pinput_state_pilot_bad_limits())
+volatile int64_t *x4pinput_state_pilot_forced(void);
+#define pilot_forced (*x4pinput_state_pilot_forced())
+volatile int64_t *x4pinput_state_pilot_staged_count(void);
+#define pilot_staged_count (*x4pinput_state_pilot_staged_count())
+volatile int64_t *x4pinput_state_pilot_captures(void);
+#define pilot_captures (*x4pinput_state_pilot_captures())
+const char **x4pinput_state_pilot_stage(void);
+#define pilot_stage (*x4pinput_state_pilot_stage())
+unsigned *x4pinput_state_pilot_stock_slots(void);
+#define pilot_stock_slots (*x4pinput_state_pilot_stock_slots())
+int *x4pinput_state_pslot_failed(void);
+#define pslot_failed (*x4pinput_state_pslot_failed())
+int *x4pinput_state_pres_failed(void);
+#define pres_failed (*x4pinput_state_pres_failed())
+int *x4pinput_state_pchair_failed(void);
+#define pchair_failed (*x4pinput_state_pchair_failed())
+int *x4pinput_state_phelm_failed(void);
+#define phelm_failed (*x4pinput_state_phelm_failed())
+int *x4pinput_state_ptele_failed(void);
+#define ptele_failed (*x4pinput_state_ptele_failed())
+int *x4pinput_state_pdeath_armed(void);
+#define pdeath_armed (*x4pinput_state_pdeath_armed())
+int *x4pinput_state_pdeath_failed(void);
+#define pdeath_failed (*x4pinput_state_pdeath_failed())
+unsigned *x4pinput_state_pdeath_dead(void);
+#define pdeath_dead (*x4pinput_state_pdeath_dead())
+pilot_find_fn *x4pinput_state_pdeath_find(void);
+#define pdeath_find (*x4pinput_state_pdeath_find())
+void **x4pinput_state_pdeath_map(void);
+#define pdeath_map (*x4pinput_state_pdeath_map())
+const void **x4pinput_state_pdeath_player(void);
+#define pdeath_player (*x4pinput_state_pdeath_player())
+int *x4pinput_state_uirep_armed(void);
+#define uirep_armed (*x4pinput_state_uirep_armed())
+int *x4pinput_state_uirep_failed(void);
+#define uirep_failed (*x4pinput_state_uirep_failed())
+unsigned *x4pinput_state_uirep_families(void);
+#define uirep_families (*x4pinput_state_uirep_families())
+volatile long *x4pinput_state_uirep_ui_depth(void);
+#define uirep_ui_depth (*x4pinput_state_uirep_ui_depth())
+unsigned *x4pinput_state_pilot_absent(void);
+#define pilot_absent (*x4pinput_state_pilot_absent())
+unsigned *x4pinput_state_pilot_rejoin(void);
+#define pilot_rejoin (*x4pinput_state_pilot_rejoin())
+uint64_t (*x4pinput_state_pilot_from(void))[PILOT_SLOTS];
+#define pilot_from (*x4pinput_state_pilot_from())
+uint64_t (*x4pinput_state_pilot_until(void))[PILOT_SLOTS];
+#define pilot_until (*x4pinput_state_pilot_until())
+uint64_t (*x4pinput_state_pilot_enroll(void))[PILOT_SLOTS];
+#define pilot_enroll (*x4pinput_state_pilot_enroll())
+volatile int64_t *x4pinput_state_pilot_absent_skips(void);
+#define pilot_absent_skips (*x4pinput_state_pilot_absent_skips())
+unsigned *x4pinput_state_pilot_dropped(void);
+#define pilot_dropped (*x4pinput_state_pilot_dropped())
+uint64_t (*x4pinput_state_pilot_drop_from(void))[PILOT_SLOTS];
+#define pilot_drop_from (*x4pinput_state_pilot_drop_from())
+volatile int64_t *x4pinput_state_pilot_drop_skips(void);
+#define pilot_drop_skips (*x4pinput_state_pilot_drop_skips())
+int *x4pinput_state_pilot_view_present(void);
+#define pilot_view_present (*x4pinput_state_pilot_view_present())
+uint64_t *x4pinput_state_pjoin_park_tick(void);
+#define pjoin_park_tick (*x4pinput_state_pjoin_park_tick())
+uint64_t *x4pinput_state_pjoin_last_park(void);
+#define pjoin_last_park (*x4pinput_state_pjoin_last_park())
+volatile int64_t *x4pinput_state_pjoin_parks(void);
+#define pjoin_parks (*x4pinput_state_pjoin_parks())
+char (*x4pinput_state_pjoin_controls(void))[192];
+#define pjoin_controls (*x4pinput_state_pjoin_controls())
+int *x4pinput_state_pjoin_in_window_diag(void);
+#define pjoin_in_window_diag (*x4pinput_state_pjoin_in_window_diag())
+int *x4pinput_state_pjoin_resume_pending(void);
+#define pjoin_resume_pending (*x4pinput_state_pjoin_resume_pending())
+int *x4pinput_state_pjoin_resume_done(void);
+#define pjoin_resume_done (*x4pinput_state_pjoin_resume_done())
+int *x4pinput_state_pjoin_slotk_quats(void);
+#define pjoin_slotk_quats (*x4pinput_state_pjoin_slotk_quats())
+unsigned *x4pinput_state_pjoin_slotk_mask(void);
+#define pjoin_slotk_mask (*x4pinput_state_pjoin_slotk_mask())
+int *x4pinput_state_pilot_early(void);
+#define pilot_early (*x4pinput_state_pilot_early())
+volatile int64_t *x4pinput_state_pilot_highway_ticks(void);
+#define pilot_highway_ticks (*x4pinput_state_pilot_highway_ticks())
+uint64_t *x4pinput_state_pilot_highway_first(void);
+#define pilot_highway_first (*x4pinput_state_pilot_highway_first())
+unsigned *x4pinput_state_pilot_highway_slot(void);
+#define pilot_highway_slot (*x4pinput_state_pilot_highway_slot())
+volatile int64_t *x4pinput_state_pilot_slots_made(void);
+#define pilot_slots_made (*x4pinput_state_pilot_slots_made())
+volatile int64_t *x4pinput_state_pilot_bare(void);
+#define pilot_bare (*x4pinput_state_pilot_bare())
+void (*(*x4pinput_state_pmag_feedback_test(void)))(int);
+#define pmag_feedback_test (*x4pinput_state_pmag_feedback_test())
+volatile int64_t *x4pinput_state_pmag_own(void);
+#define pmag_own (*x4pinput_state_pmag_own())
+volatile int64_t *x4pinput_state_pmag_kept(void);
+#define pmag_kept (*x4pinput_state_pmag_kept())
+volatile int64_t *x4pinput_state_pmag_plain(void);
+#define pmag_plain (*x4pinput_state_pmag_plain())
+int *x4pinput_state_pmag_pins_state(void);
+#define pmag_pins_state (*x4pinput_state_pmag_pins_state())
+
 /* ---- Functions ---- */
 
 int x4pinput_pmag_text(char *out, size_t capacity);
@@ -102,6 +346,10 @@ int x4pinput_pilot_before_release(void);
 static inline int pilot_before_release(void) {
     return x4pinput_pilot_before_release();
 }
+void x4pinput_pilot_controls_withdraw(void (*refresh)(char), const uint8_t *contexts, int present);
+static inline void pilot_controls_withdraw(void (*refresh)(char), const uint8_t *contexts, int present) {
+    x4pinput_pilot_controls_withdraw(refresh, contexts, present);
+}
 int x4pinput_pilot_controls_take(void (*refresh)(char), uint32_t *count, const uint8_t *contexts, int present);
 static inline int pilot_controls_take(void (*refresh)(char), uint32_t *count, const uint8_t *contexts, int present) {
     return x4pinput_pilot_controls_take(refresh, count, contexts, present);
@@ -125,6 +373,10 @@ static inline void pjoin_note_controls(const char *side, uint64_t tick, uint32_t
 uint64_t x4pinput_pilot_reverse(uint64_t id);
 static inline uint64_t pilot_reverse(uint64_t id) {
     return x4pinput_pilot_reverse(id);
+}
+int x4pinput_pilot_slot_made(unsigned k, uint64_t runtime);
+static inline int pilot_slot_made(unsigned k, uint64_t runtime) {
+    return x4pinput_pilot_slot_made(k, runtime);
 }
 int x4pinput_pilot_resolve(pilot_slot *s, void *(*find)(void *, uint64_t, unsigned), void *map, const void *player);
 static inline int pilot_resolve(pilot_slot *s, void *(*find)(void *, uint64_t, unsigned), void *map, const void *player) {

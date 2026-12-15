@@ -101,6 +101,36 @@ fn teleport_home(slot: u32, ship: Address, now: f64) -> i32 {
     may
 }
 
+/// Only the capturing guest can request a picker on this client.
+fn local_guest(slot: u32, capture: u32) -> bool {
+    slot >= 2 && slot as usize <= c_api::PLAYER_SLOTS && slot == capture
+}
+
+/// Accept the same or following tick, including across unsigned wrap.
+fn current_request(tick: u64, now: u64) -> bool {
+    now.wrapping_sub(tick) <= 1
+}
+
+/// A replayed key can ask only its own client for a menu.
+pub fn picker_request(slot: u32) {
+    if local_guest(slot, c_api::capture_slot()) {
+        STATE.picker_slot.set(slot);
+        STATE.picker_tick.set(c_api::issued());
+    }
+}
+
+/// Consume once, even when the player has since sat down or changed slots.
+pub fn picker_take() -> bool {
+    let slot = STATE.picker_slot.get();
+    STATE.picker_slot.set(0);
+    slot != 0
+        && slot == c_api::capture_slot()
+        && STATE.armed.get() != 0
+        && c_api::failed() == 0
+        && c_api::slot_walking(slot) != 0
+        && current_request(STATE.picker_tick.get(), c_api::issued())
+}
+
 /// Slot `slot`'s UNDOCK on foot, from its replayed record (pilot_death's home key, in the slot's scope or none):
 /// always true (the key is this module's) (ptele_undock_key).
 pub fn undock_key(slot: u32) -> bool {
@@ -111,12 +141,18 @@ pub fn undock_key(slot: u32) -> bool {
         return true;
     }
     if conversation_busy() {
+        if c_api::other_speaking(slot) != 0 {
+            picker_request(slot);
+        }
         STATE.counts.keys_busy.fetch_add(1, Ordering::SeqCst);
         return true;
     }
     let container = find_container(c_api::slot_at(slot));
     let ship = c_api::slot_ship(slot);
     if container.is_null() || ship.is_null() || !is_below(ship, container) {
+        if !container.is_null() {
+            picker_request(slot);
+        }
         STATE.counts.keys_none.fetch_add(1, Ordering::SeqCst);
         return true; // X4: nothing
     }
@@ -136,4 +172,19 @@ pub fn undock_key(slot: u32) -> bool {
     let counter = if may == 1 { &STATE.counts.keys_moved } else { &STATE.counts.keys_refused };
     counter.fetch_add(1, Ordering::SeqCst);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Check the guest identity and one-tick expiry across a tick counter wrap.
+    #[test]
+    fn picker_is_guest_local_and_lasts_one_tick() {
+        assert!(local_guest(2, 2) && local_guest(8, 8));
+        assert!(!local_guest(1, 1) && !local_guest(9, 9) && !local_guest(2, 3));
+        assert!(current_request(42, 42) && current_request(42, 43));
+        assert!(!current_request(42, 44) && !current_request(42, 41));
+        assert!(current_request(u64::MAX, 0));
+    }
 }

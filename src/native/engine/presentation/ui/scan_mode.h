@@ -23,6 +23,12 @@
  *   native_gate_scan_mode   default on; needs the stock slots and the UI replay's travel family */
 
 #include "presentation/ui/scan_mode/types.h"
+#else
+#include "presentation/ui/scan_mode/rust.h"
+#endif
+#include "x4/ui/scan_hud.h"
+#ifndef X4MP_RUST_SCAN_MODE
+#include "presentation/ui/scan_mode/hud.h"
 
 /* ---- State (main thread) ---- */
 
@@ -100,6 +106,7 @@ static int scm_scan_step(unsigned char *player, double now) {
         if (progress >= 1.0f) {
             scm_fn.finish(player, target, level);
             ++scm_scan_finished;
+            scm_hud.finished_player = player;
         }
         return 1;
     }
@@ -125,6 +132,7 @@ static int scm_frame_slot(unsigned k, double now) {
     if (s->player) {
         scm_scan_step(s->player, now);
     }
+    scm_hud_edges(k, s->player, s->ship, now);
     if (!s->player || !read_local(s->player + SCM_ACTIVITY, &activity, 4) || activity != SCM_SCAN) {
         scm_ship[k] = 0;
         return 1;
@@ -319,9 +327,12 @@ static int scm_arm(void) {
     scm_armed = 1;
     scm_why = "-";
     scm_scan_arm();
+    scm_hud_arm();
     return 1;
 }
 static void scm_stop(void) {
+    scm_level_restore();
+    (void)scm_hud_uninstall();
     scm_scan_off();
     scm_armed = 0;
     memset(scm_ship, 0, sizeof(scm_ship));
@@ -362,8 +373,7 @@ static int scm_status(char *out, size_t capacity) {
     status_append_text(&row, "/");
     status_append_u64(&row, scm_scan_lost);
     status_text(&row, "scan_why", scm_scan_why);
+    scm_hud_status(&row);
     return status_end(&row);
 }
-#else
-#include "presentation/ui/scan_mode/rust.h"
 #endif

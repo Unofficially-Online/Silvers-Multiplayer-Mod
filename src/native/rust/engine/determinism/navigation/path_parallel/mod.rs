@@ -10,6 +10,7 @@ pub mod c_api;
 
 mod batch_record;
 mod deal_write;
+mod dock_group;
 mod groups_run;
 mod keyed_turns;
 mod keys_stage;

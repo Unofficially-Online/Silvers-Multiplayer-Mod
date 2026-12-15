@@ -11,6 +11,7 @@ engine/diagnostics/tests/test_status_dump_list.h
 portable_math/exact_reciprocal_emit.h
 portable_math/preload/exact_reciprocal_linux_sites.h
 # Written by tools/dev/rust_shell.py (its --check compares each with its output; they go with the C twin):
+engine/core/gate/methods.h
 engine/*/rust.h
 engine/*/rust_check.h
 engine/*/rust_lua.h

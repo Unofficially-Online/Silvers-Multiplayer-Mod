@@ -144,6 +144,30 @@ impl Stat {
     pub const ZERO: Stat = Stat { n: 0, sum: 0.0, sq: 0.0, max: 0.0, bucket: [0; BUCKETS] };
 }
 
+/// One fitted model bank for a pilot's ship or spacesuit.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Models {
+    /// Fitted command response.
+    pub command: CommandModel,
+    /// Per-axis predictions.
+    pub axis: [AxisModel; AXES],
+    /// Per-axis rate response.
+    pub rate: [RateModel; AXES],
+    /// A model has already been saved for this class.
+    pub valid: c_uint,
+}
+
+impl Models {
+    /// The first class transition starts with no fitted models.
+    pub const EMPTY: Self = Self {
+        command: CommandModel::ZERO,
+        axis: [AxisModel::ZERO; AXES],
+        rate: [RateModel::ZERO; AXES],
+        valid: 0,
+    };
+}
+
 /// A pilot slot's prediction: its models, ring, drawn pose, lead and counters (opred_slot; written in slot 6 on
 /// the frame thread, read by slot 10 on the same thread).
 #[derive(Clone, Copy)]
@@ -325,6 +349,18 @@ pub struct Slot {
     pub end_dv: [f64; AXES],
     /// The axes drawn by their rate model.
     pub rate_mask: c_uint,
+    /// Correction within the bands, eased in over interpolated frames.
+    pub band: Offset,
+    /// One when flying a spacesuit.
+    pub suit: c_uint,
+    /// The other class's model bank, only used in refit mode.
+    pub other: Models,
+    /// Sampled steps in a spacesuit.
+    pub suit_ticks: u64,
+    /// Changes between classes, including when the first object is a suit.
+    pub suit_swaps: u64,
+    /// Spacesuit steps drawn using the engine's flight solver.
+    pub suit_solver: u64,
 }
 
 impl Slot {
@@ -418,5 +454,11 @@ impl Slot {
         rate: [RateModel::ZERO; AXES],
         end_dv: [0.0; AXES],
         rate_mask: 0,
+        band: Offset::ZERO,
+        suit: 0,
+        other: Models::EMPTY,
+        suit_ticks: 0,
+        suit_swaps: 0,
+        suit_solver: 0,
     };
 }

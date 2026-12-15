@@ -212,6 +212,10 @@ typedef struct {
     uint32_t nsmov;
     join_bayf_rec *bayf;
     uint32_t nbayf;
+    join_rrcs_rec *rrcs;
+    uint32_t nrrcs;
+    join_viewm_rec *viewm;
+    uint32_t nviewm;
     unsigned char save_sha[32];
     uint64_t save_bytes;
     uint32_t flags, version;

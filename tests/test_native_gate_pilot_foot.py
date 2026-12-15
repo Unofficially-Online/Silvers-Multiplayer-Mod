@@ -203,7 +203,7 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(whys, {'helm_scope', 'helm_flush_scope', 'helm_time', 'helm_config', 'helm_parameter', 'helm_allocate',
                                 'helm_fault', 'helm_queue'})
         self.assertEqual(sorted(w for w in whys if w not in section), [])
-        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        inputs = module(ENGINE/'players/input/pilot_inputs/status.h')
         self.assertIn(code('pchair_failed?226u:phelm_failed?225u:'), code(inputs))
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_pilot_helm',true,'native_gate_pilot_foot_slots',", defaults)
@@ -589,7 +589,7 @@ class MirrorTests(unittest.TestCase):
         names = {w for pair in whys for w in pair if w}
         self.assertEqual(names, {'chair_scope', 'chair_time', 'chair_fault', 'chair_allocate'})
         self.assertEqual(sorted(w for w in names if w not in section), [])
-        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        inputs = module(ENGINE/'players/input/pilot_inputs/status.h')
         self.assertIn(code('pchair_failed?226u:'), code(inputs))
         defaults = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
         self.assertIn("{'native_gate_pilot_chair',true,'native_gate_pilot_foot_slots',", defaults)

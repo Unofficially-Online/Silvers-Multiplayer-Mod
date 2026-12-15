@@ -27,8 +27,7 @@
  *   world_static_add(tick)                 gate.world_static: WORLD_STATIC rows at that capture
  *   world_spread_status, world_record_status, world_nav_status   the status rows
  *   world_hash_item_at, world_hash_changed session/join/join.h and join_world.h read the last capture's rows
- *   world_hash_member_note, world_hash_after_item   observers: diagnostics/watches/motion_watch.h and
- *                                          determinism/attention/hybrid.h */
+ *   world_hash_member_note              optional read-only observer for the golden capture fixture */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua; the probe's world hash block).
  *   native_gate_world_hash_stride       1800 (on): ticks between published captures

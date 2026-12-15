@@ -27,11 +27,19 @@
 #define BPOSE_VIEW_MOVEWORKER 0x38f4ee0u  /* the MoveWorker's bank index (TLS+0x314 set) */
 #define BPOSE_VIEW_FRAME X4_RVA_COMPONENT_VIEW_CACHE_INDEX   /* g_ComponentViewCacheIndex (other threads) */
 #define BPOSE_NEAR 10.0f /* a greeting site's call within this many metres (either answer) gets a row */
-#define BPOSE_SITES 3u
+#define BPOSE_MINING_SITE 0x6e6e3fu
+#define BPOSE_MINING_CALL 0x6e6e2eu
+#define BPOSE_MINING_CALL_SIZE 0x16u
+#define BPOSE_MINING_CALL_SHA "3f591e277b302b9dd5665a89dde632a8d663e0ab1e7a5da1869d1a2a907267a3"
+#define BPOSE_MINING_PICK 0x36eb76u
+#define BPOSE_MINING_PICK_SIZE 0x1bu
+#define BPOSE_MINING_PICK_SHA "f7d0b74f5d0674392b22314a3de4a40a5d4f3eb1b67a0bdac8893dca430a1318"
+#define BPOSE_SITES 4u
 enum {
     BPOSE_SITE_CREATE = 0,
     BPOSE_SITE_GREET = 1,
-    BPOSE_SITE_NPC = 2
+    BPOSE_SITE_NPC = 2,
+    BPOSE_SITE_MINING = 3
 };
 
 /* ---- Modes and rows ---- */

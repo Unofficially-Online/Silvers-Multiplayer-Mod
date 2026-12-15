@@ -9,6 +9,7 @@ use super::lua_export;
 use super::scope_restore::restore_scope;
 use super::scope_set::set_scope;
 use super::state::STATE;
+use super::tallies_count;
 use super::types::*;
 use super::{cues_resolve, keys_compute, memory_read, owners_resolve, row_write, self_time_count};
 
@@ -117,6 +118,7 @@ x4::c_api! {
         script_rng_stack_installed: c_int = STATE.stack_installed;
         script_rng_exec_owned: c_int = STATE.exec_owned;
         script_rng_rows: c_int = STATE.rows;
+        script_rng_draw_ring: c_int = STATE.draw_ring;
         script_rng_mask: c_uint = STATE.mask;
         script_rng_depth_max: c_uint = STATE.depth_max;
         script_rng_name_count: c_uint = STATE.name_count;
@@ -132,6 +134,12 @@ x4::c_api! {
         script_rng_ring: [RingRow; 32768] = STATE.ring;
         script_rng_now: Tally = STATE.now;
         script_rng_last: Tally = STATE.last;
+        script_rng_wake_digest: u64 = STATE.wake_digest;
+        script_rng_wake_steps: u64 = STATE.wake_steps;
+        script_rng_ai_digest: u64 = STATE.ai_digest;
+        script_rng_ai_steps: u64 = STATE.ai_steps;
+        script_rng_wake_last: Tally = STATE.wake_last;
+        script_rng_ai_last: Tally = STATE.ai_last;
         script_rng_cursor: Volatile<i64> = STATE.cursor;
         script_rng_failures: Volatile<i64> = STATE.failures;
         script_rng_threads: Volatile<i64> = STATE.threads;
@@ -151,6 +159,8 @@ x4::c_api! {
         script_rng_watch: Option<extern "C" fn(*const Frame, c_uint, usize)> = STATE.watch;
     }
     functions {
+        fn script_rng_wake_fold(t: *const Tally) = tallies_count::wake_fold(refer(t).expect("tally"));
+        fn script_rng_roll(tick: u64) = tallies_count::count_tick(tick);
         fn script_rng_enter(f: *mut Frame, source: c_uint, object: Opaque, program: Opaque, begin: u64, end: u64,
                             mode: c_uint, rng: *mut u64) -> c_int = {
             let entry = Entry {
@@ -296,8 +306,9 @@ x4::c_api! {
             pc_end: pc_end, range_begin: range_begin, range_end: range_end
         };
         type script_rng_tally = Tally {
-            tick: tick, draws: draws, keyset: keyset, drawset: drawset, self: self_ticks, phase: phase, open: open,
-            entries: entries, outer: outer, child: child, unkeyed: unkeyed, unknown: unknown
+            tick: tick, draws: draws, keyset: keyset, drawset: drawset, self: self_ticks, exec_keyset: exec_keyset,
+            phase: phase, open: open, entries: entries, outer: outer, child: child, unkeyed: unkeyed,
+            unknown: unknown, exec_outer: exec_outer, src: src
         };
     }
 }

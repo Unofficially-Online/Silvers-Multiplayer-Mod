@@ -55,36 +55,6 @@ pub fn pilot_end(scope: &PilotScope, entered: c_int, rng: Address) {
     pilot_end_c(scope_at(&scope.0), entered, rng);
 }
 
-/// registry_origin_enter for a run-range call (REGISTRY_ORIGIN_RANGE) of `context` (NULL: none).
-pub fn origin_enter_range(scope: &OriginScope, caller: usize, context: Opaque, run: &Run, rng: Address) {
-    origin_enter_range_c(
-        scope_at(&scope.0),
-        caller,
-        run.exec,
-        context,
-        run.program,
-        run.begin,
-        run.end,
-        c_uint::from(run.mode),
-        rng,
-    );
-}
-
-/// registry_origin_enter for an event call (REGISTRY_ORIGIN_EVENT).
-pub fn origin_enter_event(scope: &OriginScope, caller: usize, context: Opaque, rng: Address) {
-    origin_enter_event_c(scope_at(&scope.0), caller, context, rng);
-}
-
-/// registry_origin_leave with the call's answer.
-pub fn origin_leave(scope: &OriginScope, result: u64) {
-    origin_leave_c(scope_at(&scope.0), result);
-}
-
-/// registry_origin_abort (X4 unwound through the call).
-pub fn origin_abort(scope: &OriginScope) {
-    origin_abort_c(scope_at(&scope.0));
-}
-
 /// script_rng_enter of a run-range call (SR_RANGE): whether the scope was entered.
 pub fn range_scope_enter(frame: &FrameScope, run: &Run, rng: Address) -> c_int {
     range_scope_enter_c(
@@ -223,14 +193,6 @@ x4::c_api! {
             "(void)(((npc_pilot_scope *)(void *)scope)->sample->irq_origin = interrupt_origin_read(caller))";
         fn pilot_end_c(scope: Address, entered: c_int, rng: Address) =
             "npc_pilot_end((npc_pilot_scope *)(void *)scope, entered, (uint64_t *)(void *)rng)";
-        fn origin_enter_range_c(scope: Address, caller: usize, exec: Opaque, context: Opaque, program: Opaque,
-                                begin: u64, end: u64, mode: c_uint, rng: Address) =
-            "registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_RANGE, caller, exec, context, program, begin, end, mode, registry_origin_tls(), (uint64_t *)(void *)rng)";
-        fn origin_enter_event_c(scope: Address, caller: usize, context: Opaque, rng: Address) =
-            "registry_origin_enter((registry_origin_scope *)(void *)scope, REGISTRY_ORIGIN_EVENT, caller, NULL, context, NULL, 0, 0, 0, registry_origin_tls(), (uint64_t *)(void *)rng)";
-        fn origin_leave_c(scope: Address, result: u64) =
-            "registry_origin_leave((registry_origin_scope *)(void *)scope, result)";
-        fn origin_abort_c(scope: Address) = "registry_origin_abort((registry_origin_scope *)(void *)scope)";
         fn range_scope_enter_c(frame: Address, exec: Opaque, program: Opaque, begin: u64, end: u64, mode: c_uint,
                                rng: Address) -> c_int =
             "script_rng_enter((script_rng_frame *)(void *)frame, SR_RANGE, exec, program, begin, end, mode, (uint64_t *)(void *)rng)";
@@ -273,7 +235,6 @@ x4::c_api! {
                                          trigger_occurrence: trigger_occurrence, trigger_steps: trigger_steps,
                                          trigger_status: trigger_status, script: script };
         type npc_pilot_scope = PilotScope {};
-        type registry_origin_scope = OriginScope {};
     }
     c_includes {
         "determinism/scripts/interrupt/c_kept_hook.h";

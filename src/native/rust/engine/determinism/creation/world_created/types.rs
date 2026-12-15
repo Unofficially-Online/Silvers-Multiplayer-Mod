@@ -216,56 +216,5 @@ pub struct LoadStack {
 }
 x4::cell_struct!(LoadStack { runtime, n, thread, frame });
 
-/// The domains of a world capture row (session/world_hash's WORLD_HASH_DOMAINS).
-pub const CAPTURE_DOMAINS: usize = 4;
-/// The timing bytes of a capture row (WORLD_TIMING_BYTES).
-pub const CAPTURE_TIMING_BYTES: usize = 96;
-/// The navigation bytes of a capture row (WORLD_NAV_RAW_BYTES).
-pub const CAPTURE_NAV_BYTES: usize = 99;
-
-/// A world capture row (session/world_hash's world_hash_item): this module writes runtime and saved of a zeroed row.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CaptureItem {
-    /// Runtime ID.
-    pub runtime: u64,
-    /// Saved (portable) key.
-    pub saved: u64,
-    /// The parent's portable key.
-    pub parent: u64,
-    /// The vtable's RVA.
-    pub r#type: u32,
-    /// Row flags.
-    pub flags: u32,
-    /// The movement controller's vtable RVA.
-    pub ctl: u32,
-    /// The domain hashes.
-    pub hash: [[u8; 32]; CAPTURE_DOMAINS],
-    /// The timing domain's fields.
-    pub timing: [u8; CAPTURE_TIMING_BYTES],
-    /// Bytes used in `timing`.
-    pub timing_length: u8,
-    /// The navigation encoding's raw bytes.
-    pub nav_raw: [u8; CAPTURE_NAV_BYTES],
-    /// Bytes used in `nav_raw`.
-    pub nav_raw_length: u8,
-}
-
-impl CaptureItem {
-    /// A zeroed row with `runtime` and `saved` (C's memset, then the two fields).
-    pub const fn of(runtime: u64, saved: u64) -> CaptureItem {
-        CaptureItem {
-            runtime,
-            saved,
-            parent: 0,
-            r#type: 0,
-            flags: 0,
-            ctl: 0,
-            hash: [[0; 32]; CAPTURE_DOMAINS],
-            timing: [0; CAPTURE_TIMING_BYTES],
-            timing_length: 0,
-            nav_raw: [0; CAPTURE_NAV_BYTES],
-            nav_raw_length: 0,
-        }
-    }
-}
+/// Created objects occupy the same rows as saved objects in the census.
+pub use crate::session::world_hash::Item as CaptureItem;

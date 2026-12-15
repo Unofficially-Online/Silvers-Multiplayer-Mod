@@ -52,6 +52,7 @@ fn docks(row: &mut Row<'_>) {
     row.key("reseat").append_i64(n(&STATE.reseats)).append_text("/").append_i64(n(&STATE.foreign));
     row.i64("docked_seats", c_api::docked_seats());
     row.i64("dock_left", n(&STATE.dock_leftovers));
+    row.i64("giveback", n(&STATE.giveback_drops));
     let mut posts = 0u32;
     for k in FIRST_SLOT..=LAST_SLOT {
         if c_api::slot_seated(k) != 0 && c_api::slot_at_post(k) != 0 {
@@ -95,6 +96,7 @@ fn foot_slots(row: &mut Row<'_>) {
     row.append_i64(n(&STATE.hook_calls)).append_text("/").append_i64(n(&STATE.late));
     row.i64("claimed", n(&STATE.getups_claimed));
     row.i64("dying_skips", n(&STATE.dying_skips));
+    row.i64("early", n(&STATE.early));
     row.key("stand_seed").append_i64(n(&STATE.seeded)).append_text("/").append_i64(n(&STATE.unseeded));
     row.append_text("/").append_i64(n(&STATE.settled)).append_text("/").append_int(STATE.settle_on.raw());
     row.append_text("/").append_int(STATE.seed_on.raw());

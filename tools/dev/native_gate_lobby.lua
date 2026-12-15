@@ -1066,7 +1066,7 @@ local MAX_STARTS_SHOWN = 20               -- the Start dropdown's options at mos
 -- form: what the player chose or typed on the page; it outlives redraws (X4 draws the page anew for every state).
 -- form.start: the start chosen in the Start dropdown (a gamestart id of state.host_starts); nil: the state's default.
 local form = {public = false, players = MIN_PLAYERS, open = 0, name = '', code = '', start = nil, company = 'shared',
-  seta = 'all', report_note = '', report_names = false, saves = {}}
+  seta = 'all', relations = 'friendly', report_note = '', report_names = false, saves = {}}
 -- The form's Company: one company the players share (coop) or a company of each player's own (factions mode); HOST's
 -- last field company=shared|own (netplay.parse_host).
 local COMPANY_CHOICES = {
@@ -1096,6 +1096,16 @@ lobby.SETA_CHOICES = {
   {id = 'off', text = 'SETA off', icon = '', displayremoveoption = false},
 }
 lobby.SETA_RULE_IDS = {all = true, majority = true, host = true, off = true}
+-- The form's Relations (own companies only): how the players' companies stand to each other at the start; HOST's field
+-- relations=<word> (netplay.parse_host), none for 'friendly' (the default, split companies D1).
+lobby.RELATION_CHOICES = {
+  {id = 'friendly', text = 'Companies friendly', icon = '', displayremoveoption = false},
+  {id = 'neutral', text = 'Companies neutral', icon = '', displayremoveoption = false},
+  {id = 'hostile', text = 'Companies hostile', icon = '', displayremoveoption = false},
+}
+lobby.RELATION_IDS = {friendly = true, neutral = true, hostile = true}
+lobby.RELATION_TIP = 'Own companies: how the players\' companies stand to each other at the start (friendly: allies; '
+  .. 'hostile: their ships fight). It changes in the game as with any other faction.'
 lobby.SETA_TIP = 'Each player presses SETA to vote; the game runs at SETA speed for everybody when the rule is met. '
   .. 'Anyone pressing SETA again, danger to any player, a player joining or leaving, or a stall stops it and clears every vote.'
 X4LAN_LOBBY = lobby   -- tests reach it
@@ -1737,7 +1747,10 @@ local function host()
   local start = chosen_start()   -- HOST|...|<name>|<start> once the launcher listed the starts; without: its default
   local company = form.company == 'own' and '|company=own' or ''   -- shared: no field (the launcher's default, coop)
   local seta = (form.seta ~= 'all' and lobby.SETA_RULE_IDS[form.seta]) and ('|seta=' .. form.seta) or ''   -- all: no field
-  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company .. seta)
+  local relations = (form.company == 'own' and form.relations ~= 'friendly' and lobby.RELATION_IDS[form.relations])
+    and ('|relations=' .. form.relations) or ''   -- friendly (the default) or shared: no field
+  request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company .. seta
+    .. relations .. lobby.others_field(start))
 end
 
 local function join_typed()
@@ -1802,6 +1815,107 @@ lobby.fit_counts = fit_counts
 -- The Start dropdown (only once the launcher listed the starts): every player of the game starts in that start.
 local STORY_TIP = 'Every player starts in this start\'s own ship, at its place, with its money, and plays its story as their own'
 local SHIP_TIP = 'Every player starts in this start\'s own ship, at its place, with its money'
+-- A game mod's own start (state.host_starts entry.galaxy, the launcher's hoststarts.py): the host's alone. X4 makes it for
+-- the host as in single player (the mod's fleets, stations and crews); the other players start in a start of the base
+-- game beside that galaxy (the Other players row: form.others; HOST's others=<id>). (Fields of the lobby table: the main
+-- chunk is at LuaJIT's 200 locals.)
+lobby.GALAXY_TIP = 'The mod\'s own start, made by X4 for you as in single player (its fleets, stations and crews); '
+  .. 'the other players start in the start of the Other players row'
+lobby.OTHERS_TIP = 'The start the other players begin in, in the galaxy of your start'
+-- A start in another galaxy (entry.universe: a total conversion's galaxy): the game's galaxy follows the host's start, and
+-- the other players begin in a start of that same galaxy (entry.others); starts of any other galaxy are greyed there.
+lobby.UNIVERSE_TIP = 'The mod\'s own start in its own galaxy: the whole game plays in that galaxy; '
+  .. 'the other players start in the start of the Other players row, in the same galaxy'
+lobby.OTHER_GALAXY_WHY = 'Another galaxy than the host\'s'
+function lobby.start_tip(entry)
+  if type(entry) == 'table' and type(entry.universe) == 'string' then
+    return lobby.UNIVERSE_TIP
+  end
+  if type(entry) == 'table' and entry.galaxy == true then
+    return lobby.GALAXY_TIP
+  end
+  return (type(entry) == 'table' and entry.story == true) and STORY_TIP or SHIP_TIP
+end
+-- The starts the other players of a galaxy start may begin in: for a start of the default galaxy every listed start that
+-- is no galaxy start and of no other galaxy; for a start of another galaxy (start.universe) the listed starts of that same
+-- galaxy marked others. other_galaxy: the listed starts of the base game or of another galaxy than the host's start's.
+function lobby.others_starts(other_galaxy)
+  local host = chosen_start()
+  local where = type(host) == 'table' and type(host.universe) == 'string' and host.universe or nil
+  local out = {}
+  for _, entry in ipairs(host_starts()) do
+    local fits
+    if where then
+      fits = entry.universe == where and entry.others == true
+    else
+      fits = entry.galaxy ~= true and entry.universe == nil
+    end
+    local elsewhere = entry.universe ~= where and (entry.galaxy ~= true or entry.others == true)
+    if (fits and not other_galaxy) or (other_galaxy and not fits and elsewhere) then
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+-- The other players' start now: the chosen one while listed, else the list's default, else its first.
+function lobby.chosen_others()
+  local list = lobby.others_starts()
+  local default
+  for _, entry in ipairs(list) do
+    if entry.id == form.others then
+      return entry
+    end
+    if entry.default == true and not default then
+      default = entry
+    end
+  end
+  return default or list[1]
+end
+function lobby.others_choices()
+  local choices = {}
+  for _, entry in ipairs(lobby.others_starts()) do
+    choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
+      mouseovertext = lobby.start_tip(entry)}
+  end
+  for _, entry in ipairs(lobby.others_starts(true)) do   -- never chosen: greyed with the reason
+    choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
+      active = false, mouseovertext = lobby.OTHER_GALAXY_WHY}
+  end
+  local current = lobby.chosen_others()
+  return choices, current and current.id or nil
+end
+function lobby.choose_others(choice)
+  for _, entry in ipairs(lobby.others_starts()) do
+    if entry.id == choice then
+      form.others = choice
+    end
+  end
+end
+-- HOST's others field: only for a galaxy start (the other players' start, always named).
+function lobby.others_field(start)
+  local others = type(start) == 'table' and start.galaxy == true and lobby.chosen_others() or nil
+  return others and ('|others=' .. others.id) or ''
+end
+
+-- The starts of this PC's game that cannot be hosted yet (state.host_starts_greyed: {id, label, why}, the launcher's
+-- hoststarts.Starts.greyed): listed greyed after the others with the reason, never chosen.
+lobby.GREYED_MAX = 60
+lobby.GREYED_WHY_BYTES = 200
+function lobby.greyed_starts()
+  local list = lobby.state and lobby.state.host_starts_greyed
+  local out = {}
+  if type(list) ~= 'table' then
+    return out
+  end
+  for _, entry in ipairs(list) do
+    local id = type(entry) == 'table' and type(entry.id) == 'string' and entry.id or ''
+    if #out < lobby.GREYED_MAX and #id <= MAX_START_BYTES and id:match('^[a-z0-9_]+$') then
+      out[#out + 1] = {id = id, label = entry.label, why = field(entry.why, lobby.GREYED_WHY_BYTES)}
+    end
+  end
+  return out
+end
+
 local function start_row(rows)
   local starts = host_starts()
   if #starts == 0 then
@@ -1811,7 +1925,11 @@ local function start_row(rows)
     local choices = {}
     for _, entry in ipairs(starts) do
       choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
-        mouseovertext = entry.story == true and STORY_TIP or SHIP_TIP}
+        mouseovertext = lobby.start_tip(entry)}
+    end
+    for _, entry in ipairs(lobby.greyed_starts()) do   -- every other start of this PC's game: greyed, the reason as tip
+      choices[#choices + 1] = {id = 'x4lan_greyed_' .. entry.id, text = start_name(entry), icon = '',
+        displayremoveoption = false, active = false, mouseovertext = 'Not offered for multiplayer yet: ' .. entry.why}
     end
     local current = chosen_start()
     return choices, current and current.id or starts[1].id
@@ -1820,13 +1938,122 @@ local function start_row(rows)
     for _, entry in ipairs(host_starts()) do
       if entry.id == choice then
         form.start = choice
+        lobby.redraw_next = true   -- a galaxy start has the Other players row
       end
     end
   end
   local current = chosen_start()
   rows[#rows + 1] = {id = 'x4lan_lobby_start', name = 'Start', valuetype = 'dropdown', value = start_value,
-    callback = choose_start, selectable = free,
-    mouseOverText = (current and current.story == true) and STORY_TIP or SHIP_TIP}
+    callback = choose_start, selectable = free, mouseOverText = lobby.start_tip(current)}
+  if current and current.galaxy == true and #lobby.others_starts() > 0 then
+    rows[#rows + 1] = {id = 'x4lan_lobby_others', name = 'Other players', valuetype = 'dropdown', value = lobby.others_choices,
+      callback = function(_, choice) lobby.choose_others(choice) end, selectable = free, mouseOverText = lobby.OTHERS_TIP}
+  end
+end
+
+-- The Host form's mods (state.host_mods: {folder, label, on, workshop}, every mod installed for this PC's X4; the
+-- launcher's mods.py). The form lists the mods that are On, one On/Off row each, and an "Add a mod ..." button that
+-- opens the full list (form.mods_open) with a filter (form.mods_filter, applied on Enter): a PC may have dozens. A change
+-- sends MOD|<folder>|on or off, which the launcher keeps for the games hosted here; every player of such a game
+-- runs exactly these mods (a joiner without them is told which). (Fields of the lobby table: the main chunk is at
+-- LuaJIT's 200 locals.)
+lobby.MOD_CHOICES = {
+  {id = 'off', text = 'Off', icon = '', displayremoveoption = false},
+  {id = 'on', text = 'On: every player runs it', icon = '', displayremoveoption = false},
+}
+lobby.MOD_TIP = 'Every player of this game runs this mod; a player without the same version is told so when joining'
+lobby.MODS_MAX = 200        -- entries of state.host_mods read at most
+lobby.MODS_SHOWN = 20       -- rows of the open list at most (the filter finds the others)
+lobby.MODS_ON_MAX = 32      -- mods of one game at most (the launcher's mods.LIST_MAX)
+lobby.MOD_FILTER_BYTES = 40
+lobby.MODS_ADD_TIP = 'Every mod installed for this PC\'s X4: turn on the ones every player of the game runs'
+function lobby.mods_list()
+  local list = type(lobby.state.host_mods) == 'table' and lobby.state.host_mods or {}
+  local out = {}
+  for _, entry in ipairs(list) do
+    if #out >= lobby.MODS_MAX then
+      break
+    end
+    if type(entry) == 'table' and type(entry.folder) == 'string' and entry.folder ~= '' then
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+function lobby.mod_label(entry)
+  return field(entry.label or entry.folder, MAX_NAME_BYTES * 2)
+end
+function lobby.mods_send(folder, on)
+  for _, entry in ipairs(lobby.mods_list()) do
+    if entry.folder == folder then
+      entry.on = on
+    end
+  end
+  lobby.redraw_next = true   -- a mod turned off leaves the short list
+  request('MOD|' .. folder .. '|' .. (on and 'on' or 'off'))   -- one mod: short whatever the number on (spelled: 200 bytes)
+end
+-- The mods the form shows: the full list's matches of the filter (case-insensitive, plain text) while it is open (at
+-- most MODS_SHOWN; the count of the others), else the ones that are On.
+function lobby.mods_shown()
+  local out, more = {}, 0
+  local filter = string.lower(field(form.mods_filter, lobby.MOD_FILTER_BYTES))
+  for _, entry in ipairs(lobby.mods_list()) do
+    local wanted
+    if form.mods_open then
+      wanted = filter == '' or string.find(string.lower(lobby.mod_label(entry) .. ' ' .. entry.folder), filter, 1, true) ~= nil
+    else
+      wanted = entry.on == true
+    end
+    if wanted and #out < lobby.MODS_SHOWN then
+      out[#out + 1] = entry
+    elseif wanted then
+      more = more + 1
+    end
+  end
+  return out, more
+end
+function lobby.mods_open(open)
+  form.mods_open = open == true
+  if not form.mods_open then
+    form.mods_filter = ''
+  end
+  lobby.redraw_next = true
+end
+function lobby.mods_more_text(more)
+  return more > 0 and (more .. ' more: type a part of a name in Find a mod, then Enter') or nil
+end
+function lobby.mod_rows(rows)
+  local list = lobby.mods_list()
+  if #list == 0 then
+    return
+  end
+  local shown, more = lobby.mods_shown()
+  if form.mods_open then
+    rows[#rows + 1] = {id = 'x4lan_lobby_modfilter', name = 'Find a mod', mouseOverText = 'A part of a mod\'s name; Enter',
+      edit = {hint = 'All ' .. #list .. ' mods', max = lobby.MOD_FILTER_BYTES,
+        get = function() return form.mods_filter or '' end,
+        set = function(text) form.mods_filter = text end,
+        confirm = function() lobby.redraw_next = true end}}
+  end
+  for index, entry in ipairs(shown) do
+    rows[#rows + 1] = {id = 'x4lan_lobby_mod_' .. index, name = 'Mod: ' .. lobby.mod_label(entry),
+      valuetype = 'dropdown',
+      value = function() return lobby.MOD_CHOICES, entry.on == true and 'on' or 'off' end,
+      callback = function(_, choice) if choice == 'on' or choice == 'off' then lobby.mods_send(entry.folder, choice == 'on') end end,
+      selectable = free, mouseOverText = lobby.MOD_TIP}
+  end
+  if form.mods_open then
+    if lobby.mods_more_text(more) then
+      rows[#rows + 1] = info('x4lan_lobby_modmore', lobby.mods_more_text(more))
+    elseif #shown == 0 then
+      rows[#rows + 1] = info('x4lan_lobby_modmore', 'No mod has this in its name.')
+    end
+    rows[#rows + 1] = button('x4lan_lobby_modsdone', 'Mods', 'Done', function() lobby.mods_open(false) end, free,
+      'Close the list of mods')
+  else
+    rows[#rows + 1] = button('x4lan_lobby_modsadd', 'Mods', 'Add a mod ...', function() lobby.mods_open(true) end, free,
+      lobby.MODS_ADD_TIP)
+  end
 end
 
 -- Continue a game: the saved games of this PC (state.saved_games, the launcher's savedgames.page_rows: one row per game,
@@ -2387,16 +2614,22 @@ local function host_rows(rows)
     mouseOverText = drop_in_on() and 'More players who join while the game runs (it plays on the master server\'s relay)'
       or DROP_IN_OFF}
   start_row(rows)
+  lobby.mod_rows(rows)
   local function company_value()
     return COMPANY_CHOICES, form.company
   end
   local function choose_company(_, choice)
     if choice == 'shared' or choice == 'own' then
       form.company = choice
+      redraw()   -- the Relations row is open with own companies only
     end
   end
   rows[#rows + 1] = {id = 'x4lan_lobby_company', name = 'Company', valuetype = 'dropdown', value = company_value,
     callback = choose_company, selectable = free, mouseOverText = COMPANY_TIP}
+  rows[#rows + 1] = {id = 'x4lan_lobby_relations', name = 'Relations', valuetype = 'dropdown',
+    value = function() return lobby.RELATION_CHOICES, form.relations end,
+    callback = function(_, choice) if lobby.RELATION_IDS[choice] then form.relations = choice end end,
+    selectable = function() return free() and form.company == 'own' end, mouseOverText = lobby.RELATION_TIP}
   rows[#rows + 1] = {id = 'x4lan_lobby_seta', name = 'SETA', valuetype = 'dropdown',
     value = function() return lobby.SETA_CHOICES, form.seta end,
     callback = function(_, choice) if lobby.SETA_RULE_IDS[choice] then form.seta = choice end end,
@@ -3359,10 +3592,51 @@ local function start_choices()
   local choices_list = {}
   for _, entry in ipairs(host_starts()) do
     choices_list[#choices_list + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
-      mouseovertext = entry.story == true and STORY_TIP or SHIP_TIP}
+      mouseovertext = lobby.start_tip(entry)}
   end
   local current = chosen_start()
   return choices_list, current and current.id or nil
+end
+
+-- The Host form's mods in the page's own table (lobby.mod_rows' rows, as X4 draws its menus): a row per mod On (or per
+-- match of the open list, with Find a mod above it), then Add a mod ... or Done.
+function lobby.native_mod_rows(form_table)
+  local list = lobby.mods_list()
+  if #list == 0 then
+    return
+  end
+  local shown, more = lobby.mods_shown()
+  local row
+  if form.mods_open then
+    row = form_table:addRow({id = 'x4lan_lobby_modfilter'}, {})
+    UI.text(row, 1, 1, 'Find a mod', free() and 'label' or 'inactive')
+    native.edit(UI.cell(row, 2, 3), 'x4lan_lobby_modfilter', {name = 'Find a mod', hint = 'All ' .. #list .. ' mods',
+      max = lobby.MOD_FILTER_BYTES, get = function() return form.mods_filter or '' end,
+      set = function(text) form.mods_filter = text end, confirm = function() lobby.redraw_next = true end,
+      tip = 'A part of a mod\'s name; Enter'})
+  end
+  for index, entry in ipairs(shown) do
+    row = form_table:addRow({id = 'x4lan_lobby_mod_' .. index}, {})
+    UI.text(row, 1, 1, 'Mod: ' .. lobby.mod_label(entry), free() and 'label' or 'inactive', nil, lobby.MOD_TIP)
+    UI.dropdown(row, 2, 3, lobby.MOD_CHOICES, entry.on == true and 'on' or 'off', function(id)
+      if id == 'on' or id == 'off' then
+        lobby.mods_send(entry.folder, id == 'on')
+      end
+    end, free(), lobby.MOD_TIP)
+  end
+  if form.mods_open and (lobby.mods_more_text(more) or #shown == 0) then
+    row = form_table:addRow(false, {})
+    UI.text(row, 1, 4, lobby.mods_more_text(more) or 'No mod has this in its name.', 'info')
+  end
+  row = form_table:addRow({id = form.mods_open and 'x4lan_lobby_modsdone' or 'x4lan_lobby_modsadd'}, {})
+  if form.mods_open then
+    UI.button(row, 4, 1, 'Done', function() lobby.mods_open(false) end, free(), 'Close the list of mods',
+      action_error('x4lan_lobby_modsdone'))
+  else
+    UI.text(row, 1, 2, #shown == 0 and 'No mods' or '', 'inactive')
+    UI.button(row, 4, 1, 'Add a mod ...', function() lobby.mods_open(true) end, free(), lobby.MODS_ADD_TIP,
+      action_error('x4lan_lobby_modsadd'))
+  end
 end
 
 local function forms_table(form_table, width)
@@ -3427,10 +3701,20 @@ local function forms_table(form_table, width)
     UI.dropdown(row, 2, 3, starts_list, current, function(id)
       for _, entry in ipairs(host_starts()) do
         if entry.id == id then
+          local was = chosen_start() or {}
+          if (entry.galaxy == true) ~= (was.galaxy == true) or entry.universe ~= was.universe then
+            lobby.redraw_next = true   -- the Other players row comes or goes, or lists another galaxy's starts
+          end
           form.start = id
         end
       end
     end, free(), 'The start every player of the game starts in')
+    if (chosen_start() or {}).galaxy == true and #lobby.others_starts() > 0 then
+      local others_list, others_current = lobby.others_choices()
+      row = form_table:addRow({id = 'x4lan_lobby_others'}, {})
+      UI.text(row, 1, 1, 'Other players', free() and 'label' or 'inactive', nil, lobby.OTHERS_TIP)
+      UI.dropdown(row, 2, 3, others_list, others_current, lobby.choose_others, free(), lobby.OTHERS_TIP)
+    end
     local chosen = function()
       local entry = chosen_start()
       return entry, entry and start_module(entry.id)
@@ -3445,17 +3729,26 @@ local function forms_table(form_table, width)
       end, {width = image_width, height = math.floor(image_width * 9 / 16), scaling = false})
       UI.text(row, 3, 2, function()
         local entry = chosen()
-        return entry and ((entry.story == true and STORY_TIP or SHIP_TIP) .. '.') or ''
+        return entry and (lobby.start_tip(entry) .. '.') or ''
       end, 'info')
     end
   end
+  lobby.native_mod_rows(form_table)
   row = form_table:addRow({id = 'x4lan_lobby_company'}, {})
   UI.text(row, 1, 1, 'Company', free() and 'label' or 'inactive', nil, COMPANY_TIP)
   UI.dropdown(row, 2, 3, COMPANY_CHOICES, form.company, function(id)
     if id == 'shared' or id == 'own' then
       form.company = id
+      redraw()   -- the Relations row is open with own companies only
     end
   end, free(), COMPANY_TIP)
+  row = form_table:addRow({id = 'x4lan_lobby_relations'}, {})
+  UI.text(row, 1, 1, 'Relations', (free() and form.company == 'own') and 'label' or 'inactive', nil, lobby.RELATION_TIP)
+  UI.dropdown(row, 2, 3, lobby.RELATION_CHOICES, form.relations, function(id)
+    if lobby.RELATION_IDS[id] then
+      form.relations = id
+    end
+  end, free() and form.company == 'own', lobby.RELATION_TIP)
   row = form_table:addRow({id = 'x4lan_lobby_seta'}, {})
   UI.text(row, 1, 1, 'SETA', free() and 'label' or 'inactive', nil, lobby.SETA_TIP)
   UI.dropdown(row, 2, 3, lobby.SETA_CHOICES, form.seta, function(id)
@@ -4296,6 +4589,20 @@ function native.error_view(options, frame, head)
   if native.retry_request() then
     UI.button(row, 4, 2, 'Try again', try_again, true, 'Send the same host or join request once more',
       action_error('x4lan_lobby_retry'))
+  end
+  local get = lobby.state.mods_get   -- a join stopped for the game's mods (mods.py): Steam can get its Workshop items
+  if type(get) == 'table' then
+    if type(get.text) == 'string' and get.text ~= '' then
+      row = head:addRow(false, {})
+      UI.text(row, 2, 4, get.text, 'body')
+    end
+    if type(get.items) == 'table' and #get.items > 0 then
+      row = head_row(head, {id = 'x4lan_lobby_getmods'}, {})
+      UI.button(row, 4, 2, 'Get this game\'s mods', function()
+        request('GETMODS')
+      end, true, 'Steam subscribes you to these Workshop items; then X4 starts once in your own profile and its Workshop sync fetches them',
+        action_error('x4lan_lobby_getmods'))
+    end
   end
   if lobby_config.netplay and PIPE then   -- the Steam helper's log, in Explorer
     row = head_row(head, {id = 'x4lan_lobby_openlog'}, {})

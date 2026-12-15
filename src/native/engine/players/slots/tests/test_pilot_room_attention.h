@@ -2,17 +2,21 @@
  * ships on the test image. The rule (a seated slot's room, a room further up, an unseated player, another room, a room
  * X4 already has at inroom), the pass (recompute below inroom only, a room X4 does not recompute, a parent that is no
  * room), the status, and the hook refused on bytes that are not X4's. */
-static int32_t test_prat_level = 9;
-static int32_t test_prat_compute(void *room) {
+/* Both passes use the same synthetic room callbacks. */
+typedef void *test_prat_object;
+static struct {
+    int32_t level;
+    unsigned calls;
+    test_prat_object last;
+} prat_test = {.level = 9};
+static int32_t test_prat_compute(test_prat_object room) {
     (void)room;
-    return test_prat_level;
+    return prat_test.level;
 }
-static unsigned test_prat_set_calls;
-static void *test_prat_set_last;
-static void test_prat_set(void *component, int level) {
+static void test_prat_set(test_prat_object component, int level) {
     assert(level == 1);
-    ++test_prat_set_calls;
-    test_prat_set_last = component;
+    ++prat_test.calls;
+    prat_test.last = component;
 }
 static void test_prat_pointer(unsigned char *at, const void *value) {
     memcpy(at, &value, 8);
@@ -59,7 +63,7 @@ static void test_pilot_room_attention(void) {
     prat_why = "-"; /* an earlier test may have run the seat's install with the option off */
     prat_failed_rva = 0;
     /* The rule: a seated slot's own room and a room further up are inroom; another room and the ship keep X4's answer. */
-    test_prat_level = 9;
+    prat_test.level = 9;
     assert(prat_room_attention(rooms[0]) == PRAT_INROOM && prat_holder(rooms[0]) == 2);
     assert(prat_room_attention(rooms[1]) == PRAT_INROOM && prat_holder(rooms[1]) == 3);
     assert(prat_room_attention(inner) == PRAT_INROOM && prat_holder(inner) == PILOT_SLOTS);
@@ -67,11 +71,11 @@ static void test_pilot_room_attention(void) {
            prat_holder(rooms[2]) == PILOT_SLOTS); /* an ancestor of P_8 */
     assert(prat_room_attention(rooms[3]) == 9 && !prat_holder(rooms[3])); /* the same ship, no player */
     assert(prat_raised == 4 && prat_asked == 5);
-    test_prat_level = 5; /* the dip at a zone change */
+    prat_test.level = 5; /* the dip at a zone change */
     assert(prat_room_attention(rooms[0]) == PRAT_INROOM && prat_room_attention(rooms[3]) == 5);
-    test_prat_level = PRAT_INROOM; /* X4 has it there already */
+    prat_test.level = PRAT_INROOM; /* X4 has it there already */
     assert(prat_room_attention(rooms[3]) == PRAT_INROOM && prat_raised == 5);
-    test_prat_level = 9;
+    prat_test.level = 9;
     pslots[3].seated = 0; /* not seated: X4's answer */
     assert(prat_room_attention(rooms[1]) == 9);
     pslots[3].seated = 1;
@@ -87,25 +91,25 @@ static void test_pilot_room_attention(void) {
         memcpy(rooms[1] + PRAT_LIVE, &live, 1);
     }
     prat_installed = 0;
-    test_prat_set_calls = 0;
+    prat_test.calls = 0;
     prat_pass();
-    assert(!test_prat_set_calls);
+    assert(!prat_test.calls);
     prat_installed = 1;
     prat_pass();
-    assert(test_prat_set_calls == 1 && test_prat_set_last == rooms[0] &&
+    assert(prat_test.calls == 1 && prat_test.last == rooms[0] &&
            prat_recomputed == 1); /* inner: +0xd1 clear */
     inner[PRAT_LIVE] = 1;
     prat_pass();
-    assert(test_prat_set_calls == 3 && test_prat_set_last == inner);
+    assert(prat_test.calls == 3 && prat_test.last == inner);
     test_prat_pointer(players[2] + PRAT_PARENT, ships[2]); /* a ship, no room */
     {
         const int32_t low = 9;
         memcpy(ships[2] + PRAT_ATTENTION, &low, 4);
         ships[2][PRAT_LIVE] = 1;
     }
-    test_prat_set_calls = 0;
+    prat_test.calls = 0;
     prat_pass();
-    assert(test_prat_set_calls == 1 && test_prat_set_last == rooms[0]);
+    assert(prat_test.calls == 1 && prat_test.last == rooms[0]);
     /* The status, then the hook on bytes that are not X4's: refused by its pins, the entries untouched. */
     {
         char row[256];
@@ -115,7 +119,100 @@ static void test_pilot_room_attention(void) {
         if (n <= 0 || !strstr(row, " rat=1:9/5/4 rat_why=-")) {
             printf("pilot slots room attention status: %s\n", row);
         }
-        assert(n > 0 && strstr(row, " rat=1:9/5/4 rat_why=-"));
+        assert(n > 0 && strstr(row, " rat=1:9/5/4 rat_why=-") && strstr(row, " rat1=0:0"));
+    }
+    /* The first player's office and cockpit, including a temporary presentation parent. */
+    {
+        _Alignas(16) static unsigned char p1[512], office[512], wing[512], other[512], station[512],
+                cockpit[512], ship1[512];
+        unsigned char *const saved_p1 = pslot_p1, *const saved_parent = pres_parent_saved;
+        const int saved_first = prat_first;
+        const LONG saved_swapped = pres_parent_swapped;
+        memset(p1, 0, sizeof(p1));
+        memset(office, 0, sizeof(office));
+        memset(wing, 0, sizeof(wing));
+        memset(other, 0, sizeof(other));
+        memset(station, 0, sizeof(station));
+        memset(cockpit, 0, sizeof(cockpit));
+        memset(ship1, 0, sizeof(ship1));
+        test_prat_pointer(office, X4B(image, prat_vtables[0]));
+        test_prat_pointer(wing, X4B(image, prat_vtables[0]));
+        test_prat_pointer(other, X4B(image, prat_vtables[0]));
+        test_prat_pointer(cockpit, X4B(image, prat_vtables[1]));
+        test_prat_pointer(office + PRAT_PARENT, wing);
+        test_prat_pointer(wing + PRAT_PARENT, station);
+        test_prat_pointer(other + PRAT_PARENT, station);
+        test_prat_pointer(cockpit + PRAT_PARENT, ship1);
+        test_prat_pointer(ship1 + PRAT_PARENT, station);
+        test_prat_pointer(p1 + PRAT_PARENT, office);
+        test_prat_pointer(players[2] + PRAT_PARENT, inner);
+        pslot_p1 = p1;
+        pres_parent_swapped = 0;
+        pres_parent_saved = NULL;
+        prat_test.level = 9;
+        prat_reset();
+        prat_first = 0;
+        assert(prat_room_attention(office) == 9 && !prat_holder(office) && prat_raised == 0);
+        prat_first = 1;
+        assert(prat_room_attention(office) == PRAT_INROOM && prat_holder(office) == 1);
+        assert(prat_room_attention(wing) == PRAT_INROOM && prat_holder(wing) == 1);
+        assert(prat_room_attention(other) == 9 && !prat_holder(other));
+        assert(prat_room_attention(cockpit) == 9);
+        assert(prat_raised == 2 && prat_raised_first == 2);
+
+        assert(prat_room_attention(rooms[0]) == PRAT_INROOM && prat_holder(rooms[0]) == 2);
+        assert(prat_room_attention(rooms[1]) == PRAT_INROOM && prat_holder(rooms[1]) == 3);
+        assert(prat_room_attention(inner) == PRAT_INROOM && prat_holder(inner) == PILOT_SLOTS);
+        assert(prat_raised == 5 && prat_raised_first == 2);
+
+        test_prat_pointer(p1 + PRAT_PARENT, cockpit);
+        assert(prat_room_attention(cockpit) == PRAT_INROOM && prat_holder(cockpit) == 1 &&
+               prat_room_attention(office) == 9);
+
+        test_prat_pointer(p1 + PRAT_PARENT, office);
+        pres_parent_saved = office;
+        pres_parent_swapped = 1;
+        test_prat_pointer(p1 + PRAT_PARENT, rooms[1]);
+        assert(prat_holder(office) == 1 && prat_room_attention(office) == PRAT_INROOM);
+        assert(prat_holder(rooms[1]) == 3);
+        pslots[3].seated = 0;
+        assert(!prat_holder(rooms[1]) && prat_room_attention(rooms[1]) == 9);
+        pslots[3].seated = 1;
+        test_prat_pointer(p1 + PRAT_PARENT, office);
+        pres_parent_swapped = 0;
+        pres_parent_saved = NULL;
+
+        {
+            const int32_t low = 9, high = PRAT_INROOM;
+            memcpy(office + PRAT_ATTENTION, &low, 4);
+            office[PRAT_LIVE] = 1;
+            memcpy(rooms[0] + PRAT_ATTENTION, &high, 4);
+            memcpy(inner + PRAT_ATTENTION, &high, 4);
+            prat_installed = 1;
+            prat_test.calls = 0;
+            prat_test.last = NULL;
+            prat_pass();
+            assert(prat_test.calls == 1 && prat_test.last == office);
+            memcpy(office + PRAT_ATTENTION, &high, 4);
+            prat_test.calls = 0;
+            prat_pass();
+            assert(!prat_test.calls);
+            memcpy(office + PRAT_ATTENTION, &low, 4);
+            prat_first = 0;
+            prat_pass();
+            assert(!prat_test.calls);
+            prat_first = 1;
+        }
+        {
+            char row[256];
+            int n = snprintf(row, sizeof(row), "x");
+            n = prat_status(row, sizeof(row), n);
+            assert(n > 0 && strstr(row, " rat1=1:4"));
+        }
+        prat_first = saved_first;
+        pslot_p1 = saved_p1;
+        pres_parent_saved = saved_parent;
+        pres_parent_swapped = saved_swapped;
     }
     prat_installed = 0;
     {
@@ -274,4 +371,224 @@ static void test_pilot_room_attention_image(const char *path) {
     printf("pinned native image pilot slots room attention verified (the room compute's test of X4's player and its inroom "
            "answer, SetAttention's recompute through slot 703, the three entries; the hooks in and out, a foreign entry and "
            "another build refused)\n");
+}
+
+static struct {
+    unsigned char *players[3], *computers[4], *p1;
+    unsigned sets, scope_open, enters, own;
+    int32_t compute, last_level;
+} ppat_test;
+static void test_ppat_set(test_prat_object component, int level) {
+    const int32_t v = level == 1 ? ppat_test.compute : level;
+    assert(ppat_test.scope_open);
+    ppat_test.last_level = level;
+    unsigned char *object = component;
+    memcpy(object + PRAT_ATTENTION, &v, 4);
+    ++ppat_test.sets;
+    for (unsigned i = 0; i < 3; i++) {
+        if (component == ppat_test.players[i] && level == 1 && ppat_test.computers[i + 1][PRAT_LIVE]) {
+            memcpy(ppat_test.computers[i + 1] + PRAT_ATTENTION, &v, 4);
+        }
+    }
+}
+static test_prat_object test_ppat_computer_of(test_prat_object player, test_prat_object *out) {
+    *out = NULL;
+    if (player == ppat_test.p1) {
+        *out = ppat_test.computers[0];
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        if (player == ppat_test.players[i]) {
+            *out = ppat_test.computers[i + 1];
+        }
+    }
+    return out;
+}
+static int test_ppat_enter(unsigned k) {
+    assert(!ppat_test.scope_open && k >= 2 && k <= PILOT_SLOTS);
+    ppat_test.scope_open = k;
+    ++ppat_test.enters;
+    return 1;
+}
+static int test_ppat_leave(unsigned k) {
+    assert(ppat_test.scope_open == k);
+    ppat_test.scope_open = 0;
+    return 1;
+}
+static unsigned char test_ppat_own_fn(test_prat_object component) {
+    (void)component;
+    return (unsigned char)ppat_test.own;
+}
+static void test_ppat_level(unsigned char *component, int32_t level) {
+    memcpy(component + PRAT_ATTENTION, &level, 4);
+}
+/* Slots 2, 3 and 8 initially sit below their rooms. Only the reference has an active AI context. */
+static void test_ppat_plant(const unsigned *slots) {
+    _Alignas(16) static unsigned char players[3][1024], rooms[3][512], computers[4][1024], p1[1024],
+            room1[512];
+    _Alignas(16) static unsigned char stack[256], context[512];
+    memset(players, 0, sizeof(players));
+    memset(rooms, 0, sizeof(rooms));
+    memset(computers, 0, sizeof(computers));
+    memset(p1, 0, sizeof(p1));
+    memset(room1, 0, sizeof(room1));
+    memset(stack, 0, sizeof(stack));
+    memset(context, 0, sizeof(context));
+    ppat_test.p1 = p1;
+    ppat_test.computers[0] = computers[0];
+    for (unsigned i = 0; i < 3; i++) {
+        ppat_test.players[i] = players[i];
+        ppat_test.computers[i + 1] = computers[i + 1];
+        test_prat_pointer(players[i] + PRAT_PARENT, rooms[i]);
+        test_prat_pointer(computers[i + 1] + PRAT_PARENT, players[i]);
+        test_ppat_level(rooms[i], PRAT_INROOM);
+        test_ppat_level(players[i], 1); /* off the tree: the lowest level */
+        test_ppat_level(computers[i + 1], 1);
+        players[i][PRAT_LIVE] = 1;
+        computers[i + 1][PRAT_LIVE] = 1;
+        memset(&pslots[slots[i]], 0, sizeof(pslot_slot));
+        pslots[slots[i]].player = players[i];
+        pslots[slots[i]].seated = 1;
+    }
+
+    test_prat_pointer(p1 + PRAT_PARENT, room1);
+    test_ppat_level(p1, PRAT_INROOM);
+    test_ppat_level(room1, PRAT_INROOM);
+    test_ppat_level(computers[0], PRAT_INROOM);
+    test_prat_pointer(computers[0] + PPAT_STACK, stack);
+    test_prat_pointer(stack + PPAT_STACK_TOP, context);
+    {
+        const int32_t level = PRAT_INROOM;
+        const uint32_t wake = 2;
+        memcpy(context + PPAT_CONTEXT_LEVEL, &level, 4);
+        memcpy(context + PPAT_CONTEXT_WAKE, &wake, 4);
+    }
+    pslot_p1 = p1;
+}
+
+static void test_ppat_answers(const unsigned *slots) {
+    unsigned char **players = ppat_test.players;
+    unsigned char **computers = ppat_test.computers;
+    /* The switch off: nothing read, nothing run. */
+    ppat_on = 0;
+    ppat_pass();
+    assert(!ppat_test.enters && !ppat_checks && ppat_seen_mask == 0);
+
+    ppat_on = 1;
+    ppat_pass();
+    assert(ppat_test.enters == 3 && ppat_runs == 3 && ppat_checks == 3 && !ppat_children && !ppat_still &&
+           !ppat_test.scope_open);
+    for (unsigned i = 0; i < 3; i++) {
+        assert(ppat_level(players[i]) == PRAT_INROOM && ppat_level(computers[i + 1]) == PRAT_INROOM &&
+               ppat_got[slots[i]] == PRAT_INROOM);
+    }
+    assert(ppat_seen[1][0] == PRAT_INROOM && ppat_seen[1][2] == PRAT_INROOM &&
+           ppat_seen[1][3] == PRAT_INROOM && ppat_seen[1][4] == 2);
+    /* At their level: left alone. */
+    ppat_pass();
+    assert(ppat_test.enters == 3 && ppat_checks == 6);
+
+    ppat_test.compute = 10;
+    test_ppat_level(players[0], 1);
+    ppat_pass();
+    assert(ppat_test.enters == 4 && ppat_level(players[0]) == 10 && ppat_still == 1);
+    ppat_pass();
+    assert(ppat_test.enters == 4);
+    test_ppat_level(players[0], 5); /* and asked again once it falls below that */
+    ppat_pass();
+    assert(ppat_test.enters == 5 && ppat_level(players[0]) == 10);
+    ppat_test.compute = PRAT_INROOM;
+}
+
+static void test_ppat_propagate(void) {
+    unsigned char **players = ppat_test.players;
+    unsigned char **computers = ppat_test.computers;
+    test_ppat_level(computers[2], 3);
+    computers[2][PRAT_LIVE] = 0; /* the test's propagation leaves it */
+    ppat_test.own = 0;
+    ppat_pass();
+    assert(ppat_test.enters == 6 && ppat_children == 1 && ppat_level(computers[2]) == PRAT_INROOM);
+    test_ppat_level(computers[2], 3);
+    ppat_test.own = 1;
+    ppat_pass();
+    assert(ppat_test.enters == 7 && ppat_children == 2 && ppat_level(computers[2]) == PRAT_INROOM);
+    /* The stub also returns in-room for a recompute. Check the actual argument for this off-tree child. */
+    assert(ppat_test.last_level == PRAT_INROOM);
+    computers[2][PRAT_LIVE] = 1;
+
+    players[2][PRAT_LIVE] = 0;
+    test_ppat_level(players[2], 1);
+    ppat_test.last_level = 0;
+    ppat_pass();
+    assert(ppat_notlive == 1 && ppat_level(players[2]) == PRAT_INROOM);
+    assert(ppat_test.last_level == PRAT_INROOM);
+    players[2][PRAT_LIVE] = 1;
+    test_ppat_level(players[2], 1);
+    ppat_got[PILOT_SLOTS] = 0;
+    /* Not seated: watched, untouched. */
+    pslots[PILOT_SLOTS].seated = 0;
+    {
+        const unsigned before = ppat_test.enters;
+        ppat_pass();
+        assert(ppat_test.enters == before && ppat_level(players[2]) == 1 && ppat_seen[PILOT_SLOTS][0] == 1);
+    }
+    pslots[PILOT_SLOTS].seated = 1;
+    ppat_pass();
+    assert(ppat_level(players[2]) == PRAT_INROOM);
+}
+
+static void test_pilot_player_attention(void) {
+    static const unsigned slots[3] = {2, 3, PILOT_SLOTS};
+    pslot_slot saved[3];
+    unsigned char *const saved_p1 = pslot_p1;
+    const int saved_on = ppat_on, saved_computer_on = pvehk_computer_on;
+    __typeof__(pvehk_computer_fn) const saved_computer_fn = pvehk_computer_fn;
+    const LONG saved_swapped = pres_parent_swapped;
+    for (unsigned i = 0; i < 3; i++) {
+        saved[i] = pslots[slots[i]];
+    }
+    test_ppat_plant(slots);
+    pres_parent_swapped = 0;
+    pvehk_computer_fn = test_ppat_computer_of;
+    pvehk_computer_on = 1;
+    prat_set_override = test_ppat_set;
+    ppat_enter_override = test_ppat_enter;
+    ppat_leave_override = test_ppat_leave;
+    ppat_own_override = test_ppat_own_fn;
+    ppat_reset();
+    ppat_test.sets = ppat_test.enters = 0;
+    ppat_test.compute = PRAT_INROOM;
+    test_ppat_answers(slots);
+    test_ppat_propagate();
+    /* The status. */
+    {
+        char row[512];
+        int n = snprintf(row, sizeof(row), "x");
+        n = ppat_status(row, sizeof(row), n);
+        if (n <= 0 || !strstr(row, " pat=1:") || !strstr(row, " pat1=11/11/11/11/2") ||
+            !strstr(row, " pat3=11/11/11/-1/ffffffff")) {
+            printf("pilot slots player attention status: %s\n", row);
+        }
+        assert(n > 0 && strstr(row, " pat=1:") && strstr(row, " pat1=11/11/11/11/2") &&
+               strstr(row, " pat3=11/11/11/-1/ffffffff"));
+        ppat_on = 0;
+        n = snprintf(row, sizeof(row), "x");
+        assert(ppat_status(row, sizeof(row), n) == n && !strcmp(row, "x"));
+    }
+    ppat_reset();
+    assert(!ppat_seen_mask && !ppat_checks && !ppat_runs && !ppat_children);
+    assert(!ppat_got[2] && !ppat_cgot[3] && ppat_seen[1][4] == -1);
+    /* Back as the test found it. */
+    ppat_on = saved_on;
+    prat_set_override = NULL;
+    ppat_enter_override = NULL;
+    ppat_leave_override = NULL;
+    ppat_own_override = NULL;
+    pvehk_computer_fn = saved_computer_fn;
+    pvehk_computer_on = saved_computer_on;
+    pres_parent_swapped = saved_swapped;
+    pslot_p1 = saved_p1;
+    for (unsigned i = 0; i < 3; i++) {
+        pslots[slots[i]] = saved[i];
+    }
+    printf("pilot slots player attention: scoped propagation, retries, reference and status PASS\n");
 }

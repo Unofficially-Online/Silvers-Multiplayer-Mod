@@ -1,5 +1,9 @@
 //! Region camera's numbers the Rust parts use: the page layout and the groups (region_camera/types.h), compared
-//! with C's macros at every test program's start (c_api.rs `constants`).
+//! with C's macros at every test program's start (c_api.rs `constants`); and the two records of the fill and
+//! store passes the shells define for C (c_api.rs `layouts`; the shell generator reads this folder's top files).
+use core::ffi::{c_char, c_uint};
+
+use x4::c::Opaque;
 
 /// Stand-ins: one per view point (view_points' VIEW_MAX).
 pub const STANDINS: usize = 8;
@@ -215,7 +219,7 @@ pub const SHADOW2: usize = 2048;
 /// Second pair of stand-in cameras (RC_CAMERAS2).
 pub const CAMERAS2: usize = 12288;
 /// Call sites checked for ownership (RC_CALLS).
-pub const CALLS: u32 = 69;
+pub const CALLS: u32 = 71;
 /// Jump sites checked for ownership (RC_JUMPS).
 pub const JUMPS: u32 = 10;
 
@@ -247,7 +251,7 @@ pub const CALL_STRIDE: u32 = 0x20;
 /// Space per jump stub.
 pub const JUMP_STRIDE: u32 = 0x80;
 /// Number of ranges verified by the pin checker.
-pub const PIN_COUNT: usize = 161;
+pub const PIN_COUNT: usize = 163;
 
 /// Size in bytes of the shared data page.
 pub const PAGE_SIZE: usize = 0x16000;
@@ -268,3 +272,57 @@ pub const PICK_ROWS: u64 = 65536;
 const _: () = assert!(CALLS * CALL_STRIDE <= THUNKS as u32);
 const _: () = assert!(THUNKS as u32 + THUNK_SITES * THUNK_SIZE as u32 <= JUMP_STUBS as u32);
 const _: () = assert!(JUMP_STUBS as u32 + JUMP_STRIDE * JUMPS <= STUB_SIZE as u32);
+
+/// A record's place (record, out 16 floats, zone, cell, late) (C's position, 0xee5b30).
+pub type PositionFn = extern "C" fn(Opaque, *mut f32, Opaque, Opaque, u8);
+/// The pending tree's emplace (tree, out, hint, &key, record) (C's emplace, 0xf33dd0).
+pub type EmplaceFn = extern "C" fn(Opaque, Opaque, Opaque, *mut Opaque, Opaque) -> Opaque;
+/// A new node of the pending tree (tree) (C's node, 0x6976e0).
+pub type NodeFn = extern "C" fn(Opaque) -> Opaque;
+/// A node's value built from {key, record} (at, &key, record) (C's construct, 0xf35460).
+pub type ConstructFn = extern "C" fn(Opaque, *mut Opaque, Opaque);
+/// The sized delete (node, size) (C's release, 0x174f310).
+pub type ReleaseFn = extern "C" fn(Opaque, usize);
+/// An entry's refresh (entry) (C's refresh, 0xee6a80).
+pub type RefreshFn = extern "C" fn(Opaque);
+/// A node's resource area (sector, pos, wares, a, b, c, d, e, factor) (C's area, 0x78a690).
+pub type AreaFn =
+    extern "C" fn(Opaque, *mut f32, Opaque, c_char, c_char, c_char, c_char, c_uint, *mut f32) -> Opaque;
+
+/// The call table (C's rc_fill_calls_t, field for field).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FillCalls {
+    /// A record's place.
+    pub position: Option<PositionFn>,
+    /// The pending tree's emplace.
+    pub emplace: Option<EmplaceFn>,
+    /// A new node of the pending tree.
+    pub node: Option<NodeFn>,
+    /// A node's value.
+    pub construct: Option<ConstructFn>,
+    /// The sized delete.
+    pub release: Option<ReleaseFn>,
+    /// An entry's refresh.
+    pub refresh: Option<RefreshFn>,
+    /// A node's resource area.
+    pub area: Option<AreaFn>,
+}
+
+/// A row of the cells' table (C's rc_fs_cell_t).
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FsCell {
+    /// The holder cluster's id (0: a free row).
+    pub holder: u64,
+    /// The store level's key.
+    pub level: u32,
+    /// The cell's x (X4's int32, as its bits).
+    pub x: u32,
+    /// The cell's y.
+    pub y: u32,
+    /// The cell's z.
+    pub z: u32,
+    /// The store that owns the cell (-1: none yet).
+    pub owner: i32,
+}

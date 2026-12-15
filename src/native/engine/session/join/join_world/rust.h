@@ -12,6 +12,1979 @@
 #endif
 #include "session/join/join_world/types.h"
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef JOIN_ANIS_STATE_SET
+#define JOIN_ANIS_STATE_SET X4_RVA_ANIMATION_CONTROLLER_SET_STATE
+#endif
+#ifndef JOIN_ANIS_LISTENERS_OFF
+#define JOIN_ANIS_LISTENERS_OFF X4_RVA_EVENT_SOURCE_DROP_LISTENER
+#endif
+#ifndef JOIN_ANIS_QUEUE_PUSH
+#define JOIN_ANIS_QUEUE_PUSH X4_RVA_SMALL_VECTOR_PUSH_BACK
+#endif
+#ifndef JOIN_ANIL_PUSH
+#define JOIN_ANIL_PUSH X4_RVA_SEQUENCE_CONTROL_UNIT_ADD_LISTENER
+#endif
+#ifndef JOIN_ANIL_COCKPIT_CTOR
+#define JOIN_ANIL_COCKPIT_CTOR X4_RVA_COCKPIT_STATE_LISTENER_CONSTRUCT
+#endif
+#ifndef JOIN_ANIL_FENCE_CTOR
+#define JOIN_ANIL_FENCE_CTOR X4_RVA_DOCKING_BAY_FENCE_STATE_LISTENER_CONSTRUCT
+#endif
+#ifndef JOIN_ANIL_SIZE
+#define JOIN_ANIL_SIZE 0x28u
+#endif
+#ifndef JOIN_SPEC_ADD
+#define JOIN_SPEC_ADD X4_RVA_COMPONENT_ADD_CACHE_SPECIFICATION
+#endif
+#ifndef JOIN_SET_ATTENTION
+#define JOIN_SET_ATTENTION X4_RVA_COMPONENT_SET_ATTENTION
+#endif
+#ifndef JOIN_ATTN_NEED_SLOT
+#define JOIN_ATTN_NEED_SLOT (0x1580u / 8u)
+#endif
+#ifndef JOIN_ATTN_STATE_SLOT
+#define JOIN_ATTN_STATE_SLOT (0x1588u / 8u)
+#endif
+#ifndef JOIN_ATTN_COMPUTE_SLOT
+#define JOIN_ATTN_COMPUTE_SLOT (0x15f8u / 8u)
+#endif
+#ifndef JOIN_ANIT_DEFAULT_NAME
+#define JOIN_ANIT_DEFAULT_NAME X4_RVA_ANIMATION_TICKED_EVENT_DEFAULT_NAME
+#endif
+#ifndef JOIN_ANIT_STRING_COPY
+#define JOIN_ANIT_STRING_COPY X4_RVA_STD_STRING_COPY_CONSTRUCT
+#endif
+#ifndef JOIN_ANIT_STATE_KEY
+#define JOIN_ANIT_STATE_KEY 0x11b0u
+#endif
+#ifndef JOIN_ZREF_LOCK
+#define JOIN_ZREF_LOCK X4_RVA_ZONE_REFERENCE_LOCK
+#endif
+#ifndef JOIN_ZREF_ENTER
+#define JOIN_ZREF_ENTER X4_RVA_IMAGE_IMPORT_ENTER_CRITICAL_SECTION
+#endif
+#ifndef JOIN_ZREF_LEAVE
+#define JOIN_ZREF_LEAVE X4_RVA_PATHING_MANAGER_ORDER_UNLOCK_IMPORT
+#endif
+#ifndef JOIN_ZREF_ADD
+#define JOIN_ZREF_ADD X4_RVA_ZONE_REFERENCE_ADD
+#endif
+#ifndef JOIN_NPCA_START
+#define JOIN_NPCA_START X4_RVA_NPC_START_ANIMATION
+#endif
+#ifndef JOIN_GRAV_LOOKUP
+#define JOIN_GRAV_LOOKUP X4_RVA_GRAVIDAR_FIND_UNIT
+#endif
+#ifndef JOIN_GRAV_PASSIVE_NEW
+#define JOIN_GRAV_PASSIVE_NEW X4_RVA_GRAVIDAR_NEW_PASSIVE_UNIT
+#endif
+#ifndef JOIN_KS_ISA
+#define JOIN_KS_ISA 0x11e8u
+#endif
+#ifndef JOIN_SJOB_AT
+#define JOIN_SJOB_AT 0x388u
+#endif
+#ifndef JOIN_SJOB_DONE
+#define JOIN_SJOB_DONE 0x58u
+#endif
+#ifndef JOIN_SJOB_STEP
+#define JOIN_SJOB_STEP 0xec7200u
+#endif
+#ifndef JOIN_STNW_FLOAT
+#define JOIN_STNW_FLOAT 0xa14u
+#endif
+#ifndef JOIN_SHPW_TRAFFIC
+#define JOIN_SHPW_TRAFFIC 2u
+#endif
+#ifndef JOIN_STNW_STATION
+#define JOIN_STNW_STATION 1
+#endif
+#ifndef JOIN_STNW_SHIP
+#define JOIN_STNW_SHIP 2
+#endif
+#ifndef JOIN_VIEWM_AT
+#define JOIN_VIEWM_AT 0x50u
+#endif
+#ifndef JOIN_VIEWM_BYTES
+#define JOIN_VIEWM_BYTES 0x20u
+#endif
+#ifndef JOIN_HULL
+#define JOIN_HULL 0x280u
+#endif
+#ifndef JOIN_BUPD_FIELD
+#define JOIN_BUPD_FIELD 0xa58u
+#endif
+#ifndef JOIN_EVQT_ODD
+#define JOIN_EVQT_ODD 48u
+#endif
+#ifndef JOIN_VIEWF_HIST
+#define JOIN_VIEWF_HIST 32u
+#endif
+#ifndef JOIN_KS_ANY
+#define JOIN_KS_ANY 0x79u
+#endif
+#ifndef JOIN_KS_MAX
+#define JOIN_KS_MAX 1024u
+#endif
+#ifndef JOIN_BULLET_LINES
+#define JOIN_BULLET_LINES 48u
+#endif
+#ifndef JOIN_ATTENTION
+#define JOIN_ATTENTION 0x1ecu
+#endif
+#ifndef JOIN_ATTENTION_DUE
+#define JOIN_ATTENTION_DUE 0x2e0u
+#endif
+#ifndef JOIN_ATTN_OWN
+#define JOIN_ATTN_OWN 0xd1u
+#endif
+#ifndef JOIN_ATTN_VIEW
+#define JOIN_ATTN_VIEW 0x118u
+#endif
+#ifndef JOIN_ATTN_VIEW_STRIDE
+#define JOIN_ATTN_VIEW_STRIDE 0x80u
+#endif
+#ifndef JOIN_ATTN_HIGH
+#define JOIN_ATTN_HIGH 7u
+#endif
+#ifndef JOIN_ATTN_VISIBLE
+#define JOIN_ATTN_VISIBLE 6u
+#endif
+#ifndef JOIN_ATTN_NEAR
+#define JOIN_ATTN_NEAR 9u
+#endif
+#ifndef JOIN_GRAVN_EXTRA_MAX
+#define JOIN_GRAVN_EXTRA_MAX 16u
+#endif
+#ifndef JOIN_REGION_VTABLE
+#define JOIN_REGION_VTABLE 0x2b2ad60u
+#endif
+#ifndef JOIN_WORLD_ROWS
+#define JOIN_WORLD_ROWS 2u
+#endif
+#ifndef JOIN_HIGHWAY_VTABLE
+#define JOIN_HIGHWAY_VTABLE 0x2b091e0u
+#endif
+#ifndef JOIN_HWCF_LIST
+#define JOIN_HWCF_LIST 0x650u
+#endif
+#ifndef JOIN_HWCF_JUNCTION_VT
+#define JOIN_HWCF_JUNCTION_VT 0x2b181b0u
+#endif
+#ifndef JOIN_HWCF_STRIDE
+#define JOIN_HWCF_STRIDE 0x20u
+#endif
+#ifndef JOIN_NAV_CURSOR
+#define JOIN_NAV_CURSOR 0xc8u
+#endif
+#ifndef JOIN_NAV_REFRESH
+#define JOIN_NAV_REFRESH 0xc0u
+#endif
+#ifndef JOIN_NAV_PARAMS_DUE
+#define JOIN_NAV_PARAMS_DUE 0xd0u
+#endif
+#ifndef JOIN_NAV_PARAMS_ON
+#define JOIN_NAV_PARAMS_ON 0xd8u
+#endif
+#ifndef JOIN_NAVF_CURSOR
+#define JOIN_NAVF_CURSOR 0
+#endif
+#ifndef JOIN_NAVF_REFRESH
+#define JOIN_NAVF_REFRESH 1
+#endif
+#ifndef JOIN_NAVF_PARAMS
+#define JOIN_NAVF_PARAMS 2
+#endif
+#ifndef JOIN_NAVF_PROBE
+#define JOIN_NAVF_PROBE 3
+#endif
+#ifndef JOIN_NAVF_VECTORS
+#define JOIN_NAVF_VECTORS 4
+#endif
+#ifndef JOIN_NAVF_REFS
+#define JOIN_NAVF_REFS 5
+#endif
+#ifndef JOIN_NAVF_MODE
+#define JOIN_NAVF_MODE 6
+#endif
+#ifndef JOIN_NAVF_ETA
+#define JOIN_NAVF_ETA 7
+#endif
+#ifndef JOIN_NAVF_LAYER
+#define JOIN_NAVF_LAYER 8
+#endif
+#ifndef JOIN_NAVF_PENDING
+#define JOIN_NAVF_PENDING 9
+#endif
+#ifndef JOIN_GRAVP_SETTLED_KEEP
+#define JOIN_GRAVP_SETTLED_KEEP 6u
+#endif
+#ifndef JOIN_GRAVP_SETTLED_STEPS
+#define JOIN_GRAVP_SETTLED_STEPS 1u
+#endif
+#ifndef JOIN_GRAVP_LOAD_STEPS
+#define JOIN_GRAVP_LOAD_STEPS 2u
+#endif
+#ifndef JOIN_SPEC_ONE_SHOT
+#define JOIN_SPEC_ONE_SHOT 7u
+#endif
+#ifndef JOIN_REF_COUNT
+#define JOIN_REF_COUNT 0x40u
+#endif
+#ifndef JOIN_REF_STATE
+#define JOIN_REF_STATE 0x44u
+#endif
+#ifndef JOIN_KEEP_LIVE_PARENT
+#define JOIN_KEEP_LIVE_PARENT 0x70u
+#endif
+#ifndef JOIN_KEEP_VIEW_WORD
+#define JOIN_KEEP_VIEW_WORD 0x3cu
+#endif
+#ifndef JOIN_PATH_BATCHES_MAX
+#define JOIN_PATH_BATCHES_MAX 4096u
+#endif
+#ifndef JOIN_PATH_LIST_MAX
+#define JOIN_PATH_LIST_MAX 1000000u
+#endif
+#ifndef JOIN_FLIGHT_BEZIER_AT
+#define JOIN_FLIGHT_BEZIER_AT 0x10u
+#endif
+#ifndef JOIN_FLIGHT_LINEAR
+#define JOIN_FLIGHT_LINEAR 0x2c4f610u
+#endif
+#ifndef JOIN_FLIGHT_IMAGE
+#define JOIN_FLIGHT_IMAGE 0x6fa9000u
+#endif
+#ifndef JOIN_AGENT_FLAG_COUNT
+#define JOIN_AGENT_FLAG_COUNT 10u
+#endif
+#ifndef JOIN_ROUTE_FORCE_AT
+#define JOIN_ROUTE_FORCE_AT 16u
+#endif
+#ifndef JOIN_AGENT_FORCED_REF
+#define JOIN_AGENT_FORCED_REF 0xf50u
+#endif
+#ifndef JOIN_STEER_VTABLE
+#define JOIN_STEER_VTABLE 0x2c4e9c8u
+#endif
+#ifndef JOIN_STEER_LIST
+#define JOIN_STEER_LIST 2u
+#endif
+#ifndef JOIN_STEER_NRANGES
+#define JOIN_STEER_NRANGES 14u
+#endif
+#ifndef JOIN_STEER_NCLASSES
+#define JOIN_STEER_NCLASSES 13u
+#endif
+#ifndef JOIN_GRAV_ACTIVE_VT
+#define JOIN_GRAV_ACTIVE_VT 0x2c67610u
+#endif
+#ifndef JOIN_GRAV_PASSIVE_VT
+#define JOIN_GRAV_PASSIVE_VT 0x2c67660u
+#endif
+#ifndef JCW_MAX
+#define JCW_MAX 96u
+#endif
+#ifndef JOIN_NAVF_COUNT
+#define JOIN_NAVF_COUNT 10
+#endif
+#ifndef JOIN_AGENT_FIELDS
+#define JOIN_AGENT_FIELDS (JOIN_AGENT_VALUES + JOIN_AGENT_FLAG_COUNT + 4u)
+#endif
+#ifndef JOIN_ATTN_HIGH_IDS
+#define JOIN_ATTN_HIGH_IDS 8u
+#endif
+#ifndef JOIN_SHIELD_GROUP
+#define JOIN_SHIELD_GROUP 0x290u
+#endif
+#ifndef JOIN_SHIELD_BEGIN
+#define JOIN_SHIELD_BEGIN 0x10u
+#endif
+#ifndef JOIN_SHIELD_RATE
+#define JOIN_SHIELD_RATE 0x28u
+#endif
+#ifndef JOIN_SHIELD_MAX
+#define JOIN_SHIELD_MAX 0x40u
+#endif
+#ifndef JOIN_SHIELD_DELAY
+#define JOIN_SHIELD_DELAY 0x48u
+#endif
+#ifndef JOIN_SHIELD_FACTOR
+#define JOIN_SHIELD_FACTOR 0x50u
+#endif
+#ifndef JOIN_SHIELD_VALUE
+#define JOIN_SHIELD_VALUE 0x68u
+#endif
+#ifndef JOIN_SHIELD_CHANGED
+#define JOIN_SHIELD_CHANGED 0x70u
+#endif
+#ifndef JOIN_SHIELD_SOURCE
+#define JOIN_SHIELD_SOURCE 0x90u
+#endif
+#ifndef JOIN_SHIELD_MODS
+#define JOIN_SHIELD_MODS 0xa0u
+#endif
+#ifndef JOIN_SHIELD_MOD_FACTORS
+#define JOIN_SHIELD_MOD_FACTORS 0x18u
+#endif
+#ifndef JOIN_SHIELD_SOURCE_VT
+#define JOIN_SHIELD_SOURCE_VT 0x2b19700u
+#endif
+#ifndef JOIN_NAV_VTABLE
+#define JOIN_NAV_VTABLE 0x2c51158u
+#endif
+#ifndef JOIN_POSE_GETTER_10
+#define JOIN_POSE_GETTER_10 0x10ba20u
+#endif
+#ifndef JOIN_POSE_GETTER_20
+#define JOIN_POSE_GETTER_20 0x46ff70u
+#endif
+#ifndef JOIN_POSE_GETTER_LINEAR
+#define JOIN_POSE_GETTER_LINEAR 0xe247a0u
+#endif
+#ifndef JOIN_POSE_GETTER_LINEARV
+#define JOIN_POSE_GETTER_LINEARV 0xe237c0u
+#endif
+#ifndef JOIN_POSE_GETTER_LINEARD
+#define JOIN_POSE_GETTER_LINEARD 0xe27580u
+#endif
+#ifndef JOIN_POSE_GETTER_TSPEED
+#define JOIN_POSE_GETTER_TSPEED 0xe25cd0u
+#endif
+#ifndef JOIN_LSTN_AI_VT
+#define JOIN_LSTN_AI_VT 0x2c6a270u
+#endif
+#ifndef JOIN_LSTN_STACK_VT
+#define JOIN_LSTN_STACK_VT 0x2c690b8u
+#endif
+#ifndef JOIN_NAV_PROBE_DUE
+#define JOIN_NAV_PROBE_DUE 0x3e0u
+#endif
+#ifndef JOIN_NAV_PROBE_ON
+#define JOIN_NAV_PROBE_ON 0x3e8u
+#endif
+#ifndef JOIN_NAVT_FROM
+#define JOIN_NAVT_FROM 0x60u
+#endif
+#ifndef JOIN_PATH_MANAGER
+#define JOIN_PATH_MANAGER PATH_DET_MANAGER
+#endif
+#ifndef JOIN_PATH_PENDING
+#define JOIN_PATH_PENDING 0x170u
+#endif
+#ifndef JOIN_PATH_VECTORS
+#define JOIN_PATH_VECTORS 0x180u
+#endif
+#ifndef JOIN_PATH_NEXT
+#define JOIN_PATH_NEXT 0x1b8u
+#endif
+#ifndef JOIN_PATH_BATCH
+#define JOIN_PATH_BATCH 0x20u
+#endif
+#ifndef JOIN_AGENT_WAYPOINTS
+#define JOIN_AGENT_WAYPOINTS 0x6a8u
+#endif
+#ifndef JOIN_AGENT_PENDING
+#define JOIN_AGENT_PENDING 0x6c0u
+#endif
+#ifndef JOIN_AGENT_WAYPOINT
+#define JOIN_AGENT_WAYPOINT 0x90u
+#endif
+#ifndef JOIN_AGENT_GROUP
+#define JOIN_AGENT_GROUP 0xf18u
+#endif
+#ifndef JOIN_AGENT_FORMATION
+#define JOIN_AGENT_FORMATION 0xf20u
+#endif
+#ifndef JOIN_ROUTE_POINT_VT
+#define JOIN_ROUTE_POINT_VT 0x2c4f578u
+#endif
+#ifndef JOIN_ROUTE_NAV_VT
+#define JOIN_ROUTE_NAV_VT 0x2ae9380u
+#endif
+#ifndef JOIN_ROUTE_SUBPOINT
+#define JOIN_ROUTE_SUBPOINT 0x68u
+#endif
+#ifndef JOIN_ROUTE_SUBSIZE
+#define JOIN_ROUTE_SUBSIZE 0x60u
+#endif
+#ifndef JOIN_ROUTE_F70
+#define JOIN_ROUTE_F70 0xf70u
+#endif
+#ifndef JOIN_PARAM_STRIDE
+#define JOIN_PARAM_STRIDE 0x1a0u
+#endif
+#ifndef JOIN_PARAM_OWN
+#define JOIN_PARAM_OWN 0x340u
+#endif
+#ifndef JOIN_PARAM_SPAN
+#define JOIN_PARAM_SPAN 0x19cu
+#endif
+#ifndef JOIN_PARAM_OBJECT
+#define JOIN_PARAM_OBJECT 0x140u
+#endif
+#ifndef JOIN_PARAM_VECTOR
+#define JOIN_PARAM_VECTOR 0x160u
+#endif
+#ifndef JOIN_PARAM_ID
+#define JOIN_PARAM_ID 0x170u
+#endif
+#ifndef JOIN_PARAM_TIME
+#define JOIN_PARAM_TIME 0x178u
+#endif
+#ifndef JOIN_PARAM_TAIL
+#define JOIN_PARAM_TAIL 0x180u
+#endif
+#ifndef JOIN_PARAM_TAIL_LEN
+#define JOIN_PARAM_TAIL_LEN 0x1cu
+#endif
+#ifndef JOIN_PARAM_READ_INDEX
+#define JOIN_PARAM_READ_INDEX 0x38f4ee4u
+#endif
+#ifndef JOIN_PARAM_WRITE_INDEX
+#define JOIN_PARAM_WRITE_INDEX 0x2f4b6f4u
+#endif
+#ifndef JOIN_PARAMB_VECTOR
+#define JOIN_PARAMB_VECTOR 0x140u
+#endif
+#ifndef JOIN_PARAMB_ID
+#define JOIN_PARAMB_ID 0x150u
+#endif
+#ifndef JOIN_PARAMB_TIME
+#define JOIN_PARAMB_TIME 0x158u
+#endif
+#ifndef JOIN_PARAMB_TAIL
+#define JOIN_PARAMB_TAIL 0x160u
+#endif
+#ifndef JOIN_PARAMB_PAD
+#define JOIN_PARAMB_PAD 0x17cu
+#endif
+#ifndef JOIN_FLIGHT_OWNER
+#define JOIN_FLIGHT_OWNER 0x10u
+#endif
+#ifndef JOIN_STEER_IDS_AT0
+#define JOIN_STEER_IDS_AT0 0x60u
+#endif
+#ifndef JOIN_STEER_IDS_AT1
+#define JOIN_STEER_IDS_AT1 0x80u
+#endif
+#ifndef JOIN_STEER_BEHAVIOURS
+#define JOIN_STEER_BEHAVIOURS 0x70u
+#endif
+#ifndef JOIN_STEER_CONTACTS
+#define JOIN_STEER_CONTACTS 0x90u
+#endif
+#ifndef JOIN_STEER_CONTACT
+#define JOIN_STEER_CONTACT 0x80u
+#endif
+#ifndef JOIN_STEER_PATH
+#define JOIN_STEER_PATH 0x360u
+#endif
+#ifndef JOIN_STEER_JOB_AT
+#define JOIN_STEER_JOB_AT 0x388u
+#endif
+#ifndef JOIN_STEER_LOCAL
+#define JOIN_STEER_LOCAL 0x33cu
+#endif
+#ifndef JOIN_STEER_LOCAL_LEN
+#define JOIN_STEER_LOCAL_LEN 8u
+#endif
+#ifndef JOIN_UNDK_VTABLE
+#define JOIN_UNDK_VTABLE 0x2c4e0b0u
+#endif
+#ifndef JOIN_UNDK_FROM
+#define JOIN_UNDK_FROM 0x10u
+#endif
+#ifndef JOIN_UNDK_RAW
+#define JOIN_UNDK_RAW 2
+#endif
+#ifndef JOIN_UNDK_HEAP
+#define JOIN_UNDK_HEAP 8
+#endif
+#ifndef JOIN_UNDK_DOCK
+#define JOIN_UNDK_DOCK 0x20
+#endif
+#ifndef JOIN_DOCKP_VTABLE
+#define JOIN_DOCKP_VTABLE 0x2c4d850u
+#endif
+#ifndef JOIN_DOCKP_BYTES
+#define JOIN_DOCKP_BYTES 0xc0u
+#endif
+#ifndef JOIN_CONTROLLER
+#define JOIN_CONTROLLER 0x200u
+#endif
+#ifndef JOIN_AGENT_MODEL
+#define JOIN_AGENT_MODEL 0xf10u
+#endif
+#ifndef JOIN_AGENT_SOLVER
+#define JOIN_AGENT_SOLVER 0xf80u
+#endif
+#ifndef JOIN_PROBE_COUNT
+#define JOIN_PROBE_COUNT 18u
+#endif
+#ifndef JOIN_PROBE_BANK
+#define JOIN_PROBE_BANK 0x120u
+#endif
+#ifndef JOIN_PROBE_VECTORS
+#define JOIN_PROBE_VECTORS 0x50u
+#endif
+#ifndef JOIN_PROBE_TARGET
+#define JOIN_PROBE_TARGET 0x3b0u
+#endif
+#ifndef JOIN_PROBE_POINT
+#define JOIN_PROBE_POINT 0x3c0u
+#endif
+#ifndef JOIN_PROBE_BYTES
+#define JOIN_PROBE_BYTES 0x3f0u
+#endif
+#ifndef JOIN_PEND_VIEW_POSE
+#define JOIN_PEND_VIEW_POSE 0x108u
+#endif
+#ifndef JOIN_ARES_AT
+#define JOIN_ARES_AT 0xe10u
+#endif
+#ifndef JOIN_ARES_BANK
+#define JOIN_ARES_BANK 0x60u
+#endif
+#ifndef JOIN_SPLINE_VTABLE
+#define JOIN_SPLINE_VTABLE 0x2c4f480u
+#endif
+#ifndef JOIN_SPLINE_STATE
+#define JOIN_SPLINE_STATE 0x218u
+#endif
+#ifndef JOIN_SOLVER_HEAP
+#define JOIN_SOLVER_HEAP 0x8000000000000007ull
+#endif
+#ifndef JOIN_PCSV_AT
+#define JOIN_PCSV_AT 0x3b0u
+#endif
+#ifndef JOIN_BULLET_VTABLE
+#define JOIN_BULLET_VTABLE 0x2c42ac8u
+#endif
+#ifndef JOIN_BULLET_SHOOTER
+#define JOIN_BULLET_SHOOTER 0x2a0u
+#endif
+#ifndef JOIN_BULLET_LINEAR
+#define JOIN_BULLET_LINEAR 0x2c3f7c0u
+#endif
+#ifndef JOIN_MACRO_VTABLE
+#define JOIN_MACRO_VTABLE 0x2ba5430u
+#endif
+#ifndef JOIN_PARENT
+#define JOIN_PARENT 0x70u
+#endif
+#ifndef JOIN_REGISTRY
+#define JOIN_REGISTRY 0x6cf1500u
+#endif
+#ifndef JOIN_REGISTRY_BLOCKS
+#define JOIN_REGISTRY_BLOCKS 0x58u
+#endif
+#ifndef JOIN_GRAV_WORKER
+#define JOIN_GRAV_WORKER 0x6cf1650u
+#endif
+#ifndef JOIN_GRAV_WORKER_VT
+#define JOIN_GRAV_WORKER_VT 0x2c68860u
+#endif
+#ifndef JOIN_GRAV_CONTACTS_MAX
+#define JOIN_GRAV_CONTACTS_MAX 65536u
+#endif
+#ifndef JOIN_GRAV_SECTOR_VT
+#define JOIN_GRAV_SECTOR_VT 0x2b1ea48u
+#endif
+#ifndef JOIN_VIEW_INDEX
+#define JOIN_VIEW_INDEX 0x38f4eb4u
+#endif
+#ifndef JOIN_VIEW_SLOTS
+#define JOIN_VIEW_SLOTS 0xe0u
+#endif
+#ifndef JOIN_VIEW_POSE
+#define JOIN_VIEW_POSE 0x28u
+#endif
+#ifndef JOIN_GRAV_PASSIVE_BYTES
+#define JOIN_GRAV_PASSIVE_BYTES 0x68u
+#endif
+#ifndef JOIN_GRAV_NODES
+#define JOIN_GRAV_NODES 400000u
+#endif
+#ifndef JOIN_GRAVN_GROUP
+#define JOIN_GRAVN_GROUP 0x58u
+#endif
+#ifndef JOIN_GRAVQ_LIST
+#define JOIN_GRAVQ_LIST 0x69b0u
+#endif
+#ifndef JOIN_GRAVQ_EVENT_VT
+#define JOIN_GRAVQ_EVENT_VT 0x2baf7d8u
+#endif
+#ifndef JOIN_GRAVQ_QUEUE
+#define JOIN_GRAVQ_QUEUE 0x39943a8u
+#endif
+#ifndef JOIN_GRAVQ_MAX
+#define JOIN_GRAVQ_MAX 65536u
+#endif
+#ifndef JOIN_GRAVB_MAPS
+#define JOIN_GRAVB_MAPS 0x6e10u
+#endif
+#ifndef JOIN_GRAVB_BASE
+#define JOIN_GRAVB_BASE 0x6e90u
+#endif
+#ifndef JOIN_GRAVB_INSERT
+#define JOIN_GRAVB_INSERT 0x10beb90u
+#endif
+#ifndef JOIN_GRAVB_MAX
+#define JOIN_GRAVB_MAX 4096u
+#endif
+#ifndef JOIN_GRAVB_READ
+#define JOIN_GRAVB_READ 0x38f5260u
+#endif
+#ifndef JOIN_GRAVB_WRITE
+#define JOIN_GRAVB_WRITE 0x2f4b99cu
+#endif
+#ifndef JOIN_VIEWL_FLAGS
+#define JOIN_VIEWL_FLAGS 0x3c8u
+#endif
+#ifndef JOIN_VIEWL_SLOT
+#define JOIN_VIEWL_SLOT 0xbb8u
+#endif
+#ifndef JOIN_VIEWL_BASE
+#define JOIN_VIEWL_BASE 0x6d1020u
+#endif
+#ifndef JOIN_JOBE_ENGINE
+#define JOIN_JOBE_ENGINE 0x6cf2300u
+#endif
+#ifndef JOIN_JOBE_VT
+#define JOIN_JOBE_VT 0x2c49ae0u
+#endif
+#ifndef JOIN_EVQ_ROOT
+#define JOIN_EVQ_ROOT 0x2f6a9c8u
+#endif
+#ifndef JOIN_EVQ_LEFT
+#define JOIN_EVQ_LEFT 0x2f6a9e0u
+#endif
+#ifndef JOIN_EVQ_COUNT
+#define JOIN_EVQ_COUNT 0x2f6a9e8u
+#endif
+#ifndef JOIN_EVQT_MAX
+#define JOIN_EVQT_MAX 400000u
+#endif
+#ifndef JOIN_EVQT_KILLCHECK
+#define JOIN_EVQT_KILLCHECK 0x2a36518u
+#endif
+#ifndef JOIN_NPC_CREATED_EVENT
+#define JOIN_NPC_CREATED_EVENT 0x2baa930u
+#endif
+#ifndef JOIN_NPC_CREATED_NPC
+#define JOIN_NPC_CREATED_NPC 0x18u
+#endif
+#ifndef JOIN_ANIT_EVENT
+#define JOIN_ANIT_EVENT 0x2c80470u
+#endif
+#ifndef JOIN_ANIT_TYPE
+#define JOIN_ANIT_TYPE 19u
+#endif
+#ifndef JOIN_ANIT_SIZE
+#define JOIN_ANIT_SIZE 0x48u
+#endif
+#ifndef JOIN_ANIT_LISTENER_FLAG
+#define JOIN_ANIT_LISTENER_FLAG 0x20u
+#endif
+#ifndef JOIN_ANIT_FENCE_VT
+#define JOIN_ANIT_FENCE_VT 0x2c7a628u
+#endif
+#ifndef JOIN_ANIT_COCKPIT_VT
+#define JOIN_ANIT_COCKPIT_VT 0x2c78290u
+#endif
+#ifndef JOIN_ANIT_MATCHED_FENCE
+#define JOIN_ANIT_MATCHED_FENCE 0x100u
+#endif
+#ifndef JOIN_ANIT_STORE_VT
+#define JOIN_ANIT_STORE_VT 0x2c7dbe8u
+#endif
+#ifndef JOIN_ANIT_RETRIEVE_VT
+#define JOIN_ANIT_RETRIEVE_VT 0x2c7edd0u
+#endif
+#ifndef JOIN_ANIT_LIMIT
+#define JOIN_ANIT_LIMIT 8u
+#endif
+#ifndef JOIN_VIEW_FLAGS
+#define JOIN_VIEW_FLAGS 0x3cu
+#endif
+#ifndef JOIN_VIEW_ATTENTION
+#define JOIN_VIEW_ATTENTION 0x38u
+#endif
+#ifndef JOIN_VIEW_CHILDREN
+#define JOIN_VIEW_CHILDREN 0x10u
+#endif
+#ifndef JOIN_VIEWF_STATION_VT
+#define JOIN_VIEWF_STATION_VT 0x2b764d8u
+#endif
+#ifndef JOIN_VIEWF_ZONE_VT
+#define JOIN_VIEWF_ZONE_VT 0x2b66080u
+#endif
+#ifndef JOIN_SHOOT_LASTSHOT
+#define JOIN_SHOOT_LASTSHOT 0x310u
+#endif
+#ifndef JOIN_SHOOT_WFLAGS
+#define JOIN_SHOOT_WFLAGS 0x30cu
+#endif
+#ifndef JOIN_SHOOT_CTL
+#define JOIN_SHOOT_CTL 0x318u
+#endif
+#ifndef JOIN_SHOOT_AIM
+#define JOIN_SHOOT_AIM 0x60u
+#endif
+#ifndef JOIN_SHOOT_TOL
+#define JOIN_SHOOT_TOL 0x80u
+#endif
+#ifndef JOIN_SHOOT_CFLAGS
+#define JOIN_SHOOT_CFLAGS 0x84u
+#endif
+#ifndef JOIN_SAVE_ROUNDING
+#define JOIN_SAVE_ROUNDING 0.00006
+#endif
+#ifndef JOIN_ATTK_ATTACKER
+#define JOIN_ATTK_ATTACKER 0x298u
+#endif
+#ifndef JOIN_ATTK_METHOD
+#define JOIN_ATTK_METHOD 0x2a8u
+#endif
+#ifndef JOIN_ATTK_TIMES
+#define JOIN_ATTK_TIMES 0x2b0u
+#endif
+#ifndef JOIN_LIVEF_FLAGS
+#define JOIN_LIVEF_FLAGS 0x1e4u
+#endif
+#ifndef JOIN_SPEC_LIST
+#define JOIN_SPEC_LIST 0xd8u
+#endif
+#ifndef JOIN_SPEC_MAX
+#define JOIN_SPEC_MAX 32u
+#endif
+#ifndef JOIN_NAVC_CACHE
+#define JOIN_NAVC_CACHE 0x60u
+#endif
+#ifndef JOIN_IKV_CONTAINER
+#define JOIN_IKV_CONTAINER 0x208u
+#endif
+#ifndef JOIN_IKV_SKELETON
+#define JOIN_IKV_SKELETON 0x48u
+#endif
+#ifndef JOIN_IKV_GROUP_VEC
+#define JOIN_IKV_GROUP_VEC 0x10u
+#endif
+#ifndef JOIN_IKV_JOINT
+#define JOIN_IKV_JOINT 0x680u
+#endif
+#ifndef JOIN_IKV_VBT
+#define JOIN_IKV_VBT 0x2c450c0u
+#endif
+#ifndef JOIN_IKV_AT
+#define JOIN_IKV_AT 0x08u
+#endif
+#ifndef JOIN_ANIS_CONTAINER
+#define JOIN_ANIS_CONTAINER 0x208u
+#endif
+#ifndef JOIN_ANIS_SEQ
+#define JOIN_ANIS_SEQ 0x90u
+#endif
+#ifndef JOIN_ANIS_UNIT_VT
+#define JOIN_ANIS_UNIT_VT 0x2c80090u
+#endif
+#ifndef JOIN_ANIS_PARTS
+#define JOIN_ANIS_PARTS 4096u
+#endif
+#ifndef JOIN_ANIS_STAGES
+#define JOIN_ANIS_STAGES 64u
+#endif
+#ifndef JOIN_ANIS_LISTENERS
+#define JOIN_ANIS_LISTENERS 16u
+#endif
+#ifndef JOIN_ANIL_COCKPIT_VT
+#define JOIN_ANIL_COCKPIT_VT 0x2c78290u
+#endif
+#ifndef JOIN_ANIL_FENCE_VT
+#define JOIN_ANIL_FENCE_VT 0x2c7a628u
+#endif
+#ifndef JOIN_NPC_VT
+#define JOIN_NPC_VT 0x2b38a48u
+#endif
+#ifndef JOIN_NPC_SLOT
+#define JOIN_NPC_SLOT 0x5a0u
+#endif
+#ifndef JOIN_NPCA_ACTIVE
+#define JOIN_NPCA_ACTIVE 0x370u
+#endif
+#ifndef JOIN_NPCA_STAMPS
+#define JOIN_NPCA_STAMPS 0x5b0u
+#endif
+#ifndef JOIN_NPCA_INDEX
+#define JOIN_NPCA_INDEX 0x1f0u
+#endif
+#ifndef JOIN_CODE_COUNTER
+#define JOIN_CODE_COUNTER 0x38f0ae8u
+#endif
+#ifndef JOIN_CODE_SEED
+#define JOIN_CODE_SEED 0x3d19860u
+#endif
+#ifndef JOIN_ENGR_VTABLE
+#define JOIN_ENGR_VTABLE 0x2ad58f8u
+#endif
+#ifndef JOIN_TURT_NEXT
+#define JOIN_TURT_NEXT 0x360u
+#endif
+#ifndef JOIN_BAYF_FLAG
+#define JOIN_BAYF_FLAG 0x36cu
+#endif
+#ifndef JOIN_BAYS_VT
+#define JOIN_BAYS_VT 0x2ad9ca0u
+#endif
+#ifndef JOIN_SMOV_CTL
+#define JOIN_SMOV_CTL 0x200u
+#endif
+#ifndef JOIN_SMOV_XF
+#define JOIN_SMOV_XF 0x10u
+#endif
+#ifndef JOIN_SMOV_STATIC_VT
+#define JOIN_SMOV_STATIC_VT 0x2a34b38u
+#endif
+#ifndef JOIN_SMOV_LINDEC_VT
+#define JOIN_SMOV_LINDEC_VT 0x2c3f5f0u
+#endif
+#ifndef JOIN_SMOV_VBTABLE
+#define JOIN_SMOV_VBTABLE 0x2a34cf8u
+#endif
+#ifndef JOIN_SMOV_VB0
+#define JOIN_SMOV_VB0 0x2a34938u
+#endif
+#ifndef JOIN_SMOV_VT0
+#define JOIN_SMOV_VT0 0x2a34970u
+#endif
+#ifndef JOIN_SMOV_VB1
+#define JOIN_SMOV_VB1 0x2a34b00u
+#endif
+#ifndef JOIN_SMOV_VB2
+#define JOIN_SMOV_VB2 0x2a34cc8u
+#endif
+#ifndef JOIN_SMOV_SETTER
+#define JOIN_SMOV_SETTER 0x19e8u
+#endif
+#ifndef JOIN_SMOV_PART_FLAG
+#define JOIN_SMOV_PART_FLAG 0xd0u
+#endif
+#ifndef JOIN_SMOV_RUNNING
+#define JOIN_SMOV_RUNNING 0x2f4b9bcu
+#endif
+#ifndef JOIN_OMGS_VTABLE
+#define JOIN_OMGS_VTABLE 0x2a24338u
+#endif
+#ifndef JOIN_OMGS_HOLDER
+#define JOIN_OMGS_HOLDER 0xf80u
+#endif
+#ifndef JOIN_OMGS_VECTORS
+#define JOIN_OMGS_VECTORS 6u
+#endif
+#ifndef JOIN_OMGS_VECTOR_AT
+#define JOIN_OMGS_VECTOR_AT 0x168u
+#endif
+#ifndef JOIN_ZONE_VTABLE
+#define JOIN_ZONE_VTABLE 0x2b66080u
+#endif
+#ifndef JOIN_RESV_TREE
+#define JOIN_RESV_TREE 0x3b0u
+#endif
+#ifndef JOIN_RESV_BEGIN
+#define JOIN_RESV_BEGIN 0x3d0u
+#endif
+#ifndef JOIN_RESV_COUNT
+#define JOIN_RESV_COUNT 0x3d8u
+#endif
+#ifndef JOIN_RESV_OWNER
+#define JOIN_RESV_OWNER 0x20u
+#endif
+#ifndef JOIN_RESV_INDEX
+#define JOIN_RESV_INDEX 0x28u
+#endif
+#ifndef JOIN_RESV_BOX
+#define JOIN_RESV_BOX 0x30u
+#endif
+#ifndef JOIN_RESV_EXPIRY
+#define JOIN_RESV_EXPIRY 0xa0u
+#endif
+#ifndef JOIN_RESV_MAX
+#define JOIN_RESV_MAX 100000u
+#endif
+#ifndef JOIN_ZREF_HEAD
+#define JOIN_ZREF_HEAD 0x2f5e400u
+#endif
+#ifndef JOIN_ZREF_BEGIN
+#define JOIN_ZREF_BEGIN 0x20u
+#endif
+#ifndef JOIN_ZREF_SIZE
+#define JOIN_ZREF_SIZE 0x28u
+#endif
+#ifndef JOIN_ZREF_KEY
+#define JOIN_ZREF_KEY 0x20u
+#endif
+#ifndef JOIN_ZREF_COUNT
+#define JOIN_ZREF_COUNT 0x28u
+#endif
+#ifndef JOIN_ZREF_TIME
+#define JOIN_ZREF_TIME 0x30u
+#endif
+#ifndef JOIN_ZREF_MAX
+#define JOIN_ZREF_MAX 1000000u
+#endif
+#ifndef JOIN_CONN_VTABLE
+#define JOIN_CONN_VTABLE 0x2bab2e0u
+#endif
+#ifndef JOIN_CONN_NPC_VTABLE
+#define JOIN_CONN_NPC_VTABLE 0x2b38a48u
+#endif
+#ifndef JOIN_CONN_CONTAINER
+#define JOIN_CONN_CONTAINER 0xc0u
+#endif
+#ifndef JOIN_CONN_BUCKET
+#define JOIN_CONN_BUCKET 0x18u
+#endif
+#ifndef JOIN_CONN_BUCKETS
+#define JOIN_CONN_BUCKETS 64u
+#endif
+#ifndef JOIN_CONN_LIST_MAX
+#define JOIN_CONN_LIST_MAX 4096u
+#endif
+#ifndef JOIN_CONN_NODE
+#define JOIN_CONN_NODE 0x10u
+#endif
+#ifndef JOIN_CONN_ID
+#define JOIN_CONN_ID 0x08u
+#endif
+#ifndef JOIN_CONN_PEER
+#define JOIN_CONN_PEER 0x10u
+#endif
+#ifndef JOIN_CONN_OWNER
+#define JOIN_CONN_OWNER 0x18u
+#endif
+#ifndef JOIN_WARP_VTABLE
+#define JOIN_WARP_VTABLE 0x2baa8c0u
+#endif
+#ifndef JOIN_WARP_XFORM
+#define JOIN_WARP_XFORM 0x20u
+#endif
+#ifndef JOIN_LSTN_TABLE
+#define JOIN_LSTN_TABLE 0x28u
+#endif
+#ifndef JOIN_LSTN_ENTRY
+#define JOIN_LSTN_ENTRY 0x28u
+#endif
+#ifndef JOIN_LSTN_MAX
+#define JOIN_LSTN_MAX 1024u
+#endif
+#ifndef JOIN_LSTN_UNMAPPED
+#define JOIN_LSTN_UNMAPPED 1
+#endif
+#ifndef JOIN_SRCS_BOOK
+#define JOIN_SRCS_BOOK 0x10u
+#endif
+#ifndef JOIN_SRCS_ENTRY
+#define JOIN_SRCS_ENTRY 0x50u
+#endif
+#ifndef JOIN_SRCS_TYPES
+#define JOIN_SRCS_TYPES 0x232u
+#endif
+#ifndef JOIN_SRCS_MAX
+#define JOIN_SRCS_MAX 256u
+#endif
+#ifndef JOIN_SRCS_UNMAPPED
+#define JOIN_SRCS_UNMAPPED 1
+#endif
+#ifndef JOIN_ACCT_HANDLE
+#define JOIN_ACCT_HANDLE 0x700u
+#endif
+#ifndef JOIN_ACCT_OWNED
+#define JOIN_ACCT_OWNED 0x708u
+#endif
+#ifndef JOIN_ACCT_TABLE
+#define JOIN_ACCT_TABLE 0x6cf1760u
+#endif
+#ifndef JOIN_KIDS_TABLE
+#define JOIN_KIDS_TABLE 0xa8u
+#endif
+#ifndef JOIN_KIDS_LIST_A
+#define JOIN_KIDS_LIST_A 0xf0u
+#endif
+#ifndef JOIN_KIDS_LIST_B
+#define JOIN_KIDS_LIST_B 0x170u
+#endif
+#ifndef JOIN_KIDS_MAX
+#define JOIN_KIDS_MAX 64u
+#endif
+#ifndef JOIN_KIDS_BUCKETS
+#define JOIN_KIDS_BUCKETS 128u
+#endif
+#ifndef JOIN_KIDS_LIST_MAX
+#define JOIN_KIDS_LIST_MAX 2048u
+#endif
+#ifndef JOIN_DOOR_READY
+#define JOIN_DOOR_READY 0x9c9u
+#endif
+#ifndef JOIN_DOOR_MAP
+#define JOIN_DOOR_MAP 0x9d0u
+#endif
+#ifndef JOIN_DOOR_FREE
+#define JOIN_DOOR_FREE 0x174f74cu
+#endif
+#ifndef JOIN_DOOR_ENTRY
+#define JOIN_DOOR_ENTRY 0x70u
+#endif
+#ifndef JOIN_DOOR_MAX
+#define JOIN_DOOR_MAX 4096u
+#endif
+#ifndef JOIN_BCLK_OBSERVED
+#define JOIN_BCLK_OBSERVED 0x80000000u
+#endif
+#ifndef JOIN_DEFR_LIST
+#define JOIN_DEFR_LIST 0x39943a8u
+#endif
+#ifndef JOIN_DEFR_REGISTRY
+#define JOIN_DEFR_REGISTRY 0x6cf1750u
+#endif
+#ifndef JOIN_DEFR_TRADE_VT
+#define JOIN_DEFR_TRADE_VT 0x2b97240u
+#endif
+#ifndef JOIN_DEFR_MAX
+#define JOIN_DEFR_MAX 4096u
+#endif
+#ifndef JOIN_DEFR_TRADES_MAX
+#define JOIN_DEFR_TRADES_MAX 262144u
+#endif
+#ifndef JOIN_DKEY_REMOVE
+#define JOIN_DKEY_REMOVE 0x42de30u
+#endif
+#ifndef JOIN_DKEY_MAX
+#define JOIN_DKEY_MAX 64u
+#endif
+#ifndef JOIN_DRON_MODES
+#define JOIN_DRON_MODES 0x688u
+#endif
+#ifndef JOIN_REFP_OVERRIDE
+#define JOIN_REFP_OVERRIDE 0x798u
+#endif
+#ifndef JOIN_REFP_REFERENCE
+#define JOIN_REFP_REFERENCE 0x808u
+#endif
+#ifndef JOIN_REFP_MAX
+#define JOIN_REFP_MAX 1024u
+#endif
+#ifndef JOIN_SPWN_ORIGIN
+#define JOIN_SPWN_ORIGIN 0x3e0u
+#endif
+#ifndef JOIN_SPWN_VTABLE
+#define JOIN_SPWN_VTABLE 0x2c4d4c8u
+#endif
+#ifndef JOIN_SPWN_AREA_VTABLE
+#define JOIN_SPWN_AREA_VTABLE 0x2b1d870u
+#endif
+#ifndef JOIN_SPWN_AREA_SECTOR
+#define JOIN_SPWN_AREA_SECTOR 0x38u
+#endif
+#ifndef JOIN_SPWN_SECTOR_AREAS
+#define JOIN_SPWN_SECTOR_AREAS 0x3f8u
+#endif
+#ifndef JOIN_SPWN_FIELD
+#define JOIN_SPWN_FIELD 1u
+#endif
+#ifndef JOIN_SPWN_AREA
+#define JOIN_SPWN_AREA 2u
+#endif
+#ifndef JOIN_SPWN_MAX
+#define JOIN_SPWN_MAX 4096u
+#endif
+#ifndef JOIN_BNDS_GETTER
+#define JOIN_BNDS_GETTER 0x7eb460u
+#endif
+#ifndef JOIN_BNDS_BYTES
+#define JOIN_BNDS_BYTES 0x24u
+#endif
+#ifndef JOIN_BNDS_TAIL
+#define JOIN_BNDS_TAIL 0xd50u
+#endif
+#ifndef JOIN_RGN_VTABLE
+#define JOIN_RGN_VTABLE 0x2b2ad60u
+#endif
+#ifndef JOIN_FOBJ_FIELDS
+#define JOIN_FOBJ_FIELDS 0x288u
+#endif
+#ifndef JOIN_FOBJ_LIST
+#define JOIN_FOBJ_LIST 0x90u
+#endif
+#ifndef JOIN_FOBJ_SIZE
+#define JOIN_FOBJ_SIZE 0x98u
+#endif
+#ifndef JOIN_FOBJ_ALLOC
+#define JOIN_FOBJ_ALLOC 0x14b7140u
+#endif
+#ifndef JOIN_FOBJ_MAX
+#define JOIN_FOBJ_MAX 4096u
+#endif
+#ifndef JOIN_FOBJ_UNMAPPED
+#define JOIN_FOBJ_UNMAPPED 1
+#endif
+#ifndef JOIN_PMOD_VTABLE
+#define JOIN_PMOD_VTABLE 0x2acec88u
+#endif
+#ifndef JOIN_PMOD_NEXT
+#define JOIN_PMOD_NEXT 0x390u
+#endif
+#ifndef JOIN_PMOD_SINCE
+#define JOIN_PMOD_SINCE 0x3c0u
+#endif
+#ifndef JOIN_NEED_FILL
+#define JOIN_NEED_FILL 0x420aa0u
+#endif
+#ifndef JOIN_NEED_VALID
+#define JOIN_NEED_VALID 0x931u
+#endif
+#ifndef JOIN_NEED_MAP
+#define JOIN_NEED_MAP 0x940u
+#endif
+#ifndef JOIN_NEED_MAP2
+#define JOIN_NEED_MAP2 0x948u
+#endif
+#ifndef JOIN_NEED_SLOT
+#define JOIN_NEED_SLOT 1103u
+#endif
+#ifndef JOIN_NEED_SLOT_FN
+#define JOIN_NEED_SLOT_FN 0x41a260u
+#endif
+#ifndef JOIN_NEED_MAX
+#define JOIN_NEED_MAX 4096u
+#endif
+#ifndef JOIN_SHGR_LIST
+#define JOIN_SHGR_LIST 0x5d8u
+#endif
+#ifndef JOIN_SHGR_SOURCE_VT
+#define JOIN_SHGR_SOURCE_VT 0x2b19700u
+#endif
+#ifndef JOIN_SHGR_WAIT
+#define JOIN_SHGR_WAIT 216000u
+#endif
+#ifndef JOIN_SHGR_RUNTIME
+#define JOIN_SHGR_RUNTIME 1u
+#endif
+#ifndef JOIN_SHGR_PENDING
+#define JOIN_SHGR_PENDING 4096u
+#endif
+#ifndef JOIN_GRAV_BUCKETS
+#define JOIN_GRAV_BUCKETS 256u
+#endif
+#ifndef JOIN_SPLM_DEQUE0
+#define JOIN_SPLM_DEQUE0 0x70u
+#endif
+#ifndef JOIN_SPLM_EMB0
+#define JOIN_SPLM_EMB0 0x158u
+#endif
+#ifndef JOIN_SPLM_REQ_COUNT
+#define JOIN_SPLM_REQ_COUNT 0x448u
+#endif
+#ifndef JOIN_SPLM_CS
+#define JOIN_SPLM_CS 0x50u
+#endif
+#ifndef JOIN_FLIGHT_WORD_AT
+#define JOIN_FLIGHT_WORD_AT 0x60u
+#endif
+#ifndef JOIN_FLIGHT_SPLINE
+#define JOIN_FLIGHT_SPLINE 0xe0u
+#endif
+#ifndef JOIN_FLIGHT_SPLINE_VT
+#define JOIN_FLIGHT_SPLINE_VT 0x2b6c6d0u
+#endif
+#ifndef JOIN_FLIGHT_SEGMENTS_AT
+#define JOIN_FLIGHT_SEGMENTS_AT 0xf0u
+#endif
+#ifndef JOIN_FLIGHT_PAIRS_AT
+#define JOIN_FLIGHT_PAIRS_AT 0x108u
+#endif
+#ifndef JOIN_FLIGHT_BEZIER_VT
+#define JOIN_FLIGHT_BEZIER_VT 0x2a84ef8u
+#endif
+#ifndef JOIN_BUPD_CLASS
+#define JOIN_BUPD_CLASS 0x6fu
+#endif
+#ifndef JOIN_LDC_VTABLE
+#define JOIN_LDC_VTABLE 0x2c3f5f0u
+#endif
+#ifndef JOIN_FLIGHT_NOMODEL
+#define JOIN_FLIGHT_NOMODEL 1u
+#endif
+#ifndef JOIN_LDC_LAYOUT
+#define JOIN_LDC_LAYOUT 0xe288e0u
+#endif
+#ifndef JOIN_LDC_LAYOUT_SIZE
+#define JOIN_LDC_LAYOUT_SIZE 0x11eu
+#endif
+#ifndef JOIN_KS_CURSOR
+#define JOIN_KS_CURSOR 0xc8u
+#endif
+#ifndef JOIN_KS_SELECTOR
+#define JOIN_KS_SELECTOR 0x38f4ee4u
+#endif
+#ifndef JCW_POOL_MAX
+#define JCW_POOL_MAX 8u
+#endif
+#ifndef JCW_CHAIN
+#define JCW_CHAIN 2u
+#endif
+#ifndef JOIN_T1X
+#define JOIN_T1X 32u
+#endif
+#ifndef JOIN_JOBE_SWITCH
+#define JOIN_JOBE_SWITCH X4_RVA_JOB_ENGINE_JOBS_ENABLED
+#endif
+#ifndef JOIN_ACCT_RESOLVE
+#define JOIN_ACCT_RESOLVE X4_RVA_ACCOUNT_FROM_HANDLE
+#endif
+#ifndef JOIN_HWCF_CTOR
+#define JOIN_HWCF_CTOR X4_RVA_JUNCTION_CONSTRUCT_FINGERPRINT
+#endif
+#ifndef JOIN_HWCF_DTOR
+#define JOIN_HWCF_DTOR X4_RVA_JUNCTION_DESTROY_FINGERPRINT
+#endif
+#ifndef JOIN_HWCF_INSERT
+#define JOIN_HWCF_INSERT X4_RVA_JUNCTION_VECTOR_EMPLACE_FINGERPRINT
+#endif
+#ifndef JOIN_PARAM_TURN
+#define JOIN_PARAM_TURN 0x38u
+#endif
+#ifndef JOIN_PATH_DONE
+#define JOIN_PATH_DONE 0x10u
+#endif
+#ifndef JOIN_PATH_SKIP
+#define JOIN_PATH_SKIP 0x208u
+#endif
+#ifndef JOIN_PATH_STATE
+#define JOIN_PATH_STATE 0x84u
+#endif
+#ifndef JOIN_PATH_TIME
+#define JOIN_PATH_TIME 0x200u
+#endif
+#ifndef JOIN_PATH_WAITED
+#define JOIN_PATH_WAITED 0x88u
+#endif
+#ifndef JOIN_PATH_WAKE
+#define JOIN_PATH_WAKE 0x18u
+#endif
+#ifndef JOIN_PCF_FN
+#define JOIN_PCF_FN X4_RVA_COMPONENT_PROPAGATE_CACHE_FLAGS
+#endif
+#ifndef JOIN_SMOV_ALLOC
+#define JOIN_SMOV_ALLOC X4_RVA_MEMORY_ALLOCATE
+#endif
+
+/* ---- C types from the Rust state and record layouts ---- */
+
+typedef struct join_extra_rec join_extra_rec;
+typedef struct join_extra_group join_extra_group;
+typedef struct join_path_node join_path_node;
+typedef struct join_steer_range join_steer_range;
+typedef struct join_viewk_cand join_viewk_cand;
+typedef struct join_srcs_set join_srcs_set;
+typedef struct join_spec_entry join_spec_entry;
+typedef struct join_gravp_settled join_gravp_settled;
+typedef struct join_gravd_keep_rec join_gravd_keep_rec;
+typedef struct join_shgr_wait_rec join_shgr_wait_rec;
+typedef struct join_t1_item join_t1_item;
+typedef struct join_attn_high_id join_attn_high_id;
+typedef struct join_viewf_hist_rec join_viewf_hist_rec;
+typedef struct join_t1_state join_t1_state;
+typedef struct join_t1x_rows join_t1x_rows;
+typedef struct join_hwcf_calls join_hwcf_calls;
+typedef struct join_smov_calls join_smov_calls;
+typedef struct join_omgs_mask_t join_omgs_mask_t;
+typedef struct join_bupd_seen_rec join_bupd_seen_rec;
+typedef struct join_shoot_late_rec join_shoot_late_rec;
+typedef struct join_anit_listener join_anit_listener;
+typedef struct join_anit_list join_anit_list;
+typedef struct join_anit_refs join_anit_refs;
+typedef unsigned char *(*join_anit_make_fn)(uint32_t, unsigned char *, unsigned);
+typedef void (*join_anit_delete_fn)(unsigned char *);
+typedef uint64_t (*join_anit_key_fn)(unsigned char *);
+typedef void (*join_anit_name_fn)(unsigned char *, unsigned char *);
+typedef uint8_t (*join_attn_flag_fn)(unsigned char *, uint32_t, int);
+typedef void (*join_set_attention_fn)(unsigned char *, uint32_t);
+typedef uint32_t (*join_attn_compute_fn)(unsigned char *);
+typedef void *(*join_grav_passive_new_fn)(void *, void *);
+typedef void (*join_route_clear_fn)(void *);
+typedef void (*join_route_push_fn)(void *, const void *);
+typedef void *(*join_solver_prepare_fn)(void *);
+typedef int (*join_ks_isa_fn)(unsigned char *, uint32_t);
+typedef void (*join_anis_set_fn)(unsigned char *, unsigned char *, unsigned char *);
+typedef void (*join_anis_push_fn)(unsigned char *, size_t);
+typedef int (*join_anil_make_fn)(unsigned char *, uint32_t, unsigned char *, unsigned);
+typedef void (*join_defr_post_fn)(void *, void *, double);
+typedef void (*join_need_fill_fn)(void *);
+typedef void (*join_npca_start_fn)(void *);
+typedef void (*join_spec_add_fn)(unsigned char *, const join_spec_rec *);
+typedef void (*join_zref_lock_fn)(int);
+typedef void (*join_zref_add_fn)(unsigned char *);
+typedef void *(*join_find_fn)(void *, uint64_t, unsigned);
+typedef void (*join_grav_lock_fn)(void *, int);
+typedef void *(*join_grav_lookup_fn)(void *, uint64_t);
+typedef void (*join_gravq_cs_fn)(void *, int);
+typedef void *(*join_hwcf_ctor_fn)(void *, float, void *);
+typedef void *(*join_hwcf_insert_fn)(void *, void *, const float *, void *const *);
+typedef void *(*join_hwcf_dtor_fn)(void *, unsigned);
+typedef void *(*join_smov_alloc_fn)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned);
+struct join_extra_rec {
+    uint64_t runtime;
+    uint64_t portable;
+    uint64_t root;
+    unsigned char *object;
+    unsigned char *attach;
+    size_t vtable;
+};
+struct join_extra_group {
+    uint64_t root;
+    uint32_t n;
+    uint32_t at;
+};
+struct join_path_node {
+    uint64_t key;
+    uintptr_t node;
+    uint32_t order;
+    uint8_t used;
+    uint8_t pad[3];
+};
+struct join_steer_range {
+    uint16_t at;
+    uint16_t len;
+    uint8_t vectors;
+};
+struct join_viewk_cand {
+    uint64_t portable;
+    unsigned char *object;
+};
+struct join_srcs_set {
+    uintptr_t *slot;
+    uint32_t cap;
+    uint32_t n;
+};
+struct join_spec_entry {
+    uint32_t kind;
+    uint32_t flags;
+    uint32_t klass;
+    uint32_t trunc;
+    uint64_t interval;
+    uint64_t last;
+};
+struct join_gravp_settled {
+    uint64_t runtime;
+    uint32_t slot;
+    uint32_t dropped;
+    const unsigned char *pose;
+    unsigned char *parent;
+    uint8_t own0[0x40ull];
+    int seen;
+    int extra;
+    uint32_t head;
+};
+struct join_gravd_keep_rec {
+    uint64_t runtime;
+    uint64_t want;
+    unsigned char *live;
+    uint32_t slot;
+    uint32_t word;
+    uint32_t has_word;
+    uint32_t dropped;
+};
+struct join_shgr_wait_rec {
+    uint64_t container;
+    uint64_t child;
+    uint32_t key;
+    uint32_t pad;
+    double value;
+    double changed;
+};
+struct join_t1_item {
+    uint64_t runtime;
+    uint8_t target[0x40ull];
+};
+struct join_attn_high_id {
+    uint64_t portable;
+    uint32_t from;
+    uint32_t to;
+};
+struct join_viewf_hist_rec {
+    uint32_t rel;
+    uint32_t have;
+    uint32_t want;
+    uint64_t n;
+};
+struct join_t1_state {
+    join_t1_item *items;
+    uint32_t n;
+    uint32_t cap;
+    uint32_t listed;
+    int armed;
+    uint64_t tick;
+    uint64_t probed;
+    uint64_t stepped;
+    uint64_t newleg;
+    uint64_t pending;
+    uint64_t retarget;
+    uint64_t missing;
+};
+struct join_t1x_rows {
+    uint64_t runtime[32u];
+    uint64_t portable[32u];
+    unsigned n;
+    unsigned nrows;
+    char rows[32u][300ull];
+};
+struct join_hwcf_calls {
+    join_hwcf_ctor_fn ctor;
+    join_hwcf_insert_fn insert;
+    join_hwcf_dtor_fn dtor;
+    int pinned;
+};
+struct join_smov_calls {
+    join_smov_alloc_fn alloc;
+    int pinned;
+};
+struct join_omgs_mask_t {
+    uint16_t at;
+    uint16_t len;
+};
+struct join_bupd_seen_rec {
+    size_t vtable;
+    int bupd;
+};
+struct join_shoot_late_rec {
+    uint64_t runtime;
+    uint32_t ctl_vt;
+};
+struct join_anit_listener {
+    uint64_t key;
+    uint64_t target;
+    uint64_t storage;
+    uint64_t bay;
+    uint64_t ship_id;
+    uint64_t storage_id;
+    uint32_t cls;
+    uint32_t missing;
+};
+struct join_anit_list {
+    join_anit_listener item[8ull];
+    uint32_t count;
+    uint32_t partial;
+    uint32_t bay_state;
+};
+struct join_anit_refs {
+    uint64_t ship;
+    uint64_t storage;
+    uint64_t bay;
+};
+
+/* ---- Hubs: Rust statics under the C names (C reads them directly) ---- */
+
+extern _Alignas(16) int join_anit_on;
+extern _Alignas(16) uint64_t join_anit_dropped;
+extern _Alignas(16) uint64_t join_anit_equal;
+extern _Alignas(16) uint64_t join_anit_made;
+extern _Alignas(16) uint64_t join_anit_other;
+extern _Alignas(16) uint64_t join_anit_removed;
+extern _Alignas(16) uint64_t join_anit_sources;
+extern _Alignas(16) uint64_t join_attn_high;
+extern _Alignas(16) unsigned join_attn_high_n;
+extern _Alignas(16) int join_attn_set_on;
+extern _Alignas(16) volatile long join_attn_post_on;
+extern _Alignas(16) volatile int64_t join_attn_set_posted;
+extern _Alignas(16) uint64_t join_attn_set_calls;
+extern _Alignas(16) uint64_t join_attn_set_dropped;
+extern _Alignas(16) uint64_t join_attn_set_due[2];
+extern _Alignas(16) uint64_t join_attn_set_kept;
+extern _Alignas(16) uint64_t join_attn_set_loaded;
+extern _Alignas(16) uint64_t join_attn_set_refused;
+extern _Alignas(16) uint64_t join_attn_states_apart;
+extern _Alignas(16) uint64_t join_attn_states_calls;
+extern _Alignas(16) uint64_t join_attn_states_computed;
+extern _Alignas(16) uint64_t join_attn_states_drift;
+extern _Alignas(16) uint64_t join_attn_states_loaded;
+extern _Alignas(16) uint64_t join_attn_states_unsettled;
+extern _Alignas(16) int join_attn_leave_on;
+extern _Alignas(16) uint64_t join_attn_leave_calls;
+extern _Alignas(16) uint64_t join_attn_leave_drift;
+extern _Alignas(16) uint64_t join_attn_leave_loaded;
+extern _Alignas(16) int join_attn_arrive_on;
+extern _Alignas(16) uint64_t join_attn_arrive_calls;
+extern _Alignas(16) uint64_t join_attn_arrive_drift;
+extern _Alignas(16) uint64_t join_attn_arrive_loaded;
+extern _Alignas(16) uint64_t join_grav_out[65536];
+extern _Alignas(16) int join_hwcf_on;
+extern _Alignas(16) uint64_t join_hwcf_built;
+extern _Alignas(16) uint64_t join_hwcf_destroyed;
+extern _Alignas(16) uint64_t join_hwcf_equal;
+extern _Alignas(16) uint64_t join_hwcf_highways;
+extern _Alignas(16) uint64_t join_hwcf_missing;
+extern _Alignas(16) uint64_t join_hwcf_rewritten;
+extern _Alignas(16) uint32_t join_hwcf_unread;
+extern _Alignas(16) size_t join_path_parked[3];
+extern _Alignas(16) uint8_t join_solver_buffer[102240];
+extern _Alignas(16) unsigned char **join_viewf_keep;
+extern _Alignas(16) uint32_t join_viewf_keep_cap;
+extern _Alignas(16) uint32_t join_viewf_nkeep;
+extern _Alignas(16) unsigned join_viewf_hist_n;
+extern _Alignas(16) uint64_t join_viewf_hist_other;
+extern _Alignas(16) size_t join_viewk_want[65536];
+extern _Alignas(16) uint64_t join_bul_apart;
+extern _Alignas(16) uint64_t join_bul_extra;
+extern _Alignas(16) uint64_t join_bul_missing;
+extern _Alignas(16) uint64_t join_bul_own;
+extern _Alignas(16) uint64_t join_bul_paired;
+extern _Alignas(16) uint64_t join_bul_session;
+extern _Alignas(16) uint64_t join_agtt_equal;
+extern _Alignas(16) uint64_t join_agtt_missing;
+extern _Alignas(16) uint64_t join_agtt_written;
+extern _Alignas(16) uint32_t join_agtt_capn;
+extern _Alignas(16) uint64_t join_agcb_equal;
+extern _Alignas(16) uint64_t join_agcb_missing;
+extern _Alignas(16) uint64_t join_agcb_written;
+extern _Alignas(16) uint32_t join_agcb_capn;
+extern _Alignas(16) int join_agcb_nav_on;
+extern _Alignas(16) int join_probe_roles_on;
+extern _Alignas(16) int join_probe_trace;
+extern _Alignas(16) uint64_t join_pbnk_equal;
+extern _Alignas(16) uint64_t join_pbnk_missing;
+extern _Alignas(16) uint64_t join_pbnk_unmapped;
+extern _Alignas(16) uint64_t join_pbnk_written;
+extern _Alignas(16) uint32_t join_pbnk_capn;
+extern _Alignas(16) int join_pend_on;
+extern _Alignas(16) uint64_t join_pend_equal;
+extern _Alignas(16) uint64_t join_pend_missing;
+extern _Alignas(16) uint64_t join_pend_unposed;
+extern _Alignas(16) uint64_t join_pend_written;
+extern _Alignas(16) uint32_t join_pend_capn;
+extern _Alignas(16) int join_ares_on;
+extern _Alignas(16) uint64_t join_ares_equal;
+extern _Alignas(16) uint64_t join_ares_missing;
+extern _Alignas(16) uint64_t join_ares_unmapped;
+extern _Alignas(16) uint64_t join_ares_written;
+extern _Alignas(16) uint32_t join_ares_capn;
+extern _Alignas(16) uint64_t join_ikv_equal;
+extern _Alignas(16) uint64_t join_ikv_missing;
+extern _Alignas(16) uint64_t join_ikv_shape;
+extern _Alignas(16) uint64_t join_ikv_written;
+extern _Alignas(16) unsigned join_ikv_why;
+extern _Alignas(16) size_t join_ikv_seen;
+extern _Alignas(16) char join_ikv_refused[320];
+extern _Alignas(16) int join_anis_on;
+extern _Alignas(16) uint64_t join_anis_absent;
+extern _Alignas(16) uint64_t join_anis_apart;
+extern _Alignas(16) uint64_t join_anis_equal;
+extern _Alignas(16) uint64_t join_anis_kind[5];
+extern _Alignas(16) uint64_t join_anis_missing;
+extern _Alignas(16) uint64_t join_anis_shape;
+extern _Alignas(16) uint64_t join_anis_written;
+extern _Alignas(16) char join_anis_refused[448];
+extern _Alignas(16) int join_anis_state_on;
+extern _Alignas(16) uint64_t join_anil_conflict;
+extern _Alignas(16) uint64_t join_anil_equal;
+extern _Alignas(16) uint64_t join_anil_made;
+extern _Alignas(16) uint64_t join_anil_unknown;
+extern _Alignas(16) uint64_t join_anis_drift;
+extern _Alignas(16) uint64_t join_anis_ids;
+extern _Alignas(16) uint64_t join_anis_requeued;
+extern _Alignas(16) uint64_t join_anis_restated;
+extern _Alignas(16) uint64_t join_anis_unplaced;
+extern _Alignas(16) uint64_t join_anis_why[5];
+extern _Alignas(16) uint64_t join_bupd_equal;
+extern _Alignas(16) uint64_t join_bupd_missing;
+extern _Alignas(16) uint64_t join_bupd_shape;
+extern _Alignas(16) uint64_t join_bupd_written;
+extern _Alignas(16) uint64_t join_ldc_equal;
+extern _Alignas(16) uint64_t join_ldc_missing;
+extern _Alignas(16) uint64_t join_ldc_shape;
+extern _Alignas(16) uint64_t join_ldc_written;
+extern _Alignas(16) int join_acct_on;
+extern _Alignas(16) uint64_t join_acct_equal;
+extern _Alignas(16) uint64_t join_acct_missing;
+extern _Alignas(16) uint64_t join_acct_unknown;
+extern _Alignas(16) uint64_t join_acct_written;
+extern _Alignas(16) int join_kids_on;
+extern _Alignas(16) uint64_t join_kids_apart;
+extern _Alignas(16) uint64_t join_kids_equal;
+extern _Alignas(16) uint64_t join_kids_missing;
+extern _Alignas(16) uint64_t join_kids_written;
+extern _Alignas(16) int join_door_on;
+extern _Alignas(16) uint64_t join_door_equal;
+extern _Alignas(16) uint64_t join_door_missing;
+extern _Alignas(16) uint64_t join_door_written;
+extern _Alignas(16) uint64_t join_dkey_equal;
+extern _Alignas(16) uint64_t join_dkey_lacking;
+extern _Alignas(16) uint64_t join_dkey_missing;
+extern _Alignas(16) uint64_t join_dkey_removed;
+extern _Alignas(16) int join_dron_on;
+extern _Alignas(16) uint64_t join_dron_equal;
+extern _Alignas(16) uint64_t join_dron_missing;
+extern _Alignas(16) uint64_t join_dron_written;
+extern _Alignas(16) int join_refp_on;
+extern _Alignas(16) uint64_t join_refp_apart;
+extern _Alignas(16) uint64_t join_refp_equal;
+extern _Alignas(16) uint64_t join_refp_missing;
+extern _Alignas(16) uint64_t join_refp_written;
+extern _Alignas(16) size_t join_spwn_area_vt;
+extern _Alignas(16) size_t join_spwn_vt;
+extern _Alignas(16) int join_spwn_on;
+extern _Alignas(16) uint64_t join_spwn_apart;
+extern _Alignas(16) uint64_t join_spwn_equal;
+extern _Alignas(16) uint64_t join_spwn_missing;
+extern _Alignas(16) uint64_t join_spwn_written;
+extern _Alignas(16) int join_bnds_on;
+extern _Alignas(16) uint64_t join_bnds_equal;
+extern _Alignas(16) uint64_t join_bnds_missing;
+extern _Alignas(16) uint64_t join_bnds_written;
+extern _Alignas(16) int join_bclk_on;
+extern _Alignas(16) uint64_t join_bclk_own;
+extern _Alignas(16) uint64_t join_bclk_written;
+extern _Alignas(16) int join_defr_on;
+extern _Alignas(16) uint64_t join_defr_alloc;
+extern _Alignas(16) uint64_t join_defr_missing;
+extern _Alignas(16) uint64_t join_defr_posted;
+extern _Alignas(16) uint64_t join_defr_unmatched;
+extern _Alignas(16) uint32_t join_defr_cap_class;
+extern _Alignas(16) uint32_t join_defr_cap_other;
+extern _Alignas(16) uint32_t join_defr_cap_unkeyed;
+extern _Alignas(16) unsigned char *join_defr_list_test;
+extern _Alignas(16) unsigned char *join_defr_registry_test;
+extern _Alignas(16) size_t join_defr_vt_test[3];
+extern _Alignas(16) int join_fobj_on;
+extern _Alignas(16) uint64_t join_fobj_conflict;
+extern _Alignas(16) uint64_t join_fobj_equal;
+extern _Alignas(16) uint64_t join_fobj_groups;
+extern _Alignas(16) uint64_t join_fobj_inserted;
+extern _Alignas(16) uint64_t join_fobj_missing;
+extern _Alignas(16) uint64_t join_fobj_written;
+extern _Alignas(16) size_t join_fobj_region_vt;
+extern _Alignas(16) unsigned char *join_fobj_objs[4096];
+extern _Alignas(16) unsigned char *join_fobj_want[4096];
+extern _Alignas(16) int join_pmod_on;
+extern _Alignas(16) uint64_t join_pmod_equal;
+extern _Alignas(16) uint64_t join_pmod_missing;
+extern _Alignas(16) uint64_t join_pmod_written;
+extern _Alignas(16) size_t join_pmod_vt;
+extern _Alignas(16) int join_need_on;
+extern _Alignas(16) uint64_t join_need_apart;
+extern _Alignas(16) uint64_t join_need_equal;
+extern _Alignas(16) uint64_t join_need_filled;
+extern _Alignas(16) uint64_t join_need_missing;
+extern _Alignas(16) uint64_t join_need_patched;
+extern _Alignas(16) uint64_t join_need_seen;
+extern _Alignas(16) size_t join_need_vt;
+extern _Alignas(16) uint8_t join_splm_segs[10240];
+extern _Alignas(16) uint64_t join_splm_pairs[128];
+extern _Alignas(16) uint32_t join_splm_ecap;
+extern _Alignas(16) uint32_t join_splm_mcap;
+extern _Alignas(16) uint32_t join_splm_scap;
+extern _Alignas(16) int join_conn_on;
+extern _Alignas(16) uint64_t join_conn_conflict;
+extern _Alignas(16) uint64_t join_conn_equal;
+extern _Alignas(16) uint64_t join_conn_left;
+extern _Alignas(16) uint64_t join_conn_missing;
+extern _Alignas(16) uint64_t join_conn_written;
+extern _Alignas(16) int join_warp_on;
+extern _Alignas(16) uint64_t join_warp_equal;
+extern _Alignas(16) uint64_t join_warp_extra;
+extern _Alignas(16) uint64_t join_warp_missing;
+extern _Alignas(16) uint64_t join_warp_written;
+extern _Alignas(16) int join_lstn_on;
+extern _Alignas(16) uint64_t join_lstn_dup;
+extern _Alignas(16) uint64_t join_lstn_equal;
+extern _Alignas(16) uint64_t join_lstn_groups;
+extern _Alignas(16) uint64_t join_lstn_missing;
+extern _Alignas(16) uint64_t join_lstn_partial;
+extern _Alignas(16) uint64_t join_lstn_written;
+extern _Alignas(16) int join_srcs_on;
+extern _Alignas(16) uint64_t join_srcs_added;
+extern _Alignas(16) uint64_t join_srcs_contexts;
+extern _Alignas(16) uint64_t join_srcs_dup;
+extern _Alignas(16) uint64_t join_srcs_equal;
+extern _Alignas(16) uint64_t join_srcs_missing;
+extern _Alignas(16) uint64_t join_srcs_removed;
+extern _Alignas(16) uint64_t join_srcs_unmapped;
+extern _Alignas(16) uint32_t join_srcs_capn;
+extern _Alignas(16) int join_rcnt_on;
+extern _Alignas(16) uint64_t join_rcnt_equal;
+extern _Alignas(16) uint64_t join_rcnt_kept;
+extern _Alignas(16) uint64_t join_rcnt_lowered;
+extern _Alignas(16) uint64_t join_rcnt_missing;
+extern _Alignas(16) int join_ecos_on;
+extern _Alignas(16) uint64_t join_ecos_equal;
+extern _Alignas(16) uint64_t join_ecos_missing;
+extern _Alignas(16) uint64_t join_ecos_written;
+extern _Alignas(16) int join_trdn_on;
+extern _Alignas(16) uint64_t join_trdn_equal;
+extern _Alignas(16) uint64_t join_trdn_missing;
+extern _Alignas(16) uint64_t join_trdn_written;
+extern _Alignas(16) int join_npca_on;
+extern _Alignas(16) uint64_t join_npca_equal;
+extern _Alignas(16) uint64_t join_npca_failed;
+extern _Alignas(16) uint64_t join_npca_index_differs;
+extern _Alignas(16) uint64_t join_npca_missing;
+extern _Alignas(16) uint64_t join_npca_started;
+extern _Alignas(16) uint64_t join_npca_written;
+extern _Alignas(16) int join_code_on;
+extern _Alignas(16) uint32_t join_code_own_counter;
+extern _Alignas(16) uint32_t join_code_own_seed;
+extern _Alignas(16) uint32_t join_code_session_counter;
+extern _Alignas(16) uint32_t join_code_session_seed;
+extern _Alignas(16) uint32_t join_code_written;
+extern _Alignas(16) uint32_t join_code_resume_draws;
+extern _Alignas(16) uint32_t join_code_resume_held;
+extern _Alignas(16) int join_code_resume_open;
+extern _Alignas(16) int join_engr_on;
+extern _Alignas(16) uint64_t join_engr_equal;
+extern _Alignas(16) uint64_t join_engr_missing;
+extern _Alignas(16) uint64_t join_engr_written;
+extern _Alignas(16) uint64_t join_turt_equal;
+extern _Alignas(16) uint64_t join_turt_missing;
+extern _Alignas(16) uint64_t join_turt_written;
+extern _Alignas(16) uint64_t join_bayf_equal;
+extern _Alignas(16) uint64_t join_bayf_missing;
+extern _Alignas(16) uint64_t join_bayf_written;
+extern _Alignas(16) uint64_t join_smov_created;
+extern _Alignas(16) uint64_t join_smov_equal;
+extern _Alignas(16) uint64_t join_smov_missing;
+extern _Alignas(16) uint64_t join_smov_other;
+extern _Alignas(16) uint64_t join_smov_written;
+extern _Alignas(16) char join_smov_why_text[48];
+extern _Alignas(16) unsigned join_omgs_nmask;
+extern _Alignas(16) uint16_t join_omgs_vec[6];
+extern _Alignas(16) uint64_t join_omgs_vec_cleared;
+extern _Alignas(16) uint64_t join_omgs_vec_differs;
+extern _Alignas(16) uint64_t join_omgs_vec_equal;
+extern _Alignas(16) uint64_t join_omgs_vec_kept;
+extern _Alignas(16) int join_omgs_on;
+extern _Alignas(16) uint64_t join_omgs_equal;
+extern _Alignas(16) uint64_t join_omgs_missing;
+extern _Alignas(16) uint64_t join_omgs_written;
+extern _Alignas(16) uint32_t join_omgs_cap;
+extern _Alignas(16) double jcw_now;
+extern _Alignas(16) uint32_t jcw_bullet_cap;
+extern _Alignas(16) unsigned jcw_pool_n;
+extern _Alignas(16) volatile long jcw_next;
+extern _Alignas(16) volatile long jcw_out;
+extern _Alignas(16) int join_shgr_on;
+extern _Alignas(16) uint64_t join_shgr_equal;
+extern _Alignas(16) uint64_t join_shgr_expired;
+extern _Alignas(16) uint64_t join_shgr_late_left;
+extern _Alignas(16) uint64_t join_shgr_late_written;
+extern _Alignas(16) uint64_t join_shgr_missing;
+extern _Alignas(16) uint64_t join_shgr_written;
+extern _Alignas(16) uint32_t join_shgr_nwait;
+extern _Alignas(16) uint64_t join_shgr_wait_until;
+extern _Alignas(16) int join_shpw_on;
+extern _Alignas(16) uint64_t join_shpw_equal;
+extern _Alignas(16) uint64_t join_shpw_missing;
+extern _Alignas(16) uint64_t join_shpw_written;
+extern _Alignas(16) uint64_t join_stnw_written;
+extern _Alignas(16) uint64_t join_stnw_equal;
+extern _Alignas(16) uint64_t join_stnw_missing;
+extern _Alignas(16) uint64_t join_viewm_written;
+extern _Alignas(16) uint64_t join_viewm_equal;
+extern _Alignas(16) uint64_t join_viewm_zeroed;
+extern _Alignas(16) uint64_t join_viewm_missing;
+extern _Alignas(16) uint64_t join_rcnt_held_objects;
+extern _Alignas(16) uint64_t join_rcnt_held_refs;
+extern _Alignas(16) int join_shoot_far_on;
+extern _Alignas(16) uint64_t join_shoot_far_written;
+extern _Alignas(16) uint32_t join_shoot_latecap;
+extern _Alignas(16) uint32_t join_shoot_nlate;
+extern _Alignas(16) uint64_t jcw_us[96];
+extern _Alignas(16) unsigned jcw_n;
+extern _Alignas(16) unsigned join_bupd_seen_n;
+extern _Alignas(16) int join_resv_on;
+extern _Alignas(16) uint64_t join_resv_equal;
+extern _Alignas(16) uint64_t join_resv_extra;
+extern _Alignas(16) uint64_t join_resv_missing;
+extern _Alignas(16) uint64_t join_resv_written;
+extern _Alignas(16) int join_zref_on;
+extern _Alignas(16) uint64_t join_zref_equal;
+extern _Alignas(16) uint64_t join_zref_extra;
+extern _Alignas(16) uint64_t join_zref_higher;
+extern _Alignas(16) uint64_t join_zref_made;
+extern _Alignas(16) uint64_t join_zref_missing;
+extern _Alignas(16) uint64_t join_zref_written;
+extern _Alignas(16) unsigned char *join_zref_head_test;
+extern _Alignas(16) unsigned char *join_jobe_switch_test;
+extern _Alignas(16) unsigned char *join_jobe_engine_test;
+extern _Alignas(16) unsigned char *join_evq_head_test;
+extern _Alignas(16) int64_t join_pord_saver;
+extern _Alignas(16) uint32_t join_pord_svt[4];
+extern _Alignas(16) uint32_t join_pord_svtn[4];
+extern _Alignas(16) int join_attn_states_on;
+extern _Alignas(16) int join_ks_on;
+extern _Alignas(16) unsigned char *join_ks_controller[1024];
+extern _Alignas(16) uint32_t join_ks_n;
+extern _Alignas(16) volatile int64_t join_ks_kept;
+extern _Alignas(16) volatile int64_t join_ks_seen;
+extern _Alignas(16) volatile int64_t join_ks_tick;
+extern _Alignas(16) uint64_t join_ks_listed;
+extern _Alignas(16) uint64_t join_ks_missing;
+extern _Alignas(16) uint64_t join_ks_over;
+extern _Alignas(16) uint64_t join_ks_pending;
+extern _Alignas(16) uint64_t join_ks_spec;
+extern _Alignas(16) volatile int64_t join_pcf_calls;
+extern _Alignas(16) volatile int64_t join_pcf_dropped;
+extern _Alignas(16) uint64_t join_navt_equal;
+extern _Alignas(16) uint64_t join_navt_missing;
+extern _Alignas(16) uint64_t join_navt_written;
+extern _Alignas(16) uint8_t join_flight_segments[10240];
+extern _Alignas(16) uint8_t join_flight_pairs[1024];
+extern _Alignas(16) uint32_t join_gravp_nset;
+extern _Alignas(16) uint32_t join_gravp_setcap;
+extern _Alignas(16) uint64_t join_gravp_checked;
+extern _Alignas(16) uint64_t join_gravp_gone;
+extern _Alignas(16) uint64_t join_gravp_moved;
+extern _Alignas(16) uint64_t join_gravp_moved_pose;
+extern _Alignas(16) uint64_t join_gravp_restored;
+extern _Alignas(16) uint64_t join_gravp_first[5];
+extern _Alignas(16) uint32_t join_gravp_step;
+extern _Alignas(16) uint64_t join_gravp_late;
+extern _Alignas(16) int join_gravp_settled_on;
+extern _Alignas(16) uint64_t join_gravp_settled_extra;
+extern _Alignas(16) uint64_t join_gravp_stale;
+extern _Alignas(16) uint64_t join_gravp_progress;
+extern _Alignas(16) unsigned join_view_skip;
+extern _Alignas(16) int join_viewf_write;
+extern _Alignas(16) uint32_t join_viewf_bits;
+extern _Alignas(16) uint64_t join_parent_last;
+extern _Alignas(16) uint32_t join_gravd_keepcap;
+extern _Alignas(16) uint32_t join_gravd_nkeep;
+extern _Alignas(16) uint64_t join_gravd_keep_dropped;
+extern _Alignas(16) uint64_t join_gravd_kept;
+extern _Alignas(16) unsigned char *join_grav_worker_test;
+extern _Alignas(16) int join_grav_dead_on;
+extern _Alignas(16) uint64_t join_grav_ids[65536];
+extern _Alignas(16) uint32_t join_grav_ccap;
+extern _Alignas(16) uint32_t join_grav_cap_units;
+extern _Alignas(16) unsigned char **join_gravp_objects;
+extern _Alignas(16) uint32_t join_gravp_cap;
+extern _Alignas(16) uint32_t join_gravp_nobjects;
+extern _Alignas(16) uint32_t join_gravp_ocap;
+extern _Alignas(16) uint32_t join_gravn_cap;
+extern _Alignas(16) int join_gravn_extra_on;
+extern _Alignas(16) uint64_t join_gravn_kept;
+extern _Alignas(16) uint32_t join_gravq_cap;
+extern _Alignas(16) uint64_t join_gravb_equal;
+extern _Alignas(16) uint64_t join_gravb_missing;
+extern _Alignas(16) uint64_t join_gravb_unmapped;
+extern _Alignas(16) uint64_t join_gravb_written;
+extern _Alignas(16) int join_viewl_on;
+extern _Alignas(16) uint64_t join_viewl_entered;
+extern _Alignas(16) uint64_t join_viewl_equal;
+extern _Alignas(16) uint64_t join_viewl_left;
+extern _Alignas(16) uint64_t join_viewl_missing;
+extern _Alignas(16) uint64_t join_viewl_other;
+extern _Alignas(16) uint32_t join_solver_dormant;
+extern _Alignas(16) uint64_t join_mapped_hi;
+extern _Alignas(16) uint64_t join_mapped_lo;
+extern _Alignas(16) int join_low_heap;
+extern _Alignas(16) uint64_t join_private_hi;
+extern _Alignas(16) uint64_t join_private_lo;
+extern _Alignas(16) int join_pcsv_on;
+extern _Alignas(16) uint32_t join_pcsv_capn;
+extern _Alignas(16) uint64_t join_pcsv_equal;
+extern _Alignas(16) uint64_t join_pcsv_missing;
+extern _Alignas(16) uint64_t join_pcsv_shape;
+extern _Alignas(16) uint64_t join_pcsv_written;
+extern _Alignas(16) unsigned char *join_bullet_registry;
+extern _Alignas(16) uint32_t join_bullet_block_slots;
+extern _Alignas(16) int join_undk_on;
+extern _Alignas(16) int join_forced_ref_on;
+extern _Alignas(16) int join_fence_ticks_on;
+extern _Alignas(16) int join_storage_ticks_on;
+extern _Alignas(16) uint64_t join_undk_equal;
+extern _Alignas(16) uint64_t join_undk_missing;
+extern _Alignas(16) uint64_t join_undk_unmapped;
+extern _Alignas(16) uint64_t join_undk_written;
+extern _Alignas(16) uint32_t join_undk_capn;
+extern _Alignas(16) join_anit_make_fn join_anit_make;
+extern _Alignas(16) join_anit_delete_fn join_anit_delete;
+extern _Alignas(16) join_anit_key_fn join_anit_key;
+extern _Alignas(16) join_anit_name_fn join_anit_name;
+extern _Alignas(16) void (*join_event_destroy)(unsigned char *);
+extern _Alignas(16) join_attn_flag_fn join_attn_flag;
+extern _Alignas(16) join_set_attention_fn join_set_attention;
+extern _Alignas(16) join_attn_compute_fn join_attn_compute;
+extern _Alignas(16) void *(*join_flight_alloc)(size_t);
+extern _Alignas(16) join_grav_passive_new_fn join_grav_passive_new;
+extern _Alignas(16) int (*join_path_prime)(unsigned char *, char *, size_t);
+extern _Alignas(16) join_route_clear_fn join_route_clear;
+extern _Alignas(16) join_route_push_fn join_route_push;
+extern _Alignas(16) join_solver_prepare_fn join_solver_prepare;
+extern _Alignas(16) join_ks_isa_fn join_ks_isa;
+extern _Alignas(16) uint32_t (*join_read_selector)(void);
+extern _Alignas(16) join_anis_set_fn join_anis_set;
+extern _Alignas(16) join_anis_push_fn join_anis_push;
+extern _Alignas(16) join_anil_make_fn join_anil_make;
+extern _Alignas(16) int (*join_acct_known)(uint64_t);
+extern _Alignas(16) void (*join_door_free)(void *, size_t);
+extern _Alignas(16) void (*join_dkey_remove)(uint8_t *, uint64_t);
+extern _Alignas(16) join_defr_post_fn join_defr_post;
+extern _Alignas(16) void *(*join_fobj_alloc)(size_t);
+extern _Alignas(16) join_need_fill_fn join_need_fill;
+extern _Alignas(16) int (*join_srcs_register)(unsigned char *, uint32_t, unsigned char *);
+extern _Alignas(16) void (*join_srcs_drop)(unsigned char *, unsigned char *);
+extern _Alignas(16) join_npca_start_fn join_npca_start;
+extern _Alignas(16) join_spec_add_fn join_spec_add;
+extern _Alignas(16) join_zref_lock_fn join_zref_lock;
+extern _Alignas(16) join_zref_add_fn join_zref_add;
+extern _Alignas(16) void *(*join_jobe_assign)(void *, const char *, size_t);
+extern _Alignas(16) uint32_t (*join_evqt_type)(uint32_t);
+extern _Alignas(16) void (*join_evqt_post)(void *, void *, double, char);
+extern _Alignas(16) void (*join_evqt_remove)(void *, int, double);
+extern _Alignas(16) join_find_fn join_world_find;
+extern _Alignas(16) void (*join_pcf_call)(void *, uint32_t, const uint32_t *);
+extern _Alignas(16) join_grav_lock_fn join_grav_lock;
+extern _Alignas(16) join_grav_lookup_fn join_grav_lookup;
+extern _Alignas(16) join_gravq_cs_fn join_gravq_cs;
+extern _Alignas(16) void *(*join_gravb_insert)(void *, uint64_t *);
+extern _Alignas(16) int (*join_mapped)(uint64_t);
+extern _Alignas(16) int (*join_mapped_low)(uint64_t);
+extern _Alignas(16) unsigned join_srcs_kinds;
+extern _Alignas(16) unsigned jcw_pool_want;
+extern _Alignas(16) unsigned join_shpw_mask;
+extern _Alignas(16) unsigned join_stnw_mask;
+extern _Alignas(16) int join_viewm_on;
+extern _Alignas(16) void *jcw_go[8];
+extern _Alignas(16) void *jcw_done;
+extern _Alignas(16) void *join_world_map;
+extern _Alignas(16) join_tables *jcw_t;
+extern _Alignas(16) uint64_t jcw_task_us[50];
+extern _Alignas(16) LARGE_INTEGER jcw_last;
+extern _Alignas(16) join_solver_rec join_solver_scratch;
+extern _Alignas(16) join_bullet_rec join_bullet_scratch;
+extern _Alignas(16) join_route_rec join_route_points[512];
+extern _Alignas(16) join_route_rec join_steer_points[256];
+extern _Alignas(16) join_shgr_wait_rec join_shgr_wait[4096];
+extern _Alignas(16) join_gravp_settled *join_gravp_set;
+extern _Alignas(16) join_gravd_keep_rec *join_gravd_keep;
+extern _Alignas(16) join_attn_high_id join_attn_high_ids[8];
+extern _Alignas(16) join_viewf_hist_rec join_viewf_hist[32];
+extern _Alignas(16) join_t1_state join_t1;
+extern _Alignas(16) join_t1x_rows join_t1x;
+extern _Alignas(16) join_hwcf_calls join_hwcf_fn;
+extern _Alignas(16) const char *join_hwcf_why;
+extern _Alignas(16) join_smov_calls join_smov_fn;
+extern _Alignas(16) const char *join_smov_why;
+extern _Alignas(16) join_omgs_mask_t join_omgs_mask[64];
+extern _Alignas(16) join_bupd_seen_rec join_bupd_seen[512];
+extern _Alignas(16) join_shoot_late_rec *join_shoot_late;
+extern _Alignas(16) const char *jcw_name[96];
+extern _Alignas(16) void (*join_evqt_diff_write)(const char *, int);
+extern _Alignas(16) int (*join_attn_post_swap)(int);
+extern _Alignas(16) int (*join_world_ids)(join_tables *);
+
 /* ---- Functions ---- */
 
 void x4jwd_join_anis_set_native(unsigned char *owner, unsigned char *unit, unsigned char *state);
@@ -67,6 +2040,38 @@ static inline uint32_t join_anit_plan(const join_evqt_rec *s, uint32_t ns, const
 const join_evqt_rec *x4jwd_join_anit_partner(const join_tables *s, uint64_t portable, uint64_t time);
 static inline const join_evqt_rec *join_anit_partner(const join_tables *s, uint64_t portable, uint64_t time) {
     return x4jwd_join_anit_partner(s, portable, time);
+}
+int x4jwd_join_anit_fence_prefix(const join_tables *s, const join_evqt_rec *ticks, uint32_t n, uint32_t own, uint32_t listeners);
+static inline int join_anit_fence_prefix(const join_tables *s, const join_evqt_rec *ticks, uint32_t n, uint32_t own, uint32_t listeners) {
+    return x4jwd_join_anit_fence_prefix(s, ticks, n, own, listeners);
+}
+int x4jwd_join_anit_first_fence(unsigned char *event, unsigned char *listener, uint32_t cls, uint32_t ticks, uint32_t heard);
+static inline int join_anit_first_fence(unsigned char *event, unsigned char *listener, uint32_t cls, uint32_t ticks, uint32_t heard) {
+    return x4jwd_join_anit_first_fence(event, listener, cls, ticks, heard);
+}
+int x4jwd_join_anit_storage_layout(uint32_t cls, size_t base);
+static inline int join_anit_storage_layout(uint32_t cls, size_t base) {
+    return x4jwd_join_anit_storage_layout(cls, base);
+}
+void x4jwd_join_anit_inspect(unsigned char *source, join_anit_list *list);
+static inline void join_anit_inspect(unsigned char *source, join_anit_list *list) {
+    x4jwd_join_anit_inspect(source, list);
+}
+int x4jwd_join_anit_storage_payload(const join_tables *s, const join_evqt_rec *tick, uint64_t key, uint32_t ordinal, const join_anit_list *ls, join_evqt_rec *out);
+static inline int join_anit_storage_payload(const join_tables *s, const join_evqt_rec *tick, uint64_t key, uint32_t ordinal, const join_anit_list *ls, join_evqt_rec *out) {
+    return x4jwd_join_anit_storage_payload(s, tick, key, ordinal, ls, out);
+}
+const join_evqt_rec *x4jwd_join_anit_storage_plan(const join_tables *s, const join_evqt_rec *ticks, uint32_t n, uint32_t own, int prefix, const join_anit_list *ls);
+static inline const join_evqt_rec *join_anit_storage_plan(const join_tables *s, const join_evqt_rec *ticks, uint32_t n, uint32_t own, int prefix, const join_anit_list *ls) {
+    return x4jwd_join_anit_storage_plan(s, ticks, n, own, prefix, ls);
+}
+int x4jwd_join_anit_resolve(const join_tables *s, const join_tables *mine, const join_evqt_rec *p, join_anit_refs *ids);
+static inline int join_anit_resolve(const join_tables *s, const join_tables *mine, const join_evqt_rec *p, join_anit_refs *ids) {
+    return x4jwd_join_anit_resolve(s, mine, p, ids);
+}
+void x4jwd_join_anit_storage_init(unsigned char *l, uint32_t cls, const join_anit_refs *ids);
+static inline void join_anit_storage_init(unsigned char *l, uint32_t cls, const join_anit_refs *ids) {
+    x4jwd_join_anit_storage_init(l, cls, ids);
 }
 void x4jwd_join_admit_anit(const join_tables *s, const join_tables *mine);
 static inline void join_admit_anit(const join_tables *s, const join_tables *mine) {
@@ -147,6 +2152,10 @@ static inline int join_attn_reconcile(uint8_t *object, uint32_t was, uint32_t le
 void x4jwd_join_attn_publish(uint8_t *object, uint32_t level);
 static inline void join_attn_publish(uint8_t *object, uint32_t level) {
     x4jwd_join_attn_publish(object, level);
+}
+int x4jwd_join_attn_rebuilt(uint64_t runtime, uint64_t created);
+static inline int join_attn_rebuilt(uint64_t runtime, uint64_t created) {
+    return x4jwd_join_attn_rebuilt(runtime, created);
 }
 int x4jwd_join_admit_attn(const join_tables *s, const join_tables *mine);
 static inline int join_admit_attn(const join_tables *s, const join_tables *mine) {
@@ -388,6 +2397,10 @@ uint32_t x4jwd_join_agent_field(const join_agent_rec *r, unsigned f);
 static inline uint32_t join_agent_field(const join_agent_rec *r, unsigned f) {
     return x4jwd_join_agent_field(r, f);
 }
+unsigned char *x4jwd_join_object(uint64_t runtime);
+static inline unsigned char *join_object(uint64_t runtime) {
+    return x4jwd_join_object(runtime);
+}
 int x4jwd_join_shield_read(const uint8_t *object, unsigned char **group, uint64_t *value, uint64_t *changed, uint64_t *maximum, uint32_t *count, const double *now, int *full);
 static inline int join_shield_read(const uint8_t *object, unsigned char **group, uint64_t *value, uint64_t *changed, uint64_t *maximum, uint32_t *count, const double *now, int *full) {
     return x4jwd_join_shield_read(object, group, value, changed, maximum, count, now, full);
@@ -467,6 +2480,34 @@ static inline unsigned char *join_path_manager(void) {
 int x4jwd_join_path_vector(const uint8_t *manager, unsigned v, size_t *begin, uint32_t *count);
 static inline int join_path_vector(const uint8_t *manager, unsigned v, size_t *begin, uint32_t *count) {
     return x4jwd_join_path_vector(manager, v, begin, count);
+}
+unsigned x4jwd_join_avdc_walk(int forget, unsigned *nitems);
+static inline unsigned join_avdc_walk(int forget, unsigned *nitems) {
+    return x4jwd_join_avdc_walk(forget, nitems);
+}
+void x4jwd_join_avdc_boundary(uint64_t completed);
+static inline void join_avdc_boundary(uint64_t completed) {
+    x4jwd_join_avdc_boundary(completed);
+}
+void x4jwd_join_avdc_admit(uint64_t tick);
+static inline void join_avdc_admit(uint64_t tick) {
+    x4jwd_join_avdc_admit(tick);
+}
+void x4jwd_join_avdc_joiner_t1(uint64_t completed, const char *phase);
+static inline void join_avdc_joiner_t1(uint64_t completed, const char *phase) {
+    x4jwd_join_avdc_joiner_t1(completed, phase);
+}
+void x4jwd_join_avdc_t2_rows(uint64_t completed);
+static inline void join_avdc_t2_rows(uint64_t completed) {
+    x4jwd_join_avdc_t2_rows(completed);
+}
+unsigned x4jwd_join_sjob_count(void);
+static inline unsigned join_sjob_count(void) {
+    return x4jwd_join_sjob_count();
+}
+int x4jwd_join_sjob_sites(void **lock, unsigned char **list, void **release);
+static inline int join_sjob_sites(void **lock, unsigned char **list, void **release) {
+    return x4jwd_join_sjob_sites(lock, list, release);
 }
 int x4jwd_join_capture_path(join_tables *t);
 static inline int join_capture_path(join_tables *t) {
@@ -584,9 +2625,17 @@ int x4jwd_join_undk_cmp(const void *a, const void *b);
 static inline int join_undk_cmp(const void *a, const void *b) {
     return x4jwd_join_undk_cmp(a, b);
 }
-int x4jwd_join_undk_push(join_tables *t, const uint8_t *behaviour, uint64_t portable);
-static inline int join_undk_push(join_tables *t, const uint8_t *behaviour, uint64_t portable) {
-    return x4jwd_join_undk_push(t, behaviour, portable);
+int x4jwd_join_undk_push(join_tables *t, const uint8_t *behaviour, uint64_t portable, int dock);
+static inline int join_undk_push(join_tables *t, const uint8_t *behaviour, uint64_t portable, int dock) {
+    return x4jwd_join_undk_push(t, behaviour, portable, dock);
+}
+void x4jwd_join_steer_other_note(uint32_t vtable);
+static inline void join_steer_other_note(uint32_t vtable) {
+    x4jwd_join_steer_other_note(vtable);
+}
+void x4jwd_join_steer_other_text(char *out, size_t cap);
+static inline void join_steer_other_text(char *out, size_t cap) {
+    x4jwd_join_steer_other_text(out, cap);
 }
 int x4jwd_join_undk_write(unsigned char *behaviour, const join_undk_rec *r, const join_tables *mine);
 static inline int join_undk_write(unsigned char *behaviour, const join_undk_rec *r, const join_tables *mine) {
@@ -1432,6 +3481,34 @@ void x4jwd_join_need_fill_native(void *container);
 static inline void join_need_fill_native(void *container) {
     x4jwd_join_need_fill_native(container);
 }
+int x4jwd_join_srcs_register_native(unsigned char *source, uint32_t kind, unsigned char *listener);
+#define join_srcs_register_native x4jwd_join_srcs_register_native
+void x4jwd_join_srcs_drop_native(unsigned char *source, unsigned char *listener);
+#define join_srcs_drop_native x4jwd_join_srcs_drop_native
+uint32_t x4jwd_join_read_selector_native(void);
+#define join_read_selector_native x4jwd_join_read_selector_native
+void *x4jwd_join_jobe_assign_native(void *s, const char *text, size_t n);
+#define join_jobe_assign_native x4jwd_join_jobe_assign_native
+void *x4jwd_join_flight_alloc_native(size_t bytes);
+#define join_flight_alloc_native x4jwd_join_flight_alloc_native
+void x4jwd_join_route_clear_native(void *vector);
+#define join_route_clear_native x4jwd_join_route_clear_native
+void x4jwd_join_route_push_native(void *vector, const void *point);
+#define join_route_push_native x4jwd_join_route_push_native
+void *x4jwd_join_solver_prepare_native(void *agent);
+#define join_solver_prepare_native x4jwd_join_solver_prepare_native
+uint32_t x4jwd_join_evqt_type_native(uint32_t class);
+#define join_evqt_type_native x4jwd_join_evqt_type_native
+void x4jwd_join_evqt_post_native(void *source, void *event, double time, char immediate);
+#define join_evqt_post_native x4jwd_join_evqt_post_native
+void x4jwd_join_evqt_remove_native(void *source, int kind, double before);
+#define join_evqt_remove_native x4jwd_join_evqt_remove_native
+void x4jwd_join_pcf_native(void *object, uint32_t view, const uint32_t *flags);
+#define join_pcf_native x4jwd_join_pcf_native
+void *x4jwd_join_gravb_insert_native(void *map, uint64_t *key);
+#define join_gravb_insert_native x4jwd_join_gravb_insert_native
+int x4jwd_join_path_prime_native(unsigned char *manager, char *why, size_t cap);
+#define join_path_prime_native x4jwd_join_path_prime_native
 int x4jwd_join_need_is(const uint8_t *o, uint32_t *kind);
 static inline int join_need_is(const uint8_t *o, uint32_t *kind) {
     return x4jwd_join_need_is(o, kind);
@@ -1447,6 +3524,10 @@ static inline int join_need_entry(uint8_t *entry, uint64_t *ware, int32_t *amoun
 int x4jwd_join_shgr_cmp(const void *a, const void *b);
 static inline int join_shgr_cmp(const void *a, const void *b) {
     return x4jwd_join_shgr_cmp(a, b);
+}
+int x4jwd_join_stnw_kind(unsigned char *o);
+static inline int join_stnw_kind(unsigned char *o) {
+    return x4jwd_join_stnw_kind(o);
 }
 void x4jwd_join_capture_shgr(join_tables *t);
 static inline void join_capture_shgr(join_tables *t) {
@@ -1468,6 +3549,10 @@ void x4jwd_join_admit_shpw(const join_tables *s, const join_tables *mine);
 static inline void join_admit_shpw(const join_tables *s, const join_tables *mine) {
     x4jwd_join_admit_shpw(s, mine);
 }
+void x4jwd_join_admit_stnw(const join_tables *s, const join_tables *mine);
+static inline void join_admit_stnw(const join_tables *s, const join_tables *mine) {
+    x4jwd_join_admit_stnw(s, mine);
+}
 void x4jwd_join_shgr_late(uint64_t completed);
 static inline void join_shgr_late(uint64_t completed) {
     x4jwd_join_shgr_late(completed);
@@ -1483,6 +3568,18 @@ static inline int join_viewp_cmp(const void *a, const void *b) {
 void x4jwd_join_capture_viewp(join_tables *t);
 static inline void join_capture_viewp(join_tables *t) {
     x4jwd_join_capture_viewp(t);
+}
+int x4jwd_join_viewm_cmp(const void *a, const void *b);
+static inline int join_viewm_cmp(const void *a, const void *b) {
+    return x4jwd_join_viewm_cmp(a, b);
+}
+void x4jwd_join_capture_viewm(join_tables *t);
+static inline void join_capture_viewm(join_tables *t) {
+    x4jwd_join_capture_viewm(t);
+}
+void x4jwd_join_admit_viewm(const join_tables *s, const join_tables *mine);
+static inline void join_admit_viewm(const join_tables *s, const join_tables *mine) {
+    x4jwd_join_admit_viewm(s, mine);
 }
 void x4jwd_join_capture_viewf(join_tables *t);
 static inline void join_capture_viewf(join_tables *t) {
@@ -1677,5 +3774,29 @@ static inline int join_mapped_private_os(uint64_t q) {
 int x4jwd_join_low_heap_on(void);
 static inline int join_low_heap_on(void) {
     return x4jwd_join_low_heap_on();
+}
+volatile uint8_t *x4jwd_join_jobe_switch(void);
+static inline volatile uint8_t *join_jobe_switch(void) {
+    return x4jwd_join_jobe_switch();
+}
+unsigned char *x4jwd_join_evq_at(uint32_t at);
+static inline unsigned char *join_evq_at(uint32_t at) {
+    return x4jwd_join_evq_at(at);
+}
+int x4jwd_join_hwcf_pins(void);
+static inline int join_hwcf_pins(void) {
+    return x4jwd_join_hwcf_pins();
+}
+int x4jwd_join_smov_pins(void);
+static inline int join_smov_pins(void) {
+    return x4jwd_join_smov_pins();
+}
+int x4jwd_join_world_begin_row(unsigned *rows);
+static inline int join_world_begin_row(unsigned *rows) {
+    return x4jwd_join_world_begin_row(rows);
+}
+int x4jwd_join_poke(size_t at, const void *want, size_t n);
+static inline int join_poke(size_t at, const void *want, size_t n) {
+    return x4jwd_join_poke(at, want, n);
 }
 #endif /* X4_RUST_SHELL_JOIN_WORLD_H */

@@ -8,6 +8,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_pins), int (void)),
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_use_image), void (void)), "c_api.rs function pslot_use_image: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_cell_of), uint8_t *volatile *(const pslot_slot *s)), "c_api.rs function pslot_post_cell_of: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_drop), void (unsigned k, pslot_slot *s)), "c_api.rs function pslot_post_drop: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat_vector), void (pslot_slot *s)), "c_api.rs function pslot_seat_vector: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_enter), void (unsigned k, pslot_slot *s)), "c_api.rs function pslot_post_enter: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_leave), void (unsigned k, pslot_slot *s)), "c_api.rs function pslot_post_leave: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_controller_has), int (unsigned char *ship, int cls, const void *which)), "c_api.rs function pslot_controller_has: not the C prototype");
@@ -52,10 +53,13 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_name), int (in
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_post_index), int (const char *name)), "c_api.rs function pslot_post_index: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat_ship), int (unsigned k, uint8_t *ship)), "c_api.rs function pslot_seat_ship: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat), int (unsigned k)), "c_api.rs function pslot_seat: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pslot_nav_settle_at), int (unsigned char *controller, double now, uint32_t bank, void (*refresh)(void *))), "c_api.rs function pslot_nav_settle_at: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat_start), int (unsigned k)), "c_api.rs function pslot_seat_start: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat_live), int (unsigned k)), "c_api.rs function pslot_seat_live: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_enroll_late), int (uint64_t tick, uint64_t take)), "c_api.rs function pslot_enroll_late: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_release), int (unsigned k)), "c_api.rs function pslot_release: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_retire), void (unsigned k)), "c_api.rs function pslot_retire: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pslot_drop_players), int (void)), "c_api.rs function pslot_drop_players: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_release_all), int (void)), "c_api.rs function pslot_release_all: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_callers_drain), void (void)), "c_api.rs function pslot_callers_drain: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_callers_text), int (char *out, size_t capacity)), "c_api.rs function pslot_callers_text: not the C prototype");
@@ -72,6 +76,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(vpl_slot_seated), int (un
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_scope_begin), int (unsigned k, pslot_slot *s, const char *why)), "c_api.rs function pslot_scope_begin: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_call_begin), int (unsigned k, pslot_slot *s, const char *why, unsigned *outer)), "c_api.rs function pslot_call_begin: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_call_end), void (unsigned k, unsigned outer, const char *why)), "c_api.rs function pslot_call_end: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pslot_present_text), int (char *out, size_t capacity)), "c_api.rs function pslot_present_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_refusal_text), int (char *out, size_t capacity)), "c_api.rs function pslot_refusal_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_vf49), uint8_t (void *controller, uint8_t argument)), "c_api.rs function pslot_vf49: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_vf50), uint8_t (void *controller)), "c_api.rs function pslot_vf50: not the C prototype");
@@ -95,7 +100,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_hook_intact), int (
 _Static_assert(__builtin_types_compatible_p(__typeof__(pslot_seat_all), int (uint64_t take)), "c_api.rs function pslot_seat_all: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_slots_registry), int(lua_State *)), "c_api.rs lua lua_pilot_slots_registry: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_first_stores), int(lua_State *)), "c_api.rs lua lua_pilot_first_stores: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_seat_vector), int(lua_State *)), "c_api.rs lua lua_pilot_seat_vector: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_slots_post), int(lua_State *)), "c_api.rs lua lua_pilot_slots_post: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_seat_settle), int(lua_State *)), "c_api.rs lua lua_pilot_seat_settle: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_seat_live_pose), int(lua_State *)), "c_api.rs lua lua_pilot_seat_live_pose: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_slot_post), int(lua_State *)), "c_api.rs lua lua_pilot_slot_post: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_slot_start_post), int(lua_State *)), "c_api.rs lua lua_pilot_slot_start_post: not a Lua method");

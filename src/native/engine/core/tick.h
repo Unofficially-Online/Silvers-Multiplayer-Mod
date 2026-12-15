@@ -80,6 +80,14 @@ static __attribute__((unused)) void gate_sim_end(void) {
 /* ---- Pacing (pure deadline math, in the performance counter's unit) ---- */
 
 static gate_pace_state gate_pace;
+/* A half-open range of local step numbers. Zero endpoints leave the debt off. */
+static uint64_t gate_pace_debt_from, gate_pace_debt_to;
+static __attribute__((unused)) void gate_pace_debt_note(uint64_t tick) {
+    gate_pace.debt_on = tick >= gate_pace_debt_from && tick < gate_pace_debt_to;
+    if (!gate_pace.debt_on) {
+        gate_pace.debt = 0;
+    }
+}
 static uint64_t gate_pace_us, gate_pace_sum_us;
 /* When the next step's inputs were first held, 0 unknown: set by presentation/render/render_frames.h. */
 static int64_t gate_pace_inputs_at;
@@ -97,6 +105,15 @@ static int gate_pace_slip(gate_pace_state *p, int64_t inputs_at, int64_t freq, u
     p->origin += slip;
     ++p->slips;
     p->slipped += slip;
+    if (p->debt_on) {
+        if (p->debt) {
+            p->debt = 0;
+            ++p->debt_dropped;
+        } else {
+            p->debt = inputs_at - deadline;
+            ++p->debt_made;
+        }
+    }
     return 1;
 }
 /* The time to hold until, or 0: the first frame sets the origin; a frame past the catch-up limit sets it
@@ -105,6 +122,7 @@ static int64_t gate_pace_deadline(gate_pace_state *p, int64_t now, int64_t freq,
     if (!p->origin) {
         p->origin = now;
         p->count = 0;
+        p->debt = 0;
         return 0;
     }
     ++p->count;
@@ -113,9 +131,25 @@ static int64_t gate_pace_deadline(gate_pace_state *p, int64_t now, int64_t freq,
         p->origin = now;
         p->count = 0;
         ++p->rebases;
+        p->debt = 0;
         return 0;
     }
-    return now < deadline ? deadline : 0;
+    if (now >= deadline) {
+        return 0;
+    }
+    if (p->debt > 0) {
+        const int64_t pay = p->debt < deadline - now ? p->debt : deadline - now;
+        p->origin -= pay;
+        p->debt -= pay;
+        p->debt_paid += pay;
+        ++p->debt_steps;
+        deadline -= pay;
+        if (now >= deadline) {
+            return 0;
+        }
+    }
+    ++p->holds;
+    return deadline;
 }
 /* The deadline the next gate_pace_deadline call would hold until, without taking it; 0 when it holds nothing.
  */
@@ -127,6 +161,9 @@ static __attribute__((unused)) int64_t gate_pace_peek(const gate_pace_state *p, 
     int64_t deadline = p->origin + (int64_t)(p->count + 1) * freq / (int64_t)hz;
     if (now - deadline > freq * GATE_PACE_CATCHUP_MS / 1000) {
         return 0;
+    }
+    if (p->debt > 0 && deadline > now) {
+        deadline = p->debt < deadline - now ? deadline - p->debt : now;
     }
     return deadline;
 }

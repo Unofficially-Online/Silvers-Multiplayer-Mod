@@ -10,6 +10,7 @@
 #ifndef X4_GATE_UNIT
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
+#include "determinism/random/creation_trace_forward/c_shared.h"
 
 /* ---- Functions ---- */
 
@@ -17,12 +18,9 @@ size_t x4ctf_creation_generate_execute(size_t (*original)(size_t, size_t, size_t
 static inline size_t creation_generate_execute(size_t (*original)(size_t, size_t, size_t, size_t, uint8_t, size_t, size_t, unsigned, uint8_t, uint8_t), size_t caller, size_t a, size_t b, size_t c, size_t d, uint8_t e, size_t f, size_t g, unsigned h, uint8_t i, uint8_t j) {
     return x4ctf_creation_generate_execute(original, caller, a, b, c, d, e, f, g, h, i, j);
 }
-void x4ctf_creation_navigation_execute(void (*original)(size_t, size_t, size_t, size_t, uint8_t, uint8_t), size_t caller, size_t a, size_t b, size_t c, size_t d, uint8_t e, uint8_t f);
-static inline void creation_navigation_execute(void (*original)(size_t, size_t, size_t, size_t, uint8_t, uint8_t), size_t caller, size_t a, size_t b, size_t c, size_t d, uint8_t e, uint8_t f) {
-    x4ctf_creation_navigation_execute(original, caller, a, b, c, d, e, f);
-}
 
 /* ---- C headers the Rust module still needs, in this order ---- */
 
+#include "determinism/random/creation_trace_forward/c_shared.h"
 #include "determinism/random/creation_trace_forward/c_kept_hook.h"
 #endif /* X4_RUST_SHELL_CREATION_TRACE_FORWARD_H */

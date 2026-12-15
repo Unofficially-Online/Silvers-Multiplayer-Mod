@@ -4,7 +4,9 @@
 
 /* Staging from the wire: the record's own capture tick plus the agreed delay
  * gives its single apply tick, which must still be ahead of every pass. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* only this module's C reads it before core/net/adaptive.h */
 static int adapt_replay; /* core/net/adaptive.h: a journal replay (test only) */
+#endif
 #ifndef X4MP_RUST_PILOT_INPUTS /* Rust: records_latch.rs and records_apply.rs */
 static int pilot_stage_record(unsigned slot, const unsigned char bytes[PILOT_RECORD_BYTES], uint64_t now) {
     pilot_record r;

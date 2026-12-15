@@ -26,3 +26,5 @@ typedef uint64_t (*cvo_dispatch_fn)(void *, void *, void *, double); /* (event, 
 #define CVO_IMAGE_SIZE 0x6fa9000u
 typedef void (*cvo_dialog_fn)(void *, void *, double);
 typedef uint64_t (*cvo_menu_fn)(void *, void *, void *, void *);
+
+#define CVO_MD_PENDING 30u

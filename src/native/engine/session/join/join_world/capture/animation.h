@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: IKV, ANIS and ANIL: skeleton joints and part animations. Included by
  * session/join/join_world.h only. */
 
@@ -13,16 +14,18 @@
 #define JOIN_IKV_JOINT 0x680u
 #define JOIN_IKV_VBT 0x2c450c0u
 #define JOIN_IKV_AT 0x08u
+/* in Rust: session/join/join_world/state.rs */
 static uint64_t join_ikv_written, join_ikv_equal, join_ikv_missing, join_ikv_shape;
 typedef void (*join_ikv_visit)(void *ctx, uint16_t group, uint16_t joint, unsigned char *at);
+/* in Rust: session/join/join_world/state.rs */
 /* The last refusal: why (1 the group vector unreadable, 2 its size, 3 a group's joint array, 4 a joint's
  * vbtable) and what was seen there; the status lists the first few. */
 static unsigned join_ikv_why;
 static uintptr_t join_ikv_seen;
 static char join_ikv_refused[320] = "-";
+/* in Rust: session/join/join_world/animation_capture.rs */
 /* Calls visit for each joint of an object's skeleton. 0: no skeleton; 1: walked; -1: a shape the walk does
  * not know, found before any visit. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/animation_capture.rs */
 static int join_ikv_walk(unsigned char *object, join_ikv_visit visit, void *ctx) {
     unsigned char *container = NULL, *skeleton = NULL;
     uintptr_t gv[2] = {0, 0};
@@ -178,7 +181,6 @@ static void join_admit_ikv(const join_tables *s, const join_tables *mine) {
         }
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ANIS: the part animation sequences ---- */
 
@@ -195,13 +197,14 @@ static void join_admit_ikv(const join_tables *s, const join_tables *mine) {
 #define JOIN_ANIS_PARTS 4096u
 #define JOIN_ANIS_STAGES 64u
 #define JOIN_ANIS_LISTENERS 16u
+/* in Rust: session/join/join_world/state.rs */
 static int join_anis_on;
 static uint64_t join_anis_apart, join_anis_written, join_anis_equal, join_anis_missing, join_anis_shape,
         join_anis_absent, join_anis_kind[5];
 static char join_anis_refused[448] = "-";
+/* in Rust: session/join/join_world/animation_capture.rs */
 /* A made sequence with its unit as a record (portable and part are the caller's); 0: not one, or a shape this
  * does not know. *unit_out: its unit. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/animation_capture.rs */
 static int join_anis_read_unit(unsigned char *seq, join_anis_rec *r, unsigned char **unit_out) {
     unsigned char raw[JOIN_ANIS_SEQ];
     uintptr_t tmpl = 0, unit = 0, data = 0, vt = 0, back = 0, tb = 0, te = 0, stages[JOIN_ANIS_STAGES];
@@ -284,10 +287,9 @@ static int join_anis_read_unit(unsigned char *seq, join_anis_rec *r, unsigned ch
 static int join_anis_read(unsigned char *seq, join_anis_rec *r) {
     return join_anis_read_unit(seq, r, NULL);
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 typedef void (*join_anis_visit)(void *ctx, uint32_t part, unsigned char *seq);
+/* in Rust: session/join/join_world/animation_capture.rs */
 /* Every sequence of an object's array; 0: it has none, -1: an array this does not know. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/animation_capture.rs */
 static int join_anis_walk(unsigned char *object, join_anis_visit visit, void *ctx) {
     uintptr_t container = 0, v[2] = {0, 0};
     if (!object || !join_read(object + JOIN_ANIS_CONTAINER, &container, 8) || !container) {
@@ -387,7 +389,6 @@ static void join_capture_anis(join_tables *t) {
         qsort(t->anil, t->nanil, sizeof(*t->anil), join_anil_cmp);
     }
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- ANIS state and ANIL: the units' states and waiting listeners ---- */
 
@@ -408,10 +409,11 @@ static void join_capture_anis(join_tables *t) {
 #define JOIN_ANIL_FENCE_VT 0x2c7a628u
 #define JOIN_ANIL_FENCE_CTOR 0x116e5e0u
 #define JOIN_ANIL_SIZE 0x28u
+/* in Rust: session/join/join_world/state.rs */
 static int join_anis_state_on;
 static uint64_t join_anis_restated, join_anis_requeued, join_anis_unplaced, join_anis_drift, join_anis_ids,
         join_anis_why[5], join_anil_made, join_anil_equal, join_anil_unknown, join_anil_conflict;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
+/* in Rust: native_calls.rs */
 static void join_anis_set_native(unsigned char *owner, unsigned char *unit, unsigned char *state) {
 #ifdef JW_PLANT_R10_STATE
     owner = unit;
@@ -419,17 +421,21 @@ static void join_anis_set_native(unsigned char *owner, unsigned char *unit, unsi
     ((void (*)(void *, void *))(void *)(X4P(JOIN_ANIS_LISTENERS_OFF)))(owner, unit + 0x10);
     ((void (*)(void *, void *, int))(void *)(X4P(JOIN_ANIS_STATE_SET)))(unit, state, 1);
 }
-#endif
 typedef void (*join_anis_set_fn)(unsigned char *, unsigned char *, unsigned char *);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_anis_set_fn join_anis_set = join_anis_set_native; /* tests replace it */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static void join_anis_push_native(unsigned char *seq, uintptr_t stage) {
     ((void (*)(void *, void *))(void *)(X4P(JOIN_ANIS_QUEUE_PUSH)))(seq + 0x10, &stage);
 }
-#endif
 typedef void (*join_anis_push_fn)(unsigned char *, uintptr_t);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_anis_push_fn join_anis_push = join_anis_push_native; /* tests replace it */
 static void *join_fobj_alloc_native(size_t n); /* below (FOBJ): SMem::Allocate */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static int join_anil_make_native(unsigned char *unit, uint32_t cls, unsigned char *target, unsigned flag) {
 #ifdef JW_PLANT_R10_CLASS
@@ -444,9 +450,11 @@ static int join_anil_make_native(unsigned char *unit, uint32_t cls, unsigned cha
     ((unsigned char (*)(void *, void *))(void *)(X4P(JOIN_ANIL_PUSH)))(unit, listener);
     return 1;
 }
-#endif
 typedef int (*join_anil_make_fn)(unsigned char *, uint32_t, unsigned char *, unsigned);
+#endif
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 static join_anil_make_fn join_anil_make = join_anil_make_native; /* tests replace it */
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/animation_capture.rs */
 /* A state of the unit's by its key; NULL: none. */
 static unsigned char *join_anis_state_of(unsigned char *unit, uint64_t key) {

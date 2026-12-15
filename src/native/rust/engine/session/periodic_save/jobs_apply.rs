@@ -1,7 +1,7 @@
 //! A save's job: the free job takes the save X4 made and hashes it on its own thread at below normal priority, or
 //! on the step when all JOBS still hash or no thread starts (the boundary's end; C's psave_job_main). The file
 //! work itself is the kept C job run (periodic_save/c_kept_job.h).
-use x4::thread::{self, WAIT_FOREVER};
+use x4::thread::WAIT_FOREVER;
 use x4::{Address, Ordering};
 
 use super::c_api;
@@ -36,7 +36,7 @@ pub fn start(flag_found: bool, was: u8) {
     job.name.set(arming.name.get());
     job.state.swap(HASHING, Ordering::SeqCst);
     if index != JOBS {
-        job.thread.set(thread::start(0, run, Address::new(index), 0));
+        job.thread.set(crate::diagnostics::mem_count::start(0, run, Address::new(index), 0));
         if let Some(started) = job.thread.get() {
             let _ = started.set_priority(BELOW_NORMAL);
             return;

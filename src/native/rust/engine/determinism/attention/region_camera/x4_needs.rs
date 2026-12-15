@@ -1,5 +1,5 @@
 //! Region camera sites and pins, in the order used by the C callers, tests and status row.
-//! Each array is shared by its C name. All addresses and pin digests come from the 9.00 facts.
+//! Both builds use the same call order and the same generated function pins.
 use x4::facts::Site;
 use x4::{CText, Cell, data};
 
@@ -150,7 +150,7 @@ pub static LOADS: Cell<[LoadSite; 26]> = Cell::new([
 
 /// Call sites in stub order. Read-only after initialization.
 #[rustfmt::skip]
-pub static CALL_SITES: Cell<[CallSite; 69]> = Cell::new([
+pub static CALL_SITES: Cell<[CallSite; 71]> = Cell::new([
     call(&data::field::proposed::site::MOVE_CAMERA_ZONE_SITE, group::FIELDS, NO_MOVE),
     call(&data::mass_traffic::proposed::site::TEST_NEAR_CAMERA_CLUSTER_SITE, group::TRAFFIC, R12_TO_R8),
     direct(
@@ -247,6 +247,10 @@ pub static CALL_SITES: Cell<[CallSite; 69]> = Cell::new([
     call(&data::field::proposed::site::REMOVE_OBJECT_RETURN_RECORD_SITE, group::FIELD_STORES, NO_MOVE),
     call(&data::effect_field::proposed::site::MOVE_DISTANCE_SITE, group::REGION, NO_MOVE),
     call(&data::region::proposed::site::GENERATE_ENTRY_DENSITY_SITE, group::FIELD_SCAN, SCAN_ARGUMENTS),
+    direct(0x008b_e887, data::component::proposed::function::GET_CAMERA_DISTANCE_SQ.rva,
+        group::TRAFFIC_ROWS, NO_MOVE),
+    direct(0x0084_2a58, data::mass_traffic::proposed::function::RENDER_NETWORK.rva,
+        group::TRAFFIC_PASS, NO_MOVE),
 ]);
 
 /// Jumps in the order checked by the ownership pass. Read-only after initialization.
@@ -306,7 +310,7 @@ pub static JUMP_SITES: Cell<[JumpSite; 10]> = Cell::new([
 
 /// Code checks in first-failure order. Read-only after initialization.
 #[rustfmt::skip]
-pub static PINS: Cell<[Pin; 161]> = Cell::new([
+pub static PINS: Cell<[Pin; 163]> = Cell::new([
     pin(&data::region_manager::proposed::function::RUN_PASS, group::REGION),
     pin(&data::camera::proposed::function::GET_CACHED_POSITION, group::REGION),
     pin(&data::camera::proposed::function::GET_CACHED_TRANSFORM, group::REGION),
@@ -424,6 +428,8 @@ pub static PINS: Cell<[Pin; 161]> = Cell::new([
     pin(&data::mass_traffic::proposed::function::ZONE_UPDATE_A, group::TRAFFIC_ROWS),
     pin(&data::mass_traffic::proposed::function::ZONE_UPDATE_B, group::TRAFFIC_ROWS),
     pin(&data::traffic_object::proposed::function::PENDING_INSERT, group::TRAFFIC_ROWS),
+    pin(&data::zone::proposed::pin::UPDATE_TEMP_COMPONENTS_CAMERA_BLOCK, group::TRAFFIC_ROWS),
+    pin(&data::component::proposed::function::GET_CAMERA_DISTANCE_SQ, group::TRAFFIC_ROWS),
     pin(&data::mass_traffic::proposed::function::RENDER_NETWORK, group::TRAFFIC_PASS),
     pin(&data::mass_traffic::proposed::function::PLACE_FILTER, group::TRAFFIC_PASS),
     pin(&data::mass_traffic::proposed::function::SHIP_UPDATE_FILTERS, group::TRAFFIC_PASS),
@@ -880,3 +886,17 @@ pub static FIELD_ADDRESSES: Cell<[FieldAddress; 74]> = Cell::new([
         c"a field's slot 27: no",
     ),
 ]);
+
+/// X4MP_LOAD_TRAFFIC_ONCE: the exit condition of X4's mass-traffic switch-on pass (a policy pin).
+pub mod traffic_once {
+    use x4::data::mass_traffic::proposed::function::SWITCH_ON_PASS;
+
+    /// Offset of the exit condition (a JE) inside the switch-on pass; both pinned builds hold the same bytes.
+    const EXIT: u32 = 0x31a;
+    /// The word's 9.00 RVA (C's RC_LT_SITE).
+    pub const SITE: u32 = SWITCH_ON_PASS.rva + EXIT;
+    /// X4's own word there: JE to the pass's exit.
+    pub const CONDITIONAL: [u8; 2] = [0x74, 0x50];
+    /// Ours from the load request to the first join: JMP to the same exit, so each network gets one attempt.
+    pub const ONCE: [u8; 2] = [0xeb, 0x50];
+}

@@ -547,6 +547,22 @@ static void test_sync_view(void) {
     strcpy(copy, good);
     assert(lookahead_datagram(copy, (int)strlen(copy)) == 0 &&
            sync_view_count == 2); /* in the wait loop: no stop, no permit */
+    /* The save decision needs the latest split after a healed blip, even with busy data appended. */
+    const char *views[] = {"181|1|121|0|1:aa,2:aa||-|-|||121:121|1:75,2:75|1:20,2:20",
+                           "361|62|121|1|1:aa,2:bb||-|-|||301:361|1:75,2:75|1:20,2:20|1:3"};
+    for (int slot = 1; slot <= 2; ++slot) {
+        stats.slot = slot;
+        sync_view_reset();
+        for (unsigned i = 0; i < sizeof(views) / sizeof(*views); ++i) {
+            n = snprintf(copy, sizeof(copy), "NGSYNC|1|%s|%d|%s", LA_TOKEN, slot, views[i]);
+            assert(n > 0 && (size_t)n < sizeof(copy));
+            assert(lookahead_datagram(copy, n) == 0);
+            assert(sync_view_count == i + 1 && sync_view_refused == 0);
+            assert(sync_view_status(out, sizeof(out)));
+            const char *view = strstr(out, "view=");
+            assert(view && strcmp(view + 5, views[i]) == 0);
+        }
+    }
     sync_view_reset();
 }
 static void test_lookahead(void) {

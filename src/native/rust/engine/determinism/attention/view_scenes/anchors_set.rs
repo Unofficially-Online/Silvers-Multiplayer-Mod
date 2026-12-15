@@ -129,31 +129,59 @@ pub fn before_refresh(tick: u64) {
     STATE.pre.bump();
 }
 
-/// X4's anchor call for a scene (the player camera's zone change): for A skipped while pinned or in 'latch', or A
-/// pinned instead; everything else X4's (C's vsc_anchor_call).
+/// A released scene can retain bodies. Read the zone only for an entry that owns this scene.
+fn table_camera(entries: &[Entry], scene: Address, has_zone: impl Fn() -> bool) -> bool {
+    entries.iter().any(|entry| entry.scene.get() == scene && has_zone())
+}
+
+/// Keep local camera changes out of latched scenes. In native mode A still honours a pin.
 pub fn anchor_call(scene: Address, zone: Option<Word<Address>>, rebase: u8) {
     c_api::anchor_call_count();
     let a = &STATE.a;
-    // X4's `*zone` is read where C reads it: after the other checks, and again for the pin.
     if STATE.active.load(Ordering::SeqCst) != 0
-        && !a.scene.get().is_null()
-        && scene == a.scene.get()
+        && !scene.is_null()
         && let Some(zone_word) = zone
-        && !zone_word.get().is_null()
     {
-        if !a.sector.get().is_null() {
-            STATE.anchor_skips.bump();
-            return;
-        }
-        // A goes with view point 1 on the latch.
-        if STATE.anchor_latch.is_set() {
-            STATE.anchor_camera.bump();
-            return;
-        }
-        if a_pin(scene, zone_word.get()) {
-            STATE.anchor_skips.bump();
+        if scene == a.scene.get() && !zone_word.get().is_null() {
+            if !a.sector.get().is_null() {
+                STATE.anchor_skips.bump();
+                return;
+            }
+            if STATE.anchor_latch.is_set() {
+                STATE.anchor_camera.bump();
+                return;
+            }
+            if a_pin(scene, zone_word.get()) {
+                STATE.anchor_skips.bump();
+                return;
+            }
+        } else if STATE.anchor_latch.is_set()
+            && table_camera(&STATE.entries, scene, || !zone_word.get().is_null())
+        {
+            STATE.table_camera.bump();
+            STATE.table_camera_tick.set(c_api::issued_tick());
             return;
         }
     }
     c_api::scene_anchor_through(scene, zone, rebase);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a managed scene can suppress a camera change, even after its sector is released.
+    #[test]
+    fn released_scene_still_owns_its_anchor() {
+        let entries = [Entry::empty(), Entry::empty()];
+        let scene = Address::new(8);
+        entries[1].scene.set(scene);
+        entries[1].sector.set(Address::new(16));
+        assert!(table_camera(&entries, scene, || true));
+        entries[1].sector.set(Address::NULL);
+        entries[1].released.set(521);
+        assert!(table_camera(&entries, scene, || true));
+        assert!(!table_camera(&entries, scene, || false));
+        assert!(!table_camera(&entries, Address::new(24), || panic!("foreign zone read")));
+    }
 }

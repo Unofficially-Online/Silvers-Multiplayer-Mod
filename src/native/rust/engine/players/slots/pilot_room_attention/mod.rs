@@ -7,6 +7,8 @@
 mod c_api;
 mod holder_find;
 mod lua_export;
+mod player_raise;
 mod room_raise;
 mod state;
 mod status_write;
+mod x4_needs;

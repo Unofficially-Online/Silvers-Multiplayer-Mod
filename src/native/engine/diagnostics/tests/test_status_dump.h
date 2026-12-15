@@ -37,6 +37,18 @@ static struct {
 static PVOID test_status_dump_record(void) {
     return test_status_dump_state.scratch;
 }
+
+/* scen_name always terminates each name. Keep the shared pattern intact for counts and classes. */
+static const scen_voice *test_status_dump_voices(void) {
+    static scen_voice voices[SCEN_MAX];
+    _Static_assert(sizeof(voices) <= TEST_STATUS_DUMP_SCRATCH, "voice records fit the scratch buffer");
+    memcpy(voices, test_status_dump_record(), sizeof(voices));
+    for (unsigned i = 0; i < SCEN_MAX; ++i) {
+        voices[i].name[SCEN_NAME - 1] = 0;
+    }
+    return voices;
+}
+
 #define TEST_STATUS_DUMP_TEXT test_status_dump_state.text
 #define TEST_STATUS_DUMP_NAME (&test_status_dump_state.name)
 

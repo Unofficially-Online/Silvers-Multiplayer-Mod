@@ -175,6 +175,7 @@ static void test_pilot_early(void) {
         memcpy(lasts, pstk_last_record, sizeof(lasts));
         pilot_armed = 1;
         pilot_delay_of = NULL;
+        pilot_quiet_of = NULL;
         adapt_follows = 0;
         adapt_entries[0] = (adapt_entry){0, 6, 6};
         adapt_epoch = 1;
@@ -183,7 +184,8 @@ static void test_pilot_early(void) {
         pstk_slot_mask = 1;
         assert(!adapt_entry_valid(&down));
         pstk_slot_mask = 3; /* a slot that does not fly by stock records */
-        assert(!adapt_adopt(&down, 40) && adapt_follows && pilot_delay_of == adapt_lag && adapt_epoch == 2);
+        assert(!adapt_adopt(&down, 40) && adapt_follows && pilot_delay_of == adapt_lag &&
+               pilot_quiet_of == adapt_quiet && adapt_epoch == 2);
         assert(!adapt_quiet(58) && adapt_quiet(59) && !adapt_quiet(60) && pilot_delay_for(58) == 6 &&
                pilot_delay_for(60) == 5);
         assert(adapt_adopt(&up, 90) == ADAPT_STOP_PLAN && adapt_epoch == 2 &&
@@ -232,6 +234,7 @@ static void test_pilot_early(void) {
                opred_record_pending(1, 1, 65, &back) && back.capture16 == 60 &&
                !opred_record_pending(1, 1, 66, &back) && !opred_record_pending(1, 1, 63, &back));
         pilot_delay_of = NULL;
+        pilot_quiet_of = NULL;
         pilot_held = 0;
         adapt_follows = 0;
         pilot_armed = s_pilot;

@@ -1,10 +1,9 @@
 //! The hold (C's nlh_hold): a call in one of this client's own phases that the original would refresh is kept
 //! from running, as the original returns when the controller is current; the walk refreshes it at the step's
 //! time.
-use x4::{Address, CText, Ordering, Row};
+use x4::{Address, CText, Row};
 
 use super::before_read::read_before;
-use super::c_api;
 use super::rows_write::{frames_write, row_kind, text_of};
 use super::state::STATE;
 use super::types::{Before, FRAMES_BYTES, LOG_PREFIX, ROW_BYTES, ROWS, SCOPE_NAMES, Scope, TEXT_BYTES};
@@ -41,28 +40,6 @@ pub fn hold(
     if is_new_pair(before.owner, caller) {
         frames_write(&mut frames);
         keep_row(&mut row, &before, scope, tick, caller, text_of(&frames));
-    }
-    let watch = &STATE.watch;
-    let (from, to, owner_only) = (watch.from.get(), watch.to.get(), watch.owner_only.get());
-    if watch.watching.load(Ordering::Relaxed) != 0
-        && to != 0
-        && tick >= from
-        && tick <= to
-        && (owner_only == 0 || before.owner == owner_only)
-    {
-        if owner_only != 0 && frames[0] == 0 {
-            frames_write(&mut frames);
-        }
-        let mut text = Row::begin(&mut row);
-        let scope_name = SCOPE_NAMES[scope.value() as usize];
-        let kind = CText::of(c"NAV_REFRESH");
-        row_kind(&mut text, kind, tick, 1, caller, &before, 0, true, scope_name, text_of(&frames));
-        match text.end() {
-            0 => {
-                watch.dropped.fetch_add(1, Ordering::SeqCst);
-            }
-            n => c_api::watch_append(&row, n),
-        }
     }
     Some(Held { before, held: true })
 }

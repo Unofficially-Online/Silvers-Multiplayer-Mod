@@ -246,7 +246,7 @@ field state  0xc  status=proposed  -- handle state (3: being destroyed)
 class component_registry
 pin find_20  0xced70  len=0x20  in=universe_id_map.find  status=proposed  -- pin of Find's first 32 bytes
 pin find  0xced70  len=0xb8  in=universe_id_map.find  status=proposed  -- pin of U::ComponentRegistry::Find
-function find_positional_ref  0x86fc70  pin=0  status=audited  -- a positional by its ID, with a reference taken
+function find_positional_ref  0x86fc70  pin=0x90  status=audited  -- a positional by its ID, with a reference taken
 const slot_live  0x5  status=proposed  -- flag bits 1 and 4 of a slot's nibble: the slot is live
 const block_slots_shift  0x14  status=proposed  -- a registry block holds 2^20 slots
 field bucket_generations  0x18  status=proposed  -- 16-bit generations: slots 0 and 1 at +0x18, slot 2 at +0x1c low half
@@ -322,7 +322,7 @@ function on_supply_wares_added  0x42b900  pin=0  status=proposed  -- SupplyWares
 function update_economy  0x431f90  pin=0  status=proposed  -- comment only: the economy update
 function carry_transporter_entities  0x445bf0  pin=0  status=proposed  -- (container, out, from, from_conn, to, to_conn, entity, time): carries who stands on the source
 function carry_entity_between_transporters  0x445fc0  pin=0  status=proposed  -- comment only: the re-expression of each carried entity's place
-function nav_octree_lookup_with_trigger_parts  0x446a70  pin=0  status=audited  -- nav octree lookup with trigger parts (slot 892 of Container): the NavOctreeCache lookup 0x1092300 of kind 1, the octree built with 'triggerpart' parts (the 4-tag skip set 0x6d24478)
+function nav_octree_lookup_with_trigger_parts  0x446a70  pin=0x29  status=audited  -- nav octree lookup with trigger parts (slot 892 of Container): the NavOctreeCache lookup 0x1092300 of kind 1, the octree built with 'triggerpart' parts (the 4-tag skip set 0x6d24478)
 function fn_f28360  0xf28360  pin=0  status=proposed  -- runs on the container, not the new node (comment)
 const state_changed_dock_doors_site_size  0x18  status=proposed  -- pinned bytes of container_state_changed_dock_doors_site
 const setup_dock_doors_size  0x1c  status=proposed  -- pinned bytes of container_setup_dock_doors
@@ -559,7 +559,7 @@ slot check_vslot  3  status=verified  -- slot 3: check(condition, cue's event, v
 global vtable  0x2c09c50  status=verified  -- Scripts::ObjectEventCondition vtable (its slot 3 is written: a vtable-slot patch)
 
 class object_nav_octree_builder
-function collect  0x1095830  pin=0  status=proposed  -- vfunc 1: collects the object's children, their transforms and parts into the builder (pinned)
+function collect  0x1095830  pin=0xa30  status=proposed  -- vfunc 1: collects the object's children, their transforms and parts into the builder (pinned)
 function build  0x1096260  pin=0  status=proposed  -- vfunc 2: loads the object's mesh (Sleep(1) until loaded) and builds (comment)
 field object  0x10  status=proposed  -- the object the builder collects for
 field bounds  0x20  status=verified  -- the bounds slot 1 writes (+0x20..+0x4f), copied from a snapshot
@@ -593,7 +593,7 @@ function draw  0x751770  pin=0  status=proposed  -- U::Positional slot 693, a sh
 function attention_change_nav_octrees_and_physics  0x753480  pin=0  status=proposed  -- attention change nav octrees and physics: slot 701 of Positional; Shows octree request or invalidate, physics event, child propagation. The exact level thresholds (1, 7, 8) are read from comparisons; their game meaning is not named in X4 code.
 function generate_props  0x753de0  pin=0  status=proposed  -- Positional vfunc 521: GeneratePropsEvent handler that asks for the interior helper (comment)
 function init_part_animations  0x755110  pin=0  status=verified  -- Positional::InitPartAnimations; pinned, 0x23b bytes
-function nav_octree_lookup_without_trigger_parts  0x75b090  pin=0  status=audited  -- nav octree lookup without trigger parts (slot 891 of Positional): the NavOctreeCache 0x6cf19f8 lookup 0x1092300 of kind 0, the octree whose builder 0x1095830 also skips 'triggerpart'-tagged parts
+function nav_octree_lookup_without_trigger_parts  0x75b090  pin=0x7d  status=audited  -- nav octree lookup without trigger parts (slot 891 of Positional): the NavOctreeCache 0x6cf19f8 lookup 0x1092300 of kind 0, the octree whose builder 0x1095830 also skips 'triggerpart'-tagged parts
 const world_position_radius_registers  0x0  status=proposed  -- registers r9=rax; position radius stub: the X4 resolver's output pointer is in RAX at the site
 field movement_controller  0x200  status=audited  -- a component's movement controller (the player's FPC)
 field animations  0x208  status=verified  -- a component's animations: -> its sequences {begin, end}

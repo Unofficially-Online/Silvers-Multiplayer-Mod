@@ -33,16 +33,22 @@
  *   presentation/render/render_radar/state.h    the state, the pins and vtable slots, an object's vtable
  *   presentation/render/render_radar/math.h     frames and angles
  *   presentation/render/render_radar/draw.h     slot 10: the radar camera turned with the drawn ship
+ *   presentation/render/render_radar/bars.h     measure or correct hull and shield bars
  *   presentation/render/render_radar/control.h  arming, the gate's checks, the stop, the status row */
 
 #include "presentation/render/render_radar/types.h"
 #include "presentation/render/render_radar/state.h"
 #include "presentation/render/render_radar/math.h"
 #include "presentation/render/render_radar/draw.h"
+#include "presentation/render/render_radar/bars.h"
 #include "presentation/render/render_radar/control.h"
+#else
+#include "presentation/render/render_radar/rust.h"
+#endif
+#include "x4/ui/radar_bars.h"
+#ifndef X4MP_RUST_RENDER_RADAR
+
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "presentation/render/render_radar/rust_check.h"
 #endif
-#else
-#include "presentation/render/render_radar/rust.h"
 #endif

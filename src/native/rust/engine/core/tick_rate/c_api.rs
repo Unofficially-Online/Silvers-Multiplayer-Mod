@@ -93,12 +93,17 @@ x4::c_api! {
         });
     }
     lua {
+        lua_pace_debt = lua_export::pace_debt;
+        lua_pace_status = lua_export::pace_status;
         lua_tick_dynamic = lua_export::tick_dynamic;
         lua_tick_test_load = lua_export::tick_test_load;
         lua_tick_dynamic_status = lua_export::tick_dynamic_status;
         lua_tick_now = lua_export::tick_now;
     }
     imports {
+        fn set_debt_from(from: u64) = "(void)(gate_pace_debt_from = from)";
+        fn set_debt_to(to: u64) = "(void)(gate_pace_debt_to = to)";
+        fn pace_row(out: *mut c_char, capacity: usize) -> c_int = "pace_status(out, capacity)";
         fn tick_hz() -> c_uint = "gate_tick_hz";
         fn set_tick_hz(hz: c_uint) = "(void)(gate_tick_hz = hz)";
         fn tick_base() -> c_uint = "gate_tick_base";

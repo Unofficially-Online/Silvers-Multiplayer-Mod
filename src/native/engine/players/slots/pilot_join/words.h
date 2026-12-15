@@ -42,6 +42,16 @@ static void pjoin_pk_pack(void) {
         }
     }
 }
+/* Admission cannot set attention for objects the resume creates a tick later. */
+static int join_attn_rebuilt(uint64_t runtime, uint64_t created);
+static void pjoin_attn_rebuilt(unsigned k) {
+    const pjoin_slot_rx *r = &pjoin_rx[k];
+    for (unsigned i = 0; i < r->n; ++i) {
+        if (r->created[i]) {
+            (void)join_attn_rebuilt(r->ids[i], r->created[i]);
+        }
+    }
+}
 static void pjoin_pk_unpack(unsigned k) {
     for (unsigned i = 0; pslots[k].player && i < 3; i++) {
         memcpy(pslots[k].player + pjoin_pk_offsets[i], &pjoin_pk_fields[k][i], 8);

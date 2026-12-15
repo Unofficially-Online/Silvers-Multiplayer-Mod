@@ -163,7 +163,9 @@ enum {
     JOIN_SEC_HWCF,
     JOIN_SEC_TURT,
     JOIN_SEC_SMOV,
-    JOIN_SEC_BAYF
+    JOIN_SEC_BAYF,
+    JOIN_SEC_RRCS,
+    JOIN_SEC_VIEWM
 };
 /* Package versions: each version added sections (docs/native/history/join.md). An older package is still
  * read; a strict joiner refuses it (package_v1 .. package_v11). */
@@ -388,7 +390,12 @@ enum {
     JOIN_ROUTE_CONN = 0x40u,
     JOIN_ROUTE_SUB_CONN = 0x80u,
     JOIN_ROUTE_OTHER = 0x100u,
-    JOIN_ROUTE_LINEAR = 0x200u
+    JOIN_ROUTE_LINEAR = 0x200u,
+    /* native_gate_join_forced_ref: a head's data[16..23] holds the forced reference's portable ID; every head
+     * of a package agrees; without the flag these bytes stay 0. FORCE_UNMAPPED: it had no portable ID. */
+    JOIN_ROUTE_FORCED = 0x400u,
+    JOIN_ROUTE_FORCE_BIT = 11u,
+    JOIN_ROUTE_FORCE_UNMAPPED = 1u << JOIN_ROUTE_FORCE_BIT
 };
 typedef struct {
     uint64_t portable;
@@ -765,6 +772,15 @@ static int join_noct_shape(const join_noct_rec *r, uint32_t n); /* in admit.h */
 typedef struct {
     uint64_t portable, v[JOIN_AGTT_FIELDS];
 } join_agtt_rec;
+/* Package flag bit 1 (native_gate_join_probe_roles): AGCB's two probe banks are in read/write order, their
+ * targets are portable and the last vector belongs to NAV or PBNK. The section size stays fixed. */
+#define JOIN_FLAG_PROBE_ROLES 2u
+/* Package flag bit 2 (native_gate_join_fence_ticks): an ANIT payload's index bit 8 marks a first tick whose
+ * event key is the source's sole fence listener's. */
+#define JOIN_FLAG_FENCE_TICKS 4u
+/* Package flag bit 3 (native_gate_join_storage_ticks): ANIT storage payloads name their ship and storage by
+ * 1-based positions in the session's IDS table. */
+#define JOIN_FLAG_STORAGE_TICKS 8u
 /* AGCB: a pilot slot ship's Agent's command and probe block, raw, by portable ID. */
 #define JOIN_AGCB_AT 0x6e0u
 #define JOIN_AGCB_BYTES 0x400u
@@ -1045,6 +1061,29 @@ typedef struct {
     uint64_t portable;
     uint32_t flag, pad;
 } join_bayf_rec;
+/* RRCS (section 103, OPTIONAL in v13; only with native_gate_runtime_ids_recycle): the saver's
+ * recycling state at T as lockstep_runtime_ids.h rrc_join_export writes it (the shared list head to
+ * tail with generations, its pending pool, the round's cells), in 16-byte records: the byte length
+ * u64, the bytes, zeros to the record's end. A package without recycling has no RRCS section, so it
+ * is byte for byte what it was. */
+typedef struct {
+    unsigned char b[16];
+} join_rrcs_rec;
+/* VIEWM (section 104, OPTIONAL in v13; native_gate_join_viewm, default on): the published MOTION of every
+ * component with a portable ID, the bytes +0x50..+0x6f of the view block each view's pose pointer names
+ * (object+0xe0+view*0x80, +0x28: the pose +0..+0x3f, the velocity +0x50 and the angular velocity +0x60),
+ * motion[0] the current view's, [1] the other's, only where one of them is not zero. GRAVP and VIEWP carry
+ * the poses (0x40) and no motion: the joiner's blocks held the motion of its load at T+1, and every refresh
+ * of an avoidance cache reads a contact without a pathing Agent, and the frames up the chain to the ship's
+ * reference, from these blocks, motion included (at T+1 most contacts of a docking ship's cache apart by a
+ * few ulps, the contacts' published blocks apart in +0x50..+0x6f only, never in the pose). Sorted by
+ * portable ID; not in the portable digest. */
+typedef struct {
+    uint64_t portable;
+    unsigned char motion[2][0x20];
+} join_viewm_rec;
+_Static_assert(sizeof(join_viewm_rec) == 72, "join VIEWM record layout (native_gate_join.py)");
+
 /* PCSV: every PlayerController's own motion solver, in SOLVER's record. */
 /* OMGS: each steering ship's two omega-switched controllers, by (portable ID, which). */
 #define JOIN_OMGS_FROM 0x10u

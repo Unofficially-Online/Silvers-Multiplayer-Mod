@@ -86,6 +86,12 @@ pub fn event_ok(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
             }
             true
         }
+        op::PLAN_EVENT => {
+            if !armed(family::EVENTS) || (slot != 1 && !c_api::mpp_armed()) || !plan_event(data) {
+                return refuse(c"ui_plan_event");
+            }
+            true
+        }
         op::COMPSLOT => c_api::compslot_event_ok(slot, code, data, why),
         op::TRADE_LUA | op::TRADE_FFI => c_api::trade_event_ok(slot, code, data, why),
         op::INVENTORY_CLICK => {
@@ -108,6 +114,8 @@ pub fn event_ok(slot: u32, code: u32, data: &[u8], why: Why) -> bool {
             }
         }
         op::BUILD_PART => c_api::build_event_ok(slot, code, data, why),
+        // presentation/ui/menus/ui_bulk
+        op::BULK_PART => c_api::bulk_event_ok(slot, data, why),
         op::FACTION_PART => c_api::faction_event_ok(slot, code, data, why),
         op::MISSION | op::CONVERSATION => c_api::missions_event_ok(slot, code, data, why),
         _ => refuse(c"ui_op"),
@@ -166,5 +174,64 @@ mod tests {
         assert!(inventory_kind(13));
         assert!(!inventory_kind(0));
         assert!(!inventory_kind(INVENTORY_KINDS + 1));
+    }
+}
+
+/// Counted screen and control strings, then the optional macro's tag and counted name.
+/// Screen is mandatory. The macro name is present exactly when the tag is one.
+fn plan_event(data: &[u8]) -> bool {
+    let Some((screen, rest)) = plan_text(data, 48) else {
+        return false;
+    };
+    let Some((_, rest)) = plan_text(rest, 48) else {
+        return false;
+    };
+    let Some((&kind, rest)) = rest.split_first() else {
+        return false;
+    };
+    let Some((name, tail)) = plan_text(rest, 60) else {
+        return false;
+    };
+    !screen.is_empty() && kind == u8::from(!name.is_empty()) && tail.is_empty()
+}
+
+/// Split one length-prefixed printable ASCII field without reading beyond the supplied event.
+fn plan_text(data: &[u8], max: usize) -> Option<(&[u8], &[u8])> {
+    let (&len, rest) = data.split_first()?;
+    let (text, tail) = rest.split_at_checked(usize::from(len))?;
+    if text.len() > max || !text.iter().all(|b| (b' '..=b'~').contains(b)) {
+        return None;
+    }
+    Some((text, tail))
+}
+
+/// Wire format for construction map actions.
+#[cfg(test)]
+mod plan_tests {
+    use super::plan_event;
+
+    /// Reject truncated fields, invalid flags, malformed names and surplus bytes.
+    #[test]
+    fn screen_control_and_macro_are_bounded_and_unambiguous() {
+        assert!(plan_event(b"\x01A\0\0\0"));
+        let named = b"\x01A\x01B\x01\x01M";
+        assert!(plan_event(named));
+        for n in 0..named.len() {
+            assert!(!plan_event(&named[..n]));
+        }
+        assert!(!plan_event(b"\0\0\0\0"));
+        assert!(!plan_event(b"\x01A\0\x01\0"));
+        assert!(!plan_event(b"\x01A\0\0\x01M"));
+        assert!(!plan_event(b"\x01A\0\x02\x01M"));
+        assert!(!plan_event(b"\x01A\0\0\0x"));
+        assert!(!plan_event(b"\x01A\0\x01\x01\x7f"));
+        let mut full = [b'a'; 160];
+        full[0] = 48;
+        full[49] = 48;
+        full[98] = 1;
+        full[99] = 60;
+        assert!(plan_event(&full));
+        full[0] = 49;
+        assert!(!plan_event(&full));
     }
 }

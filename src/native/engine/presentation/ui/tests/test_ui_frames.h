@@ -356,6 +356,31 @@ static void test_uif_pass(void) {
            strstr(row, "rng_steps="));
     assert(!uif_win_frames && !uif_win_moved && !uif_win_ui && uif_status(row, sizeof(row)) &&
            strstr(row, "win_frames=0"));
+    /* A late permit alone can draw the HUD (presentation/ui/stall_ui.h), without a map or menu. It may not
+     * run a regular UI tick, move a camera, or touch the simulation stream. */
+    test_uif_menu = 0;
+    *(uint64_t *)(test_uif_universe + UIF_CAMERA_COUNT) = 0;
+    InterlockedExchange(&rf_frame_open, 1);
+    stall_notice = 1;
+    stall_before_render(8000, 3000, 0);
+    uif_frame(&word);
+    assert(!stall_frame.draw && test_uif_ui_calls == 7);
+    stall_before_render(8000, 1999, 1);
+    uif_frame(&word);
+    assert(!stall_frame.draw && test_uif_ui_calls == 7);
+    stall_before_render(8000, 2000, 1);
+    uif_frame(&word);
+    assert(stall_frame.wait_ms == 2000 && test_uif_ui_calls == 8 && test_uif_extra_in_ui && !uif_extra);
+    assert(word == 0x1111 && test_uif_refills == refills);
+    InterlockedExchange(&rmid_open, 1);
+    uif_frame(&word);
+    InterlockedExchange(&rmid_open, 0);
+    assert(test_uif_ui_calls == 8);
+    stall_end_gap();
+    stall_notice = 0;
+    uif_frame(&word);
+    assert(!stall_frame.draw && test_uif_ui_calls == 8);
+    InterlockedExchange(&rf_frame_open, 0);
     uif_restore();
     assert(!strcmp(uif_stage, "stopped"));
     InterlockedExchange64(&rmid_busy_us, saved_busy0);
@@ -397,7 +422,48 @@ static void test_uif_flag(void) {
     assert(caught && !uif_extra && !uif_ui_calls);
     test_uif_reset();
 }
+/* The waiting HUD's input snapshot (presentation/ui/stall_ui.h): button downs and menu keys only. */
+static void test_stall_feedback(void) {
+    stall_press p = {0};
+    MSG m = {0};
+    m.message = WM_LBUTTONDOWN;
+    m.lParam = MAKELPARAM(320, 540);
+    m.time = 0xfffffff0u;
+    stall_press_note(&p, &m, stall_button(&m), 1280, 720);
+    assert(p.kind == STALL_LEFT && p.serial == 1 && p.x == 0.25 && p.y == 0.75);
+    /* Even a complete tap between frames is visible. The Windows message clock wrapped. */
+    m.message = WM_LBUTTONUP;
+    assert(!stall_button(&m));
+    stall_picture pic = stall_snapshot(0, 1, 4, 2500, &p, 0);
+    assert(!pic.wait_ms && pic.press.kind == STALL_LEFT && pic.draw);
+    assert(!stall_snapshot(0, 0, 4, 2500, &p, 0).draw);
+    assert(!stall_snapshot(0, 1, 4, 19, &p, 0).draw); /* from before the gap */
+    assert(!stall_snapshot(1, 0, 4, 2200, &p, 0).press.kind);
+    pic = stall_snapshot(0, 1, p.at + STALL_FLASH_MS, 2500, &p, 1);
+    assert(pic.draw && !pic.press.kind && !stall_snapshot(0, 1, p.at + STALL_FLASH_MS, 2500, &p, 0).draw);
+    m.message = WM_RBUTTONDOWN;
+    assert(stall_button(&m) == STALL_RIGHT);
+    m.lParam = MAKELPARAM(1280, 50);
+    stall_press_note(&p, &m, stall_button(&m), 1280, 720);
+    assert(p.serial == 1); /* outside the client area */
+    m.message = WM_KEYDOWN;
+    m.wParam = VK_ESCAPE;
+    m.lParam = 0;
+    stall_press_note(&p, &m, stall_button(&m), 0, 0);
+    pic = stall_snapshot(1, 1, 4, 2100, &p, 0);
+    assert(pic.wait_ms == 2100 && pic.press.kind == STALL_MENU && pic.press.serial == 2 && p.x < 0);
+    m.lParam = 1u << 30;
+    assert(!stall_button(&m));
+    m.lParam = 0;
+    m.wParam = 'A';
+    assert(!stall_button(&m));
+    m.wParam = VK_RETURN;
+    assert(stall_button(&m) == STALL_ACCEPT);
+    m.message = WM_KEYUP;
+    assert(!stall_button(&m));
+}
 static void test_ui_frames(void) {
+    test_stall_feedback();
     test_uif_virtual();
     test_uif_budget();
     test_uif_config();

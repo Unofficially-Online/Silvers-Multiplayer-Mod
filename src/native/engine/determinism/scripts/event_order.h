@@ -365,10 +365,16 @@ static void event_order_deliver_with(event_order_deliver_fn native, unsigned cha
             event_order_catch_up(e.source);
         }
         const int scope = event_order_scope_enter ? event_order_scope_enter(e.source) : 0;
+        unsigned char *const outer_source = event_order_now_source;
+        unsigned char *const outer_event = event_order_now_event;
+        event_order_now_source = e.source;
+        event_order_now_event = e.event;
         event_rng_deliver(native, e.source, e.event, due); /* native unless native_gate_event_rng is armed */
         if (scope && event_order_scope_forward) {
             event_order_scope_forward(scope, e.event, due);
         }
+        event_order_now_source = outer_source;
+        event_order_now_event = outer_event;
         if (scope && event_order_scope_leave) {
             event_order_scope_leave(scope);
         }
@@ -447,18 +453,24 @@ static int event_order_arm(void) {
 
 /* ---- Rows and status ---- */
 
-static int event_order_rows_arm_from(unsigned ticks, uint64_t from) {
+static int event_order_rows_window(unsigned ticks, uint64_t from, int ring) {
     if (event_order_rows_armed) {
         return stats.active && event_order_rows_ticks == ticks && event_order_rows_from == from;
     }
     if (!event_order_armed || !event_order_installed || !stats.active || !boot_mode || boot_phase ||
-        stats.issued || GetCurrentThreadId() != ui_thread || ticks > EVENT_ORDER_ROW_TICKS_MAX) {
+        stats.issued || GetCurrentThreadId() != ui_thread || (!ring && ticks > EVENT_ORDER_ROW_TICKS_MAX)) {
         return 0;
     }
     event_order_rows_ticks = ticks;
     event_order_rows_from = from;
     InterlockedExchange(&event_order_rows_armed, 1);
     return 1;
+}
+static int event_order_rows_arm_from(unsigned ticks, uint64_t from) {
+    return event_order_rows_window(ticks, from, 0);
+}
+__attribute__((unused)) static int event_order_rows_ring(void) {
+    return event_order_rows_window(UINT32_MAX, 0, 1);
 }
 __attribute__((unused)) static int event_order_rows_arm(unsigned ticks) {
     return event_order_rows_arm_from(ticks, 0);

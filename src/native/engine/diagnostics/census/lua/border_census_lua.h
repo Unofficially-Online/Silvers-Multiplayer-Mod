@@ -3,6 +3,7 @@
  * Turn on: native_gate_border_census = true (diagnostic, off by default).
  * Module: diagnostics/census/border_census.h. History: docs/native/history/border_census.md */
 
+#ifndef X4MP_RUST_BORDER_CENSUS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming ---- */
 
 static int lua_border_census(lua_State *L) {
@@ -37,3 +38,9 @@ static int lua_border_row(lua_State *L) {
     }
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/census/border_census/rust_check.h"
+#endif
+#else
+#include "diagnostics/census/border_census/rust_lua.h"
+#endif

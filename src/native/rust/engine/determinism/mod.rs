@@ -13,3 +13,6 @@ pub mod scripts;
 pub mod threads;
 
 // Modules (one line each, sorted).
+mod cut_rows;
+pub(crate) mod move_cost;
+mod step_checks;

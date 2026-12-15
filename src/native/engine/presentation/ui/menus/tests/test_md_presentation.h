@@ -1,11 +1,15 @@
 /* presentation/ui/menus/md_presentation.h on synthetic memory: the vtable slots, the owner rule, the refusals and the restore. */
-static unsigned test_mdp_ran[MDP_ACTIONS];
+static struct {
+    unsigned ran[MDP_ACTIONS];
+    unsigned cancels;
+    void *cancelled;
+} tmdp;
 #define TEST_MDP_STOCK(i)                                                 \
     static void test_mdp_stock_##i(void *node, void *exec, void *frame) { \
         (void)node;                                                       \
         (void)exec;                                                       \
         (void)frame;                                                      \
-        ++test_mdp_ran[i];                                                \
+        ++tmdp.ran[i];                                                    \
     }
 TEST_MDP_STOCK(0)
 TEST_MDP_STOCK(1)
@@ -20,12 +24,10 @@ TEST_MDP_STOCK(9)
 TEST_MDP_STOCK(10)
 TEST_MDP_STOCK(11)
 TEST_MDP_STOCK(12)
-static void *test_mdp_cancelled;
-static unsigned test_mdp_cancels;
 static unsigned char test_mdp_cancel(void *manager, unsigned char force) {
     assert(!force);
-    test_mdp_cancelled = manager;
-    ++test_mdp_cancels;
+    tmdp.cancelled = manager;
+    ++tmdp.cancels;
     return 1;
 }
 static void test_md_presentation(void) {
@@ -78,7 +80,7 @@ static void test_md_presentation(void) {
         for (unsigned i = 0; i < MDP_ACTIONS; i++) {
             void *now;
             memcpy(&now, X4P(mdp_actions[i].vtable) + MDP_SLOT, 8);
-            assert(i == 6 || now == (void *)(X4P(mdp_actions[i].execute)));
+            assert(i == 6 || now == X4P(mdp_actions[i].execute));
         }
         void *stock_at = X4P(mdp_actions[6].execute);
         memcpy(X4P(mdp_actions[6].vtable) + MDP_SLOT, &stock_at, 8);
@@ -91,13 +93,13 @@ static void test_md_presentation(void) {
                mdp_original[i] == (mdp_fn)(X4P(mdp_actions[i].execute)));
         mdp_original[i] = stock[i]; /* the test's stand-in for the stock function */
     }
-    memset(test_mdp_ran, 0, sizeof(test_mdp_ran));
+    memset(tmdp.ran, 0, sizeof(tmdp.ran));
     /* Nobody's frame (the session's story, the world): runs on every client. */
     for (unsigned i = 0; i < MDP_ACTIONS; i++) {
         mdp_wrappers[i](NULL, NULL, NULL);
     }
     for (unsigned i = 0; i < MDP_ACTIONS; i++) {
-        assert(test_mdp_ran[i] == 1);
+        assert(tmdp.ran[i] == 1);
     }
     assert(mdp_runs == MDP_ACTIONS);
     /* An owned frame of slot 2: runs on client 2, not on client 1 or 3. */
@@ -105,28 +107,28 @@ static void test_md_presentation(void) {
     mpp_depth = 1;
     stats.slot = 2;
     mdp_wrappers[0](NULL, NULL, NULL);
-    assert(test_mdp_ran[0] == 2 && !mdp_skips[0]);
+    assert(tmdp.ran[0] == 2 && !mdp_skips[0]);
     stats.slot = 1;
     mdp_wrappers[0](NULL, NULL, NULL);
     mdp_wrappers[10](NULL, NULL, NULL);
-    assert(test_mdp_ran[0] == 2 && test_mdp_ran[10] == 1 && mdp_skips[0] == 1 && mdp_skips[10] == 1);
+    assert(tmdp.ran[0] == 2 && tmdp.ran[10] == 1 && mdp_skips[0] == 1 && mdp_skips[10] == 1);
     stats.slot = 3;
     mdp_wrappers[5](NULL, NULL, NULL);
-    assert(test_mdp_ran[5] == 1 && mdp_skips[5] == 1);
+    assert(tmdp.ran[5] == 1 && mdp_skips[5] == 1);
     /* Slot 2's scope without an owned frame (a replayed call, the pilot's update): not a cue's presentation, runs. */
     mpp_depth = 0;
     stats.slot = 1;
     mdp_wrappers[5](NULL, NULL, NULL);
-    assert(test_mdp_ran[5] == 2 && mdp_skips[5] == 1);
+    assert(tmdp.ran[5] == 2 && mdp_skips[5] == 1);
     /* Another thread, a stopped session: the stock function. */
     mpp_depth = 1;
     ui_thread = GetCurrentThreadId() + 1;
     mdp_wrappers[1](NULL, NULL, NULL);
-    assert(test_mdp_ran[1] == 2);
+    assert(tmdp.ran[1] == 2);
     ui_thread = GetCurrentThreadId();
     stats.active = 0;
     mdp_wrappers[1](NULL, NULL, NULL);
-    assert(test_mdp_ran[1] == 3 && !mdp_skips[1]);
+    assert(tmdp.ran[1] == 3 && !mdp_skips[1]);
     stats.active = 1;
     /* A frame of one of slot 1's own cues (no scope: the canonical player): on client 1, not on client 2. */
     pstk_scope_slot = 0;
@@ -134,13 +136,13 @@ static void test_md_presentation(void) {
     mpp_depth1 = 1;
     stats.slot = 1;
     mdp_wrappers[11](NULL, NULL, NULL);
-    assert(test_mdp_ran[11] == 2 && !mdp_skips[11]);
+    assert(tmdp.ran[11] == 2 && !mdp_skips[11]);
     stats.slot = 2;
     mdp_wrappers[11](NULL, NULL, NULL);
-    assert(test_mdp_ran[11] == 2 && mdp_skips[11] == 1);
+    assert(tmdp.ran[11] == 2 && mdp_skips[11] == 1);
     mpp_depth1 = 0;
     mdp_wrappers[11](NULL, NULL, NULL);
-    assert(test_mdp_ran[11] == 3 && mdp_skips[11] == 1); /* nobody's frame again */
+    assert(tmdp.ran[11] == 3 && mdp_skips[11] == 1); /* nobody's frame again */
     pstk_scope_slot = 2;
     mpp_depth = 1;
     stats.slot = 1;
@@ -160,10 +162,12 @@ static void test_md_presentation(void) {
         unsigned char *const m = manager;
         memcpy(X4P(CONV_SET), &set, 8);
         memcpy(X4P(CONV_MANAGER), &m, 8);
-        uint32_t type = 0x123;
+        const uint32_t named_menu = 0x123;
+        uint32_t type = named_menu;
         memcpy(node + 8, &type, 4);
+        unsigned char *const manager_state = manager + 0x1a0;
         int state = 4;
-        memcpy(manager + 0x1a0, &state, 4);
+        memcpy(manager_state, &state, 4);
         const int cvo_armed_was = cvo_armed;
         const unsigned cvo_owner_was = cvo_owner;
         cvo_armed = 1;
@@ -171,50 +175,125 @@ static void test_md_presentation(void) {
         mdp_menu_on = 1;
         conv_cancel_override = test_mdp_cancel;
         mdp_menu_kept = mdp_menu_cancelled = 0;
-        memset(test_mdp_ran, 0, sizeof(test_mdp_ran));
+        memset(tmdp.ran, 0, sizeof(tmdp.ran));
         pstk_scope_slot = 2;
         mpp_depth = 1; /* the cue is slot 2's (player 2 docked) */
         stats.slot = 2;
         mdp_wrappers[6](node, NULL, NULL);
         stats.slot = 1;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(!test_mdp_ran[6] && !test_mdp_cancels &&
+        assert(!tmdp.ran[6] && !tmdp.cancels &&
                mdp_menu_kept == 2); /* player 1's conversation: no client cancels it */
         cvo_owner = 0;
         stats.slot = 2;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(!test_mdp_ran[6] && mdp_menu_kept == 3); /* nobody's: slot 1's */
+        assert(!tmdp.ran[6] && mdp_menu_kept == 3); /* nobody's: slot 1's */
         cvo_owner = 2;
         stats.slot = 2;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(test_mdp_ran[6] == 1 && !test_mdp_cancels); /* player 2's: client 2 runs it */
+        assert(tmdp.ran[6] == 1 && !tmdp.cancels); /* player 2's: client 2 runs it */
         stats.slot = 1;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(test_mdp_ran[6] == 1 && test_mdp_cancels == 1 && test_mdp_cancelled == manager &&
+        assert(tmdp.ran[6] == 1 && tmdp.cancels == 1 && tmdp.cancelled == manager &&
                mdp_menu_cancelled == 1); /* client 1 cancels it as X4 does */
         state = 1;
-        memcpy(manager + 0x1a0, &state, 4);
+        memcpy(manager_state, &state, 4);
         cvo_owner = 1;
         stats.slot = 2;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(test_mdp_ran[6] == 2); /* idle: as before */
+        assert(tmdp.ran[6] == 2); /* idle: as before */
         state = 4;
-        memcpy(manager + 0x1a0, &state, 4);
+        memcpy(manager_state, &state, 4);
         type = MDP_CONV_MENU;
         memcpy(node + 8, &type, 4);
         mdp_wrappers[6](node, NULL, NULL);
-        assert(test_mdp_ran[6] == 3 && mdp_menu_kept == 3); /* the conversation's own menu: as before */
-        type = 0x123;
+        assert(tmdp.ran[6] == 3 && mdp_menu_kept == 3); /* the conversation's own menu: as before */
+        type = named_menu;
         memcpy(node + 8, &type, 4);
         mpp_depth = 0;
         pstk_scope_slot = 0;
         stats.slot = 1;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(test_mdp_ran[6] == 4 && mdp_menu_kept == 3 &&
-               test_mdp_cancels == 1); /* nobody's frame: as before */
+        assert(tmdp.ran[6] == 4 && mdp_menu_kept == 3 && tmdp.cancels == 1); /* nobody's frame: as before */
         {
             char status[512];
             assert(mdp_status(status, sizeof(status)) > 0 && strstr(status, " menu=1:3:1 "));
+        }
+        /* A trader menu opened by the conversation event of an unowned frame. */
+        {
+            const unsigned event_was = cvo_event_slot;
+            memset(tmdp.ran, 0, sizeof(tmdp.ran));
+            tmdp.cancels = 0;
+            mdp_menu_cancelled = 0;
+            mdp_menu_talk_held = 0;
+            type = named_menu;
+            memcpy(node + 8, &type, 4);
+            mpp_depth = 0;
+            mpp_depth1 = 0;
+            pstk_scope_slot = 2;
+            cvo_owner = 2;
+            cvo_event_slot = 2;
+            state = 4;
+            memcpy(manager_state, &state, 4); /* Clients 1 and 3 cancel. */
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[6](node, NULL, NULL);
+            }
+            assert(tmdp.ran[6] == 1 && tmdp.cancels == 2 && tmdp.cancelled == manager &&
+                   mdp_menu_cancelled == 2 && !mdp_menu_talk_held);
+            state = 1;
+            memcpy(manager_state, &state, 4); /* nothing running: client 2 alone */
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[6](node, NULL, NULL);
+            }
+            assert(tmdp.ran[6] == 2 && tmdp.cancels == 2 && mdp_menu_talk_held == 2);
+            pstk_scope_slot = 0;
+            cvo_owner = 1;
+            cvo_event_slot = 1; /* slot 1's conversation (no scope): client 1 alone */
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[6](node, NULL, NULL);
+            }
+            assert(tmdp.ran[6] == 3 && mdp_menu_talk_held == 4);
+            stats.slot = 8;
+            pstk_scope_slot = 8;
+            cvo_owner = 8;
+            cvo_event_slot = 8;
+            mdp_wrappers[6](node, NULL, NULL); /* slot 8 alike */
+            stats.slot = 1;
+            mdp_wrappers[6](node, NULL, NULL);
+            assert(tmdp.ran[6] == 4 && mdp_menu_talk_held == 5);
+            state = 4;
+            memcpy(manager_state, &state, 4);
+            type = MDP_CONV_MENU;
+            memcpy(node + 8, &type, 4); /* the conversation's own menu: as before */
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[6](node, NULL, NULL);
+            }
+            assert(tmdp.ran[6] == 7 && mdp_menu_talk_held == 5 && tmdp.cancels == 2);
+            type = named_menu;
+            memcpy(node + 8, &type, 4);
+            cvo_event_slot = 0;
+            cvo_owner = 0;
+            pstk_scope_slot = 0;
+            state = 1;
+            memcpy(manager_state, &state, 4);
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[6](node, NULL, NULL);
+            } /* no delivery: as before */
+            assert(tmdp.ran[6] == 10 && mdp_menu_talk_held == 5);
+            cvo_armed = 0;
+            cvo_event_slot = 2;
+            assert(!cvo_event_slot_now());
+            cvo_armed = 1;
+            assert(cvo_event_slot_now() == 2);
+            char status[512];
+            assert(mdp_status(status, sizeof(status)) > 0 && strstr(status, " talk=5"));
+            cvo_event_slot = event_was;
+            mdp_menu_talk_held = 0;
         }
         memcpy(X4P(CONV_SET), &set_was, 8);
         memcpy(X4P(CONV_MANAGER), &manager_was, 8);
@@ -223,7 +302,7 @@ static void test_md_presentation(void) {
         mdp_menu_on = 0;
         conv_cancel_override = NULL;
         mdp_menu_kept = mdp_menu_cancelled = 0;
-        test_mdp_cancels = 0;
+        tmdp.cancels = 0;
         pstk_scope_slot = 2;
         mpp_depth = 1;
         stats.slot = 1;
@@ -238,7 +317,7 @@ static void test_md_presentation(void) {
         for (unsigned i = 0; i < MDP_ACTIONS; i++) {
             mdp_original[i] = stock[i];
         }
-        memset(test_mdp_ran, 0, sizeof(test_mdp_ran));
+        memset(tmdp.ran, 0, sizeof(tmdp.ran));
         memset((void *)mdp_skips, 0, sizeof(mdp_skips));
         mpp_depth = 0;
         mpp_depth1 = 0;
@@ -251,32 +330,45 @@ static void test_md_presentation(void) {
             mdp_wrappers[4](NULL, NULL, NULL);
             mdp_wrappers[5](NULL, NULL, NULL);
         }
-        assert(test_mdp_ran[0] == 1 && test_mdp_ran[1] == 1 && test_mdp_ran[4] == 1 && test_mdp_ran[5] == 3 &&
+        assert(tmdp.ran[0] == 1 && tmdp.ran[1] == 1 && tmdp.ran[4] == 1 && tmdp.ran[5] == 3 &&
                mdp_help_held == 6 && mdp_skips[0] == 2);
         pstk_scope_slot = 3; /* player 3's own call, a cue nobody owns: client 3 */
         for (unsigned s = 1; s <= 3; s++) {
             stats.slot = s;
             mdp_wrappers[2](NULL, NULL, NULL);
         }
-        assert(test_mdp_ran[2] == 1 && mdp_help_held == 8);
+        assert(tmdp.ran[2] == 1 && mdp_help_held == 8);
         stats.slot = 8;
         pstk_scope_slot = 8;
         mdp_wrappers[3](NULL, NULL, NULL);
-        assert(test_mdp_ran[3] == 1); /* slot 8 alike */
+        assert(tmdp.ran[3] == 1); /* slot 8 alike */
+        /* A fade follows the player whose story call is visible. */
+        for (unsigned scope = 0; scope <= 2; scope += 2) {
+            pstk_scope_slot = scope;
+            for (unsigned s = 1; s <= 3; s++) {
+                stats.slot = s;
+                mdp_wrappers[MDP_FADE](NULL, NULL, NULL);
+            }
+            assert(tmdp.ran[MDP_FADE] == 1 + scope / 2);
+            assert(mdp_help_held == 10 + scope);
+        }
+        mdp_help_held = 8;
+        pstk_scope_slot = 8;
+        stats.slot = 8;
         pstk_scope_slot = 2;
         mpp_depth = 1;
         stats.slot = 1;
         mdp_wrappers[0](NULL, NULL, NULL);
-        assert(test_mdp_ran[0] == 1); /* owned: the owner rule */
+        assert(tmdp.ran[0] == 1); /* owned: the owner rule */
         stats.slot = 2;
         mdp_wrappers[0](NULL, NULL, NULL);
-        assert(test_mdp_ran[0] == 2);
+        assert(tmdp.ran[0] == 2);
         mpp_depth = 0;
         pstk_scope_slot = 0;
         assert(mdp_help(0));
         stats.slot = 2;
         mdp_wrappers[0](NULL, NULL, NULL);
-        assert(test_mdp_ran[0] == 3 && mdp_help_held == 8); /* off: every client */
+        assert(tmdp.ran[0] == 3 && mdp_help_held == 8); /* off: every client */
         char row[256];
         assert(mdp_status(row, sizeof(row)) > 0 && strstr(row, " help=0:8 "));
         stats.slot = 1;
@@ -289,7 +381,7 @@ static void test_md_presentation(void) {
     for (unsigned i = 0; i < MDP_ACTIONS; i++) {
         void *now;
         memcpy(&now, X4P(mdp_actions[i].vtable) + MDP_SLOT, 8);
-        assert(now == (void *)(X4P(mdp_actions[i].execute)) && !mdp_installed[i]);
+        assert(now == X4P(mdp_actions[i].execute) && !mdp_installed[i]);
     }
     assert(mdp_arm());
     {
@@ -375,9 +467,12 @@ static void test_md_menu_state(void) {
     printf("md menu state: the property's call replaced and restored, pin, site and timing refusals PASS\n");
 }
 /* The real image: the site is the property evaluator's call of 0x8cd710, the pin holds, the vtables hold the stock functions. */
+#include "x4/md_presentation/test_signal.h"
+
 static void test_md_presentation_native_image(const char *path) {
     unsigned char *prior = image;
     image = test_pmath_map(path);
+    assert(mdp_signal_pins());
     assert(mdm_pin_image() && !memcmp(X4P(MDM_SITE), mdm_stock, 5));
     {
         int32_t rel = 0;
@@ -387,8 +482,7 @@ static void test_md_presentation_native_image(const char *path) {
     for (unsigned i = 0; i < MDP_ACTIONS; i++) {
         void *now = NULL;
         memcpy(&now, X4P(mdp_actions[i].vtable) + MDP_SLOT, 8);
-        assert(now ==
-               (void *)(X4P(mdp_actions[i].execute))); /* the map is relocated: the slot points into it */
+        assert(now == X4P(mdp_actions[i].execute)); /* the map is relocated: the slot points into it */
     }
     assert(x4_build || hash_ok(X4P(mdp_actions[11].execute), 0x180,
                                "eab827dc4650bbcf905ce9a7790a0315ccb5d3dd6a78af9d35005a5df6487ce6"));

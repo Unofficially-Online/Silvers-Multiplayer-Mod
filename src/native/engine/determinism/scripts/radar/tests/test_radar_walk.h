@@ -1,29 +1,33 @@
 /* determinism/scripts/radar/radar_walk.h: random component trees walked by this file's own writing of X4's rule (0x85dbe0, read in the binary) and by
  * the module, the same vectors; check mode and a lie; and on X4.exe (a mapped copy) the call, the pins' view, tamper, restore. */
+#include "determinism/scripts/radar/tests/test_radar_warm.h"
 #define TEST_RWALK_OBJECTS 400u
-static unsigned char test_rwalk_banks[TEST_RWALK_OBJECTS][0x300];
-static void *test_rwalk_arrays[TEST_RWALK_OBJECTS * 3u];
-static unsigned test_rwalk_used, test_rwalk_made, test_rwalk_asks, test_rwalk_lie;
-static uint64_t test_rwalk_order, test_rwalk_seed;
+static struct {
+    unsigned char banks[TEST_RWALK_OBJECTS][0x300];
+    void *arrays[TEST_RWALK_OBJECTS * 3u];
+    unsigned used, made, asks, lie;
+    uint64_t order, seed;
+} walk_test;
 static uint64_t test_rwalk_rng(void) {
-    uint64_t x = test_rwalk_seed;
+    uint64_t x = walk_test.seed;
     x ^= x << 13;
     x ^= x >> 7;
     x ^= x << 17;
-    return test_rwalk_seed = x;
+    return walk_test.seed = x;
 }
 static unsigned char test_rwalk_accepts(void *f, void *o) {
     (void)f;
-    ++test_rwalk_asks;
-    test_rwalk_order = (test_rwalk_order ^ (uintptr_t)o) * 1099511628211ull;
+    ++walk_test.asks;
+    walk_test.order = (walk_test.order ^ (uintptr_t)o) * 1099511628211ull;
     return (((unsigned char *)o)[8] & 1u) != 0;
 }
 static unsigned char test_rwalk_stops(void *f, void *o) {
     (void)f;
-    ++test_rwalk_asks;
-    test_rwalk_order = (test_rwalk_order ^ ((uintptr_t)o + 1u)) * 1099511628211ull;
+    ++walk_test.asks;
+    walk_test.order = (walk_test.order ^ ((uintptr_t)o + 1u)) * 1099511628211ull;
     return (((unsigned char *)o)[8] & 2u) != 0;
 }
+#include "x4/tests/radar/test_containment.h"
 static void test_rwalk_grow(rwalk_vector *v, void **at, void **value) {
     const size_t n = (size_t)(v->end - v->begin), room = n ? n * 2 : 1;
     assert(at == v->end);
@@ -55,7 +59,7 @@ static void test_rwalk_native(void *component, rwalk_vector *out, void *accept, 
             continue;
         }
         if (rwalk_ask(accept, *b)) {
-            if (test_rwalk_lie && !--test_rwalk_lie) {
+            if (walk_test.lie && !--walk_test.lie) {
                 continue;
             }
             if (out->end != out->room) {
@@ -71,25 +75,30 @@ static void test_rwalk_native(void *component, rwalk_vector *out, void *accept, 
     }
 }
 static unsigned char *test_rwalk_tree(unsigned depth, size_t bank) {
-    unsigned char *const o = test_rwalk_banks[test_rwalk_made++];
+    unsigned char *const o = walk_test.banks[walk_test.made++];
     memset(o, 0, 0x300);
     memset(o + RWALK_CHILDREN, 0xee, 0x100); /* the other bank is no pointer */
     ((uint32_t *)o)[2] = (uint32_t)test_rwalk_rng();
+    if (test_rwalk_classes) {
+        const unsigned c = (unsigned)(test_rwalk_rng() % 7u);
+        *(void ***)o = c < 3u ? test_rwalk_vt_yes : c < 6u ? test_rwalk_vt_no : test_rwalk_vt_other;
+    }
     void *kids[40];
     unsigned n = depth < 5 ? (unsigned)(test_rwalk_rng() % (depth ? 6u : 40u)) : 0;
     for (unsigned i = 0; i < n; i++) {
-        kids[i] = test_rwalk_made + 60u < TEST_RWALK_OBJECTS && test_rwalk_rng() % 9u
+        kids[i] = walk_test.made + 60u < TEST_RWALK_OBJECTS && test_rwalk_rng() % 9u
                           ? test_rwalk_tree(depth + 1u, bank)
                           : NULL;
     }
-    void **at = &test_rwalk_arrays[test_rwalk_used];
-    assert(test_rwalk_used + n <= TEST_RWALK_OBJECTS * 3u);
+    void **at = &walk_test.arrays[walk_test.used];
+    assert(walk_test.used + n <= TEST_RWALK_OBJECTS * 3u);
     memcpy(at, kids, n * sizeof(void *));
-    test_rwalk_used += n;
+    walk_test.used += n;
     void **ends[2] = {at, at + n};
     memcpy(o + RWALK_CHILDREN + bank, ends, 16);
     return o;
 }
+#include "x4/tests/radar/test_lean.h"
 static void test_radar_walk(void) {
     void *accept_vt[4] = {0, 0, 0, (void *)test_rwalk_accepts},
          *stop_vt[4] = {0, 0, 0, (void *)test_rwalk_stops};
@@ -98,28 +107,27 @@ static void test_radar_walk(void) {
     rwalk_native_test = test_rwalk_native;
     uint64_t total = 0;
     for (unsigned trial = 0; trial < 300u; trial++) {
-        test_rwalk_seed = 0x9e3779b97f4a7c15ull * (trial + 1u);
-        test_rwalk_made = test_rwalk_used = 0;
+        walk_test.seed = 0x9e3779b97f4a7c15ull * (trial + 1u);
+        walk_test.made = walk_test.used = 0;
         rwalk_bank_test = (int)(trial & 1u);
         unsigned char *const root = test_rwalk_tree(0, rwalk_bank());
         rwalk_descend how = {&stop, (unsigned char)(trial / 2u % 2u)}, *descend = trial % 5u ? &how : NULL;
         rwalk_vector a = {0}, b = {0}, c = {0};
         /* two walks into one vector, the second without clearing; then one that clears */
-        test_rwalk_asks = 0;
-        test_rwalk_order = 7;
+        walk_test.asks = 0;
+        walk_test.order = 7;
         for (unsigned k = 0; k < 2; k++) {
             test_rwalk_native(root, &a, &accept, descend, 0);
         }
-        const unsigned asks = test_rwalk_asks;
-        const uint64_t order = test_rwalk_order;
+        const unsigned asks = walk_test.asks;
+        const uint64_t order = walk_test.order;
         rwalk_mode = RWALK_ON;
-        test_rwalk_asks = 0;
-        test_rwalk_order = 7;
+        walk_test.asks = 0;
+        walk_test.order = 7;
         for (unsigned k = 0; k < 2; k++) {
             rwalk_entry(root, &b, &accept, descend, 0);
         }
-        assert(test_rwalk_asks == asks &&
-               test_rwalk_order == order); /* the same questions in the same order */
+        assert(walk_test.asks == asks && walk_test.order == order); /* the same questions in the same order */
         const size_t n = (size_t)(a.end - a.begin);
         total += n;
         assert((size_t)(b.end - b.begin) == n &&
@@ -139,20 +147,21 @@ static void test_radar_walk(void) {
         if (trial == 17u &&
             n) { /* a walk of X4's that answers otherwise: counted, the module off, X4's vector stands */
             rwalk_mode = RWALK_CHECK;
-            test_rwalk_lie = 1;
+            walk_test.lie = 1;
             rwalk_entry(root, &c, &accept, descend, 1);
             assert(rwalk_bad == 1 && rwalk_mode == RWALK_OFF && rwalk_failures == 1 &&
                    !strcmp(rwalk_stage, "differs") && (size_t)(c.end - c.begin) == n / 2u - 1u);
             rwalk_bad = 0;
             rwalk_failures = 0;
             rwalk_stage = "idle";
-            test_rwalk_lie = 0;
+            walk_test.lie = 0;
         }
         free(a.begin);
         free(b.begin);
         free(c.begin);
     }
     assert(total > 1000u && rwalk_children > rwalk_taken && rwalk_checked);
+    test_rwalk_lean(&accept, &stop);
     rwalk_mode = RWALK_OFF;
     rwalk_grow_test = NULL;
     rwalk_native_test = NULL;
@@ -160,6 +169,7 @@ static void test_radar_walk(void) {
     rwalk_walks = rwalk_children = rwalk_taken = rwalk_checked = 0;
     printf("radar walk (synthetic): 300 trees, %llu objects taken, the same vectors and questions as X4's rule\n",
            (unsigned long long)total);
+    test_radar_warm();
 }
 static void test_radar_walk_native_image(const char *path) {
     unsigned char *prior = image;
@@ -181,6 +191,7 @@ static void test_radar_walk_native_image(const char *path) {
     X4P(RWALK_WALK)[40] ^= 1;
     assert(rwalk_arm(RWALK_CHECK) && rwalk_installed && rwalk_mode == RWALK_CHECK && rwalk_arm(RWALK_ON) &&
            rwalk_mode == RWALK_ON);
+    test_rwalk_lean_image();
     const unsigned char *at = X4P(RWALK_SITE);
     int32_t d;
     memcpy(&d, at + 1, 4);
@@ -213,5 +224,6 @@ static void test_radar_walk_native_image(const char *path) {
     ui_thread = saved_ui;
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
+    test_radar_warm_native_image(path);
     puts("radar walk on X4.exe: the call, the pins' view, tamper, restore PASS");
 }

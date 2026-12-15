@@ -1,14 +1,16 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the admission of version 5: FLIGHT and AGENT. Included by session/join/join_world.h
  * only. */
 
 /* ---- Version 5: FLIGHT ---- */
 
+/* in Rust: native_calls.rs */
 /* X4's own allocator, for vectors and events the engine frees later. */
 static void *join_flight_alloc_native(size_t bytes) {
     return ((void *(*)(size_t))(void *)(X4P(JOIN_FLIGHT_ALLOC)))(bytes);
 }
 static void *(*join_flight_alloc)(size_t) = join_flight_alloc_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/flight_routes.rs */
+/* in Rust: session/join/join_world/admit/flight_routes.rs */
 /* One spline vector of the joiner's model holding the session's n elements: its own buffer when it has the
  * room, else a new one from the engine's allocator when the load left the vector empty. The capacity is n:
  * the engine's free derives the size class from it. 1 done, 0 a smaller buffer of its own (shape), -1 the
@@ -174,11 +176,10 @@ static int join_admit_flight(const join_tables *s, const join_tables *mine) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- AGENT ---- */
 
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/status_write.rs */
+/* in Rust: session/join/join_world/status_write.rs */
 /* JOIN_STATUS agent_fields: name:records for every field that differed, '-' when none. */
 static void join_agent_fields_text(char *out, size_t cap) {
     size_t used = 0;
@@ -209,8 +210,7 @@ static uint32_t join_agent_field(const join_agent_rec *r, unsigned f) {
     const uint32_t counts[4] = {r->waypoints, r->pending, r->members, r->formation};
     return counts[f - JOIN_AGENT_VALUES - JOIN_AGENT_FLAG_COUNT];
 }
-#endif
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/admit/flight_routes.rs */
+/* in Rust: session/join/join_world/admit/flight_routes.rs */
 /* AGENT into the joiner's Agents (boot phase 3: no pass runs): every field compared and counted per field.
  * The values are written (agent fixed); from version 7 the flags too, the two vector lengths left to ROUTE.
  * The rest is only counted (agent state): +0xf34, the group's members, the formation. Rows name the differing
@@ -300,4 +300,4 @@ static int join_admit_agent(const join_tables *s, const join_tables *mine) {
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
+#endif

@@ -1,6 +1,40 @@
 /* UI replay, part: the orders' clear calls; the generic calls (capture, AutopilotStart's place, length);
  * the UI's move. */
 
+/* Refusals and the physics census use the same portable component names. */
+static size_t uirep_macro_name(const unsigned char *component, char *out, size_t cap) {
+    unsigned char *macro = NULL, s[0x20];
+    uint64_t size = 0, capacity = 0, p = 0;
+    out[0] = 0;
+    if (!component || !read_local(component + 0x60, &macro, 8) || !macro ||
+        !read_local(macro + 0x20, s, sizeof(s))) {
+        return 0;
+    }
+    memcpy(&p, s, 8);
+    memcpy(&size, s + 0x10, 8);
+    memcpy(&capacity, s + 0x18, 8);
+    if (!size || capacity < size) {
+        return 0;
+    }
+    size_t n = size < cap - 1 ? (size_t)size : cap - 1;
+    if (capacity < 16) {
+        if (size > 15) {
+            return 0;
+        }
+        memcpy(out, s, n);
+    } else if (!read_local((const void *)(uintptr_t)p, out, n)) {
+        out[0] = 0;
+        return 0;
+    }
+    out[n] = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (out[i] == ',' || out[i] == ':' || out[i] == ' ') {
+            out[i] = '_';
+        }
+    }
+    return n;
+}
+
 #ifndef X4MP_RUST_UI_REPLAY /* this part's C; Rust: src/native/rust/engine/presentation/ui/replay */
 /* ---- Orders: the FFI side (Lua runs them, in order with the Lua calls) ---- */
 
@@ -34,38 +68,6 @@ static unsigned char *uirep_component(uint64_t runtime);
  * no_portable/id=.../class=.../macro=...). AutopilotStart to a component with no portable identity is sent as
  * its sector and the place in the sector's frame: the form X4's own course to a place in empty space takes
  * (ap_place=placed/rotated/unnamed, last_ap=). */
-static size_t uirep_macro_name(const unsigned char *component, char *out, size_t cap) {
-    unsigned char *macro = NULL, s[0x20];
-    uint64_t size = 0, capacity = 0, p = 0;
-    out[0] = 0;
-    if (!component || !read_local(component + 0x60, &macro, 8) || !macro ||
-        !read_local(macro + 0x20, s, sizeof(s))) {
-        return 0;
-    }
-    memcpy(&p, s, 8);
-    memcpy(&size, s + 0x10, 8);
-    memcpy(&capacity, s + 0x18, 8);
-    if (!size || capacity < size) {
-        return 0;
-    }
-    size_t n = size < cap - 1 ? (size_t)size : cap - 1;
-    if (capacity < 16) {
-        if (size > 15) {
-            return 0;
-        }
-        memcpy(out, s, n);
-    } else if (!read_local((const void *)(uintptr_t)p, out, n)) {
-        out[0] = 0;
-        return 0;
-    }
-    out[n] = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (out[i] == ',' || out[i] == ':' || out[i] == ' ') {
-            out[i] = '_';
-        }
-    }
-    return n;
-}
 static void uirep_class_name(uint64_t id, char *out, size_t cap) {
     snprintf(out, cap, "-");
     if (!id || !uirep_fn.class_of) {
@@ -384,6 +386,7 @@ scf_frame_top(void); /* core/scope_flags.h: the frame thread's scope flags count
 static void uirep_ui_move(void *self) {
     if (InterlockedIncrement(&uirep_ui_depth) == 1) {
         uicons_cid_ui(1);
+        uicode_ui(1);
         scf_frame_top();
     } /* the station editor's ID draws stay local (presentation/ui/menus/ui_construct.h) */
     __try {
@@ -391,6 +394,7 @@ static void uirep_ui_move(void *self) {
     } __finally {
         if (!InterlockedDecrement(&uirep_ui_depth)) {
             uicons_cid_ui(0);
+            uicode_ui(0);
         }
     }
 }

@@ -108,7 +108,7 @@ fn restore_load(i: u32) -> bool {
 
 /// Already native rows also lose their flag. A foreign row stays marked for the next attempt.
 pub fn remove_patches() -> i32 {
-    let mut all = true;
+    let mut all = super::super::load_traffic::finish();
     for i in 0..SITES as u32 {
         if c_api::site_done(i) != 0 {
             if restore_load(i) {

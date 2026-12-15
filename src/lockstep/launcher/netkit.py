@@ -49,6 +49,9 @@ SESSION_TIME_TEXT = 'about 2 minutes'   # what the page says a new session takes
 # The capture of a new session runs beside an X4 the player looks at (the Multiplayer page) when this PC has this much
 # memory free: two X4s, one in its start menu and one making a new game.
 BESIDE_FREE_GIB = 6
+# '' where a session's capture X4 may run beside the player's open X4; else why not (linuxplat: under Proton the second
+# X4 would share the prefix and X4's one-instance lock, which only a process inside Wine can release)
+NO_SECOND_X4 = ''
 # What the pages say before X4 Online starts a second X4 (the capture: beside the page, with X4 closed, or the first game
 # prepared in the background) and when it is done (docs/NETPLAY.md "Second X4 and restart notices", 1 Dec).
 SECOND_X4_MEMORY_TEXT = '6-8 GB of memory'
@@ -264,7 +267,37 @@ def host_session_key(kit, players, mode, base_start, open_slots=()):
     sets = server_sets_args() if server_slot() else []
     if sets:     # its own settings (X4LS_SERVER_SETS): another session too
         served += '-se' + hashlib.sha256(' '.join(sets).encode()).hexdigest()[:8]
-    return f'host-{base_start}-{players}p{opened}{served}-{mode}-{dll_part}-{HOST_SESSION_FORM}'
+    from . import mods
+    modded = f'-mods{mods.key()}' if mods.key() else ''   # a game with mods (mods.py): its world is another, kept apart
+    others = players_start_of(base_start)                 # a galaxy start's other players: their start, kept apart too
+    modded += f'-o{others[len(OWN_PREFIX):] if others.startswith(OWN_PREFIX) else others}' if others else ''
+    return f'host-{base_start}-{players}p{opened}{served}{modded}-{mode}-{dll_part}-{HOST_SESSION_FORM}'
+
+
+# A galaxy start (hoststarts.py: a game mod's own start, the host's alone): slots 2..N take another start (a base game's,
+# placing a player only). The launcher hosting it names the pair here ('<galaxy start>=<the others' start>'); a session of
+# that galaxy start is then made with --start K=<others> --omit K=world for every slot 2..N (new_session_command) and kept
+# under its own key (host_session_key). Any other start ignores it, so a pair left from an earlier game changes nothing.
+PLAYERS_START_ENV = 'X4LS_PLAYERS_START'
+OWN_PREFIX = 'x4ep1_gamestart_'
+
+
+def set_players_start(base_start='', others='', environ=None):
+    """The other players' start of a galaxy start for the sessions made from now on ('' either: none)."""
+    environ = os.environ if environ is None else environ
+    if base_start and others:
+        environ[PLAYERS_START_ENV] = f'{base_start}={others}'
+    else:
+        environ.pop(PLAYERS_START_ENV, None)
+
+
+def players_start_of(base_start, environ=None):
+    """The other players' start named for this galaxy start (set_players_start), or ''."""
+    text = ((os.environ if environ is None else environ).get(PLAYERS_START_ENV) or '').strip()
+    start, _, others = text.partition('=')
+    if start != base_start or not re.fullmatch(r'[a-z0-9_]{1,64}', others or ''):
+        return ''
+    return others
 
 
 def server_slot(environ=None):
@@ -315,11 +348,14 @@ def start_story(base_start, game=None, cache=None, log=print, load=None):
         rows, refused = (load or hoststarts.load)(game, cache, log=log)
     except SystemExit as error:
         raise KitError(f"The starts of this PC's game could not be read: {error}") from None
-    row = hoststarts.find(rows, base_start)
+    try:
+        row, others = hoststarts.players_start(rows, base_start, players_start_of(base_start))
+    except ValueError as error:
+        raise KitError(f'A game cannot be hosted with the start {base_start}: {error}') from None
     if row is None:
         raise KitError(f'A game cannot be hosted with the start {base_start}: '
                        + (refused.get(base_start) or "this PC's game has no such start"))
-    return bool(row['story'])
+    return bool((others or row)['story'])   # a galaxy start: its other players' start's story
 
 
 SERVER_STARTS_ENV = 'X4LS_SERVER_STARTS'
@@ -371,10 +407,17 @@ def new_session_command(kit, players, mode, base_start, out, steam_fix=False, op
                '--out', str(Path(out).resolve())]   # absolute: new-session runs in this checkout, not where the kit was named
     if open_slots:
         command += ['--open', ','.join(map(str, sorted(open_slots)))]
+    named = set()
     if server_slot():
         command += ['--set', f'native_gate_server_slot={server_slot()}']   # x4ls server: the same line on every client
-        command += server_starts_args(players)
+        starts = server_starts_args(players)
+        named = {int(starts[i + 1].split('=')[0]) for i in range(0, len(starts), 4)}
+        command += starts
         command += server_sets_args()
+    others = players_start_of(base_start)
+    for k in range(2, players + 1) if others else ():   # a galaxy start: slots 2..N in the others' start, beside its galaxy
+        if k not in named:
+            command += ['--start', f'{k}={others}', '--omit', f'{k}=world']
     if story and players > 1:
         command += ['--story', ','.join(str(k) for k in range(2, players + 1))]
     if game:
@@ -1179,14 +1222,26 @@ def validate_recipe(data):
         ('mixed_platform', isinstance(data.get('mixed_platform', False), bool)),
         ('save_every', isinstance(data.get('save_every', 0), (int, float)) and 0 <= data.get('save_every', 0) <= SAVE_EVERY_MAX),
         ('seta', data.get('seta', 'all') in SETA_RULES and not (data.get('mixed_platform') and data.get('seta', 'off') != 'off')),
+        ('relations', data.get('relations') is None or (data.get('mode') == 'factions' and data['relations'] in RELATION_RULES)),
         ('gate_dll_sha', isinstance(data.get('gate_dll_sha'), str) and bool(HEX64.fullmatch(data['gate_dll_sha']))),
         ('snapshot_sha', isinstance(data.get('snapshot_sha'), str) and bool(HEX64.fullmatch(data['snapshot_sha']))),
         ('session', data.get('session') is None or isinstance(data.get('session'), dict)),
+        ('mods', valid_mods(data.get('mods', []))),
     )
     for name, ok in checks:
         if not ok:
             raise KitError(f'the host\'s recipe is refused: {name}')
     return data
+
+
+def valid_mods(data):
+    """A recipe's 'mods' (the game's mod list, mods.record) is plain data of the safe shape."""
+    from . import mods
+    try:
+        mods.valid_record(data)
+    except mods.ModError:
+        return False
+    return True
 
 
 def check_session_files(folder, own_dll_sha, expected=None):
@@ -1230,6 +1285,8 @@ def overlay_arguments(recipe, save, gate_dll, out, session_json=None):
         arguments.append('--mixed-platform')
     if recipe.get('seta'):
         arguments += ['--seta', recipe['seta']]   # the host's SETA rule (an older recipe: its sets or the default)
+    if recipe['mode'] == 'factions':   # the companies' relations (an older recipe: neutral, what it was built with)
+        arguments += ['--relations', session_relations(recipe)]
     if session_json:
         arguments += ['--session', str(session_json)]
     for item in recipe['set']:
@@ -1255,6 +1312,28 @@ def session_with_seta(kit, files, rule, log=print, run=None):
         raise KitError(f'SETA: no such rule {rule!r}')
     log(f'netplay: the session\'s overlay is built again for SETA rule {rule}')
     return session_changed(kit, files, {'seta': rule}, log, run)
+
+
+RELATION_RULES = ('allied', 'neutral', 'hostile')   # between the players' companies (build_play_overlay.py --relations)
+RELATION_NAMES = {'friendly': 'allied', 'neutral': 'neutral', 'hostile': 'hostile'}   # the page's words -> the rule
+
+
+def session_relations(recipe):
+    """A factions recipe's relations between the companies: its own, else neutral (built before the field existed)."""
+    return recipe.get('relations') or 'neutral'
+
+
+def session_with_relations(kit, files, rule, log=print, run=None):
+    """The session to host with the host's relations between the companies (factions mode): unchanged when its recipe has
+    that rule ('' or None: the session's own) or is coop; else its overlay built again from its recipe with that rule (the
+    relations are the identity plan's, the overlay's config; the save and its capture stay)."""
+    rule = RELATION_NAMES.get(rule, rule)
+    if not rule or files.recipe.get('mode') != 'factions' or rule == session_relations(files.recipe):
+        return files
+    if rule not in RELATION_RULES:
+        raise KitError(f'relations: no such rule {rule!r}')
+    log(f'netplay: the session\'s overlay is built again with the companies {rule}')
+    return session_changed(kit, files, {'relations': rule}, log, run)
 
 
 def session_unlimited(kit, files, log=print, run=None):

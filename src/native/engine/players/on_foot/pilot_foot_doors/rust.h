@@ -38,8 +38,27 @@ int x4pfdoor_pfdoor_in_cylinder(const float *place, const float *trigger_box);
 static inline int pfdoor_in_cylinder(const float *place, const float *trigger_box) {
     return x4pfdoor_pfdoor_in_cylinder(place, trigger_box);
 }
+float x4pfdoor_pfdoor_excess(const float *place, const float *trigger_box);
+static inline float pfdoor_excess(const float *place, const float *trigger_box) {
+    return x4pfdoor_pfdoor_excess(place, trigger_box);
+}
+int x4pfdoor_pfwhy_replace(int valid, uint64_t previous, uint64_t window, float best, float distance);
+static inline int pfwhy_replace(int valid, uint64_t previous, uint64_t window, float best, float distance) {
+    return x4pfdoor_pfwhy_replace(valid, previous, window, best, distance);
+}
+void x4pfdoor_pflock_refresh(void *player);
+#define pflock_refresh x4pfdoor_pflock_refresh
 void x4pfdoor_pfdoor_install(int on);
 static inline void pfdoor_install(int on) {
     x4pfdoor_pfdoor_install(on);
 }
+int x4pfdoor_pfentry_walk(unsigned k, unsigned char *player, void *room, double now);
+static inline int pfentry_walk(unsigned k, unsigned char *player, void *room, double now) {
+    return x4pfdoor_pfentry_walk(k, player, room, now);
+}
+
+/* ---- C headers the Rust module still needs, in this order ---- */
+
+#include "players/on_foot/pilot_foot_doors/c_kept_lock.h"
+#include "players/on_foot/pilot_foot_doors/c_kept_why.h"
 #endif /* X4_RUST_SHELL_PILOT_FOOT_DOORS_H */

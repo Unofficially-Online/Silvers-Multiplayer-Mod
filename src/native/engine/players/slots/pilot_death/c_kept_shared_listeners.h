@@ -9,24 +9,48 @@
  * Limits: not a plot the others run copies of; not a notice about slot k's faction's own library; inside slot
  *   k's scope only.
  * Status: shared=on/events/calls/owned/over. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_FWD_LOOKUP 0x999ae0u
 #define PVEHK_FWD_LOOKUP_SIZE 0x265u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_FWD_LOOKUP_SHA "084258cbc58aec67bc26725e55bf8b8af8e2a3294900f6dda6cda4df102e6954"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_FWD_LISTENS 0x999dc0u
 #define PVEHK_FWD_LISTENS_SIZE 0x99u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: numbers.rs, a strings entry */
 #define PVEHK_FWD_LISTENS_SHA "a812d3d260bae97bf2547e3e90698adbe20ab0c4f4e486957f45d7708ee03028"
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_FWD_MAX 512u
+#endif
 /* U::UITriggeredEvent::vftable: MD's event_ui_triggered takes it from any source */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_FWD_UI_EVENT 0x2ba6e90u
+#endif
 /* U::PlayerOwnedObjectAttackedObjectEvent::vftable: MD's handler takes it from any source
  * (players/slots/pilot_attack.h hands slot k's here) */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines it) */
+#define PVEHK_FWD_ANSWER_EVENT 0x2ba90e8u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_FWD_OWNED_ATTACK_EVENT 0x2ba95f0u
+#endif
 /* The travel drive's events (pilot_travel.h hands slot k's here): MD takes them from any source too.
  * Charge started, started, charge aborted, stopped. */
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static const unsigned pvehk_fwd_once_events[] = {0x2baaf50u, 0x2b48e40u, 0x2b48dd0u, 0x2b48e08u};
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (shared_listeners.rs) */
+static int pvehk_fwd_answer(void **vtable) {
+    return vtable && vtable == (void **)(void *)(X4B(pnat_base, PVEHK_FWD_ANSWER_EVENT));
+}
 static int pvehk_fwd_once(void **vtable) {
     if (vtable == (void **)(void *)(X4B(pnat_base, PVEHK_FWD_UI_EVENT)) ||
-        vtable == (void **)(void *)(X4B(pnat_base, PVEHK_FWD_OWNED_ATTACK_EVENT))) {
+        vtable == (void **)(void *)(X4B(pnat_base, PVEHK_FWD_OWNED_ATTACK_EVENT)) ||
+        pvehk_fwd_answer(vtable)) {
         return 1;
     }
     for (unsigned i = 0; i < sizeof(pvehk_fwd_once_events) / sizeof(*pvehk_fwd_once_events); i++) {
@@ -36,12 +60,16 @@ static int pvehk_fwd_once(void **vtable) {
     }
     return 0;
 }
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_forward_on;
 static int pvehk_chains_on; /* what a forwarded event starts is slot k's (gate.shared_chains) */
 static volatile LONG64 pvehk_forward_events, pvehk_forward_calls, pvehk_forward_owned, pvehk_forward_over,
-        pvehk_chain_calls;
+        pvehk_chain_calls, pvehk_forward_answers;
 static unsigned pvehk_forward_slot; /* the slot whose event player 1's listeners get now, else 0 */
 static unsigned pvehk_place1_open; /* X4's own place post on player 1 runs now (pvehk_place_post) */
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* only this module's C calls them before their owners */
 static unsigned mpp_slot_of(const unsigned char *cue); /* players/missions/mission_owners.h */
 static int
 mpp_script_is_first(const unsigned char *cue); /* ...a plot the others have copies of: player 1's own */
@@ -55,14 +83,26 @@ static int mpp_script_denied(const unsigned char *cue); /* ...the same scripts, 
 static void mpp_place_call(unsigned k, const unsigned char *cue);
 static void mpp_place_fired(unsigned k, const unsigned char *cue, uint32_t before);
 static void mpp_once_check(const unsigned char *cue);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_place_mode; /* the forward hands over a place event of slot k's player now */
+#endif
 /* The object form's event.object (pvehk_objcond_check): the cue's event checked now, player 1's object's ID
  * it matched on, and the ID of slot k's counterpart that becomes event.object; NULL and 0 outside such a
  * call. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_CUE_EVENT 0x18u
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static int pvehk_objcond_installed;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs object_event */
 static unsigned char *pvehk_object_event;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static uint64_t pvehk_object_from, pvehk_object_to;
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (shared_listeners.rs) */
 static void pvehk_object_aim(unsigned k, unsigned char *cue, unsigned char *first, unsigned char *own) {
     unsigned char *const twin = own ? own : (first == pslot_p1 ? pslots[k].player : NULL);
     uint64_t from = 0, to = 0;
@@ -76,10 +116,16 @@ static void pvehk_object_aim(unsigned k, unsigned char *cue, unsigned char *firs
     pvehk_object_from = from;
     pvehk_object_to = to;
 }
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (state.rs) */
 static volatile LONG64 pvehk_place_denied;
+#endif
 /* tests: in place of X4's lookup (then no registration check) and of the cue's owner */
+#ifndef X4MP_RUST_PILOT_DEATH /* Rust: callbacks.rs (the shell defines it) */
 static unsigned char *(*pvehk_forward_lookup_test)(void *source, unsigned type);
 static unsigned (*pvehk_forward_owner_test)(const unsigned char *cue);
+#endif
+#ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (shared_listeners.rs) */
 static void pvehk_due_install(void); /* deliver.h: due events nobody on the player hears */
 static void pvehk_place_install(void); /* place.h: a slot's player's place changes */
 static int pvehk_forward_arm(void) {
@@ -122,6 +168,7 @@ static void pvehk_forward_from(unsigned k, unsigned char *first, unsigned char *
         void **at = NULL, **end = NULL;
         /* a UI event's condition names no source: both forms would run the cue; it goes once */
         const int once = own && read_local(event, &vtable, 8) && pvehk_fwd_once(vtable);
+        const int answer = own && pvehk_fwd_answer(vtable);
         if (read_local(event, &vtable, 8) && vtable) {
             type = ((unsigned (*)(void *))vtable[1])(event);
             if (!rsch_event_private(k, type)) {
@@ -162,10 +209,14 @@ static void pvehk_forward_from(unsigned k, unsigned char *first, unsigned char *
             if (!pvehk_forward_owner_test) {
                 mpp_once_check(cue);
             }
-            if (pvehk_forward_owner_test ? pvehk_forward_owner_test(cue)
-                                         : mpp_slot_of(cue) || mpp_script_is_first(cue)) {
-                InterlockedIncrement64(&pvehk_forward_owned);
-                continue;
+            const unsigned owner =
+                    pvehk_forward_owner_test ? pvehk_forward_owner_test(cue) : mpp_slot_of(cue);
+            if (owner || (!pvehk_forward_owner_test && mpp_script_is_first(cue))) {
+                if (!answer || !owner || owner != k) {
+                    InterlockedIncrement64(&pvehk_forward_owned);
+                    continue;
+                }
+                InterlockedIncrement64(&pvehk_forward_answers);
             }
             if (pvehk_place_mode && mpp_place_denied(cue)) {
                 InterlockedIncrement64(&pvehk_place_denied);
@@ -220,3 +271,4 @@ static void pvehk_forward(unsigned k, unsigned char *event, double now) {
         pvehk_forward_from(k, pslot_p1, pslots[k].player, event, now);
     }
 }
+#endif

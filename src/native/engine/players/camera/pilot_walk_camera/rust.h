@@ -14,6 +14,14 @@
 
 /* ---- State: the Rust fields under the C names ---- */
 
+int *x4pwcam_state_pwcam_foreign(void);
+#define pwcam_foreign (*x4pwcam_state_pwcam_foreign())
+int *x4pwcam_state_pwcam_hold_open(void);
+#define pwcam_hold_open (*x4pwcam_state_pwcam_hold_open())
+volatile int64_t *x4pwcam_state_pwcam_holds(void);
+#define pwcam_holds (*x4pwcam_state_pwcam_holds())
+volatile int64_t *x4pwcam_state_pwcam_hold_lost(void);
+#define pwcam_hold_lost (*x4pwcam_state_pwcam_hold_lost())
 int *x4pwcam_state_pwcam_on(void);
 #define pwcam_on (*x4pwcam_state_pwcam_on())
 int *x4pwcam_state_pwcam_asked(void);
@@ -58,6 +66,14 @@ static inline int pwcam_pins(void) {
 void x4pwcam_pwcam_enter(unsigned char *camera, const void *s);
 static inline void pwcam_enter(unsigned char *camera, const void *s) {
     x4pwcam_pwcam_enter(camera, s);
+}
+void x4pwcam_pwcam_hold_enter(unsigned char *camera);
+static inline void pwcam_hold_enter(unsigned char *camera) {
+    x4pwcam_pwcam_hold_enter(camera);
+}
+void x4pwcam_pwcam_hold_leave(void);
+static inline void pwcam_hold_leave(void) {
+    x4pwcam_pwcam_hold_leave();
 }
 void x4pwcam_pwcam_leave(void);
 static inline void pwcam_leave(void) {

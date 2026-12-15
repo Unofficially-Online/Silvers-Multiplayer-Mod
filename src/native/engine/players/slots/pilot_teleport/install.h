@@ -54,7 +54,8 @@ static int ptele_arm_using(void) {
     if (!pfbody_armed) {
         return pstk_arm_refuse("teleport_without_bodies");
     }
-    if (!ptele_room_handler || !ptele_set_camera) {
+    if (!ptele_room_handler || !ptele_set_camera ||
+        (ptele_room_entry && (!pfbody_connect || !pfbody_filter || !pfbody_mark || !pfbody_attention))) {
         return pstk_arm_refuse("teleport_functions");
     }
     ptele_failed = 0;
@@ -66,6 +67,7 @@ static int ptele_arm_using(void) {
             ptele_kept = 0;
     ptele_row_count = 0;
     ptele_rows_dropped = 0;
+    ptele_picker_slot = 0;
     ptele_board_noted = ptele_board_done = ptele_board_gone = 0;
     ptele_keys = ptele_keys_moved = ptele_keys_none = ptele_keys_refused = ptele_keys_busy = 0;
     if (!ptele_install(1)) {
@@ -77,7 +79,10 @@ static int ptele_arm_using(void) {
     ptele_armed = 1;
     return 1;
 }
-static int ptele_arm(void) {
+static int ptele_arm(int entry) {
+    if (ptele_armed && ptele_room_entry != entry) {
+        return pstk_arm_refuse("teleport_settings");
+    }
     if (!ptele_armed) {
         if (stats.issued) {
             return pstk_arm_refuse("teleport_after_first_tick");
@@ -90,6 +95,7 @@ static int ptele_arm(void) {
             return 0;
         }
         ptele_use_image();
+        ptele_room_entry = entry;
     }
     return ptele_arm_using();
 }

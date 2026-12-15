@@ -160,11 +160,6 @@ pub fn key_unit(original: UnitFn, unit: Opaque, queue: Opaque, result: Opaque) {
 pub fn unit_apply(unit: Opaque, queue: Opaque, result: Opaque) {
     // 'shadow': the unit's state copied before the pass writes it (gravidar_shadow).
     c_api::shadow_cow(unit);
-    if c_api::registry_is_observing()
-        && let Some(runtime) = address(unit).offset(gravidar_unit::OWNER_ID).read::<u64>()
-    {
-        c_api::registry_observe_runtime(runtime);
-    }
     let original = x4_apply();
     let actor = if STATE.in_frame.load(Ordering::Relaxed) != 0 { actor_of(address(unit)) } else { 0 };
     if actor == 0 {

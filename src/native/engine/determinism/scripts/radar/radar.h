@@ -40,10 +40,7 @@ static int radar_installed, radar_restored;
 /* ---- The handler ---- */
 
 static void radar_execute(radar_fn original, void *context, void *source, unsigned flags, uintptr_t caller) {
-    void *tls = registry_origin_tls();
-    registry_origin_scope origin;
-    registry_origin_enter(&origin, REGISTRY_ORIGIN_RADAR, caller, NULL, context, source, 0, 0, flags, tls,
-                          registry_origin_rng(tls));
+    (void)caller;
     unsigned actor = stats.active && boot_phase == 3 ? ai_actor(context) : 0;
     if (actor) {
         if (GetCurrentThreadId() != ui_thread) {
@@ -79,17 +76,14 @@ static void radar_execute(radar_fn original, void *context, void *source, unsign
     }
     __try {
         original(context, source, flags);
-        registry_origin_leave(&origin, 0);
     } __finally {
         if (AbnormalTermination()) {
             InterlockedIncrement64(&radar_failures);
-            registry_origin_abort(&origin);
         }
     }
 }
 static __attribute__((noinline)) void radar_handler(void *context, void *source, unsigned flags) {
     uintptr_t caller = (uintptr_t)__builtin_return_address(0);
-    registry_observe_chain(source, REGISTRY_RADAR);
     radar_execute((radar_fn)(X4P(RADAR_HANDLER)), context, source, flags, caller);
 }
 

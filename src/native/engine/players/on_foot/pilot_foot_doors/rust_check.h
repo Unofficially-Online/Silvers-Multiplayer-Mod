@@ -17,4 +17,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfdoor_slot_at), int (*)(
 _Static_assert(_Generic(&(pfdoor_slot_at), int (*volatile (*))(unsigned char *, void *, void *): 1, default: 0) == 0, "c_api.rs state pfdoor_slot_at: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfdoor_present), uint64_t (void *unused, void *entity, void *component, void *trigger_at)), "c_api.rs function pfdoor_present: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfdoor_in_cylinder), int (const float *place, const float *trigger_box)), "c_api.rs function pfdoor_in_cylinder: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfdoor_excess), float (const float *place, const float *trigger_box)), "c_api.rs function pfdoor_excess: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfwhy_replace), int (int valid, uint64_t previous, uint64_t window, float best, float distance)), "c_api.rs function pfwhy_replace: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pflock_refresh), void (void *player)), "c_api.rs function pflock_refresh: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfdoor_install), void (int on)), "c_api.rs function pfdoor_install: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfentry_walk), int (unsigned k, unsigned char *player, void *room, double now)), "c_api.rs function pfentry_walk: not the C prototype");

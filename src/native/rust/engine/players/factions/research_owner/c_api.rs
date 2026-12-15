@@ -9,6 +9,7 @@ use x4::hook::Code;
 use x4::patch::CodePage;
 use x4::{Address, CText, image};
 
+use super::cancel_trace;
 use super::state::STATE;
 use super::types::*;
 use super::{
@@ -32,6 +33,34 @@ pub type PostFn = extern "C" fn(*mut void, *mut void, f64, u8) -> u64;
 pub type KnowsFn = extern "C" fn(*mut void, *mut void) -> u64;
 /// X4's research add: (player, ware, three times) (rsch_add_fn).
 pub type AddFn = extern "C" fn(*mut void, *mut void, f64, f64, f64);
+/// A library type's name as X4's lookup takes it: {text, length} (rsch_name).
+#[repr(C)]
+pub struct LibraryName {
+    /// The name's text (not NUL-ended for X4).
+    pub text: *const c_char,
+    /// Its length in bytes.
+    pub length: u64,
+}
+/// X4's library type of a name: (unused, name) -> the type, 0 for none (rsch_lookup_fn).
+pub type LookupFn = extern "C" fn(u64, *const LibraryName) -> u32;
+
+/// The library type X4 gives the name 'researchables' (RSCH_KNOWN_LOOKUP), 0 when it gives none.
+pub fn researchables_type() -> u32 {
+    let name = LibraryName { text: c"researchables".as_ptr(), length: 13 };
+    match image::address(player::proposed::rva::LIBRARY_TYPE_OF_NAME).as_c_fn::<LookupFn>() {
+        Some(lookup) => lookup(name.length, &name),
+        None => 0,
+    }
+}
+
+/// The known read's bytes after its one call are those of rsch_known_read_tail (c_shared.h; plain guarded reads).
+pub fn known_read_holds() -> bool {
+    let at = player::proposed::rva::KNOWN_READ + KNOWN_READ_TAIL;
+    match image::address(at).read::<[u8; KNOWN_READ_TAIL_BYTES]>() {
+        Some(code) => (0..KNOWN_READ_TAIL_BYTES).all(|i| code[i] == known_tail(i as c_uint)),
+        None => false,
+    }
+}
 /// A module's owner through its vtable, and the owner hook X4's sites call: (module) -> owner.
 type OwnerFn = extern "C" fn(*mut void) -> *mut void;
 
@@ -139,6 +168,14 @@ fn x4_post() -> PostFn {
     image::address(event_source::function::POST_EVENT.rva).as_c_fn::<PostFn>().expect("PostEvent")
 }
 
+/// Inspect the event while the pending owner is still available to the probe.
+fn post_hook(source: Address, event: Address, time: f64, immediate: u8) -> u64 {
+    if cancel_trace::cancelled(event) {
+        cancel_trace::note();
+    }
+    uses_apply::use_post(x4_post(), source, event, time, immediate)
+}
+
 /// X4's item question (RSCH_KNOWS).
 fn x4_knows() -> KnowsFn {
     image::address(player::proposed::function::KNOWS_ITEM.rva).as_c_fn::<KnowsFn>().expect("knows item")
@@ -228,6 +265,8 @@ x4::c_api! {
     state {
         rsch_armed: c_int = STATE.armed;
         rsch_asked: Volatile<i64> = STATE.asked;
+        rsch_cancel_recs: [CancelRecord; 4] = STATE.cancel_recs;
+        rsch_cancels: Volatile<i64> = STATE.cancels;
         rsch_canonical: Option<extern "C" fn() -> *mut void> = STATE.canonical;
         rsch_credited: Volatile<i64> = STATE.credited;
         rsch_exchanges: Volatile<i64> = STATE.exchanges;
@@ -239,6 +278,8 @@ x4::c_api! {
         rsch_lost: Volatile<i64> = STATE.lost;
         rsch_nested: Volatile<i64> = STATE.nested;
         rsch_notices_ok: c_int = STATE.notices_ok;
+        rsch_known: c_int = STATE.known;
+        rsch_known_why: CText = STATE.known_why;
         rsch_offthread: Volatile<i64> = STATE.offthread;
         rsch_open: c_uint = STATE.open;
         rsch_pending: c_uint = STATE.pending;
@@ -253,13 +294,17 @@ x4::c_api! {
     functions {
         #[hook] fn rsch_owner_hook(module_at: *mut void) -> *mut void =
             owner_resolve::owner_hook(at(module_at)).as_c().cast();
+        fn rsch_event_cancelled(event: *const void) -> c_int =
+            flag(cancel_trace::cancelled(Address::new(event as usize)));
+        fn rsch_cancel_note() = cancel_trace::note();
         #[hook] fn rsch_post_hook(source: *mut void, event: *mut void, time: f64, immediate: u8) -> u64 =
-            uses_apply::use_post(x4_post(), at(source), at(event), time, immediate);
+            post_hook(at(source), at(event), time, immediate);
         #[hook] fn rsch_knows_hook(player_at: *mut void, key: *mut void) -> u64 =
             uses_apply::use_knows(x4_knows(), at(player_at), at(key));
         #[hook] fn rsch_add_hook(player_at: *mut void, ware: *mut void, a: f64, b: f64, c: f64) =
             uses_apply::finish_add(x4_add(), at(player_at), at(ware), [a, b, c]);
         fn rsch_arm() -> c_int = flag(research_arm::arm());
+        fn rsch_known_arm() -> c_int = flag(research_arm::known_arm());
         fn rsch_restore() = research_arm::restore();
         fn rsch_status(out: *mut c_char, capacity: usize) -> usize = row(out, capacity, status_write::status) as usize;
         fn rsch_receipt(out: *mut c_char, capacity: usize) -> usize =
@@ -289,6 +334,7 @@ x4::c_api! {
     lua {
         lua_research_list = lua_export::research_list;
         lua_research_per_faction = lua_export::research_per_faction;
+        lua_research_known = lua_export::research_known;
         lua_research_receipt = lua_export::research_receipt;
         lua_research_status = lua_export::research_status;
     }
@@ -312,6 +358,7 @@ x4::c_api! {
         fn ware_id_cap(ware: Opaque, out: *mut c_char, room: usize) = "sw_ware_id_cap(ware, out, room)";
         fn notice_getter(i: c_uint) -> u32 = "rsch_notices[i].getter";
         fn notice_type(i: c_uint) -> u32 = "rsch_notices[i].type";
+        fn known_tail(i: c_uint) -> u8 = "rsch_known_read_tail[i]";
         fn ui_thread() -> u32 = "ui_thread";
         fn accept_ui() -> c_int = "accept_ui()";
     }
@@ -339,9 +386,21 @@ x4::c_api! {
         RSCH_POST = event_source::function::POST_EVENT.rva;
         RSCH_POST_SIZE = event_source::function::POST_EVENT.size;
         RSCH_OWNER_VSLOT = component::slot::OWNER.0;
+        RSCH_KNOWN_READ = player::proposed::rva::KNOWN_READ;
+        RSCH_KNOWN_READ_TAIL = KNOWN_READ_TAIL;
+        RSCH_KNOWN_READ_TAIL_SIZE = KNOWN_READ_TAIL_BYTES;
+        RSCH_KNOWN_LOOKUP = player::proposed::rva::LIBRARY_TYPE_OF_NAME;
+        RSCH_KNOWN_TYPE = KNOWN_TYPE;
+        RSCH_KNOWN_FIRST = player::proposed::KNOWN_FIRST;
+        RSCH_KNOWN_VECTOR = KNOWN_LIST_BYTES;
+        RSCH_KNOWN_AT = KNOWN_AT;
         RSCH_STUB = STUB_BYTES;
         RSCH_SITES = SITE_COUNT;
         RSCH_NOTICES = NOTICE_COUNT;
+        RSCH_CANCEL_GETTER = CANCEL_GETTER;
+        RSCH_CANCEL_KEEP = CANCEL_KEEP;
+        RSCH_CANCEL_FRAMES = CANCEL_FRAMES;
+        RSCH_IMAGE_LIMIT = IMAGE_LIMIT;
         RSCH_UNKNOWN = KIND_UNKNOWN;
         RSCH_OWN = KIND_OWN;
         RSCH_SHARED = KIND_SHARED;
@@ -349,5 +408,10 @@ x4::c_api! {
         RSCH_USE_KNOWS = USE_KNOWS;
         RSCH_USE_ADD = USE_ADD;
         RSCH_USES = USES;
+    }
+    layouts {
+        type rsch_cancel_rec = CancelRecord {
+            tick: tick, scope: scope, open: open, pending: pending, thread: thread, frames: frames
+        };
     }
 }

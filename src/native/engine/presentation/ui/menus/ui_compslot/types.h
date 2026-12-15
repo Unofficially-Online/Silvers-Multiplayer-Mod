@@ -55,19 +55,37 @@ typedef struct {
  *                          Slots 2..N: their own ship's, while they walk (uics_slot_airlock).
  *   ControlPositionAction  slot 1: X4 seats its own player; its own ship's seat was adopted before, another
  *                          ship's is now. */
-#define UICS_CLASS_AIRLOCK 0x2b45758u
-#define UICS_CLASS_CONTROL 0x2b45548u
+#define UICS_CLASS_AIRLOCK X4_RVA_CYCLE_AIRLOCK_ACTION_VTABLE
+#define UICS_CLASS_CONTROL X4_RVA_CONTROL_POSITION_ACTION_VTABLE
 /* U::ActivateTransporterRoomAction: its execute opens the transporter menu */
-#define UICS_CLASS_TRANSPORTER 0x2b45a38u
+#define UICS_CLASS_TRANSPORTER X4_RVA_ACTIVATE_TRANSPORTER_ROOM_ACTION_VTABLE
 /* U::TransportPlayerToTargetAction: the menu's command (slot 1's event) */
-#define UICS_CLASS_TRANSPORT 0x2c49cb8u
+/* U::ActivateInventoryWorkbenchAction: its execute opens the crafting menu (header, bench) */
+#define UICS_CLASS_WORKBENCH 0x2b45ba8u
+/* U::ActivateWorkbenchAction: ShipConfigurationMenu (header, consoles) */
+#define UICS_CLASS_MOD_BENCH 0x2b45af0u
+#define UICS_CLASS_INVENTORY_CONSOLE 0x2b45320u /* U::ActivateInventoryConsoleAction: InventoryTraderMenu */
+#define UICS_CLASS_MAP_CONSOLE 0x2b45490u /* U::ActivateMapConsoleAction: MapMenu */
+#define UICS_CLASS_SHIP_CONSOLE 0x2b45c60u /* U::ActivateShipConsoleAction: InteractMenu */
+#define UICS_CLASS_VENTURE_CONSOLE 0x2b45d18u /* U::ActivateVentureConsoleAction: MapMenu (ventures) */
+#define UICS_CLASS_EDITOR_CONSOLE 0x2b453d8u /* U::ActivateStationEditorConsoleAction: MapMenu (plots) */
+#define UICS_CLASS_INFO 0x2abd508u /* U::InfoAction: MapMenu */
+#define UICS_CLASS_CONTAINER_TRADE 0x2ab9d58u /* U::ContainerTradeAction: MapMenu (trade) */
+#define UICS_CLASS_CRATE 0x2b5b9d8u /* U::OpenCrateAction (header, crate) */
+#define UICS_CLASS_LOCKBOX 0x2ab9b30u /* U::OpenLockboxAction (header, lockbox) */
+#define UICS_CRATE_OPEN 0x84b190u /* U::Crate::vfunc905: the crate opened for a player */
+#define UICS_CRATE_OPEN_SLOT 905u
+#define UICS_CRATE_WARES 0x288u /* the crate's contents, as its possible reads them */
+#define UICS_CRATE_MONEY 0x290u
+#define UICS_CRATE_DATA 0x298u /* begin, end */
+#define UICS_CLASS_TRANSPORT X4_RVA_TRANSPORT_PLAYER_TO_TARGET_ACTION_VTABLE
 /* the event's class for TeleportPlayerTo (header, go to): U::TeleportEvent's vtable,
  * the event X4's TeleportTo posts; no action has it, so no peek can name it */
-#define UICS_CLASS_TELEPORT 0x2ba9890u
+#define UICS_CLASS_TELEPORT X4_RVA_TELEPORT_EVENT_VTABLE
 #define UICS_TELEPORT_NAME "ship" /* the event's connection name for it */
 /* A station's control panel (header, hack): U::HackPanelAction, its execute, and GetControlPanelInfo, which
  * answers whether a panel's type is a hack: the flag the execute tests before it opens the question. */
-#define UICS_CLASS_HACK 0x2b45600u
+#define UICS_CLASS_HACK X4_RVA_HACK_PANEL_ACTION_VTABLE
 #define UICS_HACK_EXECUTE 0x362b40u
 #define UICS_HACK_EXECUTE_SIZE 908u
 #define UICS_HACK_EXECUTE_SHA "0f684100f9070c874b9342329212bf8daf925461049e51de23ebf98ec354132e"
@@ -79,18 +97,20 @@ typedef struct {
 #define UICS_PANEL_ISHACK 0x2cu
 #define UICS_PANEL_INFO_BYTES 0x40u
 #define UICS_TYPE_MAX 40u /* a control panel type's id ("hack_shieldgenerators") */
-#define UICS_CLASS_SCAN 0x2b87b90u /* U::BasicScanAction: the deep scan's start (header, scan) */
-#define UICS_CLASS_PERSON 0x2ae9150u /* U::FirstPersonAction: a person's one action on foot (header, talk) */
-#define UICS_CLASS_COMM 0x2ae91f0u /* U::CommAction: what it holds at +8 */
+#define UICS_CLASS_SCAN \
+    X4_RVA_BASIC_SCAN_ACTION_VTABLE /* U::BasicScanAction: the deep scan's start (header, scan) */
+#define UICS_CLASS_PERSON \
+    X4_RVA_FIRST_PERSON_ACTION_VTABLE /* U::FirstPersonAction: a person's one action on foot (header, talk) */
+#define UICS_CLASS_COMM X4_RVA_COMM_ACTION_VTABLE /* U::CommAction: what it holds at +8 */
 #define UICS_ZONE_CLASS 0x6d /* a zone: the transporter menu's spacesuit target (IsClass, vtable +0x11e8) */
 /* the event's connection name for a spacesuit asked through the menu */
 #define UICS_TRANSPORT_NAME "transporter"
 /* A placed bomb's interact menu: detonate it, every bomb of the player, defuse it, detach it. Each acts as
  * X4's player: slot 1's canonically, slot k's in its scope, on every client at the same tick (uics_run). */
-#define UICS_CLASS_BOMB_TRIGGER 0x2abafb0u
-#define UICS_CLASS_BOMB_TRIGGER_ALL 0x2abc200u
-#define UICS_CLASS_BOMB_DEFUSE 0x2b65e58u
-#define UICS_CLASS_BOMB_DETACH 0x2abc2a0u
+#define UICS_CLASS_BOMB_TRIGGER X4_RVA_TRIGGER_BOMB_ACTION_VTABLE
+#define UICS_CLASS_BOMB_TRIGGER_ALL X4_RVA_TRIGGER_ALL_BOMBS_ACTION_VTABLE
+#define UICS_CLASS_BOMB_DEFUSE X4_RVA_DEFUSE_BOMB_ACTION_VTABLE
+#define UICS_CLASS_BOMB_DETACH X4_RVA_DETACH_BOMB_ACTION_VTABLE
 /* The export's argument, a UIComponentSlot, and the functions this module calls through trampolines. */
 typedef struct {
     uint64_t component;
@@ -101,3 +121,40 @@ typedef unsigned char (*uics_perform_fn)(void *, unsigned);
 /* TeleportPlayerTo(ship, allowcontrolling, instant, force). */
 typedef unsigned char (*uics_teleport_fn)(uint64_t ship, unsigned char allowcontrolling,
                                           unsigned char instant, unsigned char force);
+
+/* Lift, locker and door action classes, verified functions and connection record layout. */
+#define UICS_CLASS_TRIGGER 0x2b458c8u
+#define UICS_CLASS_DOOR 0x2b45980u
+#define UICS_TRIGGER_EXECUTE 0x35c9a0u
+#define UICS_TRIGGER_EXECUTE_SIZE 99u
+#define UICS_TRIGGER_EXECUTE_SHA "c84a67f8a6cd1509697b6883875ccb347df19e6282143f7a20ffe83786b6dcd1"
+#define UICS_TRIGGER_RECORD 24u
+#define UICS_PART_TOGGLE 0x73c440u
+#define UICS_PART_TOGGLE_SIZE 710u
+#define UICS_PART_TOGGLE_SHA "59f50a350f9d6b8a1043dde3c4006814a5f634887d838b400df9bec50a6657b5"
+#define UICS_PART_ENTRY 0x73ad30u
+#define UICS_PART_ENTRY_SIZE 381u
+#define UICS_PART_ENTRY_SHA "d18e78d3cf1c1ac5098864dc41103c2fdf974a5cd746f20486b2b99ebc86b52f"
+#define UICS_PART_ENTRY_ABOVE 0x73b060u
+#define UICS_PART_ENTRY_ABOVE_SIZE 382u
+#define UICS_PART_ENTRY_ABOVE_SHA "fa5631f96b5699005ebe22e866e044f036e67955ff2809c5b9c5dd69aed1acb1"
+#define UICS_RECORD_FLAGS 240u
+#define UICS_RECORD_ABOVE (1ull << 35)
+#define UICS_RECORD_NEARBY (1ull << 34) /* trigger_nearby, as in players/on_foot/pilot_foot_doors.h */
+#define UICS_ENTRY_STATE 16u
+#define UICS_ENTRY_QUEUED 20u
+#define UICS_ENTRY_COUNT 24u
+#define UICS_ENTRY_LOCKED 28u
+#define UICS_RECORD_GROUP X4_OFF_CONNECTION_GROUP
+#define UICS_GROUP_NONE X4_RVA_PLAYER_CONTROL_POSITION_NONE
+#define UICS_MEMORY X4_OFF_PLAYER_INTERACTABLES
+#define UICS_MEMORY_LISTS 24u
+#define UICS_MEMORY_STRIDE 104u
+#define UICS_MEMORY_BOUND 4096u
+#define UICS_ENTRY_TIMES 88u
+#define UICS_REQUIRE_DOCKED_TAG 0x395cdf4u
+#define UICS_DOCK_CLASS 0x28
+#define UICS_TEMPLATE 88u
+#define UICS_TEMPLATE_RECORDS 368u
+#define UICS_RECORD_SIZE 352u
+#define UICS_RECORD_HASH 8u

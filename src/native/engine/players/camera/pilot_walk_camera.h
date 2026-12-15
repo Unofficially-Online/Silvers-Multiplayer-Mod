@@ -56,7 +56,68 @@ static volatile LONG64 pwcam_aged, pwcam_age_faults;
  * pin hash sees X4's own bytes there. */
 static int fpcb_pin_hash(const unsigned char *base, unsigned rva, unsigned size,
                          const char *sha); /* players/camera/fpc_base.h */
+/* Patched GetOffset applies a local pose even with an empty chain. Hold the identity pose
+ * for this scope, preserving each fourth word and any row the camera updates meanwhile. */
+static int pwcam_foreign;
+static unsigned char *pwcam_hold_camera;
+static int pwcam_hold_open;
+static float pwcam_hold_saved[16], pwcam_hold_put[16];
+static volatile LONG64 pwcam_holds, pwcam_hold_lost;
+static int pwcam_cas16(unsigned char *p, const float expected[4], const float value[4]) {
+    unsigned __int128 e, v;
+    memcpy(&e, expected, 16);
+    memcpy(&v, value, 16);
+    return __sync_val_compare_and_swap((unsigned __int128 *)p, e, v) == e;
+}
+static void pwcam_hold_enter(unsigned char *camera) {
+    pwcam_hold_open = 0;
+    if (!foreign_patch_active(FOREIGN_GETOFFSET)) {
+        return;
+    }
+    pwcam_foreign = 1;
+    unsigned char *at = camera + PWCAM_LOCAL;
+    if (((uintptr_t)at & 15) || !x4_camera_read_offset_at(camera, pwcam_hold_saved, 64)) {
+        return;
+    }
+    memcpy(pwcam_hold_put, pwcam_hold_saved, 64);
+    for (unsigned i = 0; i < 3; i++) {
+        pwcam_hold_put[i] = 0.0f; /* position 0 (w kept) */
+    }
+    for (unsigned r = 0; r < 3; r++) {
+        for (unsigned c = 0; c < 3; c++) {
+            pwcam_hold_put[4 + 4 * r + c] = r == c ? 1.0f : 0.0f; /* unit rows (w kept) */
+        }
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        if (!pwcam_cas16(at + 16 * i, pwcam_hold_saved + 4 * i, pwcam_hold_put + 4 * i)) {
+            while (i--) {
+                pwcam_cas16(at + 16 * i, pwcam_hold_put + 4 * i, pwcam_hold_saved + 4 * i);
+            }
+            return;
+        }
+    }
+    pwcam_hold_camera = camera;
+    pwcam_hold_open = 1;
+    InterlockedIncrement64(&pwcam_holds);
+}
+static void pwcam_hold_leave(void) {
+    if (!pwcam_hold_open) {
+        return;
+    }
+    pwcam_hold_open = 0;
+    unsigned char *at = pwcam_hold_camera + PWCAM_LOCAL;
+    int lost = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        if (!pwcam_cas16(at + 16 * i, pwcam_hold_put + 4 * i, pwcam_hold_saved + 4 * i)) {
+            lost = 1;
+        }
+    }
+    if (lost) {
+        InterlockedIncrement64(&pwcam_hold_lost);
+    }
+}
 static int pwcam_pins(void) {
+    pwcam_foreign = foreign_patch_active(FOREIGN_GETOFFSET);
     for (unsigned i = 0; i < PWCAM_PIN_COUNT; i++) {
         if (!fpcb_pin_hash(image, pwcam_pin_table[i].rva, pwcam_pin_table[i].size, pwcam_pin_table[i].sha)) {
             pin_failed_rva = pwcam_pin_table[i].rva;
@@ -172,6 +233,9 @@ static void pwcam_enter(unsigned char *camera, const void *slot) {
     pwcam_saved = head;
     pwcam_put = put;
     pwcam_open = 1;
+    if (!put) {
+        pwcam_hold_enter(camera);
+    }
     InterlockedIncrement64(longer  ? &pwcam_long
                            : !seat ? &pwcam_scopes
                            : shake ? &pwcam_seat_shake
@@ -226,6 +290,7 @@ static void pwcam_leave(void) {
         return;
     }
     pwcam_open = 0;
+    pwcam_hold_leave();
     if (InterlockedCompareExchangePointer((void *volatile *)(pwcam_camera + PWCAM_CHAIN), pwcam_saved,
                                           pwcam_put) != pwcam_put) {
         InterlockedIncrement64(&pwcam_lost);
@@ -238,6 +303,9 @@ static void pwcam_leave(void) {
 
 static void pwcam_reset(void) {
     pwcam_open = 0;
+    pwcam_hold_open = pwcam_foreign = 0;
+    pwcam_hold_camera = NULL;
+    pwcam_holds = pwcam_hold_lost = 0;
     pwcam_camera = pwcam_saved = pwcam_put = NULL;
     pwcam_scopes = pwcam_other = pwcam_lost = pwcam_seat_scopes = pwcam_seat_whole = pwcam_seat_shake =
             pwcam_long = 0;
@@ -273,6 +341,12 @@ static int pwcam_status(char *out, size_t capacity) {
     status_append_i64(&row, pwcam_aged);
     status_append_text(&row, "/");
     status_append_i64(&row, pwcam_age_faults);
+    if (pwcam_foreign) {
+        status_append_text(&row, " cam_foreign=X4_VR:GetOffset/");
+        status_append_i64(&row, pwcam_holds);
+        status_append_text(&row, "/");
+        status_append_i64(&row, pwcam_hold_lost);
+    }
     return status_end(&row);
 }
 #ifdef X4MP_RUST_SHELL_CHECK

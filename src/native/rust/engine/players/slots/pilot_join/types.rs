@@ -50,7 +50,7 @@ pub const STATE_TEXT_BYTES: usize = 1 << 18;
 /// lua_pilot_players_state's out buffer.
 pub const PLAYERS_TEXT_BYTES: usize = 8192;
 /// lua_pilot_join_status's out buffer.
-pub const STATUS_TEXT_BYTES: usize = 160;
+pub const STATUS_TEXT_BYTES: usize = 240;
 /// pjoin_why_text's size.
 pub const WHY_TEXT_BYTES: usize = 192;
 

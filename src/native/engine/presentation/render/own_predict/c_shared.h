@@ -49,3 +49,10 @@ static uint64_t opred_follow_written, opred_follow_restored, opred_follow_eye, o
 /* The camera bank's layout pins (presentation/render/render_display.h): present and swap follow with the
  * bank. */
 static int rdisp_pins(void);
+
+static int opred_suit_vtable(const unsigned char *object) {
+    void *vtable = NULL;
+    return object && pnat_base && read_local(object, &vtable, 8) &&
+           vtable == (void *)(X4B(pnat_base, X4_RVA_SPACE_SUIT_SPACESUIT_VTABLE));
+}
+static int (*opred_suit_of)(const unsigned char *object) = opred_suit_vtable;   /* a test's stand-in */

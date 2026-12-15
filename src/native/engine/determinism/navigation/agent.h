@@ -123,7 +123,6 @@ static void agent_update(void *self, void *commands, float dt, double time, unsi
     }
 }
 static void agent_update_body(void *self, void *commands, float dt, double time, unsigned char cheap) {
-    registry_observe_owner(self, X4_OFF_NAVIGATION_AGENT_COMPONENT, REGISTRY_AGENT);
     agent_fn original = (agent_fn)(X4P(AGENT_ORIGINAL));
     agent_sample *s = NULL;
     unsigned actor = 0;

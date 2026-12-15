@@ -32,6 +32,14 @@ uint64_t *x4erng_state_erng_fallback(void);
 #define erng_fallback (*x4erng_state_erng_fallback())
 uint64_t *x4erng_state_erng_load(void);
 #define erng_load (*x4erng_state_erng_load())
+uint64_t *x4erng_state_erng_attach_keyed(void);
+#define erng_attach_keyed (*x4erng_state_erng_attach_keyed())
+int *x4erng_state_erng_attach_installed(void);
+#define erng_attach_installed (*x4erng_state_erng_attach_installed())
+int *x4erng_state_erng_attach_done(void);
+#define erng_attach_done (*x4erng_state_erng_attach_done())
+const char **x4erng_state_erng_attach_stage(void);
+#define erng_attach_stage (*x4erng_state_erng_attach_stage())
 volatile int64_t *x4erng_state_erng_failures(void);
 #define erng_failures (*x4erng_state_erng_failures())
 const char **x4erng_state_erng_stage(void);
@@ -46,6 +54,14 @@ static inline float erng_run(float (*draw)(uint64_t *, float), uint64_t *word, f
 float x4erng_erng_draw(uint64_t *word, float range, void *ship);
 static inline float erng_draw(uint64_t *word, float range, void *ship) {
     return x4erng_erng_draw(word, range, ship);
+}
+float x4erng_erng_attach_run(float (*draw)(uint64_t *, float), uint64_t *word, float range, const void *ship);
+static inline float erng_attach_run(float (*draw)(uint64_t *, float), uint64_t *word, float range, const void *ship) {
+    return x4erng_erng_attach_run(draw, word, range, ship);
+}
+float x4erng_erng_attach_draw(uint64_t *word, float range, void *ship);
+static inline float erng_attach_draw(uint64_t *word, float range, void *ship) {
+    return x4erng_erng_attach_draw(word, range, ship);
 }
 int x4erng_erng_arm(void);
 static inline int erng_arm(void) {

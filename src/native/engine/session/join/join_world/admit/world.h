@@ -1,7 +1,9 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: join_admit_world: every section in a fixed order and the strict refusals. Included by
  * session/join/join_world.h only. */
 
 /* ---- The admission of every section ---- */
+#endif
 
 /* The shared Rust imports also compile when this section is selected in C. */
 #ifdef JOIN_OWN_PLATFORM
@@ -10,10 +12,10 @@
 #define JOIN_WORLD_HAS_ANIT 1
 #endif
 
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Every world record into the joiner's objects, in a fixed order: boot phase 3, main thread, the MoveWorker
  * and the pathing thread idle. HEALTH, POSE, GRAVD, VIEWF, JOBE and BUPD are written here; every other
  * section by its own join_admit_<x>. 0: a strict refusal. */
-#ifndef X4MP_RUST_JOIN_WORLD
 static int join_admit_world(void) {
     const join_tables *s = &join_rx.t;
     int strict = join_rx.mode == JOIN_STRICT;
@@ -219,6 +221,9 @@ static int join_admit_world(void) {
     }
     if (s->version >= 13) {
         join_admit_shpw(s, &mine); /* the ships' words a load leaves at defaults (opt-in) */
+    }
+    if (s->version >= 13) {
+        join_admit_stnw(s, &mine); /* the containers' float +0xa14 a load leaves at -1 (STNW, default) */
     }
     if (s->version >= 13) {
         join_admit_trdn(s, &mine); /* the containers' next trade offer update (opt-in) */
@@ -540,6 +545,12 @@ static int join_admit_world(void) {
             memcpy(object + JOIN_BUPD_FIELD, &s->bupd[i].last, 8);
             ++join_bupd_written;
         }
+    }
+    if (s->version >= 13) {
+        join_dq_start(s->gate.tick, &mine); /* native_gate_join_dock_queues (dock_trace.h) */
+    }
+    if (s->version >= 9) {
+        join_avdc_admit(s->gate.tick);
     }
     join_tables_free(&mine);
 #ifdef JW_PLANT_WOSTRICT

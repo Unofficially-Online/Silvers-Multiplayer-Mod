@@ -1,5 +1,8 @@
-//! The main-thread frame boundary and the short wait made on the RegionManager thread.
-use x4::{gate, os, thread};
+//! The main-thread frame boundary and the short wait made on the RegionManager thread. X4MP_TRAFFIC_NOWAIT
+//! (test switch, default off; releases 1e842f988, 9ba4c85d2): 1 runs both passes every frame, joins the
+//! region pass at the frame join and leaves the traffic pass's join to the end of the next step's path
+//! release (late_finish); 2 runs them every frame with the wait.
+use x4::{gate, net, os, thread};
 
 use super::types::{AFTER, BEFORE, RECORD_US, STRIDE_MAX, SYNC};
 use super::{c_api, passes_hold, passes_wait, x4_needs};
@@ -19,6 +22,11 @@ pub fn synced_now() -> i32 {
     }
     if c_api::on_region_thread() == 0 {
         return 0;
+    }
+    // A nowait pass started at the join, the MoveWorker parked: waiting for another park would stall its
+    // collection.
+    if late_pending() {
+        return 1;
     }
     let frequency = os::performance_frequency();
     let start = os::performance_counter();
@@ -74,11 +82,29 @@ fn need_park() -> bool {
         || (region.fields().mode.get() == SYNC && !region.task().is_null())
 }
 
+/// X4MP_TRAFFIC_NOWAIT, read once with the shared patches: the single digit 1 or 2, anything else off.
+pub fn nowait_prepare() {
+    let mut value = [0u8; 4];
+    let length = net::environment_variable(c"X4MP_TRAFFIC_NOWAIT", &mut value);
+    let mode = if length == 1 && matches!(value[0], b'1' | b'2') { u32::from(value[0] - b'0') } else { 0 };
+    c_api::NOWAIT.set(mode);
+}
+
+/// The stride the holds and the region start use: 1 in both nowait modes, else the session's.
+pub fn stride_now() -> u32 {
+    if c_api::NOWAIT.get() != 0 { 1 } else { c_api::STRIDE.get() }
+}
+
+/// A deferred frame join not yet collected.
+pub fn late_pending() -> bool {
+    c_api::late_running() != 0
+}
+
 /// Decide which kicks to suppress at the end of the next frame.
 fn next_frame(next: u64, parked: bool, own: bool) {
     let traffic = c_api::traffic();
     let region = c_api::region();
-    let stride = u64::from(c_api::STRIDE.get());
+    let stride = u64::from(stride_now());
     if stride > 1 && parked && !next.is_multiple_of(stride) {
         traffic.hold();
         region.hold();
@@ -93,6 +119,66 @@ fn next_frame(next: u64, parked: bool, own: bool) {
     }
 }
 
+/// Both passes of the tick joined (traffic, then region unless already joined), then the next frame's holds:
+/// the frame join's tail and the whole of a nowait collection.
+fn collect(tick: u64, timeout: u32, parked: bool, own: bool, region_joined: bool) -> bool {
+    let region = c_api::region();
+    if !passes_wait::join(c_api::traffic(), tick, timeout, parked)
+        || (!region_joined && !passes_wait::join(region, tick, region.fields().timeout_ms.get(), parked))
+    {
+        return false;
+    }
+    next_frame(tick.wrapping_add(1), parked, own);
+    true
+}
+
+/// Nowait 1: the traffic join may wait for the next step's path release. Only the gate's own frame join (not
+/// a load frame, not a hot join's passes), synced traffic, outside a join's quiet window.
+fn defer_ok(tick: u64) -> bool {
+    c_api::NOWAIT.get() == 1
+        && c_api::LATE_FRAME.get() != 0
+        && tick != 0
+        && tick == gate::tick()
+        && c_api::traffic().fields().mode.get() == SYNC
+        && !quiet(tick)
+        && !quiet(tick.wrapping_add(1))
+}
+
+/// Note the tick for the collection at the next step's path release (defer_ok's conditions).
+fn defer(tick: u64, timeout: u32) -> bool {
+    if !defer_ok(tick) {
+        return false;
+    }
+    c_api::LATE_TIMEOUT.set(timeout);
+    c_api::set_late_running(1);
+    c_api::set_late_tick(tick as i64);
+    c_api::LATE_DEFERS.set(c_api::LATE_DEFERS.get().wrapping_add(1));
+    true
+}
+
+/// The end of the next step's path release, or the stop: the deferred join collected once. Collected in any
+/// frame but the next one fails closed (not at the stop).
+pub fn late_finish(stopping: bool) {
+    if !late_pending() {
+        return;
+    }
+    let tick = c_api::take_late_tick() as u64;
+    if tick == 0 {
+        return;
+    }
+    // the region pass was joined at the frame join
+    let joined = collect(tick, c_api::LATE_TIMEOUT.get(), true, true, true);
+    c_api::set_late_running(0);
+    if joined && !stopping {
+        if gate::tick() == tick.wrapping_add(1) {
+            c_api::LATE_JOINS.set(c_api::LATE_JOINS.get().wrapping_add(1));
+        } else {
+            c_api::LATE_BAD.set(c_api::LATE_BAD.get().wrapping_add(1));
+            c_api::fail(c"traffic_boundary");
+        }
+    }
+}
+
 /// Join traffic then region, returning the held bytes before either pass is inspected.
 pub fn join(tick: u64, timeout: u32) -> bool {
     if let Some(watch) = c_api::join_watch() {
@@ -100,6 +186,10 @@ pub fn join(tick: u64, timeout: u32) -> bool {
     }
     if c_api::active() == 0 {
         return true;
+    }
+    // A nowait collection still pending at a join: the step's path release did not run (fail closed).
+    if late_pending() {
+        return c_api::fail(c"traffic_boundary");
     }
     let need = need_park();
     let start = os::tick_count64();
@@ -118,13 +208,26 @@ pub fn join(tick: u64, timeout: u32) -> bool {
     if passes_hold::give_back() {
         c_api::count_skip();
     }
-    if !passes_wait::join(c_api::traffic(), tick, timeout, parked)
-        || !passes_wait::join(region, tick, region.fields().timeout_ms.get(), parked)
-    {
-        return false;
+    // X4MP_TRAFFIC_NOWAIT=1: only the traffic pass is collected at the next step's path release
+    // (late_finish). The region pass is joined here, MoveWorker parked, as region 'sync' requires: it makes
+    // region cell tempzones; left running across the next frame it made them on one client only (release
+    // 9ba4c85d2).
+    if own && defer_ok(tick) {
+        if !passes_wait::join(region, tick, region.fields().timeout_ms.get(), parked) {
+            return false;
+        }
+        defer(tick, timeout);
+        return true;
     }
-    next_frame(tick.wrapping_add(1), parked, own);
-    true
+    collect(tick, timeout, parked, own, false)
+}
+
+/// The gate's own frame join: the only join a nowait collection may defer.
+pub fn join_frame(tick: u64, timeout: u32, loading: u8) -> bool {
+    c_api::LATE_FRAME.set(i32::from(loading == 0));
+    let joined = join(tick, timeout);
+    c_api::LATE_FRAME.set(0);
+    joined
 }
 
 /// A selected stride can be repeated during a UI reload, but never changed after issue.

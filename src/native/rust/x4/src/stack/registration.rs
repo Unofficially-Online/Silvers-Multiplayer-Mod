@@ -9,10 +9,13 @@ use crate::thunk::registration::{Function, RtlAddFunctionTable};
 use super::arena;
 use super::runtime::{Entry, Runtime, x4uw_unwind_fast_new_epoch, x4uw_unwind_reach};
 
+#[cfg(windows)]
 unsafe extern "system" {
     /// Revoke a previously registered table before its code page goes away.
     fn RtlDeleteFunctionTable(function: *mut Function) -> u8;
 }
+#[cfg(not(windows))]
+use crate::platform::win32::{RtlDeleteFunctionTable};
 
 /// The prepared metadata lives in the engine's private buffer until publish returns.
 struct Request<'a> {

@@ -581,6 +581,16 @@ static void test_ui_faction(void) {
     }
     many[0] = "player";
     uifac_traderule tr = {0, "Long list", 200, (const char **)many, 1};
+    /* One free event cannot fit the whole rule. Refuse before enqueueing even its first part. */
+    {
+        unsigned pending = uirep_queue_count;
+        char rows[512];
+        uirep_queue_count = UIREP_QUEUE - 1;
+        ((tuf_ptr_fn)tuf_entry("CreateTradeRule"))(&tr);
+        assert(uirep_queue_count == UIREP_QUEUE - 1);
+        assert(uifac_refusals_text(rows, sizeof(rows)) && strstr(rows, "CreateTradeRule:queue_full"));
+        uirep_queue_count = pending;
+    }
     int32_t ttoken = (int32_t)((tuf_ptr_fn)tuf_entry("CreateTradeRule"))(&tr);
     assert(uifac_is_token(ttoken) && ttoken != token && uirep_queue_count >= 4 + 10);
     ((tuf_resupply_t)tuf_entry("SetDefensibleLoadoutLevel"))(0x7003, 0.375f);

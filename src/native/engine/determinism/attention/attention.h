@@ -221,7 +221,6 @@ static int attention_all_status(char *out, size_t capacity) {
 #ifndef ATTENTION_OWN_PLATFORM
 /* X4's timer, through the thunk: the gate's work only on the frame thread in admitted frames. */
 static void attention_refresh(void *self) {
-    registry_observe_object(self, REGISTRY_ATTENTION);
     attention_fn original = (attention_fn)(thunk + 576);
     unsigned actor = 0;
     int admitted = stats.active && boot_phase == 3 && GetCurrentThreadId() == ui_thread;

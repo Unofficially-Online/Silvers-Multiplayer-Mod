@@ -12,7 +12,7 @@ use x4::{Address, CText, Row};
 
 use super::state::STATE;
 use super::types::{AGE_LINKS_BOUND, LINKS_BOUND};
-use super::{chain_restore, chain_set, pins_verify, reset, status_write};
+use super::{chain_restore, chain_set, offset_hold, pins_verify, reset, status_write};
 
 /// C's pwcam_detach_fn: X4's link detach (link, free) -> its next link.
 pub type Detach = Option<extern "C" fn(Opaque, u8) -> Opaque>;
@@ -43,6 +43,10 @@ fn status(out: *mut c_char, capacity: usize) -> c_int {
 x4::c_api! {
     module "players/camera/pilot_walk_camera" prefix x4pwcam;
     state {
+        pwcam_foreign: c_int = STATE.foreign;
+        pwcam_hold_open: c_int = STATE.hold_open;
+        pwcam_holds: Volatile<i64> = STATE.holds;
+        pwcam_hold_lost: Volatile<i64> = STATE.hold_lost;
         pwcam_on: c_int = STATE.on;
         pwcam_asked: c_int = STATE.asked;
         pwcam_seat_on: c_int = STATE.seat_on;
@@ -64,11 +68,14 @@ x4::c_api! {
     functions {
         fn pwcam_pins() -> c_int = flag(pins_verify::pins());
         fn pwcam_enter(camera: Address, s: *const c_void) = chain_set::enter(camera, || is(slot_walking(s)));
+        fn pwcam_hold_enter(camera: Address) = offset_hold::enter(camera);
+        fn pwcam_hold_leave() = offset_hold::leave();
         fn pwcam_leave() = chain_restore::leave();
         fn pwcam_reset() = reset();
         fn pwcam_status(out: *mut c_char, capacity: usize) -> c_int = status(out, capacity);
     }
     imports {
+        fn patched_offset() -> c_int = "foreign_patch_active(FOREIGN_GETOFFSET)";
         fn fpcb_pin_hash(rva: c_uint, size: c_uint, sha: CText) -> c_int = "fpcb_pin_hash(image, rva, size, sha)";
         fn set_pin_failed_rva(rva: c_uint) = "(void)(pin_failed_rva = rva)";
         fn slot_walking(s: *const c_void) -> c_int = "((const pslot_slot *)s)->walking";
@@ -77,6 +84,7 @@ x4::c_api! {
         fn eye_seat_mode() -> c_int = "peye_seat_mode";
     }
     constants {
+        PWCAM_LOCAL = camera::OFFSET;
         PWCAM_CHAIN = camera::MOVEMENT_CONTROLLER;
         PWCAM_NEXT = link::proposed::NEXT;
         PWCAM_LINKS = LINKS_BOUND;

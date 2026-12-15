@@ -8,7 +8,7 @@ static int rfoot_enter(void) {
     rfoot_swap_count = 0;
     memset(rfoot_drawn, 0, sizeof(rfoot_drawn));
     memset(rfoot_drawn_lift, 0, sizeof(rfoot_drawn_lift));
-    const int mode = rfoot_mode_now(), follow = mode == RFOOT_FOLLOW;
+    const int mode = rfoot_mode_now(), follow = mode == RFOOT_FOLLOW || mode == RFOOT_CARRY;
     if (!window || (mode != RFOOT_MOVE && !follow) || !rfoot_armed ||
         !InterlockedCompareExchange(&rfoot_active, 0, 0) || !stats.active || (rfoot_s == 0 && !follow)) {
         return 0;
@@ -42,17 +42,29 @@ static int rfoot_enter(void) {
             d = b;
         }
         if (followed) {
-            /* where the script's walk aims it: RFOOT_BACK behind its player's place at this frame's time */
-            const double t = it->place_motion ? s : 0.0, heading = it->place[2] + t * it->place_d[2];
-            d.t[0] = it->place[0] + t * it->place_d[0] - RFOOT_BACK * sin(heading);
-            d.t[2] = it->place[1] + t * it->place_d[1] - RFOOT_BACK * cos(heading);
-            /* ...and a jump: as high above its floor as its player is above its own */
-            double lift = it->lift + s * it->lift_d;
+            double turn = 0;
+            const double t = rfoot_follow_place(it, rfoot_pivot ? rfoot_tp : s, rfoot_pivot, &d, &turn);
+            if (rfoot_pivot) {
+                ++rfoot_pivot_frames;
+                if (turn > rfoot_pivot_turn_max) {
+                    rfoot_pivot_turn_max = turn;
+                }
+            }
+            double lift = it->lift + (rfoot_pivot ? t : s) * it->lift_d;
             if (lift > RFOOT_LIFT_MAX) {
                 lift = RFOOT_LIFT_MAX;
             }
-            if (lift > 0) {
+            if (mode == RFOOT_CARRY) {
+                const double feet = it->place_y + t * it->place_dy - RFOOT_EYE, moved = fabs(feet - d.t[1]);
+                d.t[1] = feet;
+                ++rfoot_carried;
+                if (moved > rfoot_carry_max) {
+                    rfoot_carry_max = moved;
+                }
+            } else if (lift > 0) {
                 d.t[1] += lift;
+            }
+            if (lift > 0) {
                 rfoot_drawn_lift[k] = (float)lift;
                 ++rfoot_lifted;
                 if (lift > rfoot_lift_max) {

@@ -1,4 +1,12 @@
 /* native_gate_speech_local: the decision (catch-up, another sector, unseated), the site's CAS both ways, arm and restore. */
+static struct {
+    uint16_t spl_site_seen;
+    unsigned spl_queue_calls;
+    void *splend_data;
+    unsigned splend_calls, splend_flag;
+    void *cut_got;
+    unsigned cut_calls;
+} tspeech;
 static int test_spl_catching;
 static int test_spl_catching_up(void) {
     return test_spl_catching;
@@ -11,10 +19,9 @@ static void test_spl_next(void *data) {
     (void)data;
     test_spl_next_seen = spl_muted;
 } /* the mute state the line's sound start finds */
-static uint16_t test_spl_site_seen;
 static void test_spl_next_site(void *data) {
     (void)data;
-    test_spl_site_seen = speak_mute_site();
+    tspeech.spl_site_seen = speak_mute_site();
 } /* the site the line's sound start finds */
 static unsigned char test_spl_option_value = 1, test_spl_entity[0x20];
 static unsigned char test_spl_option(void *config, const char *key, unsigned char fallback) {
@@ -30,29 +37,69 @@ static void *test_spl_speaker(void *player, void **out) {
 static void *test_spl_player_at(void) {
     return test_spl_entity;
 }
-static unsigned test_spl_queue_calls;
 static unsigned char test_spl_queue(void *data, void *lines, int priority, unsigned char interrupt,
                                     void *recipient, void *source, unsigned flags, void *text) {
-    ++test_spl_queue_calls;
+    ++tspeech.spl_queue_calls;
     return data && lines == (void *)(uintptr_t)2 && priority == -7 && interrupt == 1 &&
            recipient == (void *)(uintptr_t)5 && source == (void *)(uintptr_t)6 && flags == 0x8u &&
            text == (void *)(uintptr_t)9; /* every argument as it came */
 }
-static void *test_splend_data;
-static unsigned test_splend_calls, test_splend_flag;
 static void test_splend_stub(void *data, unsigned char interrupted) {
-    test_splend_data = data;
-    test_splend_flag = interrupted;
-    ++test_splend_calls;
+    tspeech.splend_data = data;
+    tspeech.splend_flag = interrupted;
+    ++tspeech.splend_calls;
 } /* X4's 0x562590 */
-static void *test_cut_got;
-static unsigned test_cut_calls;
 static unsigned char test_cut_stub(void *data, int priority) {
     (void)priority;
-    test_cut_got = data;
-    ++test_cut_calls;
+    tspeech.cut_got = data;
+    ++tspeech.cut_calls;
     return 1;
 } /* X4's 0x562ba0 */
+/* Suppress every client and selection scope, including an option already off.
+ * Outside the session the getter must pass through both answers. */
+static void test_spl_readout(void) {
+    const unsigned scope = pstk_scope_slot, own = stats.slot;
+    static const unsigned slots[4] = {1, 2, 3, 8};
+
+    spl_option_original = test_spl_option;
+    spl_speaker_original = test_spl_speaker;
+    spl_player = test_spl_player_at;
+    spl_lines_noted = 0;
+    spl_readout_asked = spl_readout_off_count = 0;
+    memset(spl_speakers, 0, sizeof(spl_speakers));
+    assert(spl_armed && stats.active && spl_readout_off == 1);
+    for (unsigned c = 0; c < 4; c++) {
+        for (unsigned s = 0; s < 4; s++) {
+            stats.slot = slots[c];
+            pstk_scope_slot = slots[s] == 1 ? 0u : slots[s];
+            test_spl_option_value = 1;
+            assert(spl_option(NULL, "speaktargetname", 1) == 0);
+            test_spl_option_value = 0;
+            assert(spl_option(NULL, "speaktargetname", 1) == 0);
+        }
+    }
+    assert(spl_readout_asked == 32 && spl_readout_off_count == 16 && !spl_lines_noted &&
+           !spl_speaker_owner(test_spl_entity));
+    {
+        char status[768];
+        assert(spl_status(status, sizeof(status)) > 0 && strstr(status, " readout=0/32/16"));
+    }
+    spl_armed = 0;
+    test_spl_option_value = 1;
+    assert(spl_option(NULL, "speaktargetname", 1) == 1);
+    test_spl_option_value = 0;
+    assert(spl_option(NULL, "speaktargetname", 1) == 0);
+    spl_armed = 1;
+    assert(spl_readout_asked == 32);
+    stats.slot = own;
+    pstk_scope_slot = scope;
+    spl_option_original = NULL;
+    spl_speaker_original = NULL;
+    spl_player = NULL;
+    spl_readout_asked = spl_readout_off_count = 0;
+    test_spl_option_value = 1;
+}
+
 static void test_speech_local(void) {
     uint64_t saved_issued = stats.issued;
     DWORD saved_ui = ui_thread;
@@ -168,7 +215,7 @@ static void test_speech_local(void) {
         spl_owner_leave(); /* its own mission's line */
         stats.slot = 2;
         assert(spl_frame() == 1);
-        assert(spl_status((char[320]){0}, 320) > 0);
+        assert(spl_status((char[512]){0}, 512) > 0);
     }
     /* The lazy site (the four SpeakNextLine calls hooked, spl_lazy): an owned frame changes the answer and not the site; a
      * line that starts takes the answer onto the site, the outermost frame's end after it and the probe's frame put the
@@ -191,15 +238,15 @@ static void test_speech_local(void) {
         assert(spl_muted == 1 && spl_toggles == toggles && spl_flips == flips + 2);
         spl_owner_enter(2);
         spl_next(sp);
-        assert(test_spl_site_seen == SPEAK_MUTE_ORIGINAL &&
+        assert(tspeech.spl_site_seen == SPEAK_MUTE_ORIGINAL &&
                spl_toggles == toggles + 1); /* the frame's answer */
         spl_next(sp);
-        assert(test_spl_site_seen == SPEAK_MUTE_ORIGINAL && spl_toggles == toggles + 1);
+        assert(tspeech.spl_site_seen == SPEAK_MUTE_ORIGINAL && spl_toggles == toggles + 1);
         spl_owner_leave();
         assert(spl_muted == 1 && speak_mute_site() == SPEAK_MUTE_PATCHED && spl_toggles == toggles + 2);
         spl_owner_enter(3);
         spl_next(sp);
-        assert(test_spl_site_seen == SPEAK_MUTE_PATCHED && spl_toggles == toggles + 2);
+        assert(tspeech.spl_site_seen == SPEAK_MUTE_PATCHED && spl_toggles == toggles + 2);
         spl_owner_leave();
         assert(spl_site(0) && speak_mute_site() == SPEAK_MUTE_ORIGINAL &&
                spl_muted == 1); /* a site left behind */
@@ -207,7 +254,7 @@ static void test_speech_local(void) {
                spl_toggles == toggles + 4); /* the probe's frame */
         spl_speaker_note(id, 2, SPL_KIND_READOUT);
         spl_next(sp);
-        assert(test_spl_site_seen == SPEAK_MUTE_ORIGINAL && spl_muted == 1 &&
+        assert(tspeech.spl_site_seen == SPEAK_MUTE_ORIGINAL && spl_muted == 1 &&
                speak_mute_site() == SPEAK_MUTE_PATCHED && spl_toggles == toggles + 6);
         /* the four calls going: the site holds the answer again, and changes go to it at once */
         spl_lazy = 0;
@@ -239,7 +286,8 @@ static void test_speech_local(void) {
         test_spl_next_seen = -1;
         spl_lines_noted = spl_lines_played = spl_lines_muted = 0;
         memset(spl_speakers, 0, sizeof(spl_speakers));
-        assert(stats.slot == 2 && spl_muted == 1);
+        assert(stats.slot == 2 && spl_muted == 1 && spl_readout_off == 1);
+        spl_readout_off = 0; /* Exercise speaker ownership with the readout enabled. */
         test_spl_option_value = 0;
         pstk_scope_slot = 2;
         assert(!spl_option(NULL, "k", 1) && !spl_speaker_owner(speaker) &&
@@ -273,6 +321,8 @@ static void test_speech_local(void) {
         spl_next_original = NULL;
         memset(spl_speakers, 0, sizeof(spl_speakers));
     }
+    spl_readout_off = 1;
+    test_spl_readout();
     /* A request to speak made in a player's own cue notes the speaker for that player: the lines its queue starts later, in
      * nobody's frame, are voiced on that player's client only. A request in nobody's frame leaves the note while the
      * speaker speaks and takes it away once it is silent; the readout's note is not a cue's. */
@@ -334,6 +384,27 @@ static void test_speech_local(void) {
             assert(spl_speaker_owner(data) == 2);
             pstk_scope_slot = 0;
         }
+        /* The manager speaks out of frame for player 3. A live scope still has priority. */
+        {
+            const int armed = cvo_armed;
+            const unsigned talk = cvo_owner;
+            memset(spl_speakers, 0, sizeof(spl_speakers));
+            cvo_armed = 1;
+            cvo_owner = 3;
+            spl_queue_note(data);
+            assert(spl_speaker_owner(data) == 3);
+            memset(spl_speakers, 0, sizeof(spl_speakers));
+            cvo_owner = 1;
+            spl_queue_note(data);
+            assert(!spl_speaker_owner(data));
+            cvo_owner = 3;
+            pstk_scope_slot = 2;
+            spl_queue_note(data);
+            assert(spl_speaker_owner(data) == 2);
+            pstk_scope_slot = 0;
+            cvo_armed = armed;
+            cvo_owner = talk;
+        }
         memset(spl_speakers, 0, sizeof(spl_speakers));
         spl_speaker_note(id, 3, SPL_KIND_READOUT);
         spl_queue_note(data);
@@ -372,6 +443,7 @@ static void test_speech_local(void) {
             assert(spl_speaker_owner(data) == 1);
             spl_armed = 1;
         }
+#include "x4/speech_local/test_voice.h"
         spl_armed = 0;
         memset(spl_speakers, 0, sizeof(spl_speakers));
         pstk_scope_slot = 2;
@@ -381,10 +453,10 @@ static void test_speech_local(void) {
         spl_armed = 1;
         /* The request's entry: the note first, then X4's own request with its eight arguments and its answer. */
         spl_queue_original = test_spl_queue;
-        test_spl_queue_calls = 0;
+        tspeech.spl_queue_calls = 0;
         assert(spl_queue(data, (void *)(uintptr_t)2, -7, 1, (void *)(uintptr_t)5, (void *)(uintptr_t)6, 0x8u,
                          (void *)(uintptr_t)9) == 1 &&
-               test_spl_queue_calls == 1 && spl_speaker_owner(data) == 2);
+               tspeech.spl_queue_calls == 1 && spl_speaker_owner(data) == 2);
         /* the rows: the starts above and this request (slot 2's frame in its scope), each once */
         {
             static char rows[SPL_ROWS * 420 + 16];
@@ -396,7 +468,7 @@ static void test_speech_local(void) {
         spl_queue_original = NULL;
         /* A line's end: its SPEECH_END row (the flag, the state, the line, the clock against its start), then X4's own. */
         spl_finish_original = test_splend_stub;
-        test_splend_calls = 0;
+        tspeech.splend_calls = 0;
         spl_finish_calls = 0;
         {
             const uint32_t index = 1;
@@ -406,7 +478,7 @@ static void test_speech_local(void) {
             memcpy(data + 0x18, &duration, 8);
         }
         spl_finish(data, 1);
-        assert(test_splend_calls == 1 && test_splend_data == data && test_splend_flag == 1 &&
+        assert(tspeech.splend_calls == 1 && tspeech.splend_data == data && tspeech.splend_flag == 1 &&
                spl_finish_calls == 1);
         {
             static char rows[SPL_ROWS * 420 + 16];
@@ -418,7 +490,7 @@ static void test_speech_local(void) {
         }
         spl_armed = 0;
         spl_finish(data, 0);
-        assert(test_splend_calls == 2 && !test_splend_flag && spl_finish_calls == 1);
+        assert(tspeech.splend_calls == 2 && !tspeech.splend_flag && spl_finish_calls == 1);
         spl_armed = 1; /* unarmed: X4's alone */
         spl_finish_original = NULL;
         memset(data + 0x18, 0, 0x40);
@@ -468,7 +540,7 @@ static void test_speech_local(void) {
         speak_timer_failures = 0;
         *(unsigned char **)(ship2 + 0x70) = sector_b;
     }
-    char status[320];
+    char status[512];
     assert(spl_status(status, sizeof(status)) > 0 && strstr(status, "armed=1 muted=1 site=9090 "));
     /* Stop puts the je back. */
     spl_restore();
@@ -606,38 +678,40 @@ static void test_speech_local(void) {
         spl_rows_read = spl_rows_written;
         spl_request_data = sds[3];
         spl_request_owner = 2;
-        test_cut_calls = 0;
-        assert(spl_cut(sds[0], 0x7fffffff) == 1 && test_cut_calls == 1 &&
-               test_cut_got == sds[2]); /* player 2's lowest key, not X4's first */
+        tspeech.cut_calls = 0;
+        assert(spl_cut(sds[0], 0x7fffffff) == 1 && tspeech.cut_calls == 1 &&
+               tspeech.cut_got == sds[2]); /* player 2's lowest key, not X4's first */
         spl_request_owner = 1;
         assert(spl_cut(sds[0], 0x7fffffff) == 1 &&
-               test_cut_got == sds[1]); /* an unnoted speaker is slot 1's */
+               tspeech.cut_got == sds[1]); /* an unnoted speaker is slot 1's */
         spl_request_owner = 3;
-        test_cut_calls = 0;
-        assert(spl_cut(sds[0], 0x7fffffff) == 1 && !test_cut_calls && spl_cut_none == 1); /* nobody's of 3 */
+        tspeech.cut_calls = 0;
+        assert(spl_cut(sds[0], 0x7fffffff) == 1 && !tspeech.cut_calls &&
+               spl_cut_none == 1); /* nobody's of 3 */
         spl_request_owner = 2;
         {
             const uint32_t zero = 0;
             memcpy(sds[2] + 0x10, &zero, 4);
         }
-        assert(spl_cut(sds[0], 0x7fffffff) == 1 && test_cut_got == sds[0]); /* no state: not a candidate */
+        assert(spl_cut(sds[0], 0x7fffffff) == 1 && tspeech.cut_got == sds[0]); /* no state: not a candidate */
         {
             const uint32_t four = 4, two = 2;
             memcpy(sds[2] + 0x10, &four, 4);
             memcpy(sds[2] + 0x50, &two, 4);
         }
-        assert(spl_cut(sds[0], 0x7fffffff) == 1 && test_cut_got == sds[0]); /* no line left: neither */
+        assert(spl_cut(sds[0], 0x7fffffff) == 1 && tspeech.cut_got == sds[0]); /* no line left: neither */
         {
             const uint32_t zero = 0;
             memcpy(sds[2] + 0x50, &zero, 4);
         }
         sds[2][0x5e] = 1;
-        assert(spl_cut(sds[0], 0x7fffffff) == 1 && test_cut_got == sds[0]);
+        assert(spl_cut(sds[0], 0x7fffffff) == 1 && tspeech.cut_got == sds[0]);
         sds[2][0x5e] = 0; /* NPC to NPC: neither */
         spl_request_data = sds[2];
-        assert(spl_cut(sds[1], 0x7fffffff) == 1 && test_cut_got == sds[0]); /* never the requester itself */
+        assert(spl_cut(sds[1], 0x7fffffff) == 1 &&
+               tspeech.cut_got == sds[0]); /* never the requester itself */
         spl_request_data = NULL;
-        assert(spl_cut(sds[1], 0x7fffffff) == 1 && test_cut_got == sds[1] &&
+        assert(spl_cut(sds[1], 0x7fffffff) == 1 && tspeech.cut_got == sds[1] &&
                spl_cut_plain == 1); /* not ours: X4's */
         assert(spl_cut_calls == 7 && spl_cut_ended == 6 && spl_cut_none == 1);
         /* The first walk (spl_first_same, #88): the requesting player's line meets X4's compare, another player's never holds

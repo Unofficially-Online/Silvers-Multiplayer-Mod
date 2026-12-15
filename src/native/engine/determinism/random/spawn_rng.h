@@ -123,8 +123,7 @@ static int spawn_rng_arm(int mode) {
         return stats.active && spawn_rng_installed && spawn_rng_mode == mode;
     }
     if (!stats.active || !boot_mode || boot_phase || stats.issued || GetCurrentThreadId() != ui_thread ||
-        !thunk || InterlockedCompareExchange(&creation_started, 0, 0) || !spawn_rng_pins() ||
-        !thunk_slot_ready(SPAWN_RNG_THUNK)) {
+        !thunk || !spawn_rng_pins() || !thunk_slot_ready(SPAWN_RNG_THUNK)) {
         return 0;
     }
     intptr_t distance = (intptr_t)(thunk + SPAWN_RNG_THUNK + 32) - (intptr_t)(X4P(SPAWN_RNG_ENTRY) + 5);

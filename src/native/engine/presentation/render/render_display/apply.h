@@ -12,6 +12,7 @@ static void rdisp_sample(void) {
     rdisp_window = 0;
     rdisp_override_count = 0;
     rdisp_s_time = rdisp_s_world = rdisp_s_camera = 0;
+    fpred_shift = 0;
     if (!stats.active || !rf_fps) {
         return;
     }
@@ -23,8 +24,17 @@ static void rdisp_sample(void) {
                          : rdisp_render_frame                         ? RPACE_KIND_RENDER
                                                                       : RPACE_KIND_STEP;
         int64_t estimate = present;
+        double alt[2];
+        int have_alt = 0;
         if (rdisp_clock_mode == RDISP_CLOCK_STEADY) {
             rdisp_s_time = rdisp_steady(present, stats.issued, step);
+        } else if (rdisp_clock_mode == RDISP_CLOCK_BEST) {
+            const double gap = !rdisp_render_frame      ? 0.0
+                               : kind == RPACE_KIND_MID ? rmid_s
+                                                        : rdisp_time_offset();
+            estimate = rdisp_present_smooth();
+            rdisp_s_time = rdisp_best(estimate + rpace_late_of(kind), stats.issued, step, gap, alt);
+            have_alt = 1;
         } else if (
                 rdisp_clock_mode ==
                 RDISP_CLOCK_SMOOTH) { /* at the presentation the kind's real presents come at (RENDER_PACE) */
@@ -48,14 +58,21 @@ static void rdisp_sample(void) {
         } else if (rdisp_render_frame) {
             rdisp_s_time = kind == RPACE_KIND_MID ? rmid_s : rdisp_time_offset();
         }
+        if (wsm_armed) {
+            const int estimated = rdisp_clock_mode == RDISP_CLOCK_SMOOTH ||
+                                  rdisp_clock_mode == RDISP_CLOCK_AUTO ||
+                                  rdisp_clock_mode == RDISP_CLOCK_BEST;
+            const int64_t at = (estimated ? estimate : rdisp_present_smooth()) + rpace_late_of(kind);
+            wsm_clock(stats.issued, rdisp_s_time, at, rdisp_unit(step));
+            fpred_shift = wsm_shift();
+        }
         rdisp_judder_note(present, stats.issued, rdisp_s_time, step);
-        rpace_drawn((double)stats.issued + rdisp_s_time, kind, estimate);
+        rpace_drawn_alt((double)stats.issued + rdisp_s_time, kind, estimate, have_alt ? alt : NULL);
     }
     rdisp_s_world = rdisp_motion_mode == RDISP_INTERPOLATE ? rdisp_s_time - 1.0 : rdisp_s_time;
     rdisp_s_camera = rdisp_camera_mode == RDISP_INTERPOLATE ? rdisp_s_time - 1.0 : rdisp_s_time;
     rdisp_window = 1;
     if (!rdisp_render_frame) {
-        cwatch_sample(); /* diagnostics/watches/crowd_watch.h (a diagnostic, off unless asked): once a step */
     }
     if (!rdisp_armed || !InterlockedCompareExchange(&rdisp_active, 0, 0) || rdisp_render_frame) {
         return;

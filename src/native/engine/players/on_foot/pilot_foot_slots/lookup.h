@@ -22,19 +22,29 @@ static unsigned char *pfslot_ancestor(unsigned char *component, int cls) {
     return NULL;
 }
 /* The FirstPersonController in a player's movement controller chain (9fc670 for any player). */
-static unsigned char *pfslot_fpc_of(unsigned char *player) {
-    unsigned char *c = NULL;
-    if (!player || !read_local(player + 0x200, &c, 8)) {
+/* Walk the controller chain once. A give-back must be the only controller of its class. */
+static unsigned char *pfslot_controller_of(unsigned char *object, int cls, int unique) {
+    unsigned char *c = NULL, *found = NULL;
+    if (!object || !x4_positional_read_movement_controller_at(object, &c, 8)) {
         return NULL;
     }
     for (unsigned steps = 0; c && steps < 16; steps++) {
         void **vtable = *(void ***)c;
-        if (((unsigned char (*)(void *, int))vtable[3])(c, PFSLOT_FPC_CLASS)) {
-            return c;
+        if (((unsigned char (*)(void *, int))vtable[3])(c, cls)) {
+            if (!unique) {
+                return c;
+            }
+            if (found) {
+                return NULL;
+            }
+            found = c;
         }
         c = ((unsigned char *(*)(void *))vtable[20])(c);
     }
-    return NULL;
+    return found;
+}
+static unsigned char *pfslot_fpc_of(unsigned char *player) {
+    return pfslot_controller_of(player, PFSLOT_FPC_CLASS, 0);
 }
 /* The seat's connection and its record for P_k's control position, as X4's stand-up and sit-down find them:
  * on the ship, else on the docked ancestor (or the ship's cockpit room). out = {target, connection}, both

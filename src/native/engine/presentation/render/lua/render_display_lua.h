@@ -1,6 +1,6 @@
 /* Render display, Lua surface: the probe's arming and status calls of the display-only render modules.
  * render_display (camera, motion, clock, wide, rows), render_radar, render_shots, render_ahead,
- * render_frames' pacing, render_smooth, and one outside this folder: diagnostics/watches/crowd_watch.
+ * render_frames' pacing and render_smooth.
  * Turn on: through each module's switch; the probe calls these before the start and reads their rows.
  * History: docs/native/history/render_display.md */
 
@@ -68,7 +68,7 @@ static int lua_render_clock(lua_State *L) {
 /* gate.render_wide(on), gate.render_wide_status(): stage 3 beyond the camera's zone. */
 static int lua_render_wide(lua_State *L) {
     const double on = p_lua_tonumber(L, 1);
-    p_lua_pushnumber(L, (on == 0 || on == 1) && rdisp_wide_arm((int)on, used));
+    p_lua_pushnumber(L, (on == 0 || on == 1 || on == 2) && rdisp_wide_arm((int)on, used));
     return 1;
 }
 static int lua_render_wide_status(lua_State *L) {

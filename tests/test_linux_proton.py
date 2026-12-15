@@ -1,0 +1,587 @@
+"""X4 Online on Linux (Proton): linuxplat's discovery on fake Steam trees, the Proton command, the functions it
+replaces, the package builder, and (on Linux with sh) install.sh / x4-online / uninstall.sh end to end on a fake home.
+
+Synthetic only: no Steam, no Proton, no X4 runs here. docs/LINUX-PROTON.md."""
+import contextlib
+import hashlib
+import inspect
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / 'tools'))
+from lockstep.launcher import linuxplat  # noqa: E402
+import make_linux_package  # noqa: E402
+
+LINUX = sys.platform.startswith('linux')
+POSIX = os.name == 'posix'
+FLATPAK = '.var/app/com.valvesoftware.Steam/.local/share/Steam'
+SNAP = 'snap/steam/common/.local/share/Steam'
+
+
+def write(path, text=''):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    return path
+
+
+def acf(app, installdir):
+    return f'"AppState"\n{{\n\t"appid"\t\t"{app}"\n\t"installdir"\t\t"{installdir}"\n}}\n'
+
+
+def fake_steam(home, where='.local/share/Steam', x4='windows', protons=('Proton 11.0',), mapping=None,
+               config_info=None, runtime=True, library=None, prefix=True, user='12345'):
+    """A Steam folder as Steam leaves it, with nothing of X4 in it but names. library: X4 in a second library folder
+    (libraryfolders.vdf); x4: 'windows' (X4.exe), 'native' (the Linux build), None (not installed)."""
+    root = Path(home) / where
+    lib = Path(library) if library else root
+    write(root / 'steamapps/libraryfolders.vdf',
+          '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"' + str(root) + '"\n\t}\n'
+          + ('\t"1"\n\t{\n\t\t"path"\t\t"' + str(lib) + '"\n\t\t"apps"\n\t\t{\n\t\t\t"392160"\t\t"1"\n\t\t}\n\t}\n'
+             if library else '') + '}\n')
+    if x4:
+        write(lib / 'steamapps/appmanifest_392160.acf', acf('392160', 'X4 Foundations'))
+        game = lib / 'steamapps/common/X4 Foundations'
+        write(game / ('X4.exe' if x4 == 'windows' else 'X4'), 'not X4')
+        write(game / 'extensions/ego_dlc_split/content.xml', '<content/>')
+    if prefix:
+        (lib / 'steamapps/compatdata/392160/pfx/drive_c/users/steamuser/Documents').mkdir(parents=True)
+    for name in protons:
+        folder = (root / 'compatibilitytools.d' / name) if name.startswith('GE-') else (root / 'steamapps/common' / name)
+        write(folder / 'proton', '#!/bin/sh\n')
+        write(folder / 'version', f'1700000000 {name.replace(" ", "-").lower()}\n')
+        write(folder / 'toolmanifest.vdf', '"manifest"\n{\n\t"version" "2"\n\t"commandline" "/proton %verb%"\n'
+                                           '\t"require_tool_appid" "1628350"\n}\n')
+        if name.startswith('GE-'):
+            write(folder / 'compatibilitytool.vdf', '"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t\t"' + name
+                  + '"\n\t\t{\n\t\t\t"install_path" "."\n\t\t\t"display_name" "' + name + '"\n\t\t}\n\t}\n}\n')
+    if runtime:
+        write(root / 'steamapps/appmanifest_1628350.acf', acf('1628350', 'SteamLinuxRuntime_sniper'))
+        write(root / 'steamapps/common/SteamLinuxRuntime_sniper/_v2-entry-point', '#!/bin/sh\n')
+    if mapping:
+        write(root / 'config/config.vdf', '"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n'
+              '\t\t\t{\n\t\t\t\t"CompatToolMapping"\n\t\t\t\t{\n\t\t\t\t\t"392160"\n\t\t\t\t\t{\n\t\t\t\t\t\t"name"\t\t"'
+              + mapping + '"\n\t\t\t\t\t\t"config"\t\t""\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n')
+    if config_info:
+        write(lib / 'steamapps/compatdata/392160/config_info', config_info)
+    if user:
+        (root / 'userdata' / user / 'config').mkdir(parents=True)
+    return root
+
+
+@unittest.skipUnless(POSIX, 'Linux paths (linuxplat runs on Linux only)')
+class Discovery(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+    def discover(self, **environ):
+        return linuxplat.discover(self.home, environ)
+
+    def test_native_steam(self):
+        root = fake_steam(self.home)
+        found = self.discover()
+        self.assertEqual(found.steam, root.resolve())
+        self.assertEqual(found.game.name, 'X4 Foundations')
+        self.assertEqual(found.flavour, 'native')
+        self.assertEqual(found.proton.name, 'Proton 11.0')
+        self.assertEqual(found.runtime.name, '_v2-entry-point')
+        self.assertEqual(found.documents, found.compatdata / 'pfx/drive_c/users/steamuser/Documents')
+        self.assertEqual(linuxplat.data_home(found, self.home, {}), self.home / '.local/share/x4-online')
+
+    def test_flatpak_and_snap_keep_their_data_beside_steam(self):
+        for where, kind in ((FLATPAK, 'flatpak'), (SNAP, 'snap')):
+            with self.subTest(kind):
+                home = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, home, True)
+                root = fake_steam(home, where)
+                found = linuxplat.discover(home, {})
+                self.assertEqual(found.flavour, kind)
+                self.assertEqual(linuxplat.data_home(found, home, {}), root.resolve().parent / 'x4-online')
+
+    def test_x4_in_a_second_library(self):
+        library = self.home / 'games/SteamLibrary'
+        fake_steam(self.home, library=library)
+        found = self.discover()
+        self.assertEqual(found.library, library)
+        self.assertEqual(found.compatdata, library / 'steamapps/compatdata/392160')
+
+    def test_native_linux_build_says_the_steam_steps(self):
+        fake_steam(self.home, x4='native')
+        with self.assertRaises(linuxplat.Problem) as caught:
+            self.discover()
+        self.assertEqual(caught.exception.kind, 'native-build')
+        text = str(caught.exception)
+        self.assertIn('Force the use of a specific Steam Play compatibility tool', text)
+        self.assertIn('Properties..., Compatibility', text)
+        self.assertEqual(linuxplat.CODES['native-build'], 12)
+
+    def test_missing_pieces(self):
+        cases = {'no-steam': {}, 'no-x4': {'x4': None}, 'no-prefix': {'prefix': False},
+                 'no-proton': {'protons': ()}, 'no-runtime': {'runtime': False}}
+        for code, options in cases.items():
+            with self.subTest(code):
+                home = Path(tempfile.mkdtemp())
+                self.addCleanup(shutil.rmtree, home, True)
+                if code != 'no-steam':
+                    fake_steam(home, **options)
+                with self.assertRaises(linuxplat.Problem) as caught:
+                    linuxplat.discover(home, {})
+                self.assertEqual(caught.exception.kind, code)
+                self.assertIn(code, linuxplat.CODES)
+
+    def test_proton_by_steams_mapping(self):
+        fake_steam(self.home, protons=('Proton 9.0 (Beta)', 'Proton 10.0', 'Proton 11.0', 'Proton - Experimental'),
+                   mapping='proton_10')
+        found = self.discover()
+        self.assertEqual((found.proton.name, found.proton_name), ('Proton 10.0', 'mapping proton_10'))
+
+    def test_proton_mapping_experimental_and_custom(self):
+        fake_steam(self.home, protons=('Proton 11.0', 'Proton - Experimental'), mapping='proton_experimental')
+        self.assertEqual(self.discover().proton.name, 'Proton - Experimental')
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, True)
+        fake_steam(home, protons=('Proton 11.0', 'GE-Proton10-4'), mapping='GE-Proton10-4')
+        found = linuxplat.discover(home, {})
+        self.assertEqual((found.proton.name, found.proton.parent.name), ('GE-Proton10-4', 'compatibilitytools.d'))
+
+    def test_proton_by_the_prefix_then_the_newest(self):
+        fake_steam(self.home, protons=('Proton 9.0 (Beta)', 'Proton 10.0', 'Proton 11.0'),
+                   config_info='10.0-100\n/x/steamapps/common/Proton 10.0/files/share/fonts/\n')
+        # config_info names the folder by a path of the PC that made the prefix: found here by its name
+        self.assertEqual(self.discover().proton_name, 'prefix')
+        self.assertEqual(self.discover().proton.name, 'Proton 10.0')
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, True)
+        fake_steam(home, protons=('Proton 9.0 (Beta)', 'Proton 11.0', 'Proton 10.0'))
+        found = linuxplat.discover(home, {})
+        self.assertEqual((found.proton.name, found.proton_name), ('Proton 11.0', 'newest'))
+
+    def test_proton_chosen_by_the_player(self):
+        fake_steam(self.home)
+        mine = self.home / 'my-proton'
+        write(mine / 'proton', '#!/bin/sh\n')
+        found = self.discover(X4ONLINE_PROTON=str(mine))
+        self.assertEqual((found.proton, found.proton_name, found.runtime), (mine, 'chosen', None))
+        with self.assertRaises(linuxplat.Problem):
+            self.discover(X4ONLINE_PROTON=str(self.home / 'nothing'))
+
+    def test_vdf_keys_are_case_insensitive(self):
+        entries = [('AppState', [('InstallDir', 'X4 Foundations')])]
+        self.assertEqual(linuxplat.vdf_get(entries, 'appstate', 'installdir'), 'X4 Foundations')
+        self.assertIsNone(linuxplat.vdf_get(entries, 'AppState', 'nothing'))
+
+
+@unittest.skipUnless(POSIX, 'Linux paths (linuxplat runs on Linux only)')
+class Running(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+        fake_steam(self.home)
+        self.setup = linuxplat.discover(self.home, {})
+
+    def test_proton_command_is_steams(self):
+        view = Path('/lanes/c1')
+        command = linuxplat.proton_command(self.setup, view / 'X4.exe', ['-personalfolderid', 45841])
+        self.assertEqual(command[:3], [str(self.setup.runtime), '--verb=waitforexitandrun', '--'])
+        self.assertEqual(command[3:], [str(self.setup.proton / 'proton'), 'waitforexitandrun', str(view / 'X4.exe'),
+                                       '-personalfolderid', '45841'])
+
+    def test_proton_environment(self):
+        env = linuxplat.proton_environment(self.setup, {'PATH': '/usr/bin'}, {'X4ONLINE_PROTON_LOG': '1',
+                                                                             'X4ONLINE_HOME': '/data/x4-online'})
+        self.assertEqual(env['STEAM_COMPAT_DATA_PATH'], str(self.setup.compatdata))
+        self.assertEqual(env['STEAM_COMPAT_CLIENT_INSTALL_PATH'], str(self.setup.steam))
+        self.assertEqual((env['SteamAppId'], env['SteamGameId'], env['STEAM_COMPAT_APP_ID']), ('392160',) * 3)
+        self.assertEqual(env['STEAM_COMPAT_INSTALL_PATH'], str(self.setup.game))
+        self.assertIn('/data/x4-online', env['STEAM_COMPAT_MOUNTS'].split(':'))
+        self.assertEqual((env['PROTON_LOG'], env['PROTON_LOG_DIR']), ('1', str(Path('/data/x4-online/logs'))))
+        self.assertEqual(env['PATH'], '/usr/bin')
+
+    def test_wine_paths(self):
+        self.assertEqual(linuxplat.wine_to_unix('Z:\\home\\a\\X4.exe', self.setup), '/home/a/X4.exe')
+        self.assertEqual(linuxplat.wine_to_unix('C:\\users\\x', self.setup),
+                         str(self.setup.compatdata / 'pfx/drive_c/users/x'))
+        self.assertEqual(linuxplat.wine_to_unix('/home/a/X4.exe', self.setup), '/home/a/X4.exe')
+
+    def test_running_x4s_and_steam_from_proc(self):
+        proc = self.home / 'proc'
+        for pid, words, comm in ((10, ['Z:\\lanes\\c1\\X4.exe', '-skipintro'], 'X4.exe'),
+                                 (11, ['/rt/_v2-entry-point', '--verb=waitforexitandrun', '--', 'proton'], 'pv'),
+                                 (12, ['/p/proton', 'waitforexitandrun', '/lanes/c1/X4.exe'], 'python3'),
+                                 (13, ['/home/u/.steam/ubuntu12_32/steam'], 'steam'),
+                                 # Proton's steam.exe starts X4.exe with X4's command line after its own name
+                                 (14, ['c:\\windows\\system32\\steam.exe', '/lanes/c1/X4.exe', '-skipintro'], 'steam.exe')):
+            write(proc / str(pid) / 'cmdline', '\0'.join(words) + '\0')
+            write(proc / str(pid) / 'comm', comm + '\n')
+        self.assertEqual(linuxplat.linux_x4s(self.setup, proc), [(10, '/lanes/c1/X4.exe')])
+        self.assertEqual(linuxplat.x4_rows(self.setup, proc), [(10, '/lanes/c1/X4.exe', 'Z:\\lanes\\c1\\X4.exe -skipintro')])
+        self.assertEqual(linuxplat.steam_pids(self.home, proc), [13])
+
+    def test_no_second_x4_beside_the_players(self):
+        from lockstep.launcher import netkit, netlobby
+        self.assertEqual(netkit.NO_SECOND_X4, '')   # Windows and a Mac's bottle: the capture X4 may run beside
+        source = inspect.getsource(netlobby)
+        self.assertLess(source.index('if netkit.NO_SECOND_X4:'), source.index('elif netkit.beside_fits():'))
+        self.assertIn("netkit.NO_SECOND_X4 = 'on Linux", inspect.getsource(linuxplat.install))
+
+    def test_process_list_answers(self):
+        rows = [(10, '/v/c1/X4.exe', 'Z:\\v\\c1\\X4.exe -personalfolderid 45850 -skipintro'),
+                (20, '/games/X4/X4.exe', 'Z:\\games\\X4\\X4.exe')]
+        original = linuxplat.x4_rows
+        linuxplat.x4_rows = lambda *_args, **_kwargs: rows
+        try:
+            self.assertTrue(linuxplat.x4_running())
+            self.assertEqual(linuxplat.running_profiles(), {45850: 10})
+            self.assertEqual(linuxplat.other_clients(), [(10, True), (20, False)])
+            self.assertEqual(linuxplat.x4_command_lines()[20], 'Z:\\games\\X4\\X4.exe')
+            self.assertEqual(linuxplat.running_commands()[0], '/v/c1/X4.exe ' + rows[0][2])
+            self.assertEqual(linuxplat.x4_list(), rows)
+            rows.clear()
+            self.assertFalse(linuxplat.x4_running())
+        finally:
+            linuxplat.x4_rows = original
+
+    def test_steam_entry_only_while_steam_is_closed(self):
+        program = self.home / '.local/share/x4-online/x4-online'
+        said = []
+        self.assertEqual(linuxplat.steam_entry('add', program, self.home, said.append, running=[42]), 5)
+        self.assertEqual(linuxplat.steam_entry('add', program, self.home, said.append, running=[]), 0)
+        vdf = next(self.home.rglob('shortcuts.vdf'))
+        self.assertIn(b'X4 Online', vdf.read_bytes())
+        self.assertIn(str(program).encode(), vdf.read_bytes())
+        self.assertEqual(linuxplat.steam_entry('remove', program, self.home, said.append, running=[]), 0)
+        self.assertNotIn(b'X4 Online', vdf.read_bytes())
+
+
+class PlayOptions(unittest.TestCase):
+    """`x4-online play --port N`: the player's lobby options reach x4ls lobby (a program that holds TCP 47001 already,
+    as a lobby server on the same machine did in the first Proton host test)."""
+
+    def test_lobby_options_pass_through(self):
+        from unittest import mock
+        from lockstep.launcher import linuxplat
+        calls = []
+
+        def run(argv, cwd=None, env=None):
+            calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0)
+        found = mock.Mock(flavour='native')
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(linuxplat, 'install'), mock.patch.object(linuxplat, 'setup', return_value=found), \
+                mock.patch.object(linuxplat, 'linux_x4s', return_value=[]), \
+                mock.patch.object(linuxplat, 'steam_pids', return_value=[7]), \
+                mock.patch.object(linuxplat, 'data_home', return_value=Path(tmp)):
+            self.assertEqual(linuxplat.play(kit=tmp, run=run, extra=['--port', '47100']), 0)
+            with mock.patch.object(linuxplat, 'play', return_value=0) as play:
+                self.assertEqual(linuxplat.main(['play', '--port', '47100']), 0)
+                self.assertEqual(list(play.call_args.kwargs['extra']), ['--port', '47100'])
+                linuxplat.main(['play'])
+                self.assertEqual(list(play.call_args.kwargs['extra']), [])
+        self.assertEqual(calls[0][-1], 'doctor')
+        self.assertEqual(calls[1][2], 'lobby')
+        self.assertEqual(calls[1][-3:], ['--player-closes', '--port', '47100'])
+
+
+class Clipboard(unittest.TestCase):
+    """The host's code goes to the desktop's clipboard through its own wl-copy / xclip / xsel, when it has one."""
+
+    def test_tool_by_session(self):
+        have = {'wl-paste', 'wl-copy', 'xclip'}
+        which = lambda name: f'/usr/bin/{name}' if name in have else None
+        self.assertEqual(linuxplat.clipboard_tool({'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}, which)[1][0],
+                         'wl-copy')
+        self.assertEqual(linuxplat.clipboard_tool({'DISPLAY': ':0'}, which)[0][0], 'xclip')
+        self.assertIsNone(linuxplat.clipboard_tool({}, which))
+        self.assertIsNone(linuxplat.clipboard_tool({'DISPLAY': ':0'}, lambda name: None))
+
+    def test_get_and_set(self):
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append((argv, kwargs.get('input')))
+            return subprocess.CompletedProcess(argv, 0, stdout=b'X4MP-code\n')
+
+        tool = (['paste'], ['copy'])
+        self.assertEqual(linuxplat.clipboard_get(run, tool), 'X4MP-code\n')
+        self.assertTrue(linuxplat.clipboard_set('X4MP-abc', run, tool))
+        self.assertEqual(calls[-1], (['copy'], b'X4MP-abc'))
+
+        def broken(argv, **kwargs):
+            raise subprocess.TimeoutExpired(argv, 3)
+
+        self.assertEqual(linuxplat.clipboard_get(broken, tool), '')
+        self.assertFalse(linuxplat.clipboard_set('x', broken, tool))
+
+
+class Replaced(unittest.TestCase):
+    """Every Windows function linuxplat replaces still exists with the parameters it expects: a rename in a Windows
+    release fails here (on Windows CI too) instead of breaking Linux players."""
+
+    def test_replaced_functions_exist(self):
+        import importlib
+        for (module, name), params in linuxplat.REPLACED.items():
+            with self.subTest(f'{module}.{name}'):
+                function = getattr(importlib.import_module(f'lockstep.launcher.{module}'), name)
+                have = list(inspect.signature(function).parameters)
+                self.assertEqual(have[:len(params)], list(params))
+
+    def test_install_in_a_process_of_its_own(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, True)
+        fake_steam(home)
+        script = (
+            'import json, sys\n'
+            'from pathlib import Path\n'
+            'from lockstep.launcher import linuxplat as m\n'
+            f'm._SETUP = m.discover(Path({str(home)!r}), {{}})\n'
+            'm.install(); m.install()\n'
+            'from lockstep.launcher import game, session, steam, profile, steamplay\n'
+            'import subprocess\n'
+            "cmd = session.client_command(Path('/v'), 45841, 1, 7)\n"
+            'print(json.dumps({"cmd": cmd, "lanes": str(game.lanes_root("/x")), "docs": str(profile.known_documents()),\n'
+            '  "env": steam.client_environment()["STEAM_COMPAT_DATA_PATH"], "popen": subprocess.Popen is m._Popen,\n'
+            '  "py": str(steamplay.kit_python("/k"))}))\n')
+        env = dict(os.environ, PYTHONPATH=str(ROOT / 'src'), X4ONLINE_HOME=str(home / 'data'))
+        env.pop('X4ONLINE_PLATFORM', None)
+        out = subprocess.run([sys.executable, '-B', '-c', script], capture_output=True, text=True, env=env, check=True)
+        result = json.loads(out.stdout)
+        setup = linuxplat.discover(home, {})
+        self.assertEqual(result['cmd'][:5], [str(setup.runtime), '--verb=waitforexitandrun', '--',
+                                             str(setup.proton / 'proton'), 'waitforexitandrun'])
+        self.assertEqual(result['cmd'][5:8], [str(Path('/v') / 'X4.exe'), '-personalfolderid', '45841'])
+        self.assertEqual(result['cmd'].count('waitforexitandrun'), 1)   # installed once
+        self.assertEqual(result['lanes'], str(home / 'data/lanes'))
+        self.assertEqual(result['docs'], str(setup.documents))
+        self.assertEqual(result['env'], str(setup.compatdata))
+        self.assertTrue(result['popen'])
+        self.assertEqual(result['py'], sys.executable)
+
+    @unittest.skipUnless(LINUX, 'symbolic links of a view: Linux')
+    def test_view_of_links(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, True)
+        fake_steam(home)
+        script = (
+            'from pathlib import Path\n'
+            'from lockstep.launcher import linuxplat as m, game\n'
+            f'm._SETUP = m.discover(Path({str(home)!r}), {{}}); m.install()\n'
+            f'view = game.create_view(m._SETUP.game, Path({str(home / "lanes/c1")!r}))\n'
+            'assert (view / "X4.exe").is_file() and (view / "extensions/ego_dlc_split").is_symlink()\n'
+            'game.remove_view(view)\n'
+            'assert not view.exists() and (m._SETUP.game / "X4.exe").is_file()\n')
+        env = dict(os.environ, PYTHONPATH=str(ROOT / 'src'))
+        env.pop('X4ONLINE_PLATFORM', None)
+        subprocess.run([sys.executable, '-B', '-c', script], env=env, check=True)
+
+
+def fake_kit(folder, release='0123456789ab-ba9876543210'):
+    """A release kit with this checkout's launcher and tools and the Linux files; a stand-in gate DLL."""
+    import make_playtest_kit
+    kit = Path(folder)
+    shutil.copytree(ROOT / 'src/lockstep', kit / 'repo/src/lockstep', ignore=shutil.ignore_patterns('__pycache__'))
+    (kit / 'repo/tools').mkdir(parents=True)
+    for tool in ROOT.joinpath('tools').glob('*.py'):   # x4ls.py, make_release_kit.py and what it imports
+        shutil.copy2(tool, kit / 'repo/tools' / tool.name)
+    shutil.copytree(ROOT / 'tools/linux', kit / 'repo/tools/linux')
+    write(kit / 'repo/docs/LINUX-PROTON.md', (ROOT / 'docs/LINUX-PROTON.md').read_text(encoding='utf-8'))
+    (kit / 'native').mkdir()
+    (kit / 'native/x4lan_gate_64.dll').write_bytes(b'MZ not a gate')
+    data = {'release': release, 'commit': '0123456789ab' * 3, 'gate_dll_sha256': 'ba9876543210' * 5,
+            'built': '2026-12-11T12:00:00Z'}
+    write(kit / 'release.json', json.dumps(data))
+    manifest = {'schema': 'x4-online-release-kit-v1', **data, 'files': make_playtest_kit.tree(kit)}
+    write(kit / make_playtest_kit.MANIFEST, json.dumps(manifest))
+    return kit
+
+
+class Package(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.kit = fake_kit(self.tmp / 'kit')
+
+    def test_tar_holds_the_kit_byte_for_byte(self):
+        release = make_linux_package.check_kit(self.kit, '0123456789ab-ba9876543210')
+        data = make_linux_package.build_tar(self.kit, '0.26.6', release)
+        self.assertEqual(data, make_linux_package.build_tar(self.kit, '0.26.6', release))   # reproducible
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            members = {m.name: m for m in tar.getmembers()}
+            top = 'X4-Online-0.26.6-linux-proton'
+            for name in ('install.sh', 'uninstall.sh', 'x4-online'):
+                self.assertEqual(members[f'{top}/{name}'].mode, 0o755)
+                self.assertNotIn(b'\r', tar.extractfile(f'{top}/{name}').read())
+                self.assertTrue(tar.extractfile(f'{top}/{name}').read().startswith(b'#!/bin/sh\n'))
+            self.assertEqual(tar.extractfile(f'{top}/VERSION').read(), b'0.26.6\n')
+            manifest = json.loads(tar.extractfile(f'{top}/kit/kit-manifest.json').read())
+            for rel, digest in manifest['files'].items():
+                self.assertEqual(hashlib.sha256(tar.extractfile(f'{top}/kit/{rel}').read()).hexdigest(), digest, rel)
+            kit_members = [n for n in members if n.startswith(f'{top}/kit/') and members[n].isfile()]
+            self.assertEqual(len(kit_members), len(manifest['files']) + 1)
+
+    def test_refusals(self):
+        with self.assertRaises(SystemExit):
+            make_linux_package.check_kit(self.kit, 'another-release')
+        (self.kit / 'native/x4lan_gate_64.dll').write_bytes(b'MZ changed')
+        with self.assertRaises(SystemExit):
+            make_linux_package.check_kit(self.kit)
+        (self.kit / 'repo/tools/linux/install.sh').unlink()
+        with self.assertRaises(SystemExit):
+            make_linux_package.check_kit(self.kit)
+
+    def test_check_of_a_made_package(self):
+        out = self.tmp / 'dist'
+        with contextlib.redirect_stdout(io.StringIO()):
+            make_linux_package.main(['--kit', str(self.kit), '--version', '0.26.6', '--out', str(out), '--run'])
+        tgz, run = (out / f'X4-Online-0.26.6-linux-proton.{ext}' for ext in ('tar.gz', 'run'))
+        for package in (tgz, run):
+            self.assertEqual(make_linux_package.check_package(package, '0123456789ab-ba9876543210')['release'],
+                             '0123456789ab-ba9876543210')
+            with self.assertRaises(SystemExit):
+                make_linux_package.check_package(package, 'another-release')
+        # a kit file changed inside the archive, a script with CR line ends: both refused
+        data = make_linux_package.package_bytes(run)
+        self.assertEqual(data, tgz.read_bytes())
+        top = 'X4-Online-0.26.6-linux-proton'
+        for name, change in ((f'{top}/kit/native/x4lan_gate_64.dll', lambda b: b + b'!'),
+                             (f'{top}/install.sh', lambda b: b.replace(b'\n', b'\r\n'))):
+            raw = io.BytesIO()
+            with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as src, tarfile.open(fileobj=raw, mode='w:gz') as dst:
+                for member in src.getmembers():
+                    body = src.extractfile(member).read() if member.isfile() else None
+                    if member.name == name:
+                        body = change(body)
+                        member.size = len(body)
+                    dst.addfile(member, io.BytesIO(body) if body is not None else None)
+            bad = self.tmp / 'bad.tar.gz'
+            bad.write_bytes(raw.getvalue())
+            with self.assertRaises(SystemExit):
+                make_linux_package.check_package(bad)
+        with self.assertRaises(SystemExit):
+            make_linux_package.check_package(self.kit / 'release.json')
+
+    def test_scripts_stay_lf(self):
+        self.assertIn('tools/linux/* text eol=lf', (ROOT / '.gitattributes').read_text(encoding='utf-8').splitlines())
+        for script in sorted((ROOT / 'tools/linux').iterdir()):
+            self.assertNotIn(b'\r', script.read_bytes(), script.name)
+
+    def test_run_header_skips_to_the_archive(self):
+        header = make_linux_package.run_header('0.26.6')
+        skip = int(header.decode().split('tail -n +')[1].split()[0])
+        self.assertEqual(header.count(b'\n') + 1, skip)
+
+    def test_command_line(self):
+        out = self.tmp / 'dist'
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.command_line(out)
+
+    def command_line(self, out):
+        code = make_linux_package.main(['--kit', str(self.kit), '--version', '0.26.6', '--out', str(out), '--run',
+                                        '--expect-release', '0123456789ab-ba9876543210'])
+        self.assertEqual(code, 0)
+        self.assertTrue((out / 'X4-Online-0.26.6-linux-proton.tar.gz').is_file())
+        self.assertTrue((out / 'X4-Online-0.26.6-linux-proton.run').is_file())
+        with self.assertRaises(SystemExit):
+            make_linux_package.main(['--kit', str(self.kit), '--version', 'v1', '--out', str(out)])
+
+
+SHELL = LINUX and shutil.which('sh') and os.geteuid() != 0
+
+
+@unittest.skipUnless(SHELL, 'the scripts run on Linux (not as root)')
+class Scripts(unittest.TestCase):
+    """install.sh, x4-online and uninstall.sh on a fake home: what they write, say and remove."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        kit = fake_kit(self.tmp / 'kit')
+        release = make_linux_package.check_kit(kit)
+        with tarfile.open(fileobj=io.BytesIO(make_linux_package.build_tar(kit, '0.26.6', release))) as tar:
+            tar.extractall(self.tmp / 'unpacked', filter='tar') if hasattr(tarfile, 'data_filter') else \
+                tar.extractall(self.tmp / 'unpacked')
+        self.package = self.tmp / 'unpacked/X4-Online-0.26.6-linux-proton'
+        self.home = self.tmp / 'home'
+        self.home.mkdir()
+        self.env = {'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                    'X4ONLINE_PYTHON': sys.executable}
+
+    def run_script(self, *args, check=None):
+        out = subprocess.run(list(map(str, args)), capture_output=True, text=True, env=self.env, cwd=self.tmp)
+        if check is not None:
+            self.assertEqual(out.returncode, check, out.stdout + out.stderr)
+        return out
+
+    def test_install_check_uninstall(self):
+        fake_steam(self.home)
+        out = self.run_script(self.package / 'install.sh', check=0)
+        data = self.home / '.local/share/x4-online'
+        self.assertIn('kit verified', out.stdout)
+        self.assertTrue((data / 'current/kit/release.json').is_file())
+        self.assertEqual(os.readlink(data / 'current'), '0.26.6')
+        self.assertEqual(os.readlink(self.home / '.local/bin/x4-online'), str(data / 'x4-online'))
+        desktop = (self.home / '.local/share/applications/x4-online.desktop').read_text()
+        self.assertIn(f'Exec="{data}/x4-online"', desktop)
+        self.assertIn('Name=X4 Online', desktop)
+        check = self.run_script(self.home / '.local/bin/x4-online', 'check', check=0)
+        self.assertIn('Proton 11.0', check.stdout)
+        # an update keeps what the old version made while playing
+        write(data / 'current/kit/repo/.local/launcher-settings.json', '{}')
+        self.run_script(self.package / 'install.sh', check=0)
+        self.assertTrue((data / '0.26.6/kit/repo/.local/launcher-settings.json').is_file())
+        write(data / 'logs/x4-online.log', 'a log')
+        out = self.run_script(data / 'uninstall.sh', check=0)
+        self.assertFalse((self.home / '.local/bin/x4-online').exists())
+        self.assertFalse((self.home / '.local/share/applications/x4-online.desktop').exists())
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ['logs'])
+        self.assertTrue((self.home / '.local/share/Steam/steamapps/common/X4 Foundations/X4.exe').is_file())
+
+    def test_steam_entry_and_purge(self):
+        fake_steam(self.home, FLATPAK)
+        out = self.run_script(self.package / 'install.sh', '--steam-entry', check=0)
+        data = self.home / '.var/app/com.valvesoftware.Steam/.local/share/x4-online'
+        self.assertIn('added', out.stdout)
+        self.assertIn(f'steam-entry {data}/x4-online', (data / 'installed.txt').read_text())
+        vdf = next(self.home.rglob('shortcuts.vdf'))
+        self.assertIn(b'X4 Online', vdf.read_bytes())
+        self.run_script(data / 'uninstall.sh', '--purge', check=0)
+        self.assertNotIn(b'X4 Online', vdf.read_bytes())
+        self.assertFalse(data.exists())
+
+    def test_native_build_refused_with_the_steam_steps(self):
+        fake_steam(self.home, x4='native')
+        out = self.run_script(self.package / 'install.sh', check=12)
+        self.assertIn('Force the use of a specific Steam Play compatibility tool', out.stdout)
+        self.assertFalse((self.home / '.local/share/x4-online').exists())
+
+    def test_old_python_and_no_python(self):
+        fake_steam(self.home)
+        self.env['X4ONLINE_PYTHON'] = 'no-such-python3'
+        self.assertIn('python3 was not found', self.run_script(self.package / 'install.sh', check=2).stderr)
+
+    def test_changed_package_refused(self):
+        fake_steam(self.home)
+        (self.package / 'kit/native/x4lan_gate_64.dll').write_bytes(b'MZ changed')
+        self.run_script(self.package / 'install.sh', check=1)
+        self.assertFalse((self.home / '.local/bin/x4-online').exists())
+
+    @unittest.skipUnless(shutil.which('shellcheck'), 'no shellcheck on this PC')
+    def test_shellcheck(self):
+        for name in ('install.sh', 'uninstall.sh', 'x4-online'):
+            out = subprocess.run(['shellcheck', '-s', 'sh', '-S', 'warning', str(ROOT / 'tools/linux' / name)],
+                                 capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -24,7 +24,11 @@ REGISTRY = (ROOT/'docs/LOCKSTEP-REGISTRY.txt').read_text(encoding='utf-8')
 DEFAULTS = (ROOT/'tools/dev/native_gate_defaults.lua').read_text(encoding='utf-8')
 
 PROBE_TELEPORT = foot.PROBE_FOOT + r'''
-  gate.pilot_teleport=function() calls[#calls+1]='teleport';if TELEPORT_REFUSAL then return 0,TELEPORT_REFUSAL end;return 1 end
+  gate.pilot_teleport=function(entry)
+    calls[#calls+1]='teleport';calls[#calls+1]='entry='..tostring(entry)
+    if TELEPORT_REFUSAL then return 0,TELEPORT_REFUSAL end
+    return 1
+  end
   teleport_rows=0
   gate.pilot_teleport_frame=function() teleport_rows=teleport_rows+1;if teleport_rows==3 then return 'slot=2 tick=7 room=22fcc2 applied' end;return nil end
 '''
@@ -47,8 +51,18 @@ class ProbeTests(unittest.TestCase):
             self.assertIn(' slot=2 tick=7 room=22fcc2 applied', rows[0])
         self.assertNotIn('teleport', foot.foot_client(1, prelude=PROBE_TELEPORT, native_gate_pilot_foot_slots=True).values('calls'))
 
+    def test_room_entry_selects_the_same_handler_on_every_client(self):
+        for enabled in (True, False):
+            clients = [foot.foot_client(k, prelude=PROBE_TELEPORT, native_gate_teleport_room_entry=enabled, **ON)
+                       for k in (1, 2)]
+            stock.run(clients, 12)
+            for c in clients:
+                self.assertEqual(c.errors(), [])
+                self.assertIn('entry=%d' % enabled, c.values('calls'))
+
     def test_refusals_name_themselves(self):
         for extra, prelude, why in (
+                (dict(ON, native_gate_teleport_room_entry='yes'), PROBE_TELEPORT, 'pilot teleport refused: invalid room entry option'),
                 (dict(ON, native_gate_pilot_teleport='yes'), PROBE_TELEPORT, 'pilot teleport refused: native_gate_pilot_teleport must be true'),
                 (dict(native_gate_pilot_foot_slots=True, native_gate_pilot_teleport=True), PROBE_TELEPORT,
                  'pilot teleport refused: needs native_gate_pilot_foot_slots and native_gate_pilot_foot_bodies'),
@@ -66,6 +80,10 @@ class MirrorTests(unittest.TestCase):
         self.assertLess(DEFAULTS.index("{'native_gate_pilot_foot_bodies',"), DEFAULTS.index("{'native_gate_pilot_teleport',"))
         self.assertIn("[222]='pilot teleport'", DEFAULTS)
         self.assertEqual(check_gate_options.PROBE_OPTIONS['native_gate_pilot_teleport'], (('true',), (), None))
+        self.assertIn("{'native_gate_teleport_room_entry',true,'native_gate_pilot_teleport',", DEFAULTS)
+        self.assertNotIn("{'native_gate_teleport_arrival_scene',true,", DEFAULTS)
+        self.assertEqual(check_gate_options.PROBE_OPTIONS['native_gate_teleport_room_entry'],
+                         (('true',), ('native_gate_pilot_teleport',), None))
 
     def test_the_stop_reason_and_its_whys_are_registered(self):
         self.assertIn('#define PTELE_STOP_REASON 222u', TELEPORT_H)
@@ -76,17 +94,23 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(whys, {'teleport_leave', 'teleport_fault', 'teleport_entry_lost', 'teleport_entry_restore', 'slot_camera', 'slot_connected',
                                 'undock_leave', 'undock_fault'})
         self.assertEqual(sorted(w for w in whys if w not in section), [])
-        inputs = module(ENGINE/'players/input/pilot_inputs.h')
+        inputs = module(ENGINE/'players/input/pilot_inputs/status.h')
         self.assertIn(code('pchair_failed?226u:phelm_failed?225u:ptele_failed?222u:pfoot_failed?'), code(inputs))   # named before the walking checks' 185
 
     def test_the_pass_and_the_restore_sit_where_the_seats_need_them(self):
-        native = module(ENGINE/'players/input/pilot_native.h')
+        native = module(ENGINE/'players/input/pilot_native/pass.h')
         passes = code(native).split(code('static int pnat_pass('), 1)[1]
         self.assertLess(passes.index(code('ptele_pass(tick)')), passes.index(code('pfslot_pass(tick)')))
         self.assertLess(passes.index(code('pfbody_pass(tick,0)')), passes.index(code('ptele_pass(tick)')))
-        restore = function(native, 'pnat_restore')
+        # The C twin's restore (the module's rust.h shim of the same name comes first in the module's text), then the
+        # Rust twin's chain: the same order in both.
+        restore = function(module(ENGINE/'players/input/pilot_native/pass.h'), 'pnat_restore')
         self.assertLess(restore.index(code('pfbody_restore();')), restore.index(code('ptele_restore();')))
         self.assertLess(restore.index(code('ptele_restore();')), restore.index(code('pslot_restore();')))
+        rust = (ROOT/'src/native/rust/engine/players/input/pilot_native/modules_restore.rs').read_text(encoding='utf-8')
+        at = {name: re.search(rf'\n\s*{name}_restore\(\);', rust).start() for name in ('body', 'teleport', 'slots')}
+        self.assertLess(at['body'], at['teleport'])
+        self.assertLess(at['teleport'], at['slots'])
         gate = module(ENGINE/'core/gate.c')
         self.assertLess(gate.index('#include "players/on_foot/pilot_foot_doors.h"'), gate.index('#include "players/slots/pilot_teleport.h"'))
         self.assertIn(code('METHOD(pilot_teleport);METHOD(pilot_teleport_frame);'), code(gate))

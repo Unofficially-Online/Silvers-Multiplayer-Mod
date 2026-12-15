@@ -17,6 +17,42 @@ int x4gate_lua_stop(lua_State *L);
 static int lua_stop(lua_State *L) {
     return x4gate_lua_stop(L);
 }
+int x4gate_lua_runtime_ids_again(lua_State *L);
+static int lua_runtime_ids_again(lua_State *L) {
+    return x4gate_lua_runtime_ids_again(L);
+}
+int x4gate_lua_spent(lua_State *L);
+static int lua_spent(lua_State *L) {
+    return x4gate_lua_spent(L);
+}
+int x4gate_lua_image_take(lua_State *L);
+static int lua_image_take(lua_State *L) {
+    return x4gate_lua_image_take(L);
+}
+int x4gate_lua_unhook(lua_State *L);
+static int lua_unhook(lua_State *L) {
+    return x4gate_lua_unhook(L);
+}
+int x4gate_lua_image_status(lua_State *L);
+static int lua_image_status(lua_State *L) {
+    return x4gate_lua_image_status(L);
+}
+int x4gate_lua_again_state(lua_State *L);
+static int lua_again_state(lua_State *L) {
+    return x4gate_lua_again_state(L);
+}
+int x4gate_lua_again_clock_reset(lua_State *L);
+static int lua_again_clock_reset(lua_State *L) {
+    return x4gate_lua_again_clock_reset(L);
+}
+int x4gate_lua_players_drop(lua_State *L);
+static int lua_players_drop(lua_State *L) {
+    return x4gate_lua_players_drop(L);
+}
+int x4gate_lua_release(lua_State *L);
+static int lua_release(lua_State *L) {
+    return x4gate_lua_release(L);
+}
 int x4gate_lua_play_mode(lua_State *L);
 static int lua_play_mode(lua_State *L) {
     return x4gate_lua_play_mode(L);
@@ -52,4 +88,12 @@ static int lua_load_requested(lua_State *L) {
 int x4gate_lua_poll(lua_State *L);
 static int lua_poll(lua_State *L) {
     return x4gate_lua_poll(L);
+}
+int x4gate_lua_radar_warm(lua_State *L);
+static int lua_radar_warm(lua_State *L) {
+    return x4gate_lua_radar_warm(L);
+}
+int x4gate_lua_radar_warm_status(lua_State *L);
+static int lua_radar_warm_status(lua_State *L) {
+    return x4gate_lua_radar_warm_status(L);
 }

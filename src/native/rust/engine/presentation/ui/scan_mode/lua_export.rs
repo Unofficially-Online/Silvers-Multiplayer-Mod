@@ -11,6 +11,9 @@ use super::status_write::status;
 
 /// gate.scan_mode(1): 1 armed (C: lua_scan_mode).
 pub fn scan_mode(lua: &mut Lua) -> i32 {
+    if !c_api::armed() {
+        c_api::hud_want_c(i32::from(lua.number(2) == 1.0));
+    }
     let armed = lua.number(1) == 1.0 && c_api::accept_ui() && arm();
     lua.push_flag(armed);
     1

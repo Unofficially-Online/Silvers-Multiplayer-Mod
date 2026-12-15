@@ -61,6 +61,16 @@ pub fn allocate(rows: bool) -> bool {
     if rows && STATE.ring.get().is_none() {
         STATE.ring.set(OwnTable::allocate());
     }
+    crate::diagnostics::mem_count::buffer(&STATE.pending);
+    crate::diagnostics::mem_count::buffer(&STATE.batch);
+    crate::diagnostics::mem_count::buffer(&STATE.live);
+    c_api::keep_live_alias();
+    crate::diagnostics::mem_count::buffer(&STATE.by_runtime);
+    crate::diagnostics::mem_count::buffer(&STATE.by_id);
+    crate::diagnostics::mem_count::buffer(&STATE.candidates);
+    crate::diagnostics::mem_count::buffer(&STATE.parents);
+    crate::diagnostics::mem_count::buffer(&STATE.ordinals);
+    crate::diagnostics::mem_count::buffer(&STATE.ring);
     STATE.pending.get().is_some()
         && STATE.batch.get().is_some()
         && STATE.live.get().is_some()
@@ -161,6 +171,7 @@ pub fn load_stacks_arm(min: u64) -> bool {
             return false;
         }
     }
+    crate::diagnostics::mem_count::buffer(&STATE.load_stack);
     STATE.load_stack_min.set(min);
     true
 }

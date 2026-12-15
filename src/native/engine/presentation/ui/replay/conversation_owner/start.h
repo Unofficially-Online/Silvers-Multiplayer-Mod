@@ -1,0 +1,47 @@
+/* MD's action only queues a request. Observe the change and remember the frame that made it. */
+static uint64_t cvo_start_execute(void *action, void *state, void *frame) {
+    unsigned char *manager = cvo_manager ? cvo_manager() : NULL;
+    const uintptr_t end = cvo_queue_end(manager);
+    const uint64_t result = cvo_start_original(action, state, frame);
+    if (cvo_armed && manager && GetCurrentThreadId() == ui_thread && cvo_queue_end(manager) != end) {
+        const unsigned k = mpp_show_slot();
+        cvo_md_pending = k >= 2 && k <= PILOT_SLOTS ? k : 0;
+        cvo_md_pending_tick = stats.issued;
+        if (cvo_md_pending) {
+            InterlockedIncrement64(&cvo_md_queued);
+        }
+    }
+    return result;
+}
+
+static int cvo_start_install_at(unsigned char *at) {
+    void **slot = cvo_start_slot(at);
+    cvo_start_original = (cvo_execute_fn)*slot;
+    if (!cvo_slot_swap(slot, (void *)cvo_start_original, (void *)cvo_start_execute)) {
+        return 0;
+    }
+    cvo_start_installed = 1;
+    return 1;
+}
+
+static void cvo_start_restore_at(unsigned char *at) {
+    if (cvo_start_installed &&
+        cvo_slot_swap(cvo_start_slot(at), (void *)cvo_start_execute, (void *)cvo_start_original)) {
+        cvo_start_installed = 0;
+    }
+    cvo_md_pending = 0;
+}
+
+static int cvo_start_intact_at(const unsigned char *at) {
+    return !cvo_start_installed || *cvo_start_slot(at) == (void *)cvo_start_execute;
+}
+
+static void cvo_md_status(status_row *row) {
+    status_i64(row, "md", cvo_md_taken);
+    status_append_text(row, "/");
+    if (cvo_start_installed) {
+        status_append_i64(row, cvo_md_queued);
+    } else {
+        status_append_text(row, "-");
+    }
+}

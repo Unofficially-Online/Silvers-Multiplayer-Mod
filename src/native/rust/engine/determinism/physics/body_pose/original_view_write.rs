@@ -12,7 +12,7 @@ const REL_BYTES: usize = 4;
 
 /// The address of site `i`'s rel32.
 fn rel_at(i: usize) -> usize {
-    x4::image::address(SITE_CALLS[i].site.rva + 1).value()
+    x4::image::address(SITE_CALLS[i].rva + 1).value()
 }
 
 /// The address of the view word test's patched bytes.
@@ -35,9 +35,11 @@ pub fn overlaps(source: Address, bytes: usize) -> bool {
     }
     if STATE.active_done.is_set() {
         let s = active_at();
-        return s < b && s + ACTIVE_BYTES > a;
+        if s < b && s + ACTIVE_BYTES > a {
+            return true;
+        }
     }
-    false
+    super::c_api::dock_overlaps(a, b)
 }
 
 /// X4's original bytes of every site and, when ours, of the view word test written into `copy`, the `bytes`
@@ -48,6 +50,7 @@ pub fn original_write(source: Address, bytes: usize, copy: &mut [u8]) {
     }
     let a = source.value();
     let end = a.wrapping_add(bytes);
+    super::c_api::dock_original(a, copy);
     for i in 0..SITES {
         let rel = rel_to(i, hierarchy_transform()).to_le_bytes();
         let s = rel_at(i);

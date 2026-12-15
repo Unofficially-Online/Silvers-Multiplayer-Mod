@@ -248,6 +248,8 @@ static void test_scan_mode(void) {
     printf("scan mode: the key for every slot, the activity for slots 2..N, start, stop, the end on leaving the ship; "
            "deep scan: its key, the step on and off target, grace, abort, finish, a lost target PASS\n");
 }
+#include "x4/tests/test_scan_hud.h"
+
 static void test_scan_mode_native_image(const char *path) {
     unsigned char *prior = image;
     const int pins_was = scm_pins_checked, scan_pins_was = scm_scan_pins_checked;
@@ -289,6 +291,7 @@ static void test_scan_mode_native_image(const char *path) {
         at = X4P(0x735057u);
         assert(at[0] == 0x89 && at[1] == 0xae && !memcmp(at + 2, "\x78\xa6\x08\x00", 4));
     }
+    test_scm_hud_native();
     VirtualFree(image, 0, MEM_RELEASE);
     image = prior;
     scm_pins_checked = pins_was;

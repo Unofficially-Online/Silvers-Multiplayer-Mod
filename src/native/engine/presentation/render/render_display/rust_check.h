@@ -43,6 +43,9 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rdisp_auto_is_behind), in
 _Static_assert(__builtin_types_compatible_p(__typeof__(rdisp_smooth_follow), void (int64_t present, uint64_t n, double s)), "c_api.rs function rdisp_smooth_follow: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rdisp_judder_note), void (int64_t present, uint64_t n, double s, int64_t step)), "c_api.rs function rdisp_judder_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rpace_late_of), int64_t (int kind)), "c_api.rs function rpace_late_of: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rdisp_best), double (int64_t present, uint64_t n, int64_t step, double gap, double *alt)), "c_api.rs function rdisp_best: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rbest_reset), void (void)), "c_api.rs function rbest_reset: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rpace_drawn_alt), void (double d, int kind, int64_t est, const double *alt)), "c_api.rs function rpace_drawn_alt: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rpace_drawn), void (double d, int kind, int64_t est)), "c_api.rs function rpace_drawn: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rpace_bin), unsigned (double x)), "c_api.rs function rpace_bin: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rpace_add), void (rpace_stat *stat, double a, double i)), "c_api.rs function rpace_add: not the C prototype");

@@ -181,6 +181,8 @@ SEC_VIEWK, SEC_VIEWKC, SEC_VIEWF, SEC_VIEWP, SEC_SHOOT, SEC_ATTK, SEC_LIVEF, SEC
 SEC_TURT = 100   # v13: every weapon's next weapon-mode update time (session/join/join.h join_turt_rec)
 SEC_SMOV = 101   # v13: a drifting wreck's parts' static movement controllers (session/join/join.h join_smov_rec)
 SEC_BAYF = 102   # v13: a docking bay's flag +0x36c where it is not 1 (session/join/join.h join_bayf_rec)
+SEC_RRCS = 103   # Optional shared ID recycling state at the join tick.
+SEC_VIEWM = 104  # Optional (v13): the published motion of the components' view blocks (session/join/join.h join_viewm_rec); native_gate_join_viewm
 SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC: 'wakevec', SEC_MDHEAP: 'mdheap',
                  SEC_MODULES: 'modules', SEC_CTX: 'ctx', SEC_LUA: 'lua', SEC_HEALTH: 'health', SEC_POSE: 'pose',
                  SEC_SHIELD: 'shield', SEC_NAV: 'nav', SEC_ATTN: 'attn', SEC_KEYS: 'keys', SEC_PATH: 'path', SEC_REGION: 'region',
@@ -189,7 +191,7 @@ SECTION_NAMES = {SEC_GATE: 'gate', SEC_IDS: 'ids', SEC_WAKE: 'wake', SEC_WAKEVEC
                  SEC_GRAV: 'grav', SEC_GRAVC: 'gravc', SEC_GRAVS: 'gravs', SEC_SPLM: 'splm', SEC_SPLME: 'splme',
                  SEC_SPLMSEG: 'splmseg', SEC_GRAVN: 'gravn', SEC_GRAVP: 'gravp',
                  SEC_GRAVQ: 'gravq', SEC_JOBE: 'jobe',
-                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk', SEC_HWCF: 'hwcf', SEC_TURT: 'turt', SEC_SMOV: 'smov', SEC_BAYF: 'bayf'}
+                 SEC_EVQT: 'evqt', SEC_GRAVD: 'gravd', SEC_VIEWK: 'viewk', SEC_VIEWKC: 'viewkc', SEC_VIEWF: 'viewf', SEC_VIEWP: 'viewp', SEC_SHOOT: 'shoot', SEC_ATTK: 'attk', SEC_LIVEF: 'livef', SEC_SPEC: 'spec', SEC_NAVC: 'navc', SEC_JOBS: 'jobs', SEC_GONE: 'gone', SEC_BODY: 'body', SEC_BUPD: 'bupd', SEC_LDC: 'ldc', SEC_NAVT: 'navt', SEC_NMESH: 'nmesh', SEC_NOCT: 'noct', SEC_AGTT: 'agtt', SEC_AGCB: 'agcb', SEC_PBNK: 'pbnk', SEC_PEND: 'pend', SEC_GRAVB: 'gravb', SEC_VIEWL: 'viewl', SEC_IKV: 'ikv', SEC_RCNT: 'rcnt', SEC_ECOS: 'ecos', SEC_SHPW: 'shpw', SEC_TRDN: 'trdn', SEC_NPCA: 'npca', SEC_JOBG: 'jobg', SEC_CODE: 'code', SEC_ENGR: 'engr', SEC_SHGR: 'shgr', SEC_BNDS: 'bnds', SEC_OMGS: 'omgs', SEC_RESV: 'resv', SEC_PCSV: 'pcsv', SEC_CONN: 'conn', SEC_WARP: 'warp', SEC_ARES: 'ares', SEC_LSTN: 'lstn', SEC_UNDK: 'undk', SEC_SRCS: 'srcs', SEC_FOBJ: 'fobj', SEC_CUEI: 'cuei', SEC_ANIS: 'anis', SEC_ANIL: 'anil', SEC_ZREF: 'zref', SEC_SREF: 'sref', SEC_PMOD: 'pmod', SEC_NEED: 'need', SEC_ACCT: 'acct', SEC_KIDS: 'kids', SEC_DOOR: 'door', SEC_DRON: 'dron', SEC_REFP: 'refp', SEC_SPWN: 'spwn', SEC_DKEY: 'dkey', SEC_DEFR: 'defr', SEC_BCLK: 'bclk', SEC_HWCF: 'hwcf', SEC_TURT: 'turt', SEC_SMOV: 'smov', SEC_BAYF: 'bayf', SEC_RRCS: 'rrcs', SEC_VIEWM: 'viewm'}
 WORLD_SECTIONS = (SEC_HEALTH, SEC_POSE)         # version 2 and later, always both
 WORLD3_SECTIONS = (SEC_SHIELD, SEC_NAV, SEC_ATTN, SEC_KEYS)   # version 3, always all four
 WORLD4_SECTIONS = (SEC_PATH, SEC_REGION)                      # version 4, always both
@@ -259,6 +261,8 @@ AGENT_FLAG_AT = (0x4d0, 0x4d1, 0x4d2, 0x4d3, 0xf33, 0xf5e, 0xf5f, 0xf77, 0xf79, 
 ROUTE = struct.Struct('<QIHHII5Q168s')
 ROUTE_HEAD, ROUTE_POINT = 0, 1
 ROUTE_UNMAPPED, ROUTE_SUB, ROUTE_CONN, ROUTE_SUB_CONN, ROUTE_OTHER, ROUTE_LINEAR = 0x1f, 0x20, 0x40, 0x80, 0x100, 0x200
+# With ROUTE_FORCED each head carries one more portable ID at data[16:24].
+ROUTE_FORCED, ROUTE_FORCE_UNMAPPED = 0x400, 0x800
 ROUTE_POINTS, ROUTE_PAD = 256, 0x48+0xf   # session/join/join.h JOIN_ROUTE_POINTS (64 until j1-369)
 # Version 8 (session/join/join.h join_param_rec, join_dock_rec). PARAM: one per AGENT record (same order): portable, flags (bit role: that
 # slot's ID +0x170 had no portable ID), 0, three slot blocks by role (0 the read slot Agent + 0x1a0 x g_PathingStateBufferIndex, 1 the
@@ -370,6 +374,7 @@ VIEWK = struct.Struct('<QIIII')   # VIEWK: component, view (relative), flags UNM
 VIEWKC = struct.Struct('<QQII')   # VIEWKC: component, child (portable IDs), view, place
 VIEWK_UNMAPPED, VIEWK_UNREAD, VIEWK_CHILDREN = 1, 2, 65536
 VIEWF = struct.Struct('<QIIII')   # VIEWF: component, its view flags and published attention (current view, the other)
+VIEWM = struct.Struct('<Q32s32s')   # VIEWM: a component's published motion, the current view's and the other's
 VIEWP = struct.Struct('<Q64s')   # VIEWP: a zone-held component, its settled published pose
 # SHOOT: a weapon, its last shot time, its controller's +0x28 +0x40 +0x48 +0x50 +0x58 (double bits), aim, controller vtable RVA,
 # the weapon's +0x30c..+0x30e, the controller's +0x84 +0x85, has a controller, padding
@@ -387,7 +392,7 @@ NAVT = struct.Struct('<Q30I')     # NAVT: a navigation controller's bank vectors
 NMESH = struct.Struct('<Q')       # NMESH: the nav mesh receipt, its build count, then the folded terms (sorted, each once)
 NOCT = struct.Struct('<QQQQIBBBB')   # NOCT: the octree index table: a, b, c, d, class, flag, kind (0 head, 1 entry, 2 hidden, 3 shown), agreed, shown
 AGTT = struct.Struct('<QQQQ')        # AGTT: per AGENT record, the Agent's times +0x658, +0xf40, +0xf38 (the doubles' bits)
-AGCB = struct.Struct('<Q1024s')      # AGCB: a pilot slot ship's Agent's command and probe block (+0x6e0, raw)
+AGCB = struct.Struct('<Q1024s')      # AGCB: command and probes, by role if header flags & 2
 PBNK = struct.Struct('<QII'+NAV_BANK*2+'30I')   # PBNK: a pilot slot ship's Agent's banks by role (NAV's fields, NAVT's vectors)
 PEND = struct.Struct('<QII')         # PEND: a component's nonzero pending view cache flags (+0x1e0), padding
 GRAVB = struct.Struct('<QI3I')       # GRAVB: the Gravidar's mapped bounds by role (0 read, 1 write, 2 base): sector, x, y, r bits
@@ -457,7 +462,7 @@ RECORDS = {SEC_IDS: IDS, SEC_CTX: CTX, SEC_WAKE: WAKE, SEC_WAKEVEC: WAKEVEC, SEC
            SEC_FLIGHT: FLIGHT, SEC_SPLINE: SPLINE, SEC_AGENT: AGENT, SEC_ROUTE: ROUTE, SEC_PARAM: PARAM, SEC_DOCK: DOCK,
            SEC_STEER: STEER, SEC_STEERPT: ROUTE, SEC_SOLVER: SOLVER, SEC_BULLET: BULLET, SEC_GRAV: GRAV, SEC_GRAVC: GRAVC,
            SEC_GRAVS: GRAVS, SEC_SPLM: SPLM, SEC_SPLME: SPLME, SEC_SPLMSEG: SPLINE, SEC_GRAVN: GRAVN,
-           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK, SEC_HWCF: HWCF, SEC_TURT: TURT, SEC_SMOV: SMOV, SEC_BAYF: BAYF}
+           SEC_GRAVP: GRAVP, SEC_GRAVQ: GRAVQ, SEC_JOBE: JOBE, SEC_EVQT: EVQT, SEC_GRAVD: GRAVD, SEC_VIEWK: VIEWK, SEC_VIEWKC: VIEWKC, SEC_VIEWF: VIEWF, SEC_VIEWP: VIEWP, SEC_SHOOT: SHOOT, SEC_ATTK: ATTK, SEC_LIVEF: LIVEF, SEC_SPEC: SPEC, SEC_NAVC: NAVC, SEC_JOBS: JOBS, SEC_GONE: GONE, SEC_BODY: BODY, SEC_BUPD: BUPD, SEC_LDC: LDC, SEC_NAVT: NAVT, SEC_NMESH: NMESH, SEC_NOCT: NOCT, SEC_AGTT: AGTT, SEC_AGCB: AGCB, SEC_PBNK: PBNK, SEC_PEND: PEND, SEC_GRAVB: GRAVB, SEC_VIEWL: VIEWL, SEC_IKV: IKV, SEC_RCNT: RCNT, SEC_ECOS: ECOS, SEC_SHPW: SHPW, SEC_TRDN: TRDN, SEC_NPCA: NPCA, SEC_JOBG: JOBG, SEC_CODE: CODE, SEC_ENGR: ENGR, SEC_SHGR: SHGR, SEC_BNDS: BNDS, SEC_OMGS: OMGS, SEC_RESV: RESV, SEC_PCSV: SOLVER, SEC_CONN: CONN, SEC_WARP: WARP, SEC_ARES: ARES, SEC_LSTN: LSTN, SEC_UNDK: UNDK, SEC_SRCS: SRCS, SEC_FOBJ: FOBJ, SEC_CUEI: CUEI, SEC_ANIS: ANIS, SEC_ANIL: ANIL, SEC_ZREF: ZREF, SEC_SREF: SREF, SEC_PMOD: PMOD, SEC_NEED: NEED, SEC_ACCT: ACCT, SEC_KIDS: KIDS, SEC_DOOR: DOOR, SEC_DRON: DRON, SEC_REFP: REFP, SEC_SPWN: SPWN, SEC_DKEY: DKEY, SEC_DEFR: DEFR, SEC_BCLK: BCLK, SEC_HWCF: HWCF, SEC_TURT: TURT, SEC_SMOV: SMOV, SEC_BAYF: BAYF, SEC_VIEWM: VIEWM}
 GATE_FIELDS = ('tick', 'game', 'real', 'wire_version', 'clients', 'lookahead', 'tick_hz', 'slot', 'md_seq', 'rid_next',
                'created_generation', 'created_live', 'identities', 'ctx_count', 'wake_count', 'vec_index', 'vec0', 'vec1',
                'md_count', 'md_void', 'md_release', 'md_queued', 'unsupported', 'digest', 'portable', 'save_us',
@@ -529,8 +534,15 @@ def route_shape(agents, routes):
             routes[j][4], routes[j][5], routes[j][6:11], routes[j][11]
         j += 1
         n = struct.unpack_from('<HH', data)
-        if portable != agent[0] or kind != ROUTE_HEAD or lst or index or reserved or flags & ~(ROUTE_UNMAPPED | ROUTE_OTHER | ROUTE_LINEAR) or \
-                (not flags & ROUTE_LINEAR and (refs[0] or flags & 1)) or n != (agent[20], agent[21]) or data[10:12] != b'\0\0' or any(data[16:]):
+        forced = flags & ROUTE_FORCED
+        allowed = ROUTE_UNMAPPED | ROUTE_OTHER | ROUTE_LINEAR
+        if forced:
+            allowed |= ROUTE_FORCED | ROUTE_FORCE_UNMAPPED
+        if (portable != agent[0] or kind != ROUTE_HEAD or lst or index or reserved or flags & ~allowed
+                or forced != (routes[0][4] & ROUTE_FORCED)
+                or (not flags & ROUTE_LINEAR and (refs[0] or flags & 1))
+                or ((not forced or flags & ROUTE_FORCE_UNMAPPED) and any(data[16:24]))
+                or n != (agent[20], agent[21]) or any(data[10:12]) or any(data[24:])):
             return False
         if any(ref and flags >> slot & 1 for slot, ref in enumerate(refs)):
             return False
@@ -918,6 +930,13 @@ def _records(kind, payload, count):
         gate['fixture'] = ''.join(str(view) for view in gate['fixture'])
         gate['flight'] = list(gate['flight'])   # each fixture actor's flight sample init generation at T
         return gate
+    if kind == SEC_RRCS:   # 16-byte records: the state's length u64, its bytes, zeros (lockstep_join.h join_rrcs_bytes)
+        if len(payload) != count*16 or count < 1:
+            raise JoinError('rrcs_shape')
+        length = struct.unpack_from('<Q', payload)[0]
+        if not 4 <= length <= len(payload)-8 or len(payload)-8-length >= 16 or any(payload[8+length:]):
+            raise JoinError('rrcs_shape')
+        return bytes(payload[8:8+length])
     if kind in TEXT_SECTIONS:
         text = payload.decode('ascii')
         lines = [line for line in text.split('\n') if line]
@@ -939,7 +958,7 @@ def read_package(data):
     if hashlib.sha256(data[:-32]).digest() != data[-32:]:
         raise JoinError('package_sha')
     magic, version, count, tick, game, real, save_sha, save_bytes, slot, flags, reserved = HEADER.unpack_from(data)
-    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 102:
+    if magic != MAGIC or version not in PACKAGE_VERSIONS or reserved or count > 104:
         raise JoinError('package_magic')
     header = {'tick': tick, 'game': game, 'real': real, 'save_sha': save_sha.hex(), 'save_bytes': save_bytes, 'slot': slot,
               'flags': flags, 'sections': count, 'version': version}
@@ -950,7 +969,8 @@ def read_package(data):
             raise JoinError('section_truncated')
         kind, records, size, digest = SECTION.unpack_from(data, at)
         at += SECTION.size
-        if kind not in SECTION_NAMES or kind > last or SECTION_NAMES[kind] in sections or size > end-at:
+        if kind not in SECTION_NAMES or (kind > last and not (kind in (SEC_RRCS, SEC_VIEWM) and version >= 13)) or SECTION_NAMES[kind] in sections or \
+                size > end-at:
             raise JoinError('section_head')
         payload = data[at:at+size]
         at += size
@@ -1026,6 +1046,8 @@ def read_package(data):
         raise JoinError('viewf_shape')
     if version >= 13 and any(not r[0] or (i and sections['viewp'][i-1][0] >= r[0]) for i, r in enumerate(sections['viewp'])):
         raise JoinError('viewp_shape')
+    if any(not r[0] or (i and sections['viewm'][i-1][0] >= r[0]) for i, r in enumerate(sections.get('viewm', []))):   # OPTIONAL
+        raise JoinError('viewm_shape')
     if version >= 13 and any(not r[0] or (i and sections['shoot'][i-1][0] >= r[0]) or r[11] > 1 or (not r[8]) != (not r[11])
                              or max(r[9]) > 1 or max(r[10]) > 1 or any(r[12]) or (not r[11] and r[13]) for i, r in enumerate(sections['shoot'])):
         raise JoinError('shoot_shape')
@@ -1124,7 +1146,7 @@ def read_package(data):
                              for i, r in enumerate(lstn)):
         raise JoinError('lstn_shape')
     undk = sections.get('undk', [])   # UNDK: by portable ID, each once, known flags, the ID qword 0 in the state
-    if version >= 13 and any(not r[0] or r[2] & ~0x1f or r[3] or r[4][8:16] != bytes(8) or (i and undk[i-1][0] >= r[0])
+    if version >= 13 and any(not r[0] or r[2] & ~0x3f or r[3] or r[4][8:16] != bytes(8) or (i and undk[i-1][0] >= r[0])
                              for i, r in enumerate(undk)):
         raise JoinError('undk_shape')
     srcs = sections.get('srcs', [])   # SRCS: by (kind, owner, script, index), known kinds and flags, source 0 exactly when unmapped
@@ -1565,7 +1587,7 @@ class JoinCoordinator:
         # A joiner that gains on the session is never paused for: it catches up for as long as its expected arrival at the
         # handover gap lies within converge_limit seconds of its first report (0: the catch-up limit alone, as before).
         self.converge_limit = converge_limit
-        # Game 748c0d97 (3 Dec): the joiner stepped 29.7/s, the session 29.2/s (both sim-bound at about 31 ms a step: a
+        # On 3 Dec the joiner stepped 29.7/s, the session 29.2/s (both sim-bound at about 31 ms a step: a
         # joiner never out-steps a session that runs at its own limit), so the handover paused everyone 170 s for the whole
         # gap. Instead the relay now holds the session's releases to a pace below the joiner's rate (pace, steps a second)
         # until the joiner is within --join-handover-gap: the same lost time, spread as slow motion instead of a freeze.
@@ -1729,6 +1751,9 @@ class JoinCoordinator:
                         self.notice(f'digest_mismatch first={tick} diagnostic=join_observe (counted, not fatal)')
             else:
                 reason = f'mismatch:digest_tick_{tick}'
+                # The early stop (hotjoin.relay_join_args): the join ends here, the session plays on without it, and every
+                # client's chat says so once (ABORT reason mismatch); the host's Resync is the way in, never a restart.
+                self.notice(f'out_of_sync_at_join first={tick} save_tick={self.save_tick} (the join ends; the host can press Resync)')
         if reason:
             self.fail(reason, now)
             return [(address, f'NGSTOP|{version}|{self.b.token}|{slot}|{tick}'.encode('ascii'))]

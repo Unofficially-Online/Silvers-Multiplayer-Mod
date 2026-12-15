@@ -183,6 +183,18 @@ int64_t x4rdisp_rpace_late_of(int kind);
 static inline int64_t rpace_late_of(int kind) {
     return x4rdisp_rpace_late_of(kind);
 }
+double x4rdisp_rdisp_best(int64_t present, uint64_t n, int64_t step, double gap, double *alt);
+static inline double rdisp_best(int64_t present, uint64_t n, int64_t step, double gap, double *alt) {
+    return x4rdisp_rdisp_best(present, n, step, gap, alt);
+}
+void x4rdisp_rbest_reset(void);
+static inline void rbest_reset(void) {
+    x4rdisp_rbest_reset();
+}
+void x4rdisp_rpace_drawn_alt(double d, int kind, int64_t est, const double *alt);
+static inline void rpace_drawn_alt(double d, int kind, int64_t est, const double *alt) {
+    x4rdisp_rpace_drawn_alt(d, kind, est, alt);
+}
 void x4rdisp_rpace_drawn(double d, int kind, int64_t est);
 static inline void rpace_drawn(double d, int kind, int64_t est) {
     x4rdisp_rpace_drawn(d, kind, est);

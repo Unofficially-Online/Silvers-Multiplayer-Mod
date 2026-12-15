@@ -8,3 +8,5 @@ static const struct {
                             {0x2ba7e18u, 0x7c7ba0u, 0x9c7040u, "next_section"},
                             {0x2ba7e88u, 0x5be920u, 0x9c7410u, "returned"},
                             {0x2ba7e50u, 0x7c8470u, 0x9c7680u, "finished"}};
+
+#include "x4/conversation_owner/start.h"

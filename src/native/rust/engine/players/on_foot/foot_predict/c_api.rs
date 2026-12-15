@@ -4,11 +4,12 @@ use x4::c::*;
 use x4::{Address, CText};
 
 use super::state::{ARMED, RawTest, STATE};
+use super::types::Spread;
 use super::types::{
     Bank, Check, EVENTS_MAX, ErrorMean, Event, Fit, Input, Mode, PILOT_SLOTS, Pose, Record, Slot, StepRow,
     reset,
 };
-use super::{lua_export, types};
+use super::{lua_export, spread_draw, types};
 use super::{model_compute, mouse_read, path_compute, poses_compute, predict_arm, status_write, steps_latch};
 
 /// pilot_stock's PSTK_ACTION: an input action event.
@@ -141,6 +142,16 @@ x4::c_api! {
         fpred_corr_rad_sum: f64 = STATE.corr_rad_sum;
         fpred_frame_valid: c_int = STATE.frame_valid;
         fpred_frame_pose: Pose = STATE.frame_pose;
+        fpred_last_valid: c_int = STATE.last_valid;
+        fpred_last_shown: Pose = STATE.last_shown;
+        fpred_raw: [c_int; 2] = STATE.raw;
+        fpred_raw_yes: [f64; 2] = STATE.raw_yes;
+        fpred_live_now: c_int = STATE.live_now;
+        fpred_raw_scale_on: c_int = STATE.scale_on;
+        fpred_raw_fit: [Fit; 2] = STATE.raw_fit;
+        fpred_step_n: u64 = STATE.step_n;
+        fpred_step_cp_m: f64 = STATE.step_cp_m;
+        fpred_step_cr_rad: f64 = STATE.step_cr_rad;
         fpred_lat_open: c_int = STATE.lat_open;
         fpred_lat_n: [u64; 2] = STATE.lat_n;
         fpred_lat_ms: [f64; 2] = STATE.lat_ms;
@@ -162,10 +173,20 @@ x4::c_api! {
             row_text_c(seq, out, capacity, next);
         fn fpred_sample(anchor: Address, room: Address, m2: *const Pose, landed: c_int, air: c_int) =
             steps_latch::sample(anchor, room, refer(m2), is(landed), air);
+        fn pflook_begin(s: *mut Spread, turn: *const f64) =
+            spread_draw::begin(slice_mut(s, 1).first_mut().expect("spread"), refer(turn.cast::<[f64; 2]>()).expect("turn"));
+        fn pflook_picture(s: *mut Spread) =
+            spread_draw::picture(slice_mut(s, 1).first_mut().expect("spread"));
         fn fpred_frame(s_cam: f64, s_time: f64) = steps_latch::frame(s_cam, s_time);
         fn fpred_leads() -> c_int = flag(steps_latch::leads());
         fn fpred_pose(out: *mut Pose) -> c_int = pose_c(out);
         fn fpred_eval(p: *const Slot, s_cam: f64, s_time: f64, out: *mut Pose) = eval_c(p, s_cam, s_time, out);
+        fn fpred_fit_add(f: *mut Fit, x: f64, y: f64) =
+            model_compute::fit_add(slice_mut(f, 1).first_mut().expect("fit"), x, y);
+        fn fpred_fit_unexplained(f: *const Fit) -> f64 =
+            model_compute::fit_unexplained(refer(f).expect("fit"));
+        fn fpred_raw_scale(axis: c_uint) -> f64 = mouse_read::raw_scale(axis as usize);
+        fn fpred_raw_k(axis: c_uint) -> f64 = mouse_read::raw_k(axis as usize);
         fn fpred_fit_gain(f: *const Fit) -> f64 = model_compute::fit_gain(refer(f).expect("f"));
         fn fpred_mouse_gain(p: *const Slot, axis: c_uint) -> f64 =
             model_compute::mouse_gain(refer(p).expect("p"), axis as usize);
@@ -182,11 +203,21 @@ x4::c_api! {
     imports {
         fn tick_dt() -> f64 = "gate_tick_dt()";
         fn issued() -> u64 = "stats.issued";
+        fn look_now() -> c_int = "pflook_now()";
+        fn spread_on() -> c_int = "pflook.spread_on";
+        fn spread_early() = "(void)InterlockedIncrement64(&pflook.early)";
+        fn spread_late() = "(void)InterlockedIncrement64(&pflook.late)";
+        fn spread_carried() = "(void)InterlockedIncrement64(&pflook.carried)";
+        fn spread_picture() = "(void)InterlockedIncrement64(&pflook.pictures)";
+        fn look_pending(out: *mut f64) -> c_int = "pflook_pending(out)";
         fn pilot_delay() -> c_uint = "pilot_delay";
         fn capture_slot() -> c_uint = "pstk_capture_slot";
         fn used() -> c_int = "used";
         fn accept_ui() -> c_int = "accept_ui()";
         fn camera_mode() -> c_int = "rdisp_camera_mode";
+        fn walk_shift() -> f64 = "fpred_shift";
+        fn walk_unshift() = "(void)(fpred_shift = 0)";
+        fn walk_restore() = "wsm_restore()";
         fn s_camera() -> f64 = "rdisp_s_camera";
         fn s_time() -> f64 = "rdisp_s_time";
         fn record_applied(slot: c_uint, t: u64, r: &mut Record) -> c_int = "opred_record_applied(slot, t, r)";
@@ -261,6 +292,8 @@ x4::c_api! {
         type fpred_row = StepRow { seq: seq, tick: tick, lag: lag, h: h, got: got, ready: ready, keys: keys,
             guard: guard, lead: lead, speed: speed, corr_m: corr_m, corr_rad: corr_rad, err_m: err_m,
             err_rad: err_rad, now_m: now_m, now_rad: now_rad, yaw_rate: yaw_rate };
+        type pflook_spread = Spread { pictures: pictures, expected: expected, recent: recent, at: at,
+            left: left, parts: parts, active: active, was_active: was_active };
         type fpred_slot = Slot { have: have, have_v: have_v, have_v_prev: have_v_prev, have_motion: have_motion,
             slope: slope, tick: tick, epoch: epoch, anchor: anchor, room: room, pose: pose, up: up, v: v,
             v_prev: v_prev, dp: dp, w: w, dpsi: dpsi, grad: grad, v_un: v_un, bank_valid: bank_valid,
@@ -273,7 +306,7 @@ x4::c_api! {
             err_p: err_p, err_a: err_a, ready_p: ready_p, ready_a: ready_a, checks: checks, path_valid: path_valid,
             path_model_p: path_model_p, path_model_a: path_model_a, path_motion: path_motion, path_tick: path_tick,
             path_epoch: path_epoch, path_n: path_n, h: h, path: path, live: live, lead: lead, cp: cp, cr: cr,
-            s0_time: s0_time, path_dp: path_dp, path_w: path_w, path_up: path_up, path_v_un: path_v_un };
+            s0_time: s0_time, path_dp: path_dp, path_w: path_w, path_up: path_up, path_v_un: path_v_un, spread: spread };
     }
 }
 

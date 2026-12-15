@@ -39,6 +39,90 @@ static void test_pilot_refresh(char present) {
         test_pilot_flight = 0;
     }
 }
+/* The input object's requests outlive a slot's bank. The SPACE callback reads
+ * them on the following input update, not inside the refresh. */
+static unsigned char test_pilot_space_pending;
+static void test_pilot_refresh_deferred(char present) {
+    if (test_pilot_contexts && test_pilot_counter) {
+        test_pilot_space_pending = 0;
+    }
+    unsigned char flight = test_pilot_flight;
+    test_pilot_refresh(present);
+    test_pilot_flight = flight;
+}
+/* 12 Dec, 151318: a map opened on just the peer at t27. Model X4's native
+ * refresh, including an extra request made in the slot's scope at t36. */
+static void test_pilot_startup_map(void) {
+    const unsigned mode = pnat_mode, mask = pstk_slot_mask;
+    const char *stage = pnat_stage;
+    const unsigned refreshes = test_pilot_refresh_calls;
+    const LONG64 ui_passes = pilot_controls_ui_passes;
+    assert(!pilot_controls_owned);
+    test_pilot_counter = 0;
+    test_pilot_enabled = test_pilot_contexts = test_pilot_flight = 1;
+    pnat_mode = PNAT_MODE_STOCK;
+    pstk_slot_mask = 1;
+    assert(pnat_start_controls(1, 37, 1, test_pilot_refresh, &test_pilot_counter, &test_pilot_contexts,
+                               &test_pilot_flight));
+    assert(!pilot_controls_owned && test_pilot_flight);
+    pstk_slot_mask = 7;
+    assert(pnat_start_controls(1, 37, 0, test_pilot_refresh, &test_pilot_counter, &test_pilot_contexts,
+                               &test_pilot_flight));
+    assert(!pilot_controls_owned && test_pilot_flight);
+    for (unsigned peer = 0; peer < 2; peer++) {
+        for (unsigned t = 1; t <= 37; t++) {
+            if (peer && t == 27) {
+                ++test_pilot_counter;
+                test_pilot_refresh(1);
+            }
+            if (t == 37) {
+                test_pilot_contexts = 0;
+                test_pilot_flight = 1;
+            }
+            assert(pnat_start_controls(t, 37, 1, test_pilot_refresh, &test_pilot_counter,
+                                       &test_pilot_contexts, &test_pilot_flight));
+            assert(pilot_controls_owned && test_pilot_counter == 1u + (peer && t >= 27));
+            assert(!test_pilot_flight && !test_pilot_contexts);
+        }
+        assert(!strcmp(pnat_stage, "parked"));
+        pilot_controls_release(test_pilot_refresh, &test_pilot_counter, 1);
+        assert(!pilot_controls_owned && test_pilot_counter == peer && test_pilot_flight == !peer);
+        if (peer) {
+            --test_pilot_counter;
+            test_pilot_refresh(1);
+        }
+        assert(test_pilot_flight && test_pilot_contexts);
+    }
+    /* Two X4s, 12 Dec: both stopped 155 at take (37) with park=0/1/0/1.
+     * At 36 the seat requests SPACE, then restores the canonical request byte. */
+    assert(pnat_start_controls(1, 37, 1, test_pilot_refresh, &test_pilot_counter, &test_pilot_contexts,
+                               &test_pilot_flight));
+    test_pilot_space_pending = 1;
+    for (unsigned t = 36; t <= 37; t++) {
+        assert(pnat_start_controls(t, 37, 1, test_pilot_refresh_deferred, &test_pilot_counter,
+                                   &test_pilot_contexts, &test_pilot_flight));
+        test_pilot_flight = test_pilot_space_pending;
+        assert(!test_pilot_flight && !test_pilot_contexts && test_pilot_counter == 1);
+    }
+    assert(pilot_controls_check(test_pilot_refresh_deferred, &test_pilot_counter, &test_pilot_contexts,
+                                &test_pilot_flight, NULL, NULL, 1));
+    pilot_controls_release(test_pilot_refresh, &test_pilot_counter, 1);
+    assert(!pilot_controls_owned && !test_pilot_counter && test_pilot_flight && test_pilot_contexts);
+    /* An external release just before take must not reactivate SPACE. */
+    assert(pnat_start_controls(35, 37, 1, test_pilot_refresh, &test_pilot_counter, &test_pilot_contexts,
+                               &test_pilot_flight));
+    test_pilot_counter = 0;
+    assert(pnat_start_controls(37, 37, 1, test_pilot_refresh, &test_pilot_counter, &test_pilot_contexts,
+                               &test_pilot_flight));
+    assert(pilot_controls_owned && test_pilot_counter == 1 && !test_pilot_flight && !test_pilot_contexts);
+    pilot_controls_release(test_pilot_refresh, &test_pilot_counter, 1);
+    assert(!pilot_controls_owned && !test_pilot_counter && test_pilot_flight);
+    pnat_mode = mode;
+    pstk_slot_mask = mask;
+    pnat_stage = stage;
+    test_pilot_refresh_calls = refreshes;
+    pilot_controls_ui_passes = ui_passes;
+}
 static unsigned char test_pilot_authority(void *controller) {
     assert(controller == (void *)test_pilot_controllers[0]);
     return (unsigned char)(test_pilot_authority_value < 2 ? test_pilot_authority_value : !test_pilot_flight);
@@ -65,7 +149,54 @@ static uintptr_t test_pilot_call(unsigned slot, unsigned group, unsigned axis, d
     return pilot_request(test_pilot_original, test_pilot_solvers[slot] + (group ? 0x6a00 : 0x12cd0), value,
                          (int)axis, 0.0001, sites[group * 3 + axis]);
 }
+/* Keep the writer open so the reader has to share both writes and deletion. */
+static double test_pilot_arm_file(const char *text) {
+    WCHAR dir[MAX_PATH], path[MAX_PATH];
+    char utf8[3 * MAX_PATH];
+    DWORD length = GetTempPathW(MAX_PATH, dir);
+    assert(length && length < MAX_PATH - 14);
+    assert(GetTempFileNameW(dir, L"x4a", 0, path));
+    DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, share, NULL, TRUNCATE_EXISTING,
+                              FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    assert(WideCharToMultiByte(CP_UTF8, 0, path, -1, utf8, sizeof(utf8), NULL, NULL));
+    DWORD written = 0;
+    assert(WriteFile(file, text, (DWORD)strlen(text), &written, NULL) && written == strlen(text));
+    test_gate_start_lua *seen = test_gate_start_seen();
+    seen->texts[0] = utf8;
+    seen->numbers[1] = 120;
+    seen->pushed = -1;
+    assert(lua_arm_early(NULL) == 1);
+    seen->texts[0] = NULL;
+    assert(CloseHandle(file));
+    return seen->pushed;
+}
+
+/* gate.arm_early accepts only a positive, strictly earlier second from the same session. */
+static void test_pilot_arm_early(void) {
+    test_gate_start_lua saved = *test_gate_start_seen();
+    __typeof__(p_lua_tonumber) old_number = p_lua_tonumber;
+    __typeof__(p_lua_tolstring) old_text = p_lua_tolstring;
+    __typeof__(p_lua_pushnumber) old_push = p_lua_pushnumber;
+    p_lua_tonumber = test_gate_start_number;
+    p_lua_tolstring = test_gate_start_text;
+    p_lua_pushnumber = test_gate_start_push;
+    assert(test_pilot_arm_file(" 119.5 120\n") == 119.5);
+    assert(test_pilot_arm_file("120 120") == 0);
+    assert(test_pilot_arm_file("121 120") == 0);
+    assert(test_pilot_arm_file("-1 120") == 0);
+    assert(test_pilot_arm_file("119 121") == 0);
+    assert(test_pilot_arm_file("119") == 0);
+    assert(test_pilot_arm_file("") == 0);
+    p_lua_tonumber = old_number;
+    p_lua_tolstring = old_text;
+    p_lua_pushnumber = old_push;
+    *test_gate_start_seen() = saved;
+}
+
 static void test_pilot_inputs(void) {
+    test_pilot_arm_early();
     pilot_record r, d;
     unsigned char b[PILOT_RECORD_BYTES], c[PILOT_RECORD_BYTES];
     char hex[2 * PILOT_RECORD_BYTES + 1];
@@ -561,6 +692,7 @@ static void test_pilot_inputs(void) {
     static unsigned char stuck = 1;
     assert(!pilot_controls_take(test_pilot_refresh, &test_pilot_counter, &stuck, 1) && !test_pilot_counter &&
            !pilot_controls_owned);
+    test_pilot_startup_map();
     /* Another slot's seat asked for the contexts in its own scope: they stand (flight control on) while this client's byte
      * says no request. The take withdraws them all the same (the byte turned first), so take+1 finds flight control off;
      * a retake after a lost share alike. */

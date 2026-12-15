@@ -4,6 +4,7 @@
 //! display-only module enters and leaves around X4's render here. Turn on: native_gate_render_rng_split = true (on
 //! in every session); 'observe' counts without the swap. History: docs/native/history/render_rng.md
 mod c_api;
+pub(crate) mod early;
 mod entry_install;
 mod entry_verify;
 mod lua_export;

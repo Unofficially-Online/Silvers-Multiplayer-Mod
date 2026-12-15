@@ -11,6 +11,10 @@ pub const OBSERVE: i32 = 2;
 pub const FOLLOW: i32 = 3;
 /// Alternate the three behaviours for the diagnostic probe.
 pub const CYCLE: i32 = 4;
+/// Follow the player's horizontal and vertical position, including a moving lift.
+pub const CARRY: i32 = 5;
+/// Standing eye height above the deck in metres.
+pub const EYE: f64 = 1.65;
 /// Steps per mode during the cycle.
 pub const CYCLE_TICKS: u64 = 150;
 /// Highest player slot, with zero reserved.
@@ -89,6 +93,10 @@ pub struct Item {
     pub place: Cell<Vector>,
     /// Change in horizontal position and wrapped heading.
     pub place_d: Cell<Vector>,
+    /// Player eye height in the figure's room.
+    pub place_y: Cell<f64>,
+    /// Change of eye height since the previous sample.
+    pub place_dy: Cell<f64>,
     /// Ground, air or unknown.
     pub ground: Cell<i8>,
     /// Height above the player's floor.
@@ -113,6 +121,8 @@ x4::cell_struct!(Item {
     place_room,
     place,
     place_d,
+    place_y,
+    place_dy,
     ground,
     lift,
     lift_d,

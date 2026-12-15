@@ -1,3 +1,6 @@
+/* While a guest borrows the player object, slot one still occupies its saved room. */
+static volatile LONG pres_parent_swapped;
+
 /* Pilot present, part: the presentation scope: X4's player takes slot k's identity, and gives it back. */
 
 /* ---- Presenting stops ---- */
@@ -76,6 +79,7 @@ static int pres_enter(void) {
     pres_room = pslot_at(s);
     pres_room_is = !s->roomless || s->walk_room != NULL;
     pres_parent_saved = *(unsigned char *volatile *)(p1 + PRES_PARENT);
+    InterlockedExchange(&pres_parent_swapped, 1);
     *(unsigned char *volatile *)(p1 + PRES_PARENT) = pres_room;
     pres_view_at = p1 + PRES_VIEW_CACHE + bank * PRES_VIEW_STRIDE;
     pres_view_parent_saved = *(unsigned char *volatile *)pres_view_at;
@@ -120,6 +124,7 @@ static int pres_enter(void) {
             scl_present_enter(p1, pres_slot, now);
         }
     }
+    scm_present_enter(p1, pres_slot); /* The charge and the scan share their progress field. */
     InterlockedExchange(&pres_open, 1);
     InterlockedIncrement64(&pres_scopes);
     mpp_active_enter(pres_slot, 1); /* this client's own active mission on its HUD and in its menus */
@@ -143,6 +148,7 @@ static void pres_leave(void) {
     }
     rsch_view_leave(pres_slot);
     mpp_active_leave(pres_slot, 0);
+    scm_present_leave(p1);
     scl_present_leave(p1);
     pres_foot_leave(p1, s);
     pwcam_leave();
@@ -164,6 +170,7 @@ static void pres_leave(void) {
     }
     *(unsigned char *volatile *)pres_view_at = pres_view_parent_saved;
     *(unsigned char *volatile *)(p1 + PRES_PARENT) = pres_parent_saved;
+    InterlockedExchange(&pres_parent_swapped, 0);
     memcpy(p1 + PRES_VECTOR, pres_vector_saved, sizeof(pres_vector_saved));
     memcpy(p1 + PRES_POSITION, &pres_position_saved, 4);
     {

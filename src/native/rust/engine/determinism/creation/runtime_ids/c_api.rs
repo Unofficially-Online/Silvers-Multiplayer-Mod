@@ -7,9 +7,13 @@ use x4::data::{script_event_handler, ui_element, universe_id};
 use x4::thunk::Slot;
 use x4::{Address, CText, Row};
 
+use super::map_again;
+use super::recycle;
 use super::sites::{BODY_COUNT, SITE_COUNT};
 use super::state::STATE;
 use super::types::*;
+use super::usage;
+use super::x4_needs;
 use super::{
     assign_apply, boundary_verify, callers_count, frames_read, head_apply, lists_apply, lua_export, map_read,
     names_read, patch_restore, pins_verify, remove_apply, routes_resolve, rows_log, seal_verify, session_arm,
@@ -85,6 +89,12 @@ fn record_pointer(list: Option<&'static LocalList>) -> *mut LocalList {
 x4::c_api! {
     module "determinism/creation/runtime_ids" prefix x4rid;
     state {
+        rid_again_on: c_int = STATE.again_on;
+        rid_low_given: u32 = STATE.low_given;
+        rid_again_used: u32 = STATE.again_used;
+        rid_again_blocks: u32 = STATE.again_blocks;
+        rid_again_evict: c_int = STATE.again_evict;
+        rid_again_evicted: u32 = STATE.again_evicted;
         rid_mode: c_int = STATE.mode;
         rid_installed: c_int = STATE.installed;
         rid_restored: c_int = STATE.restored;
@@ -94,6 +104,15 @@ x4::c_api! {
         rid_cut: u32 = STATE.cut;
         rid_skipped: u32 = STATE.skipped;
         rid_below_base: u32 = STATE.below_base;
+        rid_high: u32 = STATE.high;
+        rid_free_last: u32 = STATE.free_last;
+        rid_free_count: u32 = STATE.free_count;
+        rid_free_epoch: u64 = STATE.free_epoch;
+        rid_free_digest: u64 = STATE.free_digest;
+        rid_free_sum: u64 = STATE.free_sum;
+        rid_free_total: u64 = STATE.free_total;
+        rid_limit_after: u32 = STATE.limit_after;
+        rid_limit: u32 = STATE.limit;
         rid_before: Counts = STATE.before;
         rid_now: Counts = STATE.now;
         rid_original_word: u64 = STATE.original_word;
@@ -127,6 +146,9 @@ x4::c_api! {
         rid_local_bodies: [BodyPin; 12] = STATE.local_bodies;
         rid_callers: [Caller; 2048] = STATE.callers;
         rid_caller_count: c_uint = STATE.caller_count;
+        rid_callers_late: [Caller; 256] = STATE.callers_late;
+        rid_caller_late_count: c_uint = STATE.caller_late_count;
+        rid_caller_late_replaced: u64 = STATE.caller_late_replaced;
         rid_ui_elements_on: c_int = STATE.ui_elements_on;
         rid_ui_element_allocs: Volatile<i64> = STATE.ui_element_allocs;
         rid_ui_element_misses: Volatile<i64> = STATE.ui_element_misses;
@@ -156,6 +178,7 @@ x4::c_api! {
         fn rid_slot_generation(map: Address, slot: u32) -> u32 = map_read::slot_generation(map, slot);
         fn rid_counts(map: Address) -> Counts = map_read::counts(map);
         fn rid_next(map: Address) -> u64 = map_read::next(map);
+        fn rid_give_low(map: Address) -> c_int = flag(map_again::give_low(map));
         fn rid_apply(map: Address, base: u32) -> c_int = flag(head_apply::apply(map, base));
         fn rid_local_in(map: Address, list: *const LocalList, shared: *mut Fields) =
             *out_ref(shared) = lists_apply::list_in(map, list_of(list));
@@ -220,6 +243,17 @@ x4::c_api! {
         fn rid_assign(object: Opaque, caller: Opaque) -> u64 = assign_apply::assign(object, Address::new(caller.value()));
         fn rid_map_fold() = seal_verify::map_fold();
         fn rid_walk(map: Address) -> c_int = flag(seal_verify::walk(map));
+        fn rrc_key(slot: u32, generation: u32) -> u64 = recycle::key(slot, generation);
+        fn rrc_group(key: u64, round: u32) -> c_uint = recycle::group(key, round);
+        fn rrc_check(key: u64) -> u64 = recycle::check(key);
+        fn rrc_cell_of(key: u64, third: c_uint) -> c_uint = recycle::cell(key, third);
+        fn rrc_mature(first: u32, wait: u32, round: u32) -> c_int = flag(recycle::mature(first, wait, round));
+        fn rrc_share(key: u64, round: u32, level: u32) -> c_int = flag(recycle::share(key, round, level));
+        fn rrc_due(tick: u64, hold: u64, joining: c_int) -> c_int = flag(recycle::due(tick, hold, joining != 0));
+        fn rid_limit_set(after: u32) -> c_int = flag(usage::set_limit(after));
+        fn rid_limit_seal(head: u32) = usage::seal(head);
+        fn rid_free_note(map: Address, slot: u32) = usage::note(map, slot);
+        fn rid_free_close(tick: u64) = usage::close(tick);
         fn rid_seal() -> c_int = flag(seal_verify::seal());
         fn rid_frame(tick: u64) -> c_int = flag(boundary_verify::frame(tick));
         fn rid_restore() = patch_restore::restore();
@@ -228,13 +262,14 @@ x4::c_api! {
             if STATE.sealed.get() == 0 { 0 } else { row(out, capacity, status_write::map_row) };
         fn rid_caller_row(index: c_uint, out: *mut c_char, capacity: usize) -> c_int =
             match status_write::caller_find(index) {
-                Some(found) => row(out, capacity, |row| status_write::caller_fields(row, &found)),
+                Some((found, late)) => row(out, capacity, |row| status_write::caller_fields(row, &found, late)),
                 None => 0,
             };
     }
     lua {
         lua_saved_identity = lua_export::saved_identity;
         lua_runtime_ids = lua_export::runtime_ids;
+        lua_runtime_ids_limit = lua_export::runtime_ids_limit;
         lua_runtime_ids_local = lua_export::runtime_ids_local;
         lua_runtime_ids_ui_elements = lua_export::runtime_ids_ui_elements;
         lua_runtime_ids_ui_elements_status = lua_export::runtime_ids_ui_elements_status;
@@ -282,6 +317,17 @@ x4::c_api! {
         fn unwind_compare_on() -> c_long = "InterlockedCompareExchange(&unwind_compare_on, 0, 0)";
         fn compare_note(longer: c_int, old_answer: u32, new_answer: u32) =
             "unwind_compare_note(UNWIND_TEST_RID, longer, old_answer, new_answer, stats.issued)";
+        fn recycle_note(map: Address, slot: u32) = "rrc_note(rrc, map, slot)";
+        fn recycle_frame(map: Address, tick: u64) -> c_int = "rrc_frame(rrc, map, tick)";
+        fn recycle_stage() -> CText = "rrc->stage";
+        fn recycle_on() -> c_int = "rrc->on";
+        fn recycle_round() -> u32 = "rrc->round";
+        fn recycle_sending() -> c_int = "rrc->phase == RRC_SENDING";
+        fn recycle_decided() -> c_int = "rrc->phase == RRC_DECIDED";
+        fn recycle_released() -> u64 = "rrc->released";
+        fn recycle_pending() -> u32 = "rrc->pool_n";
+        fn recycle_kept() -> u64 = "rrc->kept";
+        fn recycle_failed() -> u64 = "rrc->groups_failed";
         fn lockstep_mix(value: u64) -> u64 = "lockstep_mix(value)";
         fn frame_register(return_rva: u32, which: c_int) -> Opaque = "rid_frame_register(return_rva, which)";
         fn frame_register_at(want_rva: u32, which: c_int, value: &mut u64) -> c_int =
@@ -296,6 +342,11 @@ x4::c_api! {
         RID_SET = MODE_SET;
         RID_ROUTE_SHARED = ROUTE_SHARED;
         RID_ROUTE_UI = ROUTE_UI;
+        RID_JUNCTION_RVA = x4_needs::JUNCTION;
+        RID_LOAD_STACK_RVA = x4_needs::LOAD_STACK;
+        RID_MAP_ROUTE_LO = x4_needs::ROUTE_LO;
+        RID_MAP_ROUTE_HI = x4_needs::ROUTE_HI;
+        RID_COURSE_ROUTE_RET = x4_needs::COURSE_RETURN;
         RID_ROUTE_VIEW = ROUTE_VIEW;
         RID_ROUTES = ROUTE_COUNT;
         RID_MAP = universe_id::global::MAP.rva;
@@ -316,6 +367,7 @@ x4::c_api! {
         RID_BLOCK_LAST = BLOCK_LAST;
         RID_FREE_MIN = id_registry::proposed::FREE_THRESHOLD;
         RID_CALLERS = CALLERS;
+        RID_CALLERS_LATE = CALLERS_LATE;
         RID_FRAMES = FRAMES;
         RID_STACK = STACK;
         RID_BUCKETS = BUCKETS;
@@ -361,5 +413,6 @@ x4::c_api! {
         "determinism/creation/runtime_ids/c_kept_patch.h";
         "determinism/creation/guidance_local.h";
         "determinism/creation/runtime_ids/c_kept.h";
+        "determinism/creation/runtime_ids/recycle.h";
     }
 }

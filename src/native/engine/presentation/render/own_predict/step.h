@@ -57,9 +57,18 @@ static void opred_slot_frame(unsigned index, uint64_t tick) {
         opred_reset(p, (unsigned)cause);
     }
     p->object = cause == OPRED_RESET_DEAD ? NULL : s->object;
+    if (p->object) {
+        const unsigned suit = opred_suit_of(p->object) ? 1u : 0u;
+        if (suit != p->suit) {
+            opred_suit_change(p, suit);
+        }
+    }
     if (!sampled) {
         p->parent = NULL;
         return;
+    }
+    if (p->suit) {
+        ++p->suit_ticks;
     }
     p->parent = parent;
     opred_entry *now = &p->ring[tick % OPRED_RING];
@@ -125,6 +134,7 @@ static void opred_slot_frame(unsigned index, uint64_t tick) {
         p->end = pose;
         p->have_end = 0;
         p->h_eff = 0;
+        memset(&p->band, 0, sizeof(p->band));
         memset(&p->correction, 0, sizeof(p->correction)); /* the next tick starts its path afresh */
         p->display_tick = tick;
         p->ready = 1;
@@ -236,7 +246,12 @@ static void opred_slot_frame(unsigned index, uint64_t tick) {
     if (bounded) {
         ++p->bounded;
     }
-    double target = p->suspended || bounded ? 0.0 : (double)h, previous = p->h_eff, h_eff = previous;
+    if (solver && p->suit) {
+        ++p->suit_solver;
+    }
+    const int suit_off = p->suit && opred_suit_mode == OPRED_SUIT_OFF;
+    double target = p->suspended || bounded || suit_off ? 0.0 : (double)h, previous = p->h_eff,
+           h_eff = previous;
     if (h_eff < target) {
         h_eff += OPRED_RAMP;
         if (h_eff > target) {
@@ -299,17 +314,26 @@ static void opred_slot_frame(unsigned index, uint64_t tick) {
                                            ((double)opred_tau_ms * (tick < p->soft_until ? OPRED_SOFT : 1.0)))
                                      : 0.0;
         double spin = sqrt(predict_dot3(now->rates + 3, now->rates + 3));
-        if (opred_smooth(
-                    &p->correction, &cont, &shown, lambda, OPRED_SNAP_POSITION + speed * PREDICT_DT,
-                    p->switched == tick ? 0.0
-                                        : OPRED_BAND_POSITION + (opred_smooth_rule ? OPRED_BAND_MOTION
-                                                                                   : OPRED_BAND_FRACTION) *
-                                                                        speed * PREDICT_DT,
-                    p->switched == tick ? 0.0 : OPRED_BAND_ANGLE + OPRED_BAND_FRACTION * spin * PREDICT_DT)) {
+        const double band_position =
+                p->switched == tick ? 0.0
+                                    : OPRED_BAND_POSITION +
+                                              (opred_smooth_rule ? OPRED_BAND_MOTION : OPRED_BAND_FRACTION) *
+                                                      speed * PREDICT_DT;
+        const double band_angle =
+                p->switched == tick ? 0.0 : OPRED_BAND_ANGLE + OPRED_BAND_FRACTION * spin * PREDICT_DT;
+        int snapped = opred_smooth(&p->correction, &cont, &shown, lambda,
+                                   OPRED_SNAP_POSITION + speed * PREDICT_DT, band_position, band_angle);
+        if (snapped) {
             ++p->snaps;
+        }
+        if (opred_ramp_rule && !snapped) {
+            opred_band_part(&cont, &shown, band_position, band_angle, &p->band);
+        } else {
+            memset(&p->band, 0, sizeof(p->band));
         }
     } else {
         memset(&p->correction, 0, sizeof(p->correction));
+        memset(&p->band, 0, sizeof(p->band));
     }
     predict_pose display;
     predict_offset_apply(&shown, &p->correction, &display);

@@ -47,9 +47,52 @@ pub fn status(row: &mut Row<'_>) {
         row.append_text(":").append_i64(count(&counts.goto_refused));
         row.append_text(":").append_i64(count(&counts.goto_applied));
         row.append_text(":").append_i64(count(&counts.goto_stale));
+        row.append_text(":").append_i64(count(&counts.goto_suits));
+        row.append_text(":").append_int(arming.goto_suit_on.raw());
     }
     row.i64("posts_aboard", count(&counts.posts_aboard));
     row.key("talk").append_i64(count(&counts.talks));
     row.append_text(":").append_i64(count(&counts.talks_taken));
     row.i64("scans", count(&counts.scans));
+    row.i64("consoles", count(&counts.consoles));
+    row.key("crates").append_i64(count(&counts.crate_applied));
+    row.append_text(":").append_i64(count(&counts.crate_stale));
+    row.append_text(" parts=").append_int(c_api::parts_on());
+    row.append_text(":").append_i64(c_api::part_pressed());
+    row.append_text(":").append_i64(c_api::part_toggled());
+    row.append_text(":").append_i64(c_api::part_moving());
+    row.append_text(":").append_i64(c_api::part_ended());
+    row.append_text(":").append_i64(c_api::part_undocked());
+    row.append_text(":").append_i64(c_api::part_none());
+    row.append_text(":").append_i64(c_api::part_p1());
+    row.append_text(" group_rest=").append_int(c_api::group_after_on());
+    row.append_text(":").append_int(c_api::group_update_on());
+    row.append_text(":").append_i64(c_api::group_calls());
+    row.append_text(":").append_i64(c_api::group_rested());
+    row.append_text(":").append_i64(c_api::update_rested());
+    row.append_text(":").append_i64(c_api::group_cuts());
+    row.append_text(" lift=").append_int(c_api::lift_on());
+    row.append_text(":").append_i64(c_api::lift_windows());
+    row.append_text("/").append_i64(c_api::lift_moved());
+    row.append_text("/").append_i64(c_api::lift_held());
+    row.append_text("/").append_i64(c_api::lift_ended());
+    row.append_text(":").append_ctext(c_api::lift_why());
+    row.append_text(" lift_shape=").append_i64(c_api::lift_forced());
+    row.append_text("/").append_i64(c_api::lift_future());
+    row.append_text("/").append_i64(c_api::lift_native());
+    row.append_text(" lift_times=").append_i64(c_api::lift_timed());
+    row.append_text("/").append_i64(c_api::lift_untimed());
+    row.append_text(" lift_hull=").append_int(c_api::lift_hull_on());
+    row.append_text(" lift_floor=").append_int(c_api::lift_floor_on());
+    row.append_text(":").append_i64(c_api::lift_floor_used());
+    row.append_text("/").append_i64(c_api::lift_floor_changed());
+    if c_api::door_rest_on() != 0 {
+        row.append_text(" door_rest=").append_i64(c_api::door_opened());
+        row.append_text("/").append_i64(c_api::door_closed());
+        row.append_text("/").append_i64(c_api::door_busy());
+    }
+    if c_api::lift_module_on() != 0 {
+        row.append_text(" lift_module=").append_i64(c_api::lift_module_rides());
+        row.append_text("/").append_i64(c_api::lift_module_missed());
+    }
 }

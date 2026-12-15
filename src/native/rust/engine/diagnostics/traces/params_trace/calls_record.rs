@@ -59,7 +59,6 @@ fn after(record: &mut Record, dest: Address, rng: Option<Address>) {
 
 /// Run the original exactly once, including on non-fixture calls and when the trace is full.
 pub fn observe(controller: Address, dest: Address, base: u8, caller: Address) {
-    c_api::observe_owner(controller, navigation_controller::OWNER as u32);
     let original = x4_needs::UPDATE_TRAMPOLINE
         .original::<extern "C" fn(Address, Address, u8)>()
         .expect("parameter update trampoline");

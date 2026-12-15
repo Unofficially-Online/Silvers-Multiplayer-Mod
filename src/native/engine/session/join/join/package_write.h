@@ -307,7 +307,8 @@ static int join_package_build(join_tables *t, join_buf *b) {
         return 0;
     }
     unsigned char header[96];
-    uint32_t version = JOIN_PACKAGE_VERSION, count = JOIN_SECTIONS(JOIN_PACKAGE_VERSION);
+    uint32_t version = JOIN_PACKAGE_VERSION,
+             count = JOIN_SECTIONS(JOIN_PACKAGE_VERSION) + (t->nrrcs ? 1u : 0u) + (t->nviewm ? 1u : 0u);
     uint64_t zero = 0;
     if (t->version != JOIN_PACKAGE_VERSION) {
         return 0; /* the world side table is part of every package this build writes */
@@ -426,6 +427,12 @@ static int join_package_build(join_tables *t, join_buf *b) {
     join_section(b, JOIN_SEC_TURT, t->nturt, t->turt, (uint64_t)t->nturt * sizeof(*t->turt));
     join_section(b, JOIN_SEC_SMOV, t->nsmov, t->smov, (uint64_t)t->nsmov * sizeof(*t->smov));
     join_section(b, JOIN_SEC_BAYF, t->nbayf, t->bayf, (uint64_t)t->nbayf * sizeof(*t->bayf));
+    if (t->nrrcs) {
+        join_section(b, JOIN_SEC_RRCS, t->nrrcs, t->rrcs, (uint64_t)t->nrrcs * sizeof(*t->rrcs));
+    }
+    if (t->nviewm) { /* only with VIEWM */
+        join_section(b, JOIN_SEC_VIEWM, t->nviewm, t->viewm, (uint64_t)t->nviewm * sizeof(*t->viewm));
+    }
     unsigned char sha[32];
     if (!b->failed) {
         lockstep_sha256(b->data, b->size, sha);

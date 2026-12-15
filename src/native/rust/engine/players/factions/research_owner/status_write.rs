@@ -43,6 +43,11 @@ pub fn status(row: &mut Row<'_>) {
     row.key("private");
     row.append_text(if STATE.notices_ok.is_set() { "" } else { "off/" });
     row.append_i64(STATE.private.load(Ordering::SeqCst));
+    if STATE.known.is_set() {
+        row.text("known", "on");
+    } else {
+        row.ctext("known", STATE.known_why.get());
+    }
     row.uint("open", STATE.open.get());
     row.key("last");
     row.append_uint(STATE.last_slot.get());
@@ -50,6 +55,7 @@ pub fn status(row: &mut Row<'_>) {
     let ware = STATE.last_ware.get().map(|c| c as u8);
     let length = ware.iter().position(|&c| c == 0).unwrap_or(WARE_ID_BYTES);
     row.append_chars(&ware[..length]);
+    super::cancel_trace::status(row);
 }
 
 /// The row into `out` as rsch_status answers it (status_end: its length, 0 when cut or empty).

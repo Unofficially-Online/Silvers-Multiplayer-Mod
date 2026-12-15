@@ -2,14 +2,11 @@
 typedef struct {
     unsigned end, reg, allocation;
 } test_tu_operation;
-static const test_tu_operation test_tu_operations[5][8] = {
+static const test_tu_operation test_tu_operations[THUNK_UNWIND_COUNT][8] = {
         {{4, 5, 0}, {5, 3, 0}, {6, 6, 0}, {7, 7, 0}, {9, 12, 0}, {11, 13, 0}, {13, 14, 0}, {15, 15, 0}},
         {{2, 7, 0}, {6, 0, 32}},
-        {{4, 3, 0}, {5, 6, 0}},
-        {{2, 3, 0}, {6, 0, 96}},
-        {{4, 0, 56}},
 };
-static const unsigned test_tu_counts[] = {8, 2, 2, 2, 1}, test_tu_stack[] = {64, 40, 16, 104, 56};
+static const unsigned test_tu_counts[] = {8, 2}, test_tu_stack[] = {64, 40};
 static DWORD64 *test_tu_reg(CONTEXT *c, unsigned reg) {
     switch (reg) {
         case 0:
@@ -82,10 +79,6 @@ static void test_tu_unwind_offsets(unsigned which) {
                 *test_tu_reg(&c, op->reg) = 0xdead;
             }
         }
-        if (which == 4 && pc >= 9) {
-            memcpy((void *)(uintptr_t)(c.Rsp + 32), &c.Xmm6, 16);
-            memset(&c.Xmm6, 0xa5, 16);
-        }
         c.Rip = (DWORD64)(uintptr_t)thunk + u->offset + pc;
         DWORD64 base = 0, frame = 0;
         PVOID handler = NULL;
@@ -150,13 +143,8 @@ static void test_tu_mov_imm(unsigned char **p, unsigned reg, uint64_t value) {
     test_tu_bytes(p, &value, 8);
 }
 static void test_tu_epilogue(unsigned char **p, unsigned which) {
-    if (which == 4) {
-        const unsigned char restore[] = {0x0f, 0x28, 0x74, 0x24, 0x20, 0x48, 0x83, 0xc4, 0x38, 0xc3};
-        test_tu_bytes(p, restore, sizeof(restore));
-        return;
-    }
-    if (which == 1 || which == 3) {
-        unsigned char add[] = {0x48, 0x83, 0xc4, (unsigned char)(which == 1 ? 32 : 96)};
+    if (which == 1) {
+        unsigned char add[] = {0x48, 0x83, 0xc4, 32};
         test_tu_bytes(p, add, 4);
     }
     for (unsigned i = test_tu_counts[which]; i > 0; i--) {
@@ -279,10 +267,8 @@ static int test_tu_install(unsigned which) {
             return params_install();
         case 1:
             return attention_install(0, 0);
-        case 2:
-            return damage_install();
         default:
-            return 0; /* 3: the removed solver observer's slot 2304 has no installer */
+            return 0;
     }
 }
 static void test_tu_restore(unsigned which) {
@@ -292,9 +278,6 @@ static void test_tu_restore(unsigned which) {
             break;
         case 1:
             attention_restore();
-            break;
-        case 2:
-            damage_restore();
             break;
         default:
             break;
@@ -320,7 +303,7 @@ static void test_tu_native_image(void) {
     unsigned char frozen[4096];
     memcpy(frozen, thunk, 4096);
     test_tu_add_calls = 0;
-    for (unsigned i = 0; i < 3; i++) { /* 3 (2304): the removed solver observer's slot has no thunk recipe */
+    for (unsigned i = 0; i < THUNK_UNWIND_COUNT; i++) {
         const thunk_unwind_recipe *u = &thunk_unwind_recipes[i];
         const thunk_recipe *r = thunk_recipe_at(u->offset);
         DWORD64 base = 0;
@@ -354,13 +337,13 @@ static void test_tu_native_image(void) {
     unsigned char *base = thunk, *other = make_thunk();
     assert(other);
     thunk = other;
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < THUNK_UNWIND_COUNT; i++) {
         assert(!thunk_unwind_prepare(thunk_unwind_recipes[i].offset));
     }
     assert(VirtualFree(other, 0, MEM_RELEASE));
     thunk = base;
     assert(!thunk_unwind_prepare(0) && !thunk_unwind_prepare_using(320, NULL));
-    assert(!stats.active && !boot_mode && !params_installed && !attention_installed && !damage_installed);
+    assert(!stats.active && !boot_mode && !params_installed && !attention_installed);
     boot_mode = 1;
     stats.active = 1;
     stats.issued = 1;
@@ -375,10 +358,7 @@ static void test_tu_native_image(void) {
     test_tu_entered = CreateEventW(NULL, TRUE, FALSE, NULL);
     test_tu_release = CreateEventW(NULL, TRUE, FALSE, NULL);
     assert(test_tu_entered && test_tu_release);
-    for (unsigned i = 0; i < 4; i++) {
-        if (i == 3) {
-            continue; /* 2304: the removed solver observer's slot */
-        }
+    for (unsigned i = 0; i < THUNK_UNWIND_COUNT; i++) {
         const thunk_unwind_recipe *u = &thunk_unwind_recipes[i];
         const thunk_recipe *r = thunk_recipe_at(u->offset);
         unsigned char original[64];
@@ -388,7 +368,7 @@ static void test_tu_native_image(void) {
         unsigned char *p = X4P(r->entry) + r->prefix_size;
         DWORD old, ignored;
         assert(VirtualProtect(p, 64, PAGE_EXECUTE_READWRITE, &old));
-        unsigned extra = (i == 0 || i == 2) ? 40 : 0;
+        unsigned extra = i == 0 ? 40 : 0;
         if (extra) {
             const unsigned char sub[] = {0x48, 0x83, 0xec, 40};
             test_tu_bytes(&p, sub, 4);
@@ -408,10 +388,8 @@ static void test_tu_native_image(void) {
          * the real image's bytes. No production patch or guard is relaxed. */
         if (i == 0) {
             memcpy(&params_patched_word, X4P(r->entry), 16);
-        } else if (i == 1) {
-            memcpy(&attention_patched_word, X4P(r->entry), 8);
         } else {
-            memcpy(&damage_patched_word, X4P(r->entry), 8);
+            memcpy(&attention_patched_word, X4P(r->entry), 8);
         }
         test_tu_which = i;
         test_tu_calls = 0;
@@ -430,7 +408,7 @@ static void test_tu_native_image(void) {
         assert(VirtualProtect(X4P(r->entry) + r->prefix_size, 64, old, &ignored));
         test_tu_unwind_offsets(i);
     }
-    assert(params_restored && attention_restored && damage_restored);
+    assert(params_restored && attention_restored);
     CloseHandle(test_tu_entered);
     CloseHandle(test_tu_release);
     assert(!params_swap(params_original_word ^ 1, params_patched_word) && thunk_unwind_prepare(320));
@@ -438,8 +416,6 @@ static void test_tu_native_image(void) {
     params_restored = 0;
     attention_original_word = attention_patched_word = 0;
     attention_restored = 0;
-    damage_original_word = damage_patched_word = 0;
-    damage_restored = 0;
     boot_mode = 0;
     stats.active = 0;
     stats.issued = 0;
@@ -449,11 +425,11 @@ static void test_tu_native_image(void) {
     path_options = 0;
     boot_options = 0;
     /* Test allocations alone are retired, after every worker has returned. */
-    for (unsigned i = 0; i < 3; i++) { /* 3 (2304) is never registered now */
+    for (unsigned i = 0; i < THUNK_UNWIND_COUNT; i++) {
         assert(RtlDeleteFunctionTable(&thunk_unwind_functions[i]));
         thunk_unwind_bases[i] = 0;
     }
     assert(VirtualFree(thunk, 0, MEM_RELEASE));
     thunk = prior;
-    puts("three prefix-only unwind records: instruction progress, MOV/JMP, exact ABI, registration/tamper/base guards and STOP with open originals verified");
+    puts("two prefix-only unwind records: instruction progress, MOV/JMP, exact ABI, registration/tamper/base guards and STOP with open originals verified");
 }

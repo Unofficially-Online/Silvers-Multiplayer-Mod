@@ -5,6 +5,7 @@
  * Limits: X4 clears the counters every frame, so a reading here is mostly 0. The test samples from outside.
  * History: docs/native/history/render_stats.md */
 
+#ifndef X4MP_RUST_RENDER_STATS /* the C module; Rust: src/native/rust/engine */
 /* Entry points.
  *   lua_render_stats(L)                gate.render_stats(first, count), registered in core/gate.c; called
  *                                      by the render test's op rp_look (native_gate_ui_replay_core.lua)
@@ -16,14 +17,9 @@
 
 /* ---- The counter block and its pins ---- */
 
-#define RSTATS_BLOCK 0x6adfc68u     /* first word read */
-#define RSTATS_WORDS 75u            /* through the last counter known */
-#define RSTATS_INIT 0xfa81e8u /* the block's zeroing at X4's start */
-#define RSTATS_LOD_INC 0x74ffe9u /* a counter's increment in the LOD pick */
-#define RSTATS_EFFECT_INC 0xd7241fu /* a counter's increment in EffectObject creation */
+#include "diagnostics/census/render_stats/types.h"
 static const unsigned char rstats_init_pin[13] = {0x41, 0xb8, 0x90, 0x02, 0x00, 0x00, 0x48,
                                                   0x8d, 0x0d, 0x77, 0x7a, 0xb3, 0x05};
-static const unsigned char rstats_inc_pin[2] = {0xff, 0x05};
 /* The address that the rel32 at the end of the instruction at site (length bytes) names. */
 static int rstats_target(const unsigned char *base, unsigned site, unsigned length) {
     int32_t rel;
@@ -104,3 +100,9 @@ static int lua_render_stats(lua_State *L) {
     p_lua_pushlstring(L, out, strlen(out));
     return 1;
 }
+#ifdef X4MP_RUST_SHELL_CHECK
+#include "diagnostics/census/render_stats/rust_check.h"
+#endif
+#else
+#include "diagnostics/census/render_stats/rust.h"
+#endif

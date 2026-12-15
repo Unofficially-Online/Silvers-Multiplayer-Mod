@@ -131,6 +131,13 @@ static int input_mux_decode(const unsigned char *b, size_t n, input_sections *ou
             }
             out->save = b + at;
             out->save_len = length;
+        } else if (kind == INPUT_KIND_IDS) {
+            if (!INPUT_IDS_OK(b + at, length)) {
+                *why = "ids_length";
+                return 0;
+            }
+            out->ids = b + at;
+            out->ids_len = length;
         } else if (kind == INPUT_KIND_MAPVIEW) {
             if (!INPUT_MAPVIEW_OK(b + at, length)) {
                 *why = "mapview_length";
@@ -148,7 +155,7 @@ static int input_mux_decode(const unsigned char *b, size_t n, input_sections *ou
     }
     if (!sections ||
         (sections == 1 && !out->hits && !out->navmesh && !out->octree && !out->stock && !out->ui &&
-         !out->ffi && !out->hybrid && !out->join && !out->chat && !out->save && !out->mapview)) {
+         !out->ffi && !out->hybrid && !out->join && !out->chat && !out->save && !out->mapview && !out->ids)) {
         *why = "noncanonical";
         memset(out, 0, sizeof(*out));
         return 0;
@@ -158,7 +165,7 @@ static int input_mux_decode(const unsigned char *b, size_t n, input_sections *ou
 static size_t input_mux_encode(const input_sections *in, unsigned char *out, size_t capacity) {
     unsigned sections = !!in->pilot_len + !!in->hits_len + !!in->orders_len + !!in->navmesh_len +
                         !!in->octree_len + !!in->stock_len + !!in->ui_len + !!in->ffi_len + !!in->hybrid_len +
-                        !!in->join_len + !!in->chat_len + !!in->save_len + !!in->mapview_len;
+                        !!in->join_len + !!in->chat_len + !!in->save_len + !!in->mapview_len + !!in->ids_len;
     if (in->pilot_len && in->pilot_len != PILOT_RECORD_BYTES) {
         return 0;
     }
@@ -189,6 +196,9 @@ static size_t input_mux_encode(const input_sections *in, unsigned char *out, siz
     if (in->save_len && (in->save_len != INPUT_SAVE_BYTES || in->save[0] != INPUT_SAVE_VERSION)) {
         return 0;
     }
+    if (in->ids_len && !INPUT_IDS_OK(in->ids, in->ids_len)) {
+        return 0;
+    }
     if (in->mapview_len && !INPUT_MAPVIEW_OK(in->mapview, in->mapview_len)) {
         return 0;
     }
@@ -197,7 +207,7 @@ static size_t input_mux_encode(const input_sections *in, unsigned char *out, siz
     }
     if (sections == 1 && !in->hits_len && !in->navmesh_len && !in->octree_len && !in->stock_len &&
         !in->ui_len && !in->ffi_len && !in->hybrid_len && !in->join_len && !in->chat_len && !in->save_len &&
-        !in->mapview_len) {
+        !in->mapview_len && !in->ids_len) {
         const unsigned char *p = in->pilot_len ? in->pilot : in->orders;
         unsigned length = in->pilot_len ? in->pilot_len : in->orders_len;
         if (length > capacity || length > INPUT_MUX_MAX) {
@@ -207,23 +217,23 @@ static size_t input_mux_encode(const input_sections *in, unsigned char *out, siz
         return length;
     }
     size_t at = 2;
-    const unsigned char *parts[13] = {in->pilot,  in->chat,   in->hits,   in->join, in->navmesh,
-                                      in->octree, in->orders, in->stock,  in->ui,   in->save,
-                                      in->ffi,    in->hybrid, in->mapview};
-    const unsigned lengths[13] = {in->pilot_len,   in->chat_len,   in->hits_len,   in->join_len,
-                                  in->navmesh_len, in->octree_len, in->orders_len, in->stock_len,
-                                  in->ui_len,      in->save_len,   in->ffi_len,    in->hybrid_len,
-                                  in->mapview_len},
-                   kinds[13] = {INPUT_KIND_PILOT,   INPUT_KIND_CHAT,   INPUT_KIND_HITS,   INPUT_KIND_JOIN,
-                                INPUT_KIND_NAVMESH, INPUT_KIND_OCTREE, INPUT_KIND_ORDERS, INPUT_KIND_STOCK,
-                                INPUT_KIND_UI,      INPUT_KIND_SAVE,   INPUT_KIND_FFI,    INPUT_KIND_HYBRID,
-                                INPUT_KIND_MAPVIEW};
+    const unsigned char *parts[14] = {in->pilot,   in->chat,   in->hits,   in->ids,    in->join,
+                                      in->navmesh, in->octree, in->orders, in->stock,  in->ui,
+                                      in->save,    in->ffi,    in->hybrid, in->mapview};
+    const unsigned lengths[14] = {in->pilot_len,  in->chat_len,    in->hits_len,   in->ids_len,
+                                  in->join_len,   in->navmesh_len, in->octree_len, in->orders_len,
+                                  in->stock_len,  in->ui_len,      in->save_len,   in->ffi_len,
+                                  in->hybrid_len, in->mapview_len},
+                   kinds[14] = {INPUT_KIND_PILOT,  INPUT_KIND_CHAT,    INPUT_KIND_HITS,   INPUT_KIND_IDS,
+                                INPUT_KIND_JOIN,   INPUT_KIND_NAVMESH, INPUT_KIND_OCTREE, INPUT_KIND_ORDERS,
+                                INPUT_KIND_STOCK,  INPUT_KIND_UI,      INPUT_KIND_SAVE,   INPUT_KIND_FFI,
+                                INPUT_KIND_HYBRID, INPUT_KIND_MAPVIEW};
     if (capacity < 2) {
         return 0;
     }
     out[0] = INPUT_MUX_TAG;
     out[1] = INPUT_MUX_VERSION;
-    for (unsigned i = 0; i < 13; i++) {
+    for (unsigned i = 0; i < 14; i++) {
         if (!lengths[i]) {
             continue;
         }

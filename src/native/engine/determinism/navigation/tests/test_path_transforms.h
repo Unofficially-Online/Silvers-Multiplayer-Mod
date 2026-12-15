@@ -694,8 +694,6 @@ static void test_path_transforms_native_image(const char *path) {
         unsigned char view[0x18];
         assert(read_local(X4P(0xe8d5dc), view, sizeof(view)) && !memcmp(view, point, sizeof(view)));
     }
-    /* FR20's pt_obj stub cannot take 0xe8d5ea while this is in. */
-    assert(!st_chain_arm() && !strcmp(st_chain_stage, "pins") && !st_chain_installed);
     /* Each stub, entered as a job thread in a joined pass, runs the real GetTransformRelativeTo over the fake
      * components at the pass time: the zone's child (fast path) and the two links of the wreck's part. */
     test_ptf_world();

@@ -117,9 +117,13 @@ static int lua_pilot_foot_walking(lua_State *L) {
     p_lua_pushnumber(L, walking);
     return 1;
 }
+#else
+#include "players/on_foot/pilot_foot_slots/rust_lua.h"
+#endif
+#include "players/on_foot/lua/pilot_foot_recovery_lua.h"
+#ifndef X4MP_RUST_PILOT_FOOT_SLOTS
+
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "players/on_foot/pilot_foot_slots/rust_check.h"
 #endif
-#else
-#include "players/on_foot/pilot_foot_slots/rust_lua.h"
 #endif

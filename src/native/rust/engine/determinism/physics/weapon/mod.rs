@@ -4,5 +4,6 @@ mod c_api;
 pub(super) mod entries_install;
 mod lua_export;
 mod move_apply;
+mod move_index;
 mod samples_find;
 pub(super) mod types;

@@ -37,6 +37,9 @@ static hwp_record hwp_records[HWP_RECORDS];
 static SRWLOCK hwp_lock = SRWLOCK_INIT;
 static volatile LONG64 hwp_calls[3], hwp_follow, hwp_players, hwp_ids, hwp_recorded_count, hwp_released,
         hwp_full, hwp_no_highway, hwp_stale, hwp_shared;
+static volatile LONG64 hwp_camera_local, hwp_last_local_tick = -1;
+static volatile LONG hwp_local_mask, hwp_last_local_site = -1;
+static volatile uint64_t hwp_last_local_ids[3];
 static hwp_fns hwp_fn; /* X4's, or a test's */
 static unsigned char *(*hwp_slot_ship)(unsigned k); /* tests; NULL: the seated slot's ship (pslots) */
 
@@ -102,13 +105,18 @@ static unsigned char *hwp_record_of(const unsigned char *highway) {
     }
     return NULL;
 }
-/* The highway's player (header): NULL when X4's answer stands. */
-static unsigned char *hwp_player_of(unsigned char *highway, unsigned char *native) {
+static unsigned char *hwp_slot1_ship(void) {
+    return pilot_slots[0].dead ? NULL : pilot_slots[0].object;
+}
+
+/* Prefer the live simulation ship in slot one, then a recorded or seated rider. */
+static unsigned char *hwp_player_of(unsigned char *highway) {
     if (!highway) {
         return NULL;
     }
-    if (native && hwp_in(native, highway)) {
-        return native;
+    unsigned char *first = hwp_slot1_ship();
+    if (first && hwp_in(first, highway)) {
+        return first;
     }
     AcquireSRWLockShared(&hwp_lock);
     unsigned char *recorded = hwp_record_of(highway);
@@ -186,6 +194,19 @@ static unsigned char *hwp_context_highway(const hwp_site *s, unsigned char *ctx)
     return hwp_highway_of(ctx);
 }
 /* The camera and ship kinds: out in rdx, the context in r8, the highway in r9 (add, remove). */
+static void hwp_note_local(unsigned i, unsigned char *highway, unsigned char *native, unsigned char *player) {
+    unsigned char *seen = native && hwp_in(native, highway) ? native : NULL;
+    if (seen != player) {
+        InterlockedIncrement64(&hwp_camera_local);
+        InterlockedOr(&hwp_local_mask, (LONG)(1u << i));
+        hwp_last_local_ids[0] = hwp_id_of(highway);
+        hwp_last_local_ids[1] = hwp_id_of(seen);
+        hwp_last_local_ids[2] = hwp_id_of(player);
+        InterlockedExchange(&hwp_last_local_site, (LONG)i);
+        InterlockedExchange64(&hwp_last_local_tick, (LONG64)stats.issued);
+    }
+}
+
 static void **hwp_out_rule(unsigned i, void *unused, void **out, unsigned char *ctx, unsigned char *highway) {
     const hwp_site *s = &hwp_sites[i];
     void **answer = (s->kind == HWP_KIND_CAMERA ? hwp_fn.camera : hwp_fn.ship)(unused, out);
@@ -194,27 +215,35 @@ static void **hwp_out_rule(unsigned i, void *unused, void **out, unsigned char *
         return answer;
     }
     unsigned char *native = (unsigned char *)*out;
+    unsigned char *first = hwp_slot1_ship() ? hwp_slot1_ship() : native;
     if (s->ctx == HWP_CTX_OBJECT || s->ctx == HWP_CTX_CONTROLLER) { /* the player of the context's highway */
         unsigned char *at = hwp_context_highway(s, ctx);
         if (!at) {
             InterlockedIncrement64(&hwp_no_highway);
+            *out = first;
             return answer;
         }
-        unsigned char *player = hwp_player_of(at, native);
+        unsigned char *player = hwp_player_of(at);
+        hwp_note_local(i, at, native, player);
         if (player && player != native) {
-            *out = player;
             InterlockedIncrement64(&hwp_follow);
         }
+        *out = player ? player : first;
         return answer;
     }
     /* "is this ship X4's player's" for a ship that enters / leaves: every slot ship that enters
      * (header: never the scene's traffic), recorded when its highway has no player yet; a leaving
      * one that was the recorded player */
-    if (!ctx || ctx == native || !highway || !hwp_slot_of(ctx)) {
+    if (highway) {
+        hwp_note_local(i, highway, native && hwp_in(native, highway) ? native : NULL,
+                       first && hwp_in(first, highway) ? first : NULL);
+    }
+    *out = first;
+    if (!ctx || ctx == first || !highway || !hwp_slot_of(ctx)) {
         return answer;
     }
     if (s->ctx == HWP_CTX_ADD) {
-        if (!(native && hwp_in(native, highway)) && hwp_record_add(highway, ctx)) {
+        if (!(first && hwp_in(first, highway)) && hwp_record_add(highway, ctx)) {
             InterlockedIncrement64(&hwp_players);
         } else {
             InterlockedIncrement64(
@@ -312,6 +341,18 @@ static int hwp_status(char *out, size_t capacity) {
     status_append_uint(&row, HWP_RECORDS);
     status_i64(&row, "table_full", hwp_full);
     status_i64(&row, "no_highway", hwp_no_highway);
+    status_key(&row, "camera_local");
+    status_append_i64(&row, hwp_camera_local);
+    status_append_text(&row, "/");
+    status_append_hex_u64(&row, (uint32_t)hwp_local_mask);
+    status_key(&row, "last_local");
+    status_append_int(&row, (int)hwp_last_local_site);
+    for (unsigned i = 0; i < 3; ++i) {
+        status_append_text(&row, ":");
+        status_append_hex_u64(&row, hwp_last_local_ids[i]);
+    }
+    status_append_text(&row, "@");
+    status_append_i64(&row, hwp_last_local_tick);
     status_text(&row, "why", hwp_why);
     status_text(&row, "check", hwp_check_why);
     return status_end(&row);

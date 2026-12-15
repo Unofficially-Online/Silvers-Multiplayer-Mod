@@ -49,6 +49,21 @@ class SettingsHeld(unittest.TestCase):
         self.assertEqual(lua.eval('factor'), 1.0)
         self.assertIn('SETTINGS_HELD tick=11 count=1 name=Autosave interval', self.out('rows'))
 
+    def test_the_held_settings_of_the_gate(self):
+        """Match the probe and gate counts and keep local input options out of the held settings."""
+        import re
+        folder = Path(__file__).resolve().parents[1] / 'src/native/engine/players/input/pilot_stock'
+        c = ''.join((folder / name).read_text(encoding='utf-8') for name in ('settings.h', 'c_shared.h'))
+        names = re.search(r'pstk_held_names\[\]\s*=\s*\{(.*?)\};', c, re.S).group(1)
+        options = re.search(r'pstk_options\[\]\s*=\s*\{(.*?)\};', c, re.S).group(1)
+        fields = re.search(r'pstk_input_fields\[\]\s*=\s*\{(.*?)\};', c, re.S).group(1)
+        held = len(re.findall(r'"[^"]*"', names))
+        self.assertIn(f'i>={held} then name=ticklog.settings_menu(i-{held - 1})', SOURCE)
+        self.assertNotIn('Throttle axis', names)
+        found = {int(x, 16) for x in re.findall(r'0x[0-9a-f]+', fields)}
+        self.assertEqual(found & {0x8e20, 0x9129, 0x912a, 0x912b, 0x6340, 0x6348, 0x8fd4, 0x8fd8}, set())
+        self.assertNotIn('0x38f52d6', options)
+
     def test_an_older_gate_and_the_frame_call(self):
         lua = self.lua(gate='{}')
         lua.execute('ticklog.settings_held(5)')

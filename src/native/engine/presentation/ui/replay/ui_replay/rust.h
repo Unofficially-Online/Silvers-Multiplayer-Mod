@@ -12,6 +12,63 @@
 #endif
 #include "presentation/ui/replay/ui_replay/types.h"
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef UIREP_FAMILY_MISSILES
+#define UIREP_FAMILY_MISSILES 64u
+#endif
+#ifndef UIREP_FAMILIES
+#define UIREP_FAMILIES (1023u | 1024u | 2048u | 4096u | 8192u | 16384u | 32768u | 524288u)
+#endif
+#ifndef UIREP_FAMILY_TRAVEL
+#define UIREP_FAMILY_TRAVEL 1u
+#endif
+#ifndef UIREP_FAMILY_TARGET
+#define UIREP_FAMILY_TARGET 2u
+#endif
+#ifndef UIREP_FAMILY_ORDERS
+#define UIREP_FAMILY_ORDERS 4u
+#endif
+#ifndef UIREP_FAMILY_AUTOPILOT
+#define UIREP_FAMILY_AUTOPILOT 8u
+#endif
+#ifndef UIREP_FAMILY_DOCK
+#define UIREP_FAMILY_DOCK 16u
+#endif
+#ifndef UIREP_FAMILY_WEAPONS
+#define UIREP_FAMILY_WEAPONS 32u
+#endif
+#ifndef UIREP_FAMILY_FLIGHT
+#define UIREP_FAMILY_FLIGHT 512u
+#endif
+#ifndef UIREP_FAMILY_QUEUE
+#define UIREP_FAMILY_QUEUE 128u
+#endif
+#ifndef UIREP_FAMILY_EVENTS
+#define UIREP_FAMILY_EVENTS 256u
+#endif
+#ifndef UIREP_FAMILY_TRADE
+#define UIREP_FAMILY_TRADE 1024u
+#endif
+#ifndef UIREP_FAMILY_MISSIONS
+#define UIREP_FAMILY_MISSIONS 2048u
+#endif
+#ifndef UIREP_FAMILY_BUILD
+#define UIREP_FAMILY_BUILD 4096u
+#endif
+#ifndef UIREP_FAMILY_ASSETS
+#define UIREP_FAMILY_ASSETS 8192u
+#endif
+#ifndef UIREP_FAMILY_CONVERSATION
+#define UIREP_FAMILY_CONVERSATION 16384u
+#endif
+#ifndef UIREP_FAMILY_FACTION
+#define UIREP_FAMILY_FACTION 32768u
+#endif
+#ifndef UIREP_FAMILY_INVENTORY
+#define UIREP_FAMILY_INVENTORY 524288u
+#endif
+
 /* ---- State: the Rust fields under the C names ---- */
 
 const char **x4uirep_state_uirep_stage_name(void);
@@ -28,7 +85,7 @@ volatile long *x4uirep_state_uirep_replaying(void);
 #define uirep_replaying (*x4uirep_state_uirep_replaying())
 int *x4uirep_state_uirep_stopped(void);
 #define uirep_stopped (*x4uirep_state_uirep_stopped())
-uirep_event (*x4uirep_state_uirep_queue(void))[2048];
+uirep_event (*x4uirep_state_uirep_queue(void))[8192];
 #define uirep_queue (*x4uirep_state_uirep_queue())
 unsigned *x4uirep_state_uirep_queue_head(void);
 #define uirep_queue_head (*x4uirep_state_uirep_queue_head())
@@ -290,6 +347,10 @@ static inline void uirep_put_ref(uint8_t *out, uint64_t runtime) {
 uint64_t x4uirep_uirep_get_ref(const uint8_t *bytes, uint32_t *check);
 static inline uint64_t uirep_get_ref(const uint8_t *bytes, uint32_t *check) {
     return x4uirep_uirep_get_ref(bytes, check);
+}
+int x4uirep_uipev_event_ok(unsigned slot, const uint8_t *data, unsigned n, const char **why);
+static inline int uipev_event_ok(unsigned slot, const uint8_t *data, unsigned n, const char **why) {
+    return x4uirep_uipev_event_ok(slot, data, n, why);
 }
 int x4uirep_uirep_event_ok(unsigned slot, unsigned op, const uint8_t *data, unsigned n, const char **why);
 static inline int uirep_event_ok(unsigned slot, unsigned op, const uint8_t *data, unsigned n, const char **why) {

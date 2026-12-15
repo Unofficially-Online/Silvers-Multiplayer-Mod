@@ -307,9 +307,11 @@ static void test_ppar_pass(uint64_t tick, unsigned helpers, int order) {
     for (unsigned b = 0; b < TEST_PPAR_BATCHES; b++) {
         memset(payload, 0, sizeof(payload));
         *(unsigned char **)payload = test_ppar_b[b].batch;
-        *(void **)(payload + 8) = X4P(TRAVEL_BATCH_JOB);
-        assert(travel_queue_impl(test_ppar_noop_queue, X4P(TRAVEL_JOB_THUNK), X4P(TRAVEL_BATCH_JOB),
-                                 test_ppar_tls_block, NULL, X4P(TRAVEL_JOB_THUNK), payload, 1, 0) == 0);
+        unsigned char *const thunk = X4P(TRAVEL_JOB_THUNK);
+        unsigned char *const body = X4P(TRAVEL_BATCH_JOB);
+        memcpy(payload + 8, &body, sizeof(body));
+        assert(travel_queue_impl(test_ppar_noop_queue, thunk, body, test_ppar_tls_block, NULL, thunk, payload,
+                                 1, 0) == 0);
     }
     assert(ppar_pass_open && ppar_count == TEST_PPAR_BATCHES &&
            !test_ppar_calls); /* recorded only: nothing ran */
@@ -584,6 +586,201 @@ static void test_path_pass(unsigned char *manager, const test_ppar_world *refere
         }
     }
     printf("path pass: RunPass's walks in the stages, events, counts, lock, the steps left to RunPass, late helpers PASS\n");
+}
+/* Two agents compete for the same slot. Only task order may decide which one takes it.
+ * The agent's position byte stands in for the move made by the winning follower. */
+enum {
+    TDOCK_MOVED = 0xf60
+};
+/* The synthetic agents contain unaligned pointers in the same fields as the live model. */
+static void tdock_set_pointer(unsigned char *object, unsigned at, unsigned char *value) {
+    memcpy(object + at, &value, sizeof(value));
+}
+static void tdock_set_class(unsigned char *object, uint32_t table) {
+    tdock_set_pointer(object, 0, X4P(table));
+}
+static struct {
+    volatile LONG slot;
+    unsigned char *ship[2], *model[2], *beh[2];
+} tdock;
+static void tdock_agent(void *agent, void *list, float dt, double time, unsigned char cheap) {
+    test_ppar_agent(agent, list, dt, time, cheap);
+    if (agent == tdock.ship[0] || agent == tdock.ship[1]) {
+        ((unsigned char *)agent)[TDOCK_MOVED] = InterlockedCompareExchange(&tdock.slot, 1, 0) == 0;
+    }
+}
+/* The first pass: the update makes the behaviour (the follower, from the waypoint) and its step takes the
+ * slot. */
+static void tdock_fresh_agent(void *agent, void *list, float dt, double time, unsigned char cheap) {
+    test_ppar_agent(agent, list, dt, time, cheap);
+    for (unsigned s = 0; s < 2; s++) {
+        if (agent == tdock.ship[s]) {
+            assert(!*(unsigned char **)(tdock.model[s] + PDOCK_ACTIVE));
+            tdock_set_pointer(tdock.model[s], PDOCK_ACTIVE, tdock.beh[s]);
+            ((unsigned char *)agent)[TDOCK_MOVED] = InterlockedCompareExchange(&tdock.slot, 1, 0) == 0;
+        }
+    }
+}
+static void tdock_fresh_reset(void) {
+    for (unsigned s = 0; s < 2; s++) {
+        tdock_set_pointer(tdock.model[s], PDOCK_ACTIVE, NULL);
+    }
+}
+static void tdock_run(test_ppar_batch *batches, unsigned cursor, unsigned helpers, int order,
+                      const test_ppar_world *reference) {
+    test_ppar_reset();
+    *(unsigned char **)(batches[4].batch + 0x18) = batches[4].ships[cursor].node;
+    tdock.ship[0][TDOCK_MOVED] = tdock.ship[1][TDOCK_MOVED] = UINT8_MAX;
+    InterlockedExchange(&tdock.slot, 0);
+    test_ppar_calls = 0;
+    test_ppar_pass(40, helpers, order);
+    test_ppar_join_threads();
+    test_ppar_world w;
+    test_ppar_take(&w);
+    assert(!ppar_failures && !ppar_inline_passes && test_ppar_calls == 34);
+    for (unsigned b = 0; b < TEST_PPAR_BATCHES; b++) {
+        if (b != 4) {
+            assert(!memcmp(w.flags[b], reference->flags[b], sizeof(w.flags[b])));
+        }
+    }
+}
+static const struct {
+    unsigned helpers;
+    int order;
+} tdock_runs[] = {
+        {0, PPAR_ORDER_REVERSE}, {0, PPAR_ORDER_FORWARD}, {8, PPAR_ORDER_SIZE}, {3, PPAR_ORDER_REVERSE}};
+
+static void test_dock_active(test_ppar_batch *batches, const test_ppar_world *reference) {
+    /* Off: nothing flagged. */
+    assert(pdock_arm(PDOCK_OFF, 1, 0));
+    tdock_run(batches, 1, 0, PPAR_ORDER_REVERSE, reference);
+    assert(!pdock_passes && !pdock_flagged);
+    assert(!pdock_arm(3, 1, 0));
+    /* On: (4,2) first in task order (the cursor at ship 1: 1,2,3,4,5,0), then (4,4) first (the cursor at
+     * ship 3: 3,4,5,0,1,2). */
+    assert(pdock_arm(PDOCK_ON, 1, 0));
+    for (unsigned r = 0; r < sizeof(tdock_runs) / sizeof(*tdock_runs); r++) {
+        tdock_run(batches, 1, tdock_runs[r].helpers, tdock_runs[r].order, reference);
+        assert(tdock.ship[0][TDOCK_MOVED] == 1 && tdock.ship[1][TDOCK_MOVED] == 0);
+        tdock_run(batches, 3, tdock_runs[r].helpers, tdock_runs[r].order, reference);
+        assert(tdock.ship[0][TDOCK_MOVED] == 0 && tdock.ship[1][TDOCK_MOVED] == 1);
+    }
+    assert(pdock_passes == 8 && pdock_flagged == 16 && pdock_merged == 8 && pdock_at_risk == 8 &&
+           !pdock_order_differs);
+    {
+        char row[2048];
+        assert(ppar_status(row, sizeof(row)) && strstr(row, " dock=on:8:16:8:8:0:0:0:0:0:0:0 "));
+    }
+    /* Observe: no merge; the reversed schedule runs (4,4)'s group first: it takes the slot, the pass is
+     * counted. Forward: the inline order, nothing counted. */
+    assert(pdock_arm(PDOCK_OBSERVE, 40, 40));
+    tdock_run(batches, 1, 0, PPAR_ORDER_REVERSE, reference);
+    assert(tdock.ship[0][TDOCK_MOVED] == 0 && tdock.ship[1][TDOCK_MOVED] == 1 && pdock_order_differs == 1 &&
+           pdock_last_differs == 40 && pdock_merged == 8);
+    tdock_run(batches, 1, 0, PPAR_ORDER_FORWARD, reference);
+    assert(tdock.ship[0][TDOCK_MOVED] == 1 && tdock.ship[1][TDOCK_MOVED] == 0 && pdock_order_differs == 1 &&
+           pdock_at_risk == 10);
+    /* The rows of step 40: one per ship and pass, the behaviour's class and fields before and after. */
+    {
+        char row[400];
+        unsigned rows = 0;
+        while (pdock_row_next(row, sizeof(row))) {
+            assert(strstr(row, "tick=40 ") && strstr(row, " flagged=1 ") &&
+                   strstr(row, " before=1:2c4e0b0:") && strstr(row, " after=1:2c4e0b0:"));
+            ++rows;
+        }
+        assert(rows == 4 && pdock_rows == 4 && !pdock_dropped);
+    }
+    pdock_passes = pdock_flagged = pdock_merged = pdock_at_risk = pdock_order_differs = pdock_last_differs =
+            pdock_rows = 0;
+}
+
+static void test_dock_requested(test_ppar_batch *batches, const test_ppar_world *reference) {
+    /* The first pass. Each ship asks for a behaviour and takes a slot in the same update, before the next
+     * pass. The first request is pending. The second follows a waypoint of another type. */
+    static unsigned char waypoints[2][2 * PDOCK_WP_SIZE];
+    memset(waypoints, 0, sizeof(waypoints));
+    *(int32_t *)(waypoints[0] + PDOCK_WP_TYPE) = 0x33; /* UndockPathBehaviour's type */
+    *(int32_t *)(waypoints[1] + PDOCK_WP_TYPE) = 0x1;
+    *(int32_t *)(waypoints[1] + PDOCK_WP_SIZE + PDOCK_WP_TYPE) = 0xd; /* DockPathBehaviour's, second */
+    for (unsigned s = 0; s < 2; s++) {
+        const unsigned field = s ? PDOCK_WAYPOINTS : PDOCK_PENDING;
+        tdock_set_pointer(tdock.ship[s], field, waypoints[s]);
+        tdock_set_pointer(tdock.ship[s], field + 8, waypoints[s] + 2 * PDOCK_WP_SIZE);
+        tdock_set_pointer(tdock.model[s], PDOCK_ACTIVE, NULL);
+    }
+    assert(!pdock_behaviour(tdock.ship[0]) && pdock_asked(tdock.ship[0]) && pdock_asked(tdock.ship[1]) &&
+           !pdock_asked(batches[4].ships[0].agent));
+    tdock_set_pointer(tdock.ship[1], PDOCK_WAYPOINTS + 8, waypoints[1] + PDOCK_WP_SIZE);
+    assert(!pdock_asked(tdock.ship[1])); /* only the first */
+    tdock_set_pointer(tdock.ship[1], PDOCK_WAYPOINTS + 8, waypoints[1] + 2 * PDOCK_WP_SIZE);
+    ppar_agent_override = tdock_fresh_agent;
+    assert(pdock_arm(PDOCK_ON, 1, 0));
+    for (unsigned r = 0; r < sizeof(tdock_runs) / sizeof(*tdock_runs); r++) {
+        tdock_fresh_reset();
+        tdock_run(batches, 1, tdock_runs[r].helpers, tdock_runs[r].order, reference);
+        assert(tdock.ship[0][TDOCK_MOVED] == 1 && tdock.ship[1][TDOCK_MOVED] == 0);
+        tdock_fresh_reset();
+        tdock_run(batches, 3, tdock_runs[r].helpers, tdock_runs[r].order, reference);
+        assert(tdock.ship[0][TDOCK_MOVED] == 0 && tdock.ship[1][TDOCK_MOVED] == 1);
+    }
+    assert(pdock_passes == 8 && pdock_flagged == 16 && pdock_asked_sum == 16 && pdock_merged == 8 &&
+           !pdock_order_differs && !pdock_late);
+    {
+        char row[2048];
+        assert(ppar_status(row, sizeof(row)) && strstr(row, " dock=on:8:16:8:8:0:0:0:0:16:0:0 "));
+    }
+    /* Observe: the reversed schedule gives the slot to the second ship, counted. The rule's own check: a
+     * waypoint of another type (not asked, not flagged) whose update still makes a dock behaviour is
+     * late. */
+    assert(pdock_arm(PDOCK_OBSERVE, 1, 0));
+    tdock_fresh_reset();
+    tdock_run(batches, 1, 0, PPAR_ORDER_REVERSE, reference);
+    assert(tdock.ship[0][TDOCK_MOVED] == 0 && tdock.ship[1][TDOCK_MOVED] == 1 && pdock_order_differs == 1 &&
+           pdock_last_differs == 40 && !pdock_late);
+    *(int32_t *)(waypoints[0] + PDOCK_WP_TYPE) = 0x2;
+    tdock_fresh_reset();
+    tdock_run(batches, 1, 0, PPAR_ORDER_FORWARD, reference);
+    assert(pdock_late == 1 && pdock_late_tick == 40 && pdock_order_differs == 1);
+}
+
+static void test_dock_path_group(test_ppar_batch *batches, const test_ppar_world *reference) {
+    static unsigned char model[2][0x80], beh[2][0x100];
+    tdock.ship[0] = batches[4].ships[2].agent;
+    tdock.ship[1] = batches[4].ships[4].agent;
+    for (unsigned s = 0; s < 2; s++) {
+        memset(model[s], 0, sizeof(model[s]));
+        memset(beh[s], 0, sizeof(beh[s]));
+        tdock_set_class(model[s], PDOCK_STEER);
+        tdock_set_pointer(model[s], PDOCK_ACTIVE, beh[s]);
+        tdock_set_class(beh[s], pdock_classes[0]);
+        tdock_set_pointer(tdock.ship[s], PDOCK_MODEL, model[s]);
+    }
+    assert(pdock_behaviour(tdock.ship[0]) == beh[0] && !pdock_behaviour(batches[4].ships[0].agent));
+    tdock_set_class(beh[1], 0x2c4e0b8u);
+    assert(!pdock_behaviour(tdock.ship[1])); /* another class: not a dock path */
+    tdock_set_pointer(model[1], PDOCK_DEFAULT, beh[0]);
+    assert(pdock_behaviour(tdock.ship[1]) == beh[0]); /* the default behaviour */
+    tdock_set_pointer(model[1], PDOCK_DEFAULT, NULL);
+    tdock_set_class(beh[1], pdock_classes[0]);
+    ppar_agent_override = tdock_agent;
+    for (unsigned s = 0; s < 2; ++s) {
+        tdock.model[s] = model[s];
+        tdock.beh[s] = beh[s];
+    }
+    test_dock_active(batches, reference);
+    test_dock_requested(batches, reference);
+    assert(pdock_arm(PDOCK_OFF, 1, 0));
+    for (unsigned s = 0; s < 2; s++) {
+        tdock_set_pointer(tdock.ship[s], PDOCK_MODEL, NULL);
+        memset(tdock.ship[s] + PDOCK_WAYPOINTS, 0, 16);
+        memset(tdock.ship[s] + PDOCK_PENDING, 0, 16);
+    }
+    tdock.ship[0][TDOCK_MOVED] = tdock.ship[1][TDOCK_MOVED] = 0;
+    pdock_passes = pdock_flagged = pdock_merged = pdock_at_risk = pdock_order_differs = pdock_last_differs =
+            pdock_rows = pdock_asked_sum = 0;
+    pdock_late = pdock_late_tick = 0;
+    ppar_agent_override = test_ppar_agent;
 }
 static void test_path_parallel(void) {
     static test_ppar_batch batches[TEST_PPAR_BATCHES];
@@ -869,6 +1066,7 @@ static void test_path_parallel(void) {
             memcpy(ppar_ids, kept, sizeof(kept));
         }
     }
+    test_dock_path_group(batches, reference);
     /* Late helpers: their jobs start after the pass; they find the token
      * spent, run nothing and give it back. */
     test_ppar_reset();
@@ -1017,6 +1215,7 @@ static void test_path_parallel_image(const char *path) {
     unsigned char *prior = image;
     image = test_pmath_map(path);
     assert(ppar_pins());
+    assert(pdock_pins());
     unsigned char *page = ppar_page_near();
     assert(page);
     assert(ppar_prepare(page));

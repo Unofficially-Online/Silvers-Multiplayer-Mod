@@ -25,6 +25,8 @@ pub const FILTER: u32 = 52;
 pub const DRAW: u32 = 53;
 /// Arrival transform.
 const ARRIVE: u32 = 55;
+/// Zone render call to the network update.
+pub const RENDER: u32 = 70;
 
 /// The gate's opaque pointer as an address, including null.
 fn address(p: Opaque) -> Address {
@@ -263,6 +265,8 @@ x4::c_api! {
             Opaque::of_value(calls_filter::filter(address(traffic), address(ship), now, start, end, address(lane)).value());
         #[hook] fn tp_draw(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) =
             calls_filter::draw([a, b, c, d, e, f, g, h]);
+        #[hook] fn tp_render(network: Opaque, zone: Opaque, view: Opaque) =
+            views_apply::render(address(network), address(zone), address(view));
     }
     imports {
         fn issued() -> u64 = "stats.issued";
@@ -336,6 +340,15 @@ x4::c_api! {
         fn filtered(k: c_uint) -> i64 = "tp_filter[k]";
         fn count_zones() = "InterlockedIncrement64(&tp_zones)";
         fn count_calls() = "InterlockedIncrement64(&tp_calls)";
+        fn set_hook_thread(thread: c_ulong) = "tp_render_state.skip = thread";
+        fn set_hook_only(thread: c_ulong) = "tp_render_state.only = thread";
+        fn clear_render() = "tp_render_state.calls = tp_render_state.held = tp_render_state.full = 0";
+        fn render_calls() -> i64 = "tp_render_state.calls";
+        fn render_held() -> i64 = "tp_render_state.held";
+        fn render_full() -> i64 = "tp_render_state.full";
+        fn count_render() = "InterlockedIncrement64(&tp_render_state.calls)";
+        fn add_held(count: i64) = "InterlockedExchangeAdd64(&tp_render_state.held, count)";
+        fn count_render_full() = "InterlockedIncrement64(&tp_render_state.full)";
         fn count_place_skipped() = "InterlockedIncrement64(&tp_place_skipped)";
         fn count_filter_skipped() = "InterlockedIncrement64(&tp_filter_skipped)";
         fn count_draw_skipped() = "InterlockedIncrement64(&tp_draw_skipped)";
@@ -365,7 +378,6 @@ x4::c_api! {
     c_vars {
         mode: c_int = "tp_mode";
         pass_thread: Volatile<c_ulong> = "tp_thread";
-        hook_thread: Volatile<c_ulong> = "tp_hook_thread";
         watch_len: c_uint = "tp_watch_nobjects";
         wait_ms: c_uint = "tp_switch_wait_ms";
         active_lock: SRWLOCK = "tp_active_lock";
@@ -408,6 +420,7 @@ x4::c_api! {
         TP_PLACE_CALL = PLACE;
         TP_FILTER_CALL = FILTER;
         TP_DRAW_CALL = DRAW;
+        TP_RENDER_CALL = RENDER;
         TQ_TABLE = types::QUEUES;
         TP_OFF = types::OFF;
         TP_OBSERVE = types::OBSERVE;

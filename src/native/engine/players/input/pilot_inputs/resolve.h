@@ -6,10 +6,32 @@ static uint64_t pilot_reverse(uint64_t saved) {
     return world_identity_reverse(saved);
 }
 #endif
+/* A continued game can add a slot whose manifest names a placeholder. MD creates its ship on
+ * every client before the pilot window. Bind that ship once, through the renewed hull path. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs and slot_resolve.rs */
+static volatile LONG64 pilot_slots_made;
+static int pilot_slot_made(unsigned k, uint64_t runtime) {
+    if (!pilot_armed || k < 2 || k > pilot_slot_count || !runtime || stats.issued >= pilot_start) {
+        return 0;
+    }
+    pilot_slot *s = &pilot_slots[k - 1];
+    if (s->renewed || s->seen || s->dead || s->resolved || pilot_reverse(s->saved)) {
+        return 0;
+    }
+    s->runtime = runtime;
+    s->reversed = 1;
+    s->renewed = 1;
+    s->why = "made";
+    InterlockedIncrement64(&pilot_slots_made);
+    return 1;
+}
+#endif
 /* U::HighwayShipController (its kept controller at +0x80) */
 #define HIGHWAY_SHIP_CONTROLLER_VTABLE 0x2c3f090u
 /* Stock slots resolved without a controller: hulls without an NPC pilot. */
+#ifndef X4MP_RUST_PILOT_INPUTS /* Rust: state.rs */
 static volatile LONG64 pilot_bare;
+#endif
 
 /* ---- The resolve ---- */
 

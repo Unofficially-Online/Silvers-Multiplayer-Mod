@@ -24,6 +24,15 @@ fn refuse(why: &'static CStr) -> Decoded {
     Decoded { ok: false, why }
 }
 
+/// An eight-byte header naming exactly the number of 14-byte cells that follow.
+fn ids_ok(section: &[u8]) -> bool {
+    let n = section.len();
+    n >= 22
+        && (n - 8).is_multiple_of(14)
+        && section[0] == super::types::IDS_VERSION
+        && usize::from(section[7]) == (n - 8) / 14
+}
+
 /// A map view section: length `1 + k * 6` for 1..4 sectors (at most 25 bytes), first byte its version.
 fn mapview_ok(section: &[u8]) -> bool {
     let n = section.len();
@@ -91,6 +100,12 @@ pub fn mux_decode(b: &[u8], out: &mut Sections) -> Decoded {
                 out.pilot = here;
             }
             KIND_HITS => out.hits = here,
+            super::types::KIND_IDS => {
+                if !ids_ok(&b[at..at + length]) {
+                    return refuse(c"ids_length");
+                }
+                out.ids = here;
+            }
             KIND_JOIN => {
                 if first != JOIN_VERSION {
                     return refuse(c"join_version");
@@ -173,7 +188,8 @@ pub fn mux_decode(b: &[u8], out: &mut Sections) -> Decoded {
         && !out.join.present()
         && !out.chat.present()
         && !out.save.present()
-        && !out.mapview.present();
+        && !out.mapview.present()
+        && !out.ids.present();
     if sections == 0 || (sections == 1 && only_pilot_or_orders) {
         *out = Sections::default();
         return refuse(c"noncanonical");
@@ -184,10 +200,11 @@ pub fn mux_decode(b: &[u8], out: &mut Sections) -> Decoded {
 /// The one canonical blob for the sections: its length, 0 when they do not fit or are not valid.
 pub fn mux_encode(input: &SectionBytes, out: &mut [u8]) -> usize {
     let capacity = out.len();
-    let parts: [&[u8]; 13] = [
+    let parts: [&[u8]; 14] = [
         input.pilot,
         input.chat,
         input.hits,
+        input.ids,
         input.join,
         input.navmesh,
         input.octree,
@@ -230,6 +247,9 @@ pub fn mux_encode(input: &SectionBytes, out: &mut [u8]) -> usize {
     if !input.save.is_empty() && (input.save.len() != SAVE_BYTES || input.save[0] != SAVE_VERSION) {
         return 0;
     }
+    if !input.ids.is_empty() && !ids_ok(input.ids) {
+        return 0;
+    }
     if !input.mapview.is_empty() && !mapview_ok(input.mapview) {
         return 0;
     }
@@ -248,6 +268,7 @@ pub fn mux_encode(input: &SectionBytes, out: &mut [u8]) -> usize {
         && input.chat.is_empty()
         && input.save.is_empty()
         && input.mapview.is_empty()
+        && input.ids.is_empty()
     {
         let p = if input.pilot.is_empty() { input.orders } else { input.pilot };
         if p.len() > capacity || p.len() > MUX_MAX_BYTES {
@@ -256,10 +277,11 @@ pub fn mux_encode(input: &SectionBytes, out: &mut [u8]) -> usize {
         out[..p.len()].copy_from_slice(p);
         return p.len();
     }
-    const KINDS: [u8; 13] = [
+    const KINDS: [u8; 14] = [
         KIND_PILOT,
         KIND_CHAT,
         KIND_HITS,
+        super::types::KIND_IDS,
         KIND_JOIN,
         KIND_NAVMESH,
         KIND_OCTREE,
@@ -291,4 +313,22 @@ pub fn mux_encode(input: &SectionBytes, out: &mut [u8]) -> usize {
         at += 2 + length;
     }
     at
+}
+
+#[cfg(test)]
+mod recycle_tests {
+    /// Require the wire version and the exact number of declared cells.
+    #[test]
+    fn cells_need_a_version_and_matching_count() {
+        let mut report = [0; 8 + 8 * 14];
+        report[0] = 1;
+        report[7] = 8;
+        assert!(super::ids_ok(&report));
+        assert!(!super::ids_ok(&report[..report.len() - 1]));
+        report[7] = 1;
+        assert!(!super::ids_ok(&report));
+        assert!(super::ids_ok(&report[..22]));
+        report[0] = 0;
+        assert!(!super::ids_ok(&report[..22]));
+    }
 }

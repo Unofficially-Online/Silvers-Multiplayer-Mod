@@ -70,7 +70,14 @@
    </actions>
   </cue>
   <cue name="X4LAN_NPCNamed" instantiate="true">
-   <conditions><event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Players'"/></conditions>
+   <!-- An arrival can precede the next periodic naming by several seconds. Run the same stock
+        FindObjects actions on the first frame in the new sector, including its dynamic interiors. -->
+   <conditions>
+    <check_any>
+     <event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Players'"/>
+     <event_ui_triggered screen="'X4LAN_PlayerGroups'" control="'Arrival'"/>
+    </check_any>
+   </conditions>
    <actions>
     <set_value name="global.$X4LAN_NPCNamed" exact="event.param3"/>
     <include_actions ref="X4LAN_NPCSpaces"/>

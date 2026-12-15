@@ -6,7 +6,7 @@
 #define MPP_DEPTH 24u /* parents from a frame's cue up to its owner (JOIN_CUE_DEPTH is 64 for any tree) */
 #define MPP_CUE_PARENT 0x158u /* the parent cue (JOIN_CUE_PARENT) */
 #define MPP_CUE_ROOT 0x170u /* an instance's root instance (JOIN_CUE_ROOT; a static cue: 0) */
-#define MPP_CUE_ID 0x8u /* the cue's runtime ID, its key in the universe map */
+#define MPP_CUE_ID X4_OFF_CUE_ID /* the cue's runtime ID, its key in the universe map */
 typedef struct {
     uint64_t cue;
     unsigned slot;
@@ -114,6 +114,8 @@ typedef void *(*mpp_create_fn)(void *self, void *model, void *parent);
 #define MPP_FRAME_A1 0x2000u
 /* an AI frame of a player's own entities: the slot (bits 20..23) shows what it shows
  * (0x4000 is MPP_FRAME_TREE, 0x8000 MPP_FRAME_WATCH) */
+#define MPP_CMD_MAX 64u
+#define MPP_FRAME_CMD_SHOW (1u << 28)
 #define MPP_FRAME_AI_SHOW 0x10000u
 #define MPP_FRAME_AI_SHOW_SHIFT 20u
 
@@ -132,3 +134,11 @@ typedef void *(*mpp_create_fn)(void *self, void *model, void *parent);
 #define MPP_MGR_ACTIVE 0x78u
 #define MPP_MGR_ACTIVE_INDEX 0x80u
 #define MPP_MISSIONS_MAX 4096u
+
+/* The plot can create an unowned mission well after the research click. */
+#define MPP_ACTOR_WINDOW 900u
+#define MPP_GONE_KEEP 2u
+typedef struct {
+    uint64_t tick, id;
+    char frame[48];
+} mpp_gone_rec;

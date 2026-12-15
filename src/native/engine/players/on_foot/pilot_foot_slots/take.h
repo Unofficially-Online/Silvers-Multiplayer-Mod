@@ -4,28 +4,76 @@ static int pfslot_read_pilot(int *position) {
     return read_local(X4B(pnat_base, PSLOT_PILOT_POSITION), position, 4);
 }
 
+/* A stock controller points back at its ship. The local player and every slot keep their own. */
+static int pfslot_stock_controller(unsigned char *controller, unsigned char *ship) {
+    unsigned char *cvt = NULL, *back = NULL;
+    return controller && read_local(controller, &cvt, 8) && cvt == X4B(pnat_base, PSLOT_VTABLE) &&
+           x4_player_controller_read_controlled_at(controller, &back, 8) && back == ship;
+}
+static int pfslot_giveback(unsigned char *ship) {
+    if (!ship || ship == pnat_ship) {
+        return 0;
+    }
+    unsigned char *found = pfslot_controller_of(ship, PSLOT_CONTROLLER_CLASS, 1);
+    if (!found || found == pnat_controller || !pfslot_stock_controller(found, ship)) {
+        return 0;
+    }
+    for (unsigned j = 2; j <= PILOT_SLOTS; j++) {
+        if (pslots[j].controller == found) {
+            return 0;
+        }
+    }
+    return 1;
+}
+/* X4 can return a temporary controller to the undocked ship before its slot takes the seat. */
+static int pfslot_drop_giveback(unsigned k, pslot_slot *s, void **vtable) {
+    void (*release)(void *) = NULL;
+    if (!pslot_controller_has(s->ship, PSLOT_CONTROLLER_CLASS, NULL)) {
+        return 1;
+    }
+    if (!pfslot_giveback(s->ship)) {
+        return 2;
+    }
+    if (pstk_scope_slot != k || !read_local(vtable + PSLOT_RELEASE, &release, 8) ||
+        release != pslot_fn.release) {
+        return pfslot_fail("slot_giveback_release");
+    }
+    __try {
+        release(s->ship);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+        return pfslot_fail("slot_giveback_fault");
+    }
+    if (pslot_controller_has(s->ship, PSLOT_CONTROLLER_CLASS, NULL) != 0) {
+        return pfslot_fail("slot_giveback_kept");
+    }
+    InterlockedIncrement64(&pfslot_giveback_drops);
+    return 1;
+}
+
 /* In scope k: a PlayerController for slot k's ship, under C_k's vtable copy. 1 taken, 2 the ship is held by
  * another controller (nothing taken), 0 failed. */
 static int pfslot_take(unsigned k) {
     pslot_slot *s = &pslots[k];
-    void **vtable = NULL, *take = NULL, *controller = NULL, *cvt = NULL, *back = NULL;
-    int fault = 0, position = 0;
+    void **vtable = NULL;
+    void (*take)(void *) = NULL;
+    unsigned char *controller = NULL;
+    int fault = 0, position = 0, flag_held = 0;
     if (!read_local(s->ship, &vtable, 8) || !vtable || !read_local(vtable + PSLOT_TAKE, &take, 8) ||
-        take != (void *)pslot_fn.take) {
+        take != pslot_fn.take) {
         return pfslot_fail("slot_take_vtable");
     }
-    if (pslot_controller_has(s->ship, PSLOT_CONTROLLER_CLASS, NULL) != 0) {
-        return 2; /* the ship is held */
+    int held = pfslot_drop_giveback(k, s, vtable);
+    if (held != 1) {
+        return held;
     }
     if (!pfslot_read_pilot(&position) || !position) {
         return pfslot_fail("slot_pilot_position");
     }
     memcpy(s->player + PFSLOT_POSITION, &position, 4);
-    /* The take starts the new controller's flight control from this client's input object, so for the take
-     * the byte holds the slot's own flight control, then this client's again. */
+    /* Use the slot's flight control during the take, then restore the local input byte. */
     volatile unsigned char *flag_at = NULL;
     unsigned char flag_was = 0;
-    int flag_held = 0;
     {
         unsigned char *object = NULL;
         if (read_local(X4B(pnat_base, PSLOT_TAKE_INPUT), &object, 8) && object &&
@@ -40,7 +88,7 @@ static int pfslot_take(unsigned k) {
         }
     }
     __try {
-        ((void (*)(void *))take)(s->ship);
+        take(s->ship);
         controller = pnat_fn.controller(X4B(pnat_base, PNAT_CONTROLLER_KEY));
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
@@ -52,9 +100,7 @@ static int pfslot_take(unsigned k) {
     if (fault) {
         return pfslot_fail("slot_take_fault");
     }
-    if (!controller || !read_local(controller, &cvt, 8) || cvt != (void *)(X4B(pnat_base, PSLOT_VTABLE)) ||
-        !read_local((unsigned char *)controller + 0x28, &back, 8) || back != s->ship ||
-        pslot_controller_has(s->ship, 0, controller) != 1) {
+    if (!pfslot_stock_controller(controller, s->ship) || pslot_controller_has(s->ship, 0, controller) != 1) {
         return pfslot_fail("slot_take_controller");
     }
     if (InterlockedCompareExchangePointer((void *volatile *)controller, &s->vt.slots[0],
@@ -64,6 +110,7 @@ static int pfslot_take(unsigned k) {
     }
     s->controller = controller;
     pslot_set_routes(s, 1);
+    pslot_seat_vector(s);
     return 1;
 }
 /* ---- A sit-down in another ship than the seat's ----

@@ -2,7 +2,7 @@
 use x4::{CText, os, thread};
 
 use super::types::{OBSERVE, OFF, ROTATE, ROTATE_SIM};
-use super::{c_api, pins_verify};
+use super::{bars, c_api, pins_verify};
 
 /// Exact, length-delimited strings accepted by the Lua binding.
 pub fn mode(text: &[u8]) -> i32 {
@@ -63,6 +63,8 @@ pub fn check() -> bool {
         c_api::set_stage(CText::of(c"armed"));
         c_api::exchange_active(1);
     }
+    // A changed site disables only the optional bars.
+    bars::check();
     c_api::failures_interlocked() == 0
 }
 
@@ -70,6 +72,7 @@ pub fn check() -> bool {
 pub fn restore() {
     c_api::exchange_active(0);
     c_api::set_pending(0);
+    bars::restore();
     if c_api::armed() == 0 {
         return;
     }

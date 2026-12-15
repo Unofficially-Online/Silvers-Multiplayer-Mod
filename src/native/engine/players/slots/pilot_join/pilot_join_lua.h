@@ -119,7 +119,7 @@ static int lua_pilot_dump(lua_State *L) {
 }
 /* gate.pilot_join_status(): the probe's join row, or nil. */
 static int lua_pilot_join_status(lua_State *L) {
-    char out[160];
+    char out[240];
     int n = accept_ui() ? pjoin_status_text(out, sizeof(out)) : 0;
     if (n > 0 && (size_t)n < sizeof(out)) {
         p_lua_pushlstring(L, out, (size_t)n);

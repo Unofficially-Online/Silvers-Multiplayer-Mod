@@ -6,3 +6,5 @@ pub const ACTIONS: usize = 13;
 pub const OPEN_MENU: usize = 6;
 /// The last help row: rows 0..=4 are help (C: MDP_HELP_LAST).
 pub const HELP_LAST: usize = 4;
+/// The screen fade preceding a full-screen story scene.
+pub const FADE: usize = 9;

@@ -26,16 +26,39 @@ pub struct Picture {
     pub id: Cell<i32>,
     /// The ID of the cutscene it started.
     pub cutscene: Cell<i32>,
-    /// The slot whose client shows it; 0 every client.
+    /// Simulation owner, used to determine which pictures replace each other.
     pub owner: Cell<u32>,
+    /// Client that sees the picture, or zero when shared.
+    pub show: Cell<u32>,
     /// Its number in the simulation's order of starts.
     pub seq: Cell<u32>,
     /// The entry is taken.
     pub used: Cell<u8>,
+    /// Set before raising an answer, so chat and X4 cannot both deliver a single press.
+    pub answered: Cell<u8>,
+    /// The scope at question creation, independent of the display and the player who presses F.
+    pub scope: Cell<u8>,
 }
-x4::cell_struct!(Picture { note, desc, end, id, cutscene, owner, seq, used });
+x4::cell_struct!(Picture { note, desc, end, id, cutscene, owner, show, seq, used, answered, scope });
 
 impl Picture {
+    /// Slot one and unscoped fleet calls both run on the canonical player.
+    pub fn answer_scope(slot: u32, slots: u32) -> u32 {
+        if (2..=slots).contains(&slot) { slot } else { 0 }
+    }
+
+    /// Return 1 for the first answer, 0 for a missing or repeated question, -1 if opening its scope fails.
+    pub fn take_answer(&self, id: i32, enter: impl FnOnce() -> bool) -> i32 {
+        if id == 0 || self.answered.get() != 0 {
+            return 0;
+        }
+        if !enter() {
+            return -1;
+        }
+        self.answered.set(1);
+        1
+    }
+
     /// A free entry.
     pub const fn new() -> Self {
         Self {
@@ -45,8 +68,11 @@ impl Picture {
             id: Cell::new(0),
             cutscene: Cell::new(0),
             owner: Cell::new(0),
+            show: Cell::new(0),
             seq: Cell::new(0),
             used: Cell::new(0),
+            answered: Cell::new(0),
+            scope: Cell::new(0),
         }
     }
 
@@ -58,7 +84,10 @@ impl Picture {
         self.id.set(0);
         self.cutscene.set(0);
         self.owner.set(0);
+        self.show.set(0);
         self.seq.set(0);
         self.used.set(0);
+        self.answered.set(0);
+        self.scope.set(0);
     }
 }

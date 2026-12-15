@@ -91,6 +91,14 @@ volatile int64_t *x4spl_state_spl_cues_cleared(void);
 #define spl_cues_cleared (*x4spl_state_spl_cues_cleared())
 volatile int64_t *x4spl_state_spl_convs_noted(void);
 #define spl_convs_noted (*x4spl_state_spl_convs_noted())
+int *x4spl_state_spl_readout_off(void);
+#define spl_readout_off (*x4spl_state_spl_readout_off())
+volatile int64_t *x4spl_state_spl_readout_asked(void);
+#define spl_readout_asked (*x4spl_state_spl_readout_asked())
+volatile int64_t *x4spl_state_spl_readout_off_count(void);
+#define spl_readout_off_count (*x4spl_state_spl_readout_off_count())
+volatile int64_t *x4spl_state_spl_voices_noted(void);
+#define spl_voices_noted (*x4spl_state_spl_voices_noted())
 unsigned *x4spl_state_spl_input_owner(void);
 #define spl_input_owner (*x4spl_state_spl_input_owner())
 uint8_t (*x4spl_state_spl_pick_patched(void))[5];
@@ -207,6 +215,10 @@ static inline void spl_queue_note(void *data) {
 unsigned x4spl_spl_speaker_owner(void *data);
 static inline unsigned spl_speaker_owner(void *data) {
     return x4spl_spl_speaker_owner(data);
+}
+unsigned x4spl_spl_speaker_voice(void *data);
+static inline unsigned spl_speaker_voice(void *data) {
+    return x4spl_spl_speaker_voice(data);
 }
 unsigned x4spl_spl_request_slot(void);
 static inline unsigned spl_request_slot(void) {

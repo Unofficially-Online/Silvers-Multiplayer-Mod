@@ -90,3 +90,118 @@ static void join_pord_text(char *out, size_t cap, const uint32_t *v, const uint3
     }
 }
 #endif
+
+/* ---- PORD drain: every session client applies the queued Path orders at T ---- */
+
+/* native_gate_join_pord_drain (on). Declining a save while the list holds orders (the busy test, saver.h)
+ * made joins fail outright in a busy sector: twenty refusals in a row, most of them path_orders. Instead
+ * every session client applies the list at the boundary after T (learnt from SAVE_AT, gate.join_avdc_at),
+ * before the capture, through the manager's own ApplyQueuedOrders (the call the frame of T+1 makes first, and
+ * X4's own save and load make too): the same orders in the same order on every client, as T+1 would run them,
+ * nothing of the step between. The save then holds their effects, the busy test finds none, and at T+1 no
+ * client has orders left. A list that still holds orders after JOIN_PORD_PASSES calls (an applied order may
+ * queue more) keeps the busy test's answer. Row JOIN_PORD_DRAIN on every client that applied any. C in both
+ * builds (it calls join_pord_walk and join_pord_text, Rust in the Rust build). */
+#define JOIN_PORD_APPLY 0xeace40u /* PathingManager::ApplyQueuedOrders */
+#define JOIN_PORD_PASSES 8u
+#define JOIN_PORD_ON_COLLISION 0x2c51478u /* U::Path::OnCollisionOrder */
+static uint32_t
+        join_pord_collide; /* CBUSY (below): the collision orders the drain at this boundary applies */
+static uint64_t join_pord_collide_tick;
+static int join_pord_drain_on = 1;
+static uint64_t join_pord_drains, join_pord_drained;
+static void (*join_pord_apply_test)(void *manager); /* tests: a synthetic ApplyQueuedOrders */
+static void join_pord_drain(uint64_t completed) {
+    uint32_t v[4], n[4];
+    if (!join_pord_drain_on) {
+        return;
+    }
+    const int64_t pending = join_pord_walk(0, v, n);
+    unsigned char *m = NULL;
+    if (pending <= 0 || !join_read(X4P(JOIN_PORD_MANAGER), &m, 8) || !m) {
+        return;
+    }
+    join_pord_collide = 0;
+    join_pord_collide_tick = completed;
+    for (unsigned k = 0; k < 4; k++) {
+        if (v[k] == JOIN_PORD_ON_COLLISION) {
+            join_pord_collide += n[k];
+        }
+    }
+    char classes[120];
+    join_pord_text(classes, sizeof(classes), v, n);
+    int64_t left = pending;
+    unsigned passes = 0;
+    while (left > 0 && passes < JOIN_PORD_PASSES) { /* an applied order may queue more: again, bounded */
+        if (join_pord_apply_test) {
+            join_pord_apply_test(m);
+        } else {
+            ((void (*)(void *))(void *)(X4P(JOIN_PORD_APPLY)))(m);
+        }
+        ++passes;
+        left = join_pord_walk(0, v, n);
+    }
+    ++join_pord_drains;
+    join_pord_drained += (uint64_t)pending;
+    char row[240];
+    const int k =
+            snprintf(row, sizeof(row),
+                     "[X4LAN] NATIVE_GATE JOIN_PORD_DRAIN tick=%llu applied=%lld left=%lld passes=%u "
+                     "classes=%s\r\n",
+                     (unsigned long long)completed, (long long)pending, (long long)left, passes, classes);
+    if (k > 0) {
+        crash_note_write(row, k < (int)sizeof(row) ? k : (int)sizeof(row) - 1);
+    }
+}
+/* CBUSY (native_gate_join_collide_busy, default off): a collision in step T leaves the session two things a
+ * joiner does not get. The physics callback queues an OnCollisionOrder (the PORD drain above applies it on
+ * every session client before the save) and posts an ObjectCollidedEvent (0x28 bytes, +0x18 the other
+ * object's runtime ID) to the ship's event source at the time of T, delivered to its script listeners in step
+ * T+1. The load keeps no ObjectCollidedEvent: two docking ships that had touched at T held one each on the
+ * session alone and were the first motion split at T+1. With the option the saver declines a save with either
+ * at T as busy ("collisions:<orders>/<events>"); the relay asks again a few ticks later, as for the other busy
+ * answers. */
+#define JOIN_COLLIDED_EVENT 0x2ba7210u /* U::ObjectCollidedEvent */
+static int join_collide_busy_on;
+static uint64_t join_collide_declined;
+static uint32_t join_collided_events(void) {
+    uint64_t count = 0;
+    unsigned char *node = NULL;
+    uint32_t found = 0;
+    if (!join_read(join_evq_at(JOIN_EVQ_COUNT), &count, 8) || !count ||
+        !join_read(join_evq_at(JOIN_EVQ_LEFT), &node, 8)) {
+        return 0;
+    }
+    for (uint64_t i = 0; i < count && i < 200000u && node; i++, node = join_evq_next(node)) {
+        unsigned char *src = NULL, *q = NULL, *e = NULL;
+        uint64_t m = 0;
+        if (!join_read(node + 0x28, &src, 8) || !src || !join_read(src + 0x20, &q, 8) || !q ||
+            !join_read(q + 0x28, &m, 8) || !join_read(q + 0x20, &e, 8)) {
+            continue;
+        }
+        for (uint64_t k = 0; k < m && k < 4096u && e; k++, e = join_evq_next(e)) {
+            unsigned char *ev = NULL;
+            uintptr_t v = 0;
+            if (!join_read(e + 0x28, &ev, 8) || !ev || !join_read(ev, &v, 8)) {
+                break;
+            }
+            if (v >= (uintptr_t)image && X4R(v) == JOIN_COLLIDED_EVENT) {
+                ++found;
+            }
+        }
+    }
+    return found;
+}
+static int join_collide_pending(uint64_t completed, char *why, size_t cap) {
+    if (!join_collide_busy_on) {
+        return 0;
+    }
+    const uint32_t orders = join_pord_collide_tick == completed ? join_pord_collide : 0u;
+    const uint32_t events = join_collided_events();
+    if (!orders && !events) {
+        return 0;
+    }
+    ++join_collide_declined;
+    snprintf(why, cap, "collisions:%u/%u", orders, events);
+    return 1;
+}

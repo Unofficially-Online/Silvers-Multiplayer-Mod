@@ -37,7 +37,14 @@ pub fn thread_prepare() -> bool {
         let now = lock.plain(|| image::load_value::<f64>(&timer::global::GAME_TIME));
         let slot: Address = thread.slot.get();
         let before_bits = slot.offset(thread_state::GAME_TIME).load_plain::<u64>();
-        let before = f64::from_bits(before_bits);
+        let mut before = f64::from_bits(before_bits);
+        if now.is_finite()
+            && now < before
+            && first_sync(thread.again_reused.get(), thread.time_syncs.get(), thread.time_again.get())
+        {
+            before = 0.0;
+            thread.time_again.bump();
+        }
         if !now.is_finite() || now < before {
             time_failure_count();
             return false;
@@ -45,9 +52,23 @@ pub fn thread_prepare() -> bool {
         if before != now {
             thread.time_stale.bump();
         }
-        slot.offset(thread::GAME_TIME_PREVIOUS).store_plain::<u64>(before_bits);
+        slot.offset(thread::GAME_TIME_PREVIOUS).store_plain::<u64>(before.to_bits());
         slot.offset(thread_state::GAME_TIME).store_plain::<u64>(now.to_bits());
         thread.time_syncs.bump();
     }
     true
+}
+
+/// Only the first sync of a reused thread can carry over the previous world's later time.
+fn first_sync(reused: i32, syncs: u64, resets: u64) -> bool {
+    reused != 0 && syncs == 0 && resets == 0
+}
+
+/// Only the first sync of a reused session may reset its clock.
+#[test]
+fn reset_once_per_reuse() {
+    assert!(first_sync(1, 0, 0));
+    assert!(!first_sync(0, 0, 0));
+    assert!(!first_sync(1, 1, 0));
+    assert!(!first_sync(1, 0, 1));
 }

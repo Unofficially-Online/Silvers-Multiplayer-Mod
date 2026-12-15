@@ -15,6 +15,11 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(speak_timer_stage), const
 _Static_assert(_Generic(&(speak_timer_stage), volatile const char **: 1, default: 0) == 0, "c_api.rs state speak_timer_stage: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(speak_timer_sites), speak_timer_site_t[SPEAK_TIMER_SITES]), "c_api.rs state speak_timer_sites: not the C type");
 _Static_assert(_Generic(&(speak_timer_sites), volatile speak_timer_site_t (*)[SPEAK_TIMER_SITES]: 1, default: 0) == 0, "c_api.rs state speak_timer_sites: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(speak_duration_site), speak_timer_site_t), "c_api.rs state speak_duration_site: not the C type");
+_Static_assert(_Generic(&(speak_duration_site), volatile speak_timer_site_t *: 1, default: 0) == 0, "c_api.rs state speak_duration_site: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(speak_timer_block_ok), int (void)), "c_api.rs function speak_timer_block_ok: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(speak_duration_search), uint32_t (uint32_t page, uint32_t line, uint32_t count)), "c_api.rs function speak_duration_search: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(speak_duration_seconds), double (uint32_t points)), "c_api.rs function speak_duration_seconds: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(speak_timer_pins), int (void)), "c_api.rs function speak_timer_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(speak_timer_site), uint16_t (void)), "c_api.rs function speak_timer_site: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(speak_mute_site), uint16_t (void)), "c_api.rs function speak_mute_site: not the C prototype");

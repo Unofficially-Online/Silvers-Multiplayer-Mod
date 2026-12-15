@@ -46,7 +46,9 @@ pub fn arm() -> bool {
     STATE.why.set(CText::of(c"-"));
     STATE.menu_kept.store(0, Ordering::SeqCst);
     STATE.menu_cancelled.store(0, Ordering::SeqCst);
+    STATE.menu_talk_held.store(0, Ordering::SeqCst);
     STATE.help_held.store(0, Ordering::SeqCst);
+    c_api::signal_install();
     STATE.menu_on.set(i32::from(c_api::menu_pins_hold()));
     true
 }

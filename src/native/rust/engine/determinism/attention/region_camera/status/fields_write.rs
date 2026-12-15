@@ -6,7 +6,7 @@ use x4::Row;
 use super::super::c_api::{self, probe_calls, stub_calls};
 use super::super::slots_locate::manager_camera;
 use super::super::standin_answers_get::{CONTEXT_CALL, two_sectors};
-use super::super::state::STATE;
+use super::super::state::{PARTS, STATE};
 use super::super::types::{
     HWROW_CALL, SHAPE_INTERVAL_CALL, SHAPE_UPDATE_CALL, SOUND_CALL, XS_DISTANCE_CALL, XS_EXTERNAL_CALL,
     XS_TARGET_CALL,
@@ -37,9 +37,9 @@ pub fn calls(row: &mut Row<'_>, attempts: u32, culls: u32) {
     }
     row.u64("install_tick", c_api::install_tick());
     row.u64("install_waits", c_api::install_waits());
-    row.key("join_install").append_u64(c_api::join_installs());
-    next(row, c_api::join_not_parked());
-    next(row, c_api::join_busy());
+    row.key("join_install").append_u64(PARTS.join_installs.get());
+    next(row, PARTS.join_not_parked.get());
+    next(row, PARTS.join_busy.get());
     row.key("effects").append_uint(attempts).append_text("/").append_uint(culls);
     row.u64("effect_rows", STATE.effect_rows.load(Relaxed) as u64);
     row.hex64("key2", STATE.second_key.get());

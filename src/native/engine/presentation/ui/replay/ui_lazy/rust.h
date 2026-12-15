@@ -59,7 +59,7 @@ size_t *x4ulz_state_ul_lua_end(void);
 #define ul_lua_end (*x4ulz_state_ul_lua_end())
 const char **x4ulz_state_ul_stage(void);
 #define ul_stage (*x4ulz_state_ul_stage())
-int (*(*x4ulz_state_ul_from_lua_fn(void)))(uint32_t *);
+int (*(*x4ulz_state_ul_from_lua_fn(void)))(uint32_t *, int *);
 #define ul_from_lua_fn (*x4ulz_state_ul_from_lua_fn())
 ul_caller_t (*x4ulz_state_ul_callers(void))[UL_CALLERS];
 #define ul_callers (*x4ulz_state_ul_callers())
@@ -69,12 +69,26 @@ uint64_t *x4ulz_state_ul_display_blocked(void);
 #define ul_display_blocked (*x4ulz_state_ul_display_blocked())
 uint64_t *x4ulz_state_ul_display_passed(void);
 #define ul_display_passed (*x4ulz_state_ul_display_passed())
+uint64_t (*x4ulz_state_ul_display_target(void))[UL_TARGETS];
+#define ul_display_target (*x4ulz_state_ul_display_target())
 
 /* ---- Functions ---- */
 
+int x4ulz_ul_row(uint64_t index, char *out, size_t cap);
+static inline int ul_row(uint64_t index, char *out, size_t cap) {
+    return x4ulz_ul_row(index, out, cap);
+}
 int x4ulz_ul_window(uint64_t from, uint64_t to);
 static inline int ul_window(uint64_t from, uint64_t to) {
     return x4ulz_ul_window(from, to);
+}
+uint64_t x4ulz_ul_units_cached(const void *container);
+static inline uint64_t ul_units_cached(const void *container) {
+    return x4ulz_ul_units_cached(container);
+}
+int x4ulz_ul_display_rva(uint32_t rva);
+static inline int ul_display_rva(uint32_t rva) {
+    return x4ulz_ul_display_rva(rva);
 }
 int x4ulz_ul_ui_query(unsigned target, const void *container, uint64_t a1, uint64_t a2);
 static inline int ul_ui_query(unsigned target, const void *container, uint64_t a1, uint64_t a2) {
@@ -113,5 +127,4 @@ static inline int ul_status(char *out, size_t cap) {
 #include "presentation/ui/replay/ui_lazy/detours.h"
 #include "presentation/ui/replay/ui_lazy/c_kept_code.h"
 #include "presentation/ui/replay/ui_lazy/c_kept_module.h"
-#include "presentation/ui/replay/ui_lazy/c_kept_row.h"
 #endif /* X4_RUST_SHELL_UI_LAZY_H */

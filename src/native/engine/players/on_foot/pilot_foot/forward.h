@@ -10,3 +10,14 @@ static void pnat_async_fail(const char *why);
 static int pfoot_claim(void);
 static int uics_hooks_wanted(void); /* presentation/ui/menus/ui_compslot.h: armed */
 static int pfslot_armed; /* players/on_foot/pilot_foot_slots.h (pilot_stock reads it) */
+
+/* Conversation owner runs after the input modules in the gate unit. */
+static int cvo_own_choices(unsigned slot);
+static int cvo_other_speaking(unsigned slot);
+
+#include "players/on_foot/pilot_foot/stale_rows.h"
+
+static unsigned char pfoot_request_byte(void) {
+    const volatile unsigned char *const requested = X4B(pnat_base, X4_RVA_WALKING_BANK_CONTEXTS_REQUESTED);
+    return *requested;
+}

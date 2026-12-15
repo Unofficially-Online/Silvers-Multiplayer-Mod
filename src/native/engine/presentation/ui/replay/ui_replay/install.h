@@ -205,6 +205,7 @@ static int uirep_install(void) {
             }
         }
     }
+    uicode_installed();
     return 1;
 }
 static int uirep_intact(void) {

@@ -69,6 +69,12 @@ pub fn status_write(row: &mut Row<'_>) {
     row.append_text("/").append_u64(STATE.lazy_none.get());
     row.append_text(",scoped:").append_u64(STATE.scoped_home.get());
     row.append_text("/").append_u64(STATE.scoped_other.get());
+    row.append_text(",table_camera:").append_u64(STATE.table_camera.get());
+    row.append_text("/").append_u64(STATE.table_camera_tick.get());
+    row.append_text(",arrival:").append_u64(STATE.arrivals.get());
+    row.append_text("/").append_u64(STATE.arrival_made.get());
+    row.append_text(",akeep:").append_i64(i64::from(STATE.a_keep_on.raw()));
+    row.append_text("/").append_u64(STATE.a_keeps.get());
 }
 
 /// A row's cue up to its terminator.

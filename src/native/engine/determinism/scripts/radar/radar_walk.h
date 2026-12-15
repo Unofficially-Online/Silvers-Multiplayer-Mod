@@ -1,9 +1,10 @@
-/* Radar walk: the radar scan's search for its objects, the same answer in less time.
- * X4's walk over a zone's published children misses the cache at every child: half the radar thread's time.
- * Our copy of the walk fetches the next children ahead and asks X4's own filters in the same order, so the
- * scan gets the same objects in the same order. A client's own choice: nothing simulated depends on it.
- * Turn on: native_gate_radar_walk = true (on in every session) | 'check' (compares with X4's walk; a
- * difference turns it off for the session). History: docs/native/history/radar_walk.md */
+/* Radar walk: the radar scan's search for its objects, the same answer in less time. X4's walk over a
+ * zone's published children misses the cache at every child: half the radar thread's time. Our copy
+ * of the walk fetches the next children ahead and asks X4's own filters in the same order, so the
+ * scan gets the same objects in the same order. A client's own choice: nothing simulated depends on
+ * it. Turn on: native_gate_radar_walk = 'lean' (session default) | 'lean_check' | true (prefetch
+ * only) | 'check' (compares with X4's walk; a difference turns it off for the session). History:
+ * docs/native/history/radar_walk.md */
 
 #ifndef X4MP_RUST_RADAR_WALK /* the C module; Rust: src/native/rust/engine */
 /* Entry points (callers in core/gate.c unless named).
@@ -17,7 +18,8 @@
  *   rwalk_status(out, capacity)      the RADAR_WALK row (lua_radar_walk_status) */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
- *   native_gate_radar_walk   true (default) | 'check': both walks compared, a difference turns it off */
+ *   native_gate_radar_walk   'lean' | 'lean_check' | true | 'check' | false
+ *   native_gate_radar_warm   true (session default) | false, independent of the walk */
 
 /* ---- X4's walk and its site ---- */
 
@@ -32,6 +34,8 @@ static const char *rwalk_stage = "idle";
 /* Counters of the status row: the radar thread's walks. */
 static volatile LONG64 rwalk_walks, rwalk_children, rwalk_taken, rwalk_checked, rwalk_bad;
 static uint64_t rwalk_failures;
+static volatile LONG64 rwalk_known_count, rwalk_asked;
+static int rwalk_lean_pinned;
 static rwalk_grow_fn rwalk_grow_test; /* tests only: in place of X4's growth */
 static rwalk_fn rwalk_native_test; /* tests only: in place of X4's walk */
 static int rwalk_bank_test = -1; /* tests only: the bank */
@@ -108,6 +112,11 @@ static void rwalk_run(void *component, rwalk_vector *out, void *accept, rwalk_de
         rwalk_run(*at, out, accept, descend, bank, own, children, taken);
     }
 }
+#else
+#include "determinism/scripts/radar/radar_walk/rust.h"
+#endif
+#include "x4/radar/lean_walk.h"
+#ifndef X4MP_RUST_RADAR_WALK
 /* The view cache bank this thread reads: the MoveWorker has its own. */
 static size_t rwalk_bank(void) {
     if (rwalk_bank_test >= 0) {
@@ -131,14 +140,28 @@ static __attribute__((noinline)) void rwalk_entry(void *component, rwalk_vector 
         return;
     }
     InterlockedIncrement64(&rwalk_walks);
-    if (mode == RWALK_ON) {
+    const int lean = mode == RWALK_LEAN || mode == RWALK_LEAN_CHECK;
+    LONG64 known = 0, asked = 0;
+    rwalk_known k;
+    const rwalk_known *kp = lean && rwalk_known_of(descend, &k) ? &k : NULL;
+    if (mode == RWALK_ON || mode == RWALK_LEAN) {
         if (clear) {
             out->end = out->begin;
         }
-        rwalk_run(component, out, accept, descend, rwalk_bank(), 0, &children, &taken);
+        if (lean) {
+            rwalk_run_lean(component, out, accept, descend, kp, rwalk_bank(), 0, &children, &taken, &known,
+                           &asked);
+        } else {
+            rwalk_run(component, out, accept, descend, rwalk_bank(), 0, &children, &taken);
+        }
     } else {
         rwalk_vector mine = {rwalk_own, rwalk_own, rwalk_own + RWALK_CHECK_MAX};
-        rwalk_run(component, &mine, accept, descend, rwalk_bank(), 1, &children, &taken);
+        if (lean) {
+            rwalk_run_lean(component, &mine, accept, descend, kp, rwalk_bank(), 1, &children, &taken, &known,
+                           &asked);
+        } else {
+            rwalk_run(component, &mine, accept, descend, rwalk_bank(), 1, &children, &taken);
+        }
         const size_t had = clear ? 0 : (size_t)(out->end - out->begin);
         native(component, out, accept, descend, clear);
         const size_t n = (size_t)(out->end - out->begin) - had;
@@ -153,6 +176,12 @@ static __attribute__((noinline)) void rwalk_entry(void *component, rwalk_vector 
     }
     InterlockedExchangeAdd64(&rwalk_children, children);
     InterlockedExchangeAdd64(&rwalk_taken, taken);
+    if (known) {
+        InterlockedExchangeAdd64(&rwalk_known_count, known);
+    }
+    if (asked) {
+        InterlockedExchangeAdd64(&rwalk_asked, asked);
+    }
 }
 
 /* ---- Install, check, restore ---- */
@@ -164,7 +193,13 @@ static __attribute__((noinline)) void rwalk_entry(void *component, rwalk_vector 
 static int rwalk_status(char *out, size_t capacity) {
     status_row row = status_begin(out, capacity);
     status_int(&row, "installed", rwalk_installed);
-    status_text(&row, "mode", rwalk_mode == RWALK_ON ? "on" : rwalk_mode == RWALK_CHECK ? "check" : "off");
+    const LONG mode = rwalk_mode;
+    status_text(&row, "mode",
+                mode == RWALK_LEAN         ? "lean"
+                : mode == RWALK_LEAN_CHECK ? "lean_check"
+                : mode == RWALK_ON         ? "on"
+                : mode == RWALK_CHECK      ? "check"
+                                           : "off");
     status_int(&row, "intact", rwalk_intact);
     status_text(&row, "stage", rwalk_stage);
     status_i64(&row, "walks", rwalk_walks);
@@ -174,8 +209,9 @@ static int rwalk_status(char *out, size_t capacity) {
     status_i64(&row, "bad", rwalk_bad);
     status_u64(&row, "failures", rwalk_failures);
     status_int(&row, "restored", rwalk_restored);
+    status_i64(&row, "known", rwalk_known_count);
+    status_i64(&row, "asked", rwalk_asked);
+    status_int(&row, "lean_pins", rwalk_lean_pinned);
     return status_end(&row);
 }
-#else
-#include "determinism/scripts/radar/radar_walk/rust.h"
 #endif

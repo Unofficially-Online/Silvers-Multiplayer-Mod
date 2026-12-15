@@ -88,6 +88,8 @@ pub struct Counts {
     pub mass_forced: Cell<u64>,
     /// Lookups whose asset was loaded but not in the cache.
     pub resident: Cell<u64>,
+    /// Collision loads issued on the requesting thread.
+    pub direct: Cell<u64>,
     /// Lookups of a key GetAssetIntern rejects.
     pub invalid: Cell<u64>,
     /// Synchronous loads after which the file was still not cached.
@@ -192,6 +194,7 @@ pub static STATE: State = State {
         alt_keys: Cell::new(0),
         mass_forced: Cell::new(0),
         resident: Cell::new(0),
+        direct: Cell::new(0),
         invalid: Cell::new(0),
         unloaded: Cell::new(0),
         boot_moves: Cell::new(0),

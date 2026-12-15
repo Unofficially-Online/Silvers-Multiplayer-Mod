@@ -15,7 +15,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_current), unsigned),
 _Static_assert(_Generic(&(pftr_current), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state pftr_current: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_dispatch), void (void *event, void *listener, void *target, double time)), "c_api.rs function pftr_dispatch: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_carry), void (void *container_at, void *out, void *from, void *from_connection, void *to, void *to_connection, void *entity, double time)), "c_api.rs function pftr_carry: not the C prototype");
-_Static_assert(__builtin_types_compatible_p(__typeof__(pftr_note), void (unsigned slot, uint64_t to)), "c_api.rs function pftr_note: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pftr_note), pftr_wait *(unsigned slot, uint64_t to)), "c_api.rs function pftr_note: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pftr_door_held), int (const void *component, const void *trigger)), "c_api.rs function pftr_door_held: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_take), unsigned (uint64_t to)), "c_api.rs function pftr_take: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_place), void (const float *entity, const float *from, const float *to, float *out)), "c_api.rs function pftr_place: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_identity), void (float *m)), "c_api.rs function pftr_identity: not the C prototype");

@@ -54,7 +54,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn(code('if(pbomb_installed && !pbomb_check()) {finish(PBOMB_STOP_REASON);'), code(gate))
         self.assertIn('    pbomb_uninstall();\n', gate)
         self.assertIn(code('if(pbomb_installed) stats.restored=0;'), code(gate))
-        module = text(ENGINE / 'players/slots/pilot_bomb.h')
+        module = native_text.module(ENGINE / 'players/slots/pilot_bomb.h')   # with its parts (the defines are in types.h)
         for define in ('#define PBOMB_STOP_REASON 258u', '#define PBOMB_LAUNCHER_VTABLE 0x2b5fce8u', '#define PBOMB_MOVE_SLOT 674u',
                        '#define PBOMB_MOVE 0x849440u', '#define PBOMB_SHOOT 0x7e5c20u', '#define PBOMB_FIRE_KEYS 0x38f072eu',
                        '#define PBOMB_FIRE2_KEYS 0x38f0730u', '#define PBOMB_PICK 0x6c60u'):

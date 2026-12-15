@@ -19,6 +19,10 @@ int *x4rsch_state_rsch_armed(void);
 #define rsch_armed (*x4rsch_state_rsch_armed())
 volatile int64_t *x4rsch_state_rsch_asked(void);
 #define rsch_asked (*x4rsch_state_rsch_asked())
+rsch_cancel_rec (*x4rsch_state_rsch_cancel_recs(void))[4];
+#define rsch_cancel_recs (*x4rsch_state_rsch_cancel_recs())
+volatile int64_t *x4rsch_state_rsch_cancels(void);
+#define rsch_cancels (*x4rsch_state_rsch_cancels())
 void *(*(*x4rsch_state_rsch_canonical(void)))(void);
 #define rsch_canonical (*x4rsch_state_rsch_canonical())
 volatile int64_t *x4rsch_state_rsch_credited(void);
@@ -41,6 +45,10 @@ volatile int64_t *x4rsch_state_rsch_nested(void);
 #define rsch_nested (*x4rsch_state_rsch_nested())
 int *x4rsch_state_rsch_notices_ok(void);
 #define rsch_notices_ok (*x4rsch_state_rsch_notices_ok())
+int *x4rsch_state_rsch_known(void);
+#define rsch_known (*x4rsch_state_rsch_known())
+const char **x4rsch_state_rsch_known_why(void);
+#define rsch_known_why (*x4rsch_state_rsch_known_why())
 volatile int64_t *x4rsch_state_rsch_offthread(void);
 #define rsch_offthread (*x4rsch_state_rsch_offthread())
 unsigned *x4rsch_state_rsch_open(void);
@@ -66,6 +74,14 @@ const char **x4rsch_state_rsch_why(void);
 
 void *x4rsch_rsch_owner_hook(void *module_at);
 #define rsch_owner_hook x4rsch_rsch_owner_hook
+int x4rsch_rsch_event_cancelled(const void *event);
+static inline int rsch_event_cancelled(const void *event) {
+    return x4rsch_rsch_event_cancelled(event);
+}
+void x4rsch_rsch_cancel_note(void);
+static inline void rsch_cancel_note(void) {
+    x4rsch_rsch_cancel_note();
+}
 uint64_t x4rsch_rsch_post_hook(void *source, void *event, double time, uint8_t immediate);
 #define rsch_post_hook x4rsch_rsch_post_hook
 uint64_t x4rsch_rsch_knows_hook(void *player_at, void *key);
@@ -75,6 +91,10 @@ void x4rsch_rsch_add_hook(void *player_at, void *ware, double a, double b, doubl
 int x4rsch_rsch_arm(void);
 static inline int rsch_arm(void) {
     return x4rsch_rsch_arm();
+}
+int x4rsch_rsch_known_arm(void);
+static inline int rsch_known_arm(void) {
+    return x4rsch_rsch_known_arm();
 }
 void x4rsch_rsch_restore(void);
 static inline void rsch_restore(void) {

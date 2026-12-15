@@ -1,5 +1,6 @@
 /* Pilot stock, part: this tick's record on the capturing client, and every slot's record staged from the
  * wire. */
+#include "players/on_foot/foot_look.h"
 
 /* ---- Capture ---- */
 
@@ -22,6 +23,7 @@ static int pstk_capture(uint64_t tick, unsigned char out[PSTK_BYTES_MAX], unsign
         InterlockedExchangeAdd64(&pstk_dropped, (LONG64)pstk_build.count);
         memset(&pstk_build, 0, sizeof(pstk_build));
         pstk_cursor_live_set = 0;
+        pflook_close();
         *why = "absent";
         return 0;
     }
@@ -33,6 +35,12 @@ static int pstk_capture(uint64_t tick, unsigned char out[PSTK_BYTES_MAX], unsign
      * session. */
     if (pilot_stop && tick + pilot_delay > pilot_stop) {
         *why = "not_live";
+        return 0;
+    }
+    /* Quiet ticks have no record. Leave the events and cursor for the next proposal. */
+    if (pilot_quiet_of && pilot_quiet_of(tick)) {
+        InterlockedIncrement64(&pstk_quiet_kept);
+        *why = "quiet";
         return 0;
     }
     pstk_build.capture16 = (uint16_t)tick;
@@ -93,6 +101,7 @@ static int pstk_capture(uint64_t tick, unsigned char out[PSTK_BYTES_MAX], unsign
     *length = pstk_encode(&pstk_build, out);
     memset(&pstk_build, 0, sizeof(pstk_build));
     pstk_cursor_live_set = 0;
+    pflook_close();
     if (l->used && l->apply > pstk_frame_tick) {
         *why = "local_ring_full";
         return 0;

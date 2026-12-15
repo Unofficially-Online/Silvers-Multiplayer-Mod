@@ -170,7 +170,7 @@ x4::c_api! {
                         n: *mut c_uint) -> c_int = unhex_c(text, length, out, capacity, n);
         fn pearly_configure(on: c_int) -> c_int = flag(configure(on != 0));
         fn pearly_ready() -> c_int = flag(ready());
-        fn pearly_ledger_at(tick: u64, out: *mut u32) -> c_int = ledger_at_c(tick, out);
+        #[early] fn pearly_ledger_at(tick: u64, out: *mut u32) -> c_int = ledger_at_c(tick, out);
         fn pearly_note(tick: u64) = note(tick);
         fn pearly_delay(tick: u64) = delay(tick);
         fn pearly_stage(tick: u64, why: *mut CText) -> c_int = stage_c(tick, why);

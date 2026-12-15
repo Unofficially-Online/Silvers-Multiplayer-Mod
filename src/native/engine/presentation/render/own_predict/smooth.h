@@ -134,3 +134,22 @@ static void opred_along(const predict_pose *base, const predict_pose *path, unsi
         predict_advance(out, rates, part * PREDICT_DT);
     }
 }
+
+/* The part of a correction inside each band. */
+static void opred_band_part(const predict_pose *continuation, const predict_pose *next, double band_position,
+                            double band_angle, predict_offset *b) {
+    double e[9], w[3], d[3], dx[3], wx[3];
+    predict_mul_transposed(continuation->r, next->r, e);
+    predict_log(e, w);
+    for (unsigned i = 0; i < 3; i++) {
+        d[i] = continuation->p[i] - next->p[i];
+        dx[i] = d[i];
+        wx[i] = w[i];
+    }
+    opred_shrink(dx, band_position);
+    opred_shrink(wx, band_angle);
+    for (unsigned i = 0; i < 3; i++) {
+        b->p[i] = d[i] - dx[i];
+        b->r[i] = w[i] - wx[i];
+    }
+}

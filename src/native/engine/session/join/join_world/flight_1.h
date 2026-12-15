@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: FLIGHT, SPLINE (version 5) and AGENT (version 6). Included by session/join/join_world.h
  * only. */
 
@@ -18,14 +19,18 @@
 /* Math::BezierSpline, at a segment's +0x10 */
 #define JOIN_FLIGHT_BEZIER_VT 0x2a84ef8u
 #define JOIN_FLIGHT_BEZIER_AT 0x10u
+/* the C twin's only */
 #define JOIN_FLIGHT_ALLOC 0x974c0u /* the engine's allocator (SMem below 0x1000 bytes, aligned above) */
 #define JOIN_FLIGHT_IMAGE 0x6fa9000u
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs flight_ranges */
 static const struct {
     uint16_t at, len;
 } join_flight_ranges[] = {{0x20, 0x40}, {0x68, 0x78}, {0xe8, 4}, {0x120, 0xc}, {0x130, 4}};
+#endif
 _Static_assert(0x40 + 0x78 + 4 + 0xc + 4 == JOIN_FLIGHT_STATE, "FLIGHT state ranges");
+#ifndef X4MP_RUST_JOIN_WORLD
+/* in Rust: session/join/join_world/shapes_flight.rs */
 /* The records a FLIGHT section names in SPLINE, in order; 0 when they differ in any way. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_flight_shape(const join_flight_rec *f, uint32_t nf, const join_spline_rec *sp, uint32_t ns) {
     static const unsigned char zero[JOIN_FLIGHT_STATE];
     uint32_t j = 0;
@@ -73,8 +78,7 @@ static int join_flight_shape(const join_flight_rec *f, uint32_t nf, const join_s
     }
     return j == ns;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/flight_read.rs */
+/* in Rust: session/join/join_world/flight_read.rs */
 /* A vector {begin, end, capacity} of elements: *n its length, *capacity its room. 0 when malformed. */
 static int join_flight_vector(const unsigned char *at, unsigned element, uintptr_t v[3], uint64_t *n,
                               uint64_t *capacity) {
@@ -115,10 +119,10 @@ static int join_flight_state_read(const unsigned char *model, unsigned char stat
     }
     return 1;
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 
 /* ---- AGENT (version 6) ---- */
 
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs agent_value_at */
 /* The Agent's inputs to the linear step and the Agent update: speeds, turn rates, clamps, throttle rates and
  * flags. The save writes none of them. The joiner writes the first JOIN_AGENT_WRITTEN values (agent fixed)
  * and only counts the flags, the vector lengths and the pending factor (agent state). */
@@ -128,6 +132,7 @@ static const uint16_t join_agent_value_at[JOIN_AGENT_VALUES] = {0x340, 0x344, 0x
 /* +0xf34, a factor the Agent update hands its model once and then clears, is only compared */
 #define JOIN_AGENT_WRITTEN 17u
 #define JOIN_AGENT_FLAG_COUNT 10u
+/* in Rust: x4 facts (port_tail_join.facts), read by c_api.rs agent_flag_at */
 static const uint16_t join_agent_flag_at[JOIN_AGENT_FLAG_COUNT] = {0x4d0, 0x4d1, 0x4d2, 0x4d3, 0xf33,
                                                                    0xf5e, 0xf5f, 0xf77, 0xf79, 0xf7a};
 #define JOIN_AGENT_WAYPOINTS 0x6a8u /* {begin, end} of the waypoints (0x90-byte entries) */
@@ -136,12 +141,15 @@ static const uint16_t join_agent_flag_at[JOIN_AGENT_FLAG_COUNT] = {0x4d0, 0x4d1,
 #define JOIN_AGENT_GROUP 0xf18u /* the group the Agent leads: its member vector {begin, end} at +0x48 */
 #define JOIN_AGENT_FORMATION 0xf20u /* the formation the Agent follows */
 #define JOIN_AGENT_FIELDS (JOIN_AGENT_VALUES + JOIN_AGENT_FLAG_COUNT + 4u)
+#endif
 _Static_assert(JOIN_AGENT_FIELDS == sizeof(join_rx.agent_field) / sizeof(*join_rx.agent_field),
                "JOIN_STATUS agent_fields");
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/c_api.rs (AGENT_FIELD_NAMES) */
 static const char *const join_agent_field_names[JOIN_AGENT_FIELDS] = {
         "a340", "a344", "a348", "a34c", "a358", "a35c", "a360",      "a364",    "a36c",    "a38c",     "a390",
         "a4c8", "a4d8", "a504", "a518", "a51c", "a520", "af34",      "b4d0",    "b4d1",    "b4d2",     "b4d3",
         "bf33", "bf5e", "bf5f", "bf77", "bf79", "bf7a", "waypoints", "pending", "members", "formation"};
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/flight_read.rs */
 /* A vector {begin, end} of element-sized entries: *n its length (at most 0xffff). 0 malformed. */
 static int join_vector_length(const unsigned char *at, unsigned element, uint64_t *n) {
@@ -190,9 +198,9 @@ static int join_agent_read(const unsigned char *agent, join_agent_rec *r) {
     return 1;
 }
 #endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 /* AGENT: exactly one record per FLIGHT record, in its order; reserved and unused flag bytes 0, formation 0
  * or 1. */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/shapes_flight.rs */
 static int join_agent_shape(const join_flight_rec *f, uint32_t nf, const join_agent_rec *a, uint32_t na) {
     if (na != nf) {
         return 0;

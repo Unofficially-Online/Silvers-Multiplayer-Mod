@@ -53,6 +53,29 @@ pub fn record(begin: u64, n: usize) {
 
 /// Arm once before the first tick. A repeated request must match the existing window.
 pub fn arm(ticks: u32, from: u64) -> bool {
+    window(ticks, from, false)
+}
+
+/// Keep every gated tick in the existing ring, with no per-step writes to the log.
+pub fn arm_ring() -> bool {
+    window(u32::MAX, 0, true)
+}
+
+/// Only the desync ring may bypass the diagnostic log's tick limit.
+fn allowed(ticks: u32, ring: bool) -> bool {
+    ring || ticks <= ROW_TICKS_MAX
+}
+
+/// Only the ring can keep recording after the maximum explicit window.
+#[test]
+fn the_unbounded_window_is_reserved_for_ring_mode() {
+    assert!(allowed(u32::MAX, true));
+    assert!(!allowed(u32::MAX, false));
+    assert!(allowed(ROW_TICKS_MAX, false));
+}
+
+/// Publish one window before the load. Rearming must agree with the active window.
+fn window(ticks: u32, from: u64, ring: bool) -> bool {
     if state::rows_armed() != 0 {
         return gate::active() && state::rows_ticks.get() == ticks && state::rows_from.get() == from;
     }
@@ -63,7 +86,7 @@ pub fn arm(ticks: u32, from: u64) -> bool {
         || gate::boot_phase() != 0
         || gate::tick() != 0
         || !gate::on_frame_thread()
-        || ticks > ROW_TICKS_MAX
+        || !allowed(ticks, ring)
     {
         return false;
     }

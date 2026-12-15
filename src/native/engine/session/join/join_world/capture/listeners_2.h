@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: SRCS, the sources a script listener is registered on. Included by
  * session/join/join_world.h only. */
 
@@ -14,6 +15,7 @@
 #define JOIN_SRCS_ENTRY 0x50u
 #define JOIN_SRCS_TYPES 0x232u
 #define JOIN_SRCS_MAX 256u
+/* the C twin's only */
 #define JOIN_SRCS_GET 0x999ae0u /* a source's vector of a type (source, type, create) */
 #define JOIN_SRCS_APPEND 0x999120u /* (vector, source, listener) */
 #define JOIN_SRCS_DROP 0x999ef0u /* (source, listener) */
@@ -29,10 +31,13 @@ typedef struct {
     uint32_t kind, dup;
     unsigned char *ctx;
 } join_srcs_ctx;
+/* in Rust: session/join/join_world/state.rs */
 static int join_srcs_on;
 static uint64_t join_srcs_contexts, join_srcs_added, join_srcs_removed, join_srcs_equal, join_srcs_missing,
         join_srcs_dup, join_srcs_unmapped;
 static uint32_t join_srcs_capn;
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: native_calls.rs */
 static int join_srcs_register_native(unsigned char *source, uint32_t type, unsigned char *listener) {
     void **vt = *(void ***)source;
     const unsigned char refuse =
@@ -54,9 +59,12 @@ static int join_srcs_register_native(unsigned char *source, uint32_t type, unsig
 static void join_srcs_drop_native(unsigned char *source, unsigned char *listener) {
     ((void (*)(void *, void *))(void *)(X4P(JOIN_SRCS_DROP)))(source, listener);
 }
+#endif /* X4MP_RUST_JOIN_WORLD */
+#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/state.rs */
 /* tests replace them */
 static int (*join_srcs_register)(unsigned char *, uint32_t, unsigned char *) = join_srcs_register_native;
 static void (*join_srcs_drop)(unsigned char *, unsigned char *) = join_srcs_drop_native;
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/listener_sources.rs */
 static int join_srcs_key_cmp(const join_srcs_ctx *x, const join_srcs_ctx *y) {
     if (x->kind != y->kind) {
@@ -70,10 +78,10 @@ static int join_srcs_key_cmp(const join_srcs_ctx *x, const join_srcs_ctx *y) {
 static int join_srcs_ctx_cmp(const void *a, const void *b) {
     return join_srcs_key_cmp(a, b);
 }
-#endif /* X4MP_RUST_JOIN_WORLD */
 /* The listener kinds SRCS records, a bit per join_lstn_key kind: the script contexts. Components' sources
  * follow the component tree, and a record per object would make the section large. Tests add components. */
 static unsigned join_srcs_kinds = (1u << 1) | (1u << 2);
+#endif /* X4MP_RUST_JOIN_WORLD */
 #ifndef X4MP_RUST_JOIN_WORLD /* in Rust: listener_sources.rs */
 static uint32_t join_srcs_hash(uintptr_t p, uint32_t cap) {
 #ifdef JW_PLANT_R3HASH

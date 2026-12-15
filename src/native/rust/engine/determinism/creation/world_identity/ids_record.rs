@@ -4,7 +4,7 @@ use x4::{Address, Ordering};
 
 use super::caches_read::cache_here;
 use super::state::{COUNT, EPOCH, SEALED, SEALED_WRITES, STATE, TABLE};
-use super::types::{CACHE_ENTRIES, CAPACITY, Entry, PROBES, Table};
+use super::types::{CACHE_ENTRIES, CAPACITY, CacheSlab, CacheTable, Entry, PROBES, Table};
 
 /// The table's slot where the probe for `runtime` starts (C's world_identity_bucket: murmur's finalizer
 /// half).
@@ -85,18 +85,29 @@ pub fn lookup(runtime: u64) -> u64 {
         let Some((slab, entries)) = cache_here() else {
             return probe(table, runtime);
         };
-        let at = cache_slot(runtime);
-        let cached = entries.at(at);
-        if cached.runtime == runtime {
-            slab.hits.bump();
-            return cached.saved;
+        let mode = STATE.memo_mode.load(Ordering::Relaxed);
+        if mode != 0 {
+            return super::steps_find::lookup(runtime, mode, slab, || {
+                cached_lookup(table, runtime, slab, entries)
+            });
         }
-        let saved = probe(table, runtime);
-        entries.set_at(at, Entry { runtime, saved });
-        slab.misses.bump();
-        return saved;
+        return cached_lookup(table, runtime, slab, entries);
     }
     STATE.lock.with_shared(|| probe(table, runtime))
+}
+
+/// The original lookup through the thread's valid slab.
+fn cached_lookup(table: Table, runtime: u64, slab: &CacheSlab, entries: CacheTable) -> u64 {
+    let at = cache_slot(runtime);
+    let cached = entries.at(at);
+    if cached.runtime == runtime {
+        slab.hits.bump();
+        return cached.saved;
+    }
+    let saved = probe(table, runtime);
+    entries.set_at(at, Entry { runtime, saved });
+    slab.misses.bump();
+    saved
 }
 
 /// Prefetch the calling thread's cache entry of `runtime` ahead of `lookup`; no state changes but the slab's

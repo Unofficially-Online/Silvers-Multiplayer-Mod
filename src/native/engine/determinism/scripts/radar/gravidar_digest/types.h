@@ -1,3 +1,4 @@
+#include "diagnostics/mem_count/session.h"
 /* Gravidar digest, part: the module's types and constants; it defines no variable and no function.
  * Included first by gravidar_digest.h. The Rust port's shell (rust.h) includes it too, so C and Rust read one
  * layout. */

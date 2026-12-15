@@ -45,7 +45,7 @@ import time
 from types import SimpleNamespace
 
 from . import ownsettings
-from . import extension, game, hoststarts, instance, loadview, lobby, netkit, netplay, netprep, priority, profile, progress, rejoin, session, steam, timelines
+from . import extension, game, hoststarts, instance, loadview, lobby, mods, netkit, netplay, netprep, priority, profile, progress, rejoin, session, steam, timelines
 
 PUMP_S = 0.2
 START_MENU_WAIT_S = 240
@@ -310,7 +310,7 @@ def install_page_only(extensions, show=False, single=False, pipe=None):
         raise SystemExit(f'{target} already exists')
     shutil.copytree(extension.BASE, target)
     shutil.copyfile(lobby.LOBBY_LUA, target / lobby.LOBBY_UI)
-    (target / 'content.xml').write_text(extension.CONTENT)
+    (target / 'content.xml').write_text(extension.content_text(), encoding='utf-8')
     (target / 'ui.xml').write_text(extension.ui_xml([*extension.BASE_UI, lobby.LOBBY_UI]))
     (target / 'ui' / 'config.lua').write_text(lobby.lobby_config([], show, netplay=True, single=single, pipe=pipe))
     (target / 'lobby').mkdir()
@@ -346,6 +346,7 @@ class LobbyGame:
         self.story = False
         self.seed = session.SESSION_SEED
         self.leave = ()            # the installed DLCs this X4's view leaves out (its form's save was made without them)
+        self.mods_key = ''         # the game's mods this X4's view links (mods.key() at its start; '' none)
         self.played = 0            # the sessions this X4 process played (one gate DLL or copy each)
         self.again = False         # kept from the last round (hand_over): its next session takes the next DLL copy
         self.log_from = None       # (generation, byte offset): this X4's log is read from there (a kept X4)
@@ -422,6 +423,8 @@ class LobbyGame:
             why = self.refusal(Path(form.overlay), form.seed())
             if why is None and self.leave_out(form) != self.leave:   # the DLCs X4 runs are fixed at its start
                 why = 'the session\'s save was made with other DLCs than this X4 runs'
+            if why is None and mods.key() != self.mods_key:   # the extensions X4 runs are fixed at its start too
+                why = 'the game\'s mods are not the ones this X4 started with'
         except Exception as error:   # noqa: BLE001 - any failure: X4 starts again with the session, said
             why = f'the session could not be read ({type(error).__name__}: {error})'
         return why
@@ -589,6 +592,9 @@ class LobbyGame:
             game.remove_view(self.view)
         self.leave = self.leave_out(form)
         game.create_view(self.install, self.view, leave_out=self.leave)
+        self.mods_key = mods.key()
+        if self.mods_key:
+            self.log('lobby: X4 starts with the game\'s mods: ' + ', '.join(m['folder'] for m in mods.active_record()))
         if str(self.view) not in self.record['views']:
             self.record['views'].append(str(self.view))
         extensions = self.view / 'extensions'
@@ -602,7 +608,8 @@ class LobbyGame:
         if placed:
             self.log(f'lobby: {len(placed)} empty patch file(s) for the sessions to come: {", ".join(placed)}')
         profile.prepare(self.profile_id, [*game.dlc_ids(self.view), extension.EXTENSION_ID], self.o.width,
-                        self.o.height, form.snapshot, own=lobby.own_settings(self.o))   # the player's own settings (ownsettings.py)
+                        self.o.height, form.snapshot, own=lobby.own_settings(self.o),
+                        game=self.view)   # the player's own settings (ownsettings.py)
         if profile.last_note:
             self.log(f'lobby: {profile.last_note}')
         preview = bool(getattr(self.o, 'page_preview', None))
@@ -882,6 +889,13 @@ class LobbyBackend(netplay.Backend):
     def installed_dlcs(self):
         return game.installed_dlcs(self.game.install)
 
+    def installed_mods(self):
+        """{folder: entry} of the mods this PC has for its X4 (mods.installed)."""
+        return mods.installed(self.game.install)
+
+    def x4_install(self):
+        return Path(self.game.install)
+
     def default_form(self):
         """What this X4 starts with before a game is chosen: the kit's own session (a playtest kit), else a host session
         the kit keeps (a release ships them; netkit.host_sessions) in lobby form, so that a game hosted or joined later
@@ -962,6 +976,7 @@ class LobbyBackend(netplay.Backend):
             folder = profile.profile_dir(game_.profile_id)
             live = [(f'client{game_.lane}/engine-output.log', game_.log_path),
                     (f'client{game_.lane}/x4lan-crash.txt', folder / 'x4lan-crash.txt')]
+            live += [(f'client{game_.lane}/{name}', folder / name) for name in report.RING_FILES]   # the desync rings
             census = [(f'client{game_.lane}', folder, self.started_at)]
             machine['log'] = game_.log_path
             if log_start(game_):   # an X4 kept from the last round: this round's rows start there (the desync window)
@@ -1013,7 +1028,10 @@ class LobbyBackend(netplay.Backend):
                                        lanes=self.o.lanes, beside=beside, story=story)
         notice = None
         if self.game.open():
-            if netkit.beside_fits():   # the page stays and shows the progress; the capture is a second X4 beside it
+            if netkit.NO_SECOND_X4:
+                self.log(f'lobby: no second X4 on this PC ({netkit.NO_SECOND_X4})')
+                why = netkit.NO_SECOND_X4
+            elif netkit.beside_fits():   # the page stays and shows the progress; the capture is a second X4 beside it
                 self.log(f'lobby: no session for {players} players{opened} yet: x4ls new-session makes one beside this X4')
                 job = self.flow.job if self.flow is not None else None
                 if job is not None:   # said before the second X4 starts (docs/NETPLAY.md "Second X4 and restart notices")
@@ -1317,7 +1335,7 @@ def run_once(o, log=print, kept=None):
         raise SystemExit(message)
     install = Path(o.game) if o.game else game.find_install()
     game.verify_exe(install)
-    lanes = Path(o.lanes) if o.lanes else Path(os.path.splitdrive(str(install))[0] + '\\x4ls-lanes')
+    lanes = Path(o.lanes) if o.lanes else game.lanes_root(install)
     if not hasattr(o, 'own_lobby'):
         o.own_lobby = not o.lane   # the player's own lobby (no --lane): it takes the Steam name (player_name)
     if kept is not None:   # this lane's own X4, kept open by the last round (its record names it)

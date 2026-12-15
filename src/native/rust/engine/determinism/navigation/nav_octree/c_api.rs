@@ -1,7 +1,10 @@
-//! The octree probe's C boundary. The ring and counters live with their C writers in state.h.
+//! The octree probe's C boundary. C tests see the same tables and counters as the gate.
 use core::ffi::CStr;
 
-use x4::c::{CVar, LargeInteger, Opaque, Word, c_char, c_int, c_uint, flag as truth, refer, void};
+use x4::c::{
+    CRITICAL_SECTION, CVar, LargeInteger, Opaque, Volatile, Word, c_char, c_int, c_long, c_uint,
+    flag as truth, refer, void,
+};
 use x4::data::nav_octree::proposed::function as octree_fn;
 use x4::data::nav_octree_builder::proposed::function as make_fn;
 use x4::data::nav_octree_cache::{self, function as cache_fn, proposed::function as native};
@@ -10,15 +13,17 @@ use x4::mem::Plain;
 use x4::thread::Handle;
 use x4::{Address, CText, Row};
 
+use super::state::{NOCT_BUILDER_SIZE, SHARED, TABLES};
 use super::types::{
     AGREED, Assignment, BASE_SITES, BUILD, BUILT, CAPTURED, CHUNK_BYTES, CLIENTS, Context, DEADLINE,
     DEFAULT_DELAY, DUE_MAX, EMPTY, EXISTING, FOUND, FREE, GATE_CLIENTS_MAX, GET, GONE, HIDDEN, Hidden,
-    INVALIDATE, INVALIDATED, Invalidation, JoinKey, KEY_NONE, LOOK_ROWS, Lookup, MAKE, MAX_DELAY, MISS,
-    NEVER, NOCT_FRESH, NOCT_HIDDEN, NOCT_INVALS, NOCT_JOIN_MARKS, NOCT_JOIN_WAITS, NOCT_LOOK_FRAME,
+    INVALIDATE, INVALIDATED, Invalidation, JOIN_MS, JoinKey, KEY_NONE, LOOK_ROWS, Lookup, MAKE, MAX_DELAY,
+    MISS, NEVER, NOCT_FRESH, NOCT_HIDDEN, NOCT_INVALS, NOCT_JOIN_MARKS, NOCT_JOIN_WAITS, NOCT_LOOK_FRAME,
     NOCT_LOOK_RING, NOCT_ORDER, NOCT_RECORDS, NOCT_RING, NOCT_SNAPS, NOOP, OBSERVE, OFF, Order, PENDING,
-    PILOTS, POP, Part, Pins, REPORT_BITS, REPORT_BYTES, REQUEST, REQUESTED, Record, Report, SCRATCH_PARTS,
-    SHOWN_ROWS, SITES, STUB_BYTES, SYNC, Shown, Snapshot, VISIBLE,
+    PILOTS, POP, Part, REPORT_BITS, REPORT_BYTES, REQUEST, REQUESTED, Record, Redirect, Report,
+    SCRATCH_PARTS, SHOWN_ROWS, SITES, STOP_REASON, STUB_BYTES, SYNC, Shown, Snapshot, VISIBLE,
 };
+use super::x4_needs::{LOOK_RETURNS, PATCH_SITES, site};
 use super::{
     builds_drain, builds_track, content_hash, counters_reset, installation_run, join_adopt, join_export,
     join_wait, joins_run, lookups_count, lua_export, order_compute, records_apply, report_encode,
@@ -65,15 +70,25 @@ pub fn lookup(index: u32) -> Lookup {
     *refer(lookup_at(index)).expect("octree lookup")
 }
 
+/// The lookup and invalidation sites' names in the rows (each its call's address), then the tail and others.
+const SITE_NAMES: [&CStr; 10] = [
+    c"446a8b", c"53f129", c"53fcfa", c"75b0db", c"7450d3", c"745255", c"753510", c"784691", c"tail", c"other",
+];
+/// The lookup results' names in the rows.
+const RESULT_NAMES: [&CStr; 4] = [c"miss", c"hidden", c"visible", c"invalidated"];
+
 /// Index 9 names every unknown return site.
 pub fn site_label(site: u8) -> CText {
-    CText::from_c(site_name(u32::from(site.min(9))))
+    CText::of(SITE_NAMES[usize::from(site.min(9))])
 }
 
 /// An unknown result displays as a miss.
 pub fn result_label(result: u8) -> CText {
-    CText::from_c(result_name(if result < 4 { u32::from(result) } else { 0 }))
+    CText::of(RESULT_NAMES[if result < 4 { usize::from(result) } else { 0 }])
 }
+
+/// C's NOCT_CHUNK_BYTES by its C name (an array length).
+const NOCT_CHUNK_BYTES: usize = CHUNK_BYTES;
 
 /// A stage set by the installer or a failure, possibly null in a status dump.
 pub fn stage() -> CText {
@@ -374,49 +389,11 @@ pub fn build_key(build: Option<Build>, cache: Address, key: u64) -> bool {
     build.expect("inline octree builder")(Opaque::of_value(cache.value()), key >> 1, (key & 1) as u32) != 0
 }
 
-/// A pinned region in one of the original C descriptor tables.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Pin {
-    /// Region start on the base build.
-    pub rva: u32,
-    /// Region length.
-    pub size: u32,
-    /// Static expected digest.
-    sha: *const c_char,
-}
-
-impl Pin {
-    /// The gate resolves the active build's digest for the supplied copy.
-    pub fn matches(self, copy: &[u8]) -> bool {
-        x4::mem::hash_ok_c(copy, self.sha)
-    }
-}
-
-/// The descriptor groups keep their exact C table lengths.
-pub fn pin_count(group: Pins) -> usize {
-    match group {
-        Pins::Base => base_count(),
-        Pins::Snapshot => snapshot_count(),
-        Pins::Deadline => deadline_count(),
-    }
-}
-
-/// Copy just one immutable descriptor from the original table.
-pub fn pin(group: Pins, index: usize) -> Pin {
-    let ptr = match group {
-        Pins::Base => base_at(index),
-        Pins::Snapshot => snapshot_at(index),
-        Pins::Deadline => deadline_at(index),
-    };
-    *refer(ptr).expect("octree pin")
-}
-
 /// Compare and swap exactly four displacement bytes through the view's cross-block helper.
 pub fn swap_relative(i: usize, before: i32, after: i32) -> bool {
     let original = before.to_le_bytes();
     let desired = after.to_le_bytes();
-    replace_bytes(site_rva(i).wrapping_add(1), original.as_ptr(), desired.as_ptr()) != 0
+    replace_bytes(site(i).rva.wrapping_add(1), original.as_ptr(), desired.as_ptr()) != 0
 }
 
 /// Access the gate's real vtable entry point, including in a mixed build.
@@ -476,6 +453,137 @@ pub fn create_open_event() {
 
 x4::c_api! {
     module "determinism/navigation/nav_octree" prefix x4noct;
+    state {
+        noct_sites: [Redirect; 17] = PATCH_SITES;
+        noct_look_returns: [u32; 9] = LOOK_RETURNS;
+        noct_installed: c_int = SHARED.install.installed;
+        noct_restored: c_int = SHARED.install.restored;
+        noct_mode: c_int = SHARED.install.mode;
+        noct_done: c_uint = SHARED.install.done;
+        noct_delay: c_uint = SHARED.install.delay;
+        noct_stubs: Address = SHARED.install.stubs;
+        noct_lock: CRITICAL_SECTION = SHARED.install.lock;
+        noct_lock_ready: c_int = SHARED.install.lock_ready;
+        noct_open: *mut void = SHARED.install.open;
+        noct_snapshot: c_int = SHARED.install.snapshot;
+        noct_slot1_swapped: c_int = SHARED.install.slot1_swapped;
+        noct_view_ask_done: c_int = SHARED.install.view_ask_done;
+        #[c_typedef = "noct_slot1_fn"] noct_slot1_original: Option<extern "C" fn(*mut void)> = SHARED.install.slot1_original;
+        #[c_typedef = "noct_lookup_fn"] noct_lookup_original: Option<extern "C" fn(*mut *mut void, u64) -> *mut *mut void> =
+            SHARED.install.lookup_original;
+        #[c_typedef = "noct_append_fn"] noct_append_original: Option<extern "C" fn(*mut void, *mut void, *mut void, *mut void)> =
+            SHARED.install.append_original;
+        noct_snap_event: *mut void = SHARED.install.snap_event;
+        noct_snap_scratch: Address = SHARED.install.snap_scratch;
+        noct_stage: CText = SHARED.install.stage;
+        noct_closed: c_int = SHARED.builds.closed;
+        noct_busy: c_int = SHARED.builds.busy;
+        noct_held: c_int = SHARED.builds.held;
+        noct_deferred: c_int = SHARED.builds.deferred;
+        noct_joining: c_int = SHARED.builds.joining;
+        noct_drained: c_int = SHARED.builds.drained;
+        noct_drain_join: c_int = SHARED.builds.drain_join;
+        noct_pops: u64 = SHARED.builds.pops;
+        noct_builds: u64 = SHARED.builds.builds;
+        noct_deferrals: u64 = SHARED.builds.deferrals;
+        noct_join_builds: u64 = SHARED.builds.join_builds;
+        noct_free_builds: u64 = SHARED.builds.free_builds;
+        noct_build_us: u64 = SHARED.builds.build_us;
+        noct_max_build_us: u64 = SHARED.builds.max_build_us;
+        noct_waited: u64 = SHARED.builds.waited;
+        noct_joins: u64 = SHARED.builds.joins;
+        noct_join_passes: u64 = SHARED.builds.join_passes;
+        noct_join_us: u64 = SHARED.builds.join_us;
+        noct_max_join_us: u64 = SHARED.builds.max_join_us;
+        noct_last_pending: u64 = SHARED.builds.last_pending;
+        noct_max_pending: u64 = SHARED.builds.max_pending;
+        noct_held_deferred: u64 = SHARED.builds.held_deferred;
+        noct_ring: [Shown; NOCT_RING] = TABLES.ring;
+        noct_rows: Volatile<i64> = SHARED.rows.rows;
+        noct_failures: Volatile<i64> = SHARED.rows.failures;
+        noct_records: [Record; NOCT_RECORDS] = TABLES.records;
+        noct_hidden: [Hidden; NOCT_HIDDEN] = TABLES.hidden;
+        noct_invals: [Invalidation; NOCT_INVALS] = TABLES.invals;
+        noct_hidden_count: c_uint = SHARED.records.hidden_count;
+        noct_record_count: c_uint = SHARED.records.record_count;
+        noct_live: c_uint = SHARED.records.live;
+        noct_gen: u64 = SHARED.records.generation;
+        noct_serial: u64 = SHARED.records.serial;
+        noct_inval_count: u64 = SHARED.records.inval_count;
+        noct_visible_tick: u64 = SHARED.records.visible_tick;
+        noct_next_due: u64 = SHARED.records.next_due;
+        noct_requested: u64 = SHARED.records.requested;
+        noct_published: u64 = SHARED.records.published;
+        noct_hides: u64 = SHARED.records.hides;
+        noct_rerequests: u64 = SHARED.records.rerequests;
+        noct_invalidations: u64 = SHARED.records.invalidations;
+        noct_stale: u64 = SHARED.records.stale;
+        noct_unrecorded: u64 = SHARED.records.unrecorded;
+        noct_inline: u64 = SHARED.records.inline;
+        noct_inline_us: u64 = SHARED.records.inline_us;
+        noct_max_inline_us: u64 = SHARED.records.max_inline_us;
+        noct_postponed: u64 = SHARED.records.postponed;
+        noct_max_records: u64 = SHARED.records.max_records;
+        noct_max_hidden: u64 = SHARED.records.max_hidden;
+        noct_drain_us: u64 = SHARED.records.drain_us;
+        noct_order: [Order; NOCT_ORDER] = TABLES.order;
+        noct_fresh: [u64; NOCT_FRESH] = TABLES.fresh;
+        noct_fresh_count: c_uint = SHARED.agreed.fresh_count;
+        noct_next_index: u64 = SHARED.agreed.next_index;
+        noct_shown_index: u64 = SHARED.agreed.shown_index;
+        noct_local_w: u64 = SHARED.agreed.local_w;
+        noct_agreed_total: u64 = SHARED.agreed.agreed_total;
+        noct_keys_hash: u64 = SHARED.agreed.keys_hash;
+        noct_local_records: u64 = SHARED.agreed.local_records;
+        noct_reports: u64 = SHARED.agreed.reports;
+        noct_max_wait: u64 = SHARED.agreed.max_wait;
+        noct_held_id: u64 = SHARED.agreed.held_id;
+        noct_unheard: u64 = SHARED.agreed.unheard;
+        noct_silent: c_uint = SHARED.agreed.silent;
+        noct_held_flag: u32 = SHARED.agreed.held_flag;
+        noct_enumerated: c_int = SHARED.agreed.enumerated;
+        noct_slot_reports: [Report; GATE_CLIENTS_MAX] = TABLES.slot_reports;
+        noct_look_frame: [Lookup; NOCT_LOOK_FRAME] = TABLES.look_frame;
+        noct_look_ring: [Lookup; NOCT_LOOK_RING] = TABLES.look_ring;
+        noct_look_frame_count: c_uint = SHARED.rows.look_frame_count;
+        noct_looks: Volatile<i64> = SHARED.rows.looks;
+        noct_look_overflow: u64 = SHARED.rows.look_overflow;
+        noct_snaps: [Snapshot; NOCT_SNAPS] = TABLES.snaps;
+        noct_snap_count: c_uint = SHARED.snapshots.count;
+        noct_snap_fresh: [u64; NOCT_FRESH] = TABLES.snap_fresh;
+        noct_snap_fresh_count: c_uint = SHARED.snapshots.fresh_count;
+        noct_scratch_builder: [u8; NOCT_BUILDER_SIZE] = TABLES.scratch_builder.0;
+        noct_builder_view: Volatile<c_long> = SHARED.snapshots.builder_view;
+        noct_main_view: c_long = SHARED.snapshots.main_view;
+        noct_snap_captured: u64 = SHARED.snapshots.captured;
+        noct_snap_gone: u64 = SHARED.snapshots.gone;
+        noct_snap_used: u64 = SHARED.snapshots.used;
+        noct_snap_live: u64 = SHARED.snapshots.live;
+        noct_snap_waits: u64 = SHARED.snapshots.waits;
+        noct_snap_max_parts: u64 = SHARED.snapshots.max_parts;
+        noct_snap_us: u64 = SHARED.snapshots.us;
+        noct_snap_max_us: u64 = SHARED.snapshots.max_us;
+        noct_snap_dropped: u64 = SHARED.snapshots.dropped;
+        noct_join_waits: [u64; NOCT_JOIN_WAITS] = TABLES.join_waits;
+        noct_join_nwaits: c_uint = SHARED.join.wait_count;
+        noct_join_native_records: u64 = SHARED.join.native_records;
+        noct_join_waited_ms: u64 = SHARED.join.waited_ms;
+        noct_join_wait_left: u64 = SHARED.join.wait_left;
+        noct_join_shown_added: u64 = SHARED.join.shown_added;
+        noct_join_hold: c_int = SHARED.join.hold;
+        noct_join_hold_ms: c_uint = SHARED.join.hold_ms;
+        noct_join_marks: [u64; NOCT_JOIN_MARKS] = TABLES.join_marks;
+        noct_join_nmarked: c_uint = SHARED.join.mark_count;
+        noct_join_marked_hides: u64 = SHARED.join.marked_hides;
+        noct_join_replay_until: u64 = SHARED.join.replay_until;
+        noct_replay_inline: u64 = SHARED.join.replay_inline;
+        noct_replay_unbuilt: u64 = SHARED.join.replay_unbuilt;
+        noct_replay_inline_us: u64 = SHARED.join.replay_inline_us;
+        noct_view_override: Address = SHARED.tests.view_override;
+        #[c_typedef = "noct_request_fn"] noct_join_request_test: Option<extern "C" fn(*mut void, u64, u32)> = SHARED.tests.request;
+        #[c_typedef = "noct_get_fn"] noct_join_get_test: Option<extern "C" fn(*mut void, *mut *mut void, *mut void, u32, u32) -> *mut *mut void> =
+            SHARED.tests.get;
+    }
     functions {
         fn noct_rel_to(i: c_uint, target: *const void) -> i32 =
             sites_update::relative(i as usize, Address::new(target as usize));
@@ -563,6 +671,8 @@ x4::c_api! {
         #[hook] fn noct_slot1(builder: Opaque) = snapshots_replay::dispatch(builder);
         fn noct_entry(index: u64) -> *mut Order = order_compute::at(index).as_ptr();
         fn noct_enumerate(cache: Address) -> c_int = truth(requests_read::enumerate(cache));
+        fn noct_view_ask_state() -> c_int = sites_update::view_ask_state();
+        fn noct_view_ask_patch(on: c_int) -> c_int = truth(sites_update::view_ask_patch(on != 0));
         fn noct_keys_fold(hash: u64, klass: c_uint, portable: u64, flag: u64, tick: u64) -> u64 =
             order_compute::keys_fold(hash, klass, portable, flag, tick);
         fn noct_assign(tick: u64) -> c_int = truth(order_compute::assign(tick));
@@ -645,18 +755,10 @@ x4::c_api! {
         fn request_address() -> Address = "(unsigned char *)(void *)noct_request";
         fn invalidate_address() -> Address = "(unsigned char *)(void *)noct_invalidate";
         fn existing_address() -> Address = "(unsigned char *)(void *)noct_existing";
-        fn site_rva(i: usize) -> c_uint = "noct_sites[i].rva";
-        fn site_target(i: usize) -> c_uint = "noct_sites[i].target";
-        fn site_kind(i: usize) -> u8 = "noct_sites[i].kind";
-        fn site_opcode(i: usize) -> u8 = "noct_sites[i].op";
-        fn base_count() -> usize = "sizeof(noct_pins) / sizeof(*noct_pins)";
-        fn snapshot_count() -> usize = "sizeof(noct_snapshot_pins) / sizeof(*noct_snapshot_pins)";
-        fn deadline_count() -> usize = "sizeof(noct_deadline_pins) / sizeof(*noct_deadline_pins)";
-        fn base_at(i: usize) -> *const Pin = "&noct_pins[i]";
-        fn snapshot_at(i: usize) -> *const Pin = "&noct_snapshot_pins[i]";
-        fn deadline_at(i: usize) -> *const Pin = "&noct_deadline_pins[i]";
         fn replace_bytes(rva: c_uint, before: *const u8, after: *const u8) -> c_int =
             "view_cas_bytes(rva, before, after, 4)";
+        fn replace_byte(rva: c_uint, before: *const u8, after: *const u8) -> c_int =
+            "view_cas_bytes(rva, before, after, 1)";
         fn clear_failures() = "noct_failures = 0";
         fn clear_rows() = "noct_rows = 0";
         fn clear_looks() = "noct_looks = 0";
@@ -716,7 +818,7 @@ x4::c_api! {
         fn add_shown() -> u64 = "++noct_join_shown_added";
         fn set_shown_index(index: u64) = "noct_shown_index = index";
         fn set_enumerated(value: c_int) = "noct_enumerated = value";
-        fn hash_chunk() -> *mut u8 = "noct_hash_chunk()";
+        fn hash_chunk() -> *mut u8 = "noct_hash_buffer";
         fn read_buffer(at: Address, out: *mut u8, size: usize) -> c_int = "created_read(at, out, size)";
         fn set_held(value: c_int) = "noct_held = value";
         fn set_deferred(value: c_int) = "noct_deferred = value";
@@ -782,7 +884,6 @@ x4::c_api! {
         fn add_lookup() -> i64 = "InterlockedIncrement64(&noct_looks)";
         fn read_count(at: Address, value: &mut u64) -> c_int = "created_read(at, value, 8)";
         fn inval_count() -> u64 = "noct_inval_count";
-        fn return_site(i: c_uint) -> c_uint = "noct_look_returns[i]";
         fn accept_ui() -> c_int = "accept_ui()";
         fn clients() -> c_uint = "wire_clients";
         fn lookahead() -> c_uint = "wire_lookahead";
@@ -793,11 +894,10 @@ x4::c_api! {
         fn lookup_at(i: c_uint) -> *const Lookup = "&noct_look_ring[i]";
         fn shown_count() -> i64 = "InterlockedCompareExchange64(&noct_rows, 0, 0)";
         fn lookup_count() -> i64 = "InterlockedCompareExchange64(&noct_looks, 0, 0)";
-        fn site_name(i: c_uint) -> *const c_char = "noct_look_sites[i]";
-        fn result_name(i: c_uint) -> *const c_char = "noct_look_results[i]";
         fn stage_c() -> *const c_char = "noct_stage";
         fn builder_view() -> c_int = "InterlockedCompareExchange(&noct_builder_view, 0, 0)";
         fn view_ask_done() -> c_int = "noct_view_ask_done";
+        fn set_view_ask_done(value: c_int) = "noct_view_ask_done = value";
         fn adapt_replay() -> c_int = "adapt_replay";
         fn mode() -> c_int = "noct_mode";
         fn installed() -> c_int = "noct_installed";
@@ -884,7 +984,9 @@ x4::c_api! {
         inline_duration: u64 = "noct_inline_us";
         waits: [u64; NOCT_JOIN_WAITS] = "noct_join_waits";
         wait_count: c_uint = "noct_join_nwaits";
-        #[thread] context: Context = "noct_ctx";
+        #[thread_own] context: Context = "noct_ctx";
+        #[thread_own] tls_snapshot_flag: c_int = "noct_tls_snapshot";
+        #[thread_own] hash_buffer: [u8; NOCT_CHUNK_BYTES] = "noct_hash_buffer";
         shown_ring: [Shown; NOCT_RING] = "noct_ring";
         snapshots: [Snapshot; NOCT_SNAPS] = "noct_snaps";
         snapshots_used: c_uint = "noct_snap_count";
@@ -919,99 +1021,102 @@ x4::c_api! {
         look_ring: [Lookup; NOCT_LOOK_RING] = "noct_look_ring";
     }
     constants {
-        NOCT_SITES = SITES;
-        NOCT_BASE_SITES = BASE_SITES;
-        NOCT_STUB_SIZE = STUB_BYTES;
-        NOCT_DELAY_DEFAULT = DEFAULT_DELAY;
-        NOCT_K_POP = POP;
-        NOCT_K_BUILD = BUILD;
-        NOCT_K_OCTREE = MAKE;
-        NOCT_K_REQUEST = REQUEST;
-        NOCT_K_INVALIDATE = INVALIDATE;
-        NOCT_K_GET = GET;
-        NOCT_K_EXISTING = EXISTING;
-        NOCT_SLOT1 = builder::proposed::function::COLLECT.rva;
+        #[c_define] NOCT_JOIN_MS = JOIN_MS;
+        #[c_define] NOCT_STOP_REASON = STOP_REASON;
+        #[c_define] NOCT_SITES = SITES;
+        #[c_define] NOCT_BASE_SITES = BASE_SITES;
+        #[c_define] NOCT_STUB_SIZE = STUB_BYTES;
+        #[c_define] NOCT_DELAY_DEFAULT = DEFAULT_DELAY;
+        #[c_define] NOCT_K_POP = POP;
+        #[c_define] NOCT_K_BUILD = BUILD;
+        #[c_define] NOCT_K_OCTREE = MAKE;
+        #[c_define] NOCT_K_REQUEST = REQUEST;
+        #[c_define] NOCT_K_INVALIDATE = INVALIDATE;
+        #[c_define] NOCT_K_GET = GET;
+        #[c_define] NOCT_K_EXISTING = EXISTING;
+        #[c_define] NOCT_SLOT1 = x4::data::object_nav_octree_builder::proposed::function::COLLECT.rva;
+        #[c_define = "X4_RVA_OBJECT_NAV_OCTREE_BUILDER_VTABLE_COLLECT"]
         NOCT_SLOT1_ENTRY = builder::proposed::site::VTABLE_COLLECT.rva;
-        NOCT_LOOKUP = x4::data::component_registry::function::FIND_POSITIONAL_REF.rva;
-        NOCT_APPEND = x4::data::ptr_transform_vector::function::EMPLACE_REALLOCATE.rva;
-        NOCT_DUE_MAX = DUE_MAX;
-        NOCT_JOIN_WAITS = NOCT_JOIN_WAITS;
-        NOCT_GET = native::LOOKUP.rva;
-        NOCT_CACHE = nav_octree_cache::global::INSTANCE.rva;
-        NOCT_POP = native::POP.rva;
-        NOCT_BUILD = cache_fn::BUILD.rva;
-        NOCT_OCTREE = make_fn::MAKE.rva;
-        NOCT_REQUEST = native::REQUEST.rva;
-        NOCT_INVALIDATE = octree_fn::INVALIDATE.rva;
-        NOCT_EXISTING = native::FIND_BY_ROOT.rva;
-        NOCT_L_MISS = MISS;
-        NOCT_L_HIDDEN = HIDDEN;
-        NOCT_L_VISIBLE = FOUND;
-        NOCT_L_INVALIDATED = INVALIDATED;
-        NOCT_CHUNK_BYTES = CHUNK_BYTES;
-        NOCT_SNAPS = NOCT_SNAPS;
-        NOCT_SNAP_PARTS = SCRATCH_PARTS;
-        NOCT_SNAP_ENTRY = size_of::<Part>();
-        NOCT_BUILDER_SIZE = builder::proposed::SIZE;
-        NOCT_S_FREE = EMPTY;
-        NOCT_S_PENDING = PENDING;
-        NOCT_S_CAPTURED = CAPTURED;
-        NOCT_S_GONE = GONE;
-        NOCT_ORDER = NOCT_ORDER;
-        NOCT_REPORT_BITS = REPORT_BITS;
-        NOCT_R_VISIBLE = VISIBLE;
-        NOCT_RECORDS = NOCT_RECORDS;
-        NOCT_HIDDEN = NOCT_HIDDEN;
-        NOCT_INVALS = NOCT_INVALS;
-        NOCT_FRESH = NOCT_FRESH;
-        NOCT_JOIN_MARKS = NOCT_JOIN_MARKS;
-        NOCT_LOOK_FRAME = NOCT_LOOK_FRAME;
-        NOCT_NEVER = NEVER;
-        NOCT_R_FREE = FREE;
-        NOCT_R_REQUESTED = REQUESTED;
-        NOCT_R_BUILT = BUILT;
-        NOCT_R_NOOP = NOOP;
-        NOCT_OFF = OFF;
-        NOCT_OBSERVE = OBSERVE;
-        NOCT_SYNC = SYNC;
-        NOCT_DEADLINE = DEADLINE;
-        NOCT_AGREED = AGREED;
-        NOCT_DELAY_MAX = MAX_DELAY;
-        NOCT_REPORT_BYTES = REPORT_BYTES;
-        NOCT_RING = SHOWN_ROWS;
-        NOCT_LOOK_RING = LOOK_ROWS;
+        #[c_define] NOCT_LOOKUP = x4::data::component_registry::function::FIND_POSITIONAL_REF.rva;
+        #[c_define] NOCT_APPEND = x4::data::ptr_transform_vector::function::EMPLACE_REALLOCATE.rva;
+        #[c_define] NOCT_DUE_MAX = DUE_MAX;
+        #[c_define] NOCT_JOIN_WAITS = NOCT_JOIN_WAITS;
+        #[c_define] NOCT_GET = x4::data::nav_octree_cache::proposed::function::LOOKUP.rva;
+        #[c_define] NOCT_CACHE = x4::data::nav_octree_cache::global::INSTANCE.rva;
+        #[c_define] NOCT_POP = x4::data::nav_octree_cache::proposed::function::POP.rva;
+        #[c_define] NOCT_BUILD = x4::data::nav_octree_cache::function::BUILD.rva;
+        #[c_define] NOCT_OCTREE = x4::data::nav_octree_builder::proposed::function::MAKE.rva;
+        #[c_define] NOCT_REQUEST = x4::data::nav_octree_cache::proposed::function::REQUEST.rva;
+        #[c_define] NOCT_INVALIDATE = x4::data::nav_octree::proposed::function::INVALIDATE.rva;
+        #[c_define] NOCT_EXISTING = x4::data::nav_octree_cache::proposed::function::FIND_BY_ROOT.rva;
+        #[c_define] NOCT_L_MISS = MISS;
+        #[c_define] NOCT_L_HIDDEN = HIDDEN;
+        #[c_define] NOCT_L_VISIBLE = FOUND;
+        #[c_define] NOCT_L_INVALIDATED = INVALIDATED;
+        #[c_define] NOCT_CHUNK_BYTES = CHUNK_BYTES;
+        #[c_define] NOCT_SNAPS = NOCT_SNAPS;
+        #[c_define] NOCT_SNAP_PARTS = SCRATCH_PARTS;
+        #[c_define = "X4_OBJECT_NAV_OCTREE_BUILDER_PART_SIZE"] NOCT_SNAP_ENTRY = size_of::<Part>();
+        #[c_define = "X4_OBJECT_NAV_OCTREE_BUILDER_SIZE"] NOCT_BUILDER_SIZE = builder::proposed::SIZE;
+        #[c_define] NOCT_S_FREE = EMPTY;
+        #[c_define] NOCT_S_PENDING = PENDING;
+        #[c_define] NOCT_S_CAPTURED = CAPTURED;
+        #[c_define] NOCT_S_GONE = GONE;
+        #[c_define] NOCT_ORDER = NOCT_ORDER;
+        #[c_define] NOCT_REPORT_BITS = REPORT_BITS;
+        #[c_define] NOCT_R_VISIBLE = VISIBLE;
+        #[c_define] NOCT_RECORDS = NOCT_RECORDS;
+        #[c_define] NOCT_HIDDEN = NOCT_HIDDEN;
+        #[c_define] NOCT_INVALS = NOCT_INVALS;
+        #[c_define] NOCT_FRESH = NOCT_FRESH;
+        #[c_define] NOCT_JOIN_MARKS = NOCT_JOIN_MARKS;
+        #[c_define] NOCT_LOOK_FRAME = NOCT_LOOK_FRAME;
+        #[c_define = "UINT64_MAX"] NOCT_NEVER = NEVER;
+        #[c_define] NOCT_R_FREE = FREE;
+        #[c_define] NOCT_R_REQUESTED = REQUESTED;
+        #[c_define] NOCT_R_BUILT = BUILT;
+        #[c_define] NOCT_R_NOOP = NOOP;
+        #[c_define] NOCT_OFF = OFF;
+        #[c_define] NOCT_OBSERVE = OBSERVE;
+        #[c_define] NOCT_SYNC = SYNC;
+        #[c_define] NOCT_DEADLINE = DEADLINE;
+        #[c_define] NOCT_AGREED = AGREED;
+        #[c_define] NOCT_DELAY_MAX = MAX_DELAY;
+        #[c_define] NOCT_REPORT_BYTES = REPORT_BYTES;
+        #[c_define] NOCT_RING = SHOWN_ROWS;
+        #[c_define] NOCT_LOOK_RING = LOOK_ROWS;
         GATE_CLIENTS_MAX = CLIENTS;
         PILOT_SLOTS = PILOTS;
         WORLD_KEY_NONE = KEY_NONE;
     }
     layouts {
-        type noct_pin = Pin { rva: rva, size: size, sha: sha };
-        type noct_join_entry = Assignment {
-            index: index, id: id, assigned: assigned, flag: flag, agreed: agreed, shown: shown, live: live
+        #[c_typedef] type noct_site = Redirect { rva: rva, target: target, op: op, kind: kind, pad: pad };
+        #[c_typedef] type noct_join_entry = Assignment {
+            index: index, id: id, assigned: assigned, flag: flag, agreed: agreed, shown: shown, live: live, pad: pad
         };
-        type noct_join_hide = JoinKey { id: id, due: due, flag: flag };
-        type noct_context = Context {
+        #[c_typedef] type noct_join_hide = JoinKey { id: id, due: due, flag: flag, pad: pad };
+        #[c_typedef] type noct_context = Context {
             key: key, gen: generation, serial: serial, pop_serial: pop_serial, has: has,
-            valid: valid, built: built, existing: existing
+            valid: valid, built: built, pad: pad, existing: existing
         };
-        type noct_snap = Snapshot {
-            key: key, tick: tick, parts: parts, count: count, state: state, box: bounds
+        #[c_typedef] type noct_snap = Snapshot {
+            key: key, tick: tick, parts: parts, count: count, state: state, box: bounds, pad: pad
         };
-        type noct_order_entry = Order {
-            key: key, gen: generation, assigned: assigned, agreed: agreed, shown: shown
+        #[c_typedef] type noct_order_entry = Order {
+            key: key, gen: generation, assigned: assigned, agreed: agreed, shown: shown, pad: pad
         };
-        type noct_slot_report = Report { w: first, bits: bits, seen: seen };
-        type noct_record = Record {
+        #[c_typedef] type noct_slot_report = Report { w: first, bits: bits, seen: seen, pad: pad };
+        #[c_typedef] type noct_record = Record {
             key: key, due: due, gen: generation, us: micros, index: index, opened: opened, content: content,
-            cells: cells, octree: octree, state: state, inlined: inlined, snapshot: snapshot
+            cells: cells, octree: octree, state: state, inlined: inlined, snapshot: snapshot, pad: pad
         };
-        type noct_hidden_entry = Hidden { octree: octree, due: due, key: key };
-        type noct_inval = Invalidation { id: id, serial: serial };
-        type noct_row = Shown {
+        #[c_typedef] type noct_hidden_entry = Hidden { octree: octree, due: due, key: key };
+        #[c_typedef] type noct_inval = Invalidation { id: id, serial: serial };
+        #[c_typedef] type noct_row = Shown {
             tick: tick, id: id, us: micros, due: due, index: index, content: content, cells: cells,
-            flag: flag, joined: joined, snapshot: snapshot
+            flag: flag, joined: joined, snapshot: snapshot, pad: pad
         };
-        type noct_look = Lookup {
+        #[c_typedef] type noct_look = Lookup {
             tick: tick, id: id, count: count, site: site, flag: flag, ask: ask, result: result
         };
     }

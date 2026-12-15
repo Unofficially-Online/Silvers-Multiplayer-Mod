@@ -23,6 +23,7 @@ static void pres_ui_move(void *self) {
     InterlockedIncrement64(&pres_ui);
     /* the HUD's zone scanners on this slot's zone, before X4's UI move (pilot_hud_zone.h) */
     phz_scope_pass();
+    phr_scope_pass();
     /* a gate this slot's ship passed: X4's cockpit effect of the player (pilot_transit.h) */
     ptran_scope_pass();
     __try {

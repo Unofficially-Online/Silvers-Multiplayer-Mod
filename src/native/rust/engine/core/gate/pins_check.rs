@@ -4,6 +4,7 @@
 //! C's state under hash_kept_lock), and a later check of equal bytes passes without hashing again.
 use x4::Address;
 use x4::CText;
+use x4::c::c_char;
 use x4::crt::CBlock;
 
 use super::c_api;
@@ -19,10 +20,11 @@ fn kept_slot(at: Address, length: u32) -> u32 {
     (x >> 52) as u32 & SLOT_MASK
 }
 
-/// A kept record's expected hash up to its 0 (C's strcmp operand).
-fn kept_text(record: &HashKept) -> &[u8] {
-    let end = record.expected.iter().position(|&b| b == 0).unwrap_or(record.expected.len());
-    &record.expected[..end]
+/// A kept record's expected hash up to its 0 equals `expected` (C's strcmp).
+fn kept_text_is(record: &HashKept, expected: &[u8]) -> bool {
+    let text = record.expected.map(|c| c as u8);
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    text[..end] == *expected
 }
 
 /// C's hash_kept_match: the bytes equal a kept copy that hashed to `expected` at `at` (shared lock).
@@ -35,7 +37,7 @@ fn kept_match(at: Address, bytes: &[u8], expected: &[u8]) -> bool {
             if record.bytes.is_null() {
                 return false;
             }
-            if record.data == at && record.length == length && kept_text(&record) == expected {
+            if record.data == at && record.length == length && kept_text_is(&record, expected) {
                 return c_api::bytes_at(record.bytes, length) == bytes;
             }
             slot = (slot + 1) & SLOT_MASK;
@@ -60,7 +62,7 @@ fn kept_add(at: Address, bytes: &[u8], expected: &[u8]) {
         for _ in 0..HASH_KEPT_PROBES {
             let record = c_api::kept_at(slot);
             if !record.bytes.is_null() {
-                if record.data == at && record.length == length && kept_text(&record) == expected {
+                if record.data == at && record.length == length && kept_text_is(&record, expected) {
                     return false; // kept already
                 }
                 slot = (slot + 1) & SLOT_MASK;
@@ -70,8 +72,10 @@ fn kept_add(at: Address, bytes: &[u8], expected: &[u8]) {
             if total + u64::from(length) > HASH_KEPT_TOTAL {
                 return false;
             }
-            let mut text = [0u8; 65];
-            text[..64].copy_from_slice(expected);
+            let mut text: [c_char; 65] = [0; 65];
+            for (to, &from) in text.iter_mut().zip(expected) {
+                *to = from as c_char;
+            }
             let entry = HashKept {
                 data: at,
                 bytes: c_api::block_address(copy),

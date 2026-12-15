@@ -636,7 +636,7 @@ class TakeFallsBack(unittest.TestCase):
         def install(overlay, seed):
             raise error
         game = mock.Mock(lock=threading.RLock(), proc=Proc(), target=Path('t'), leave=(), log=lines.append,
-                         install_in_place=install)
+                         install_in_place=install, mods_key='')   # started without mods (mods.py), as the game
         game.refusal.return_value = None
         game.leave_out.return_value = ()
         game.take_refusal = lambda form: netlobby.LobbyGame.take_refusal(game, form)

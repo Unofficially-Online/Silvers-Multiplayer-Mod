@@ -140,6 +140,14 @@ pub struct State {
     pub display_have: Cell<c_int>,
     /// Looks that found a synced pass running (expected 0).
     pub pass_live: Cell<u64>,
+    /// MoveWorker clock at the previous pathing kick.
+    pub tls_last: Cell<f64>,
+    /// Whether a previous kick was observed.
+    pub tls_set: Cell<i32>,
+    /// Kicks with a MoveWorker clock available.
+    pub tls_steps: Cell<u64>,
+    /// Kicks that needed the previous time restored.
+    pub tls_fixed: Cell<u64>,
     /// QueryPerformanceFrequency, asked once (C's function-static in rf_freq).
     pub frequency: Cell<i64>,
 }
@@ -208,5 +216,9 @@ pub static STATE: State = State {
     display_looked: Cell::new(0),
     display_have: Cell::new(0),
     pass_live: Cell::new(0),
+    tls_last: Cell::new(0.0),
+    tls_set: Cell::new(0),
+    tls_steps: Cell::new(0),
+    tls_fixed: Cell::new(0),
     frequency: Cell::new(0),
 };

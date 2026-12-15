@@ -10,6 +10,10 @@ fn mode_name() -> CText {
         CText::of(c"on")
     } else if STATE.mode.load(Ordering::SeqCst) == Mode::CHECK.value() {
         CText::of(c"check")
+    } else if STATE.mode.load(Ordering::SeqCst) == Mode::LEAN.value() {
+        CText::of(c"lean")
+    } else if STATE.mode.load(Ordering::SeqCst) == Mode::LEAN_CHECK.value() {
+        CText::of(c"lean_check")
     } else {
         CText::of(c"off")
     }
@@ -28,4 +32,7 @@ pub fn status_write(row: &mut Row<'_>) {
     row.i64("bad", STATE.bad.load(Ordering::SeqCst));
     row.u64("failures", STATE.failures.get());
     row.int("restored", STATE.restored.get());
+    row.i64("known", STATE.known.load(Ordering::SeqCst));
+    row.i64("asked", STATE.asked.load(Ordering::SeqCst));
+    row.int("lean_pins", STATE.lean_pinned.get());
 }

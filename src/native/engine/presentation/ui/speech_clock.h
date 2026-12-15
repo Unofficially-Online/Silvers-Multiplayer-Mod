@@ -127,6 +127,19 @@ static void sclock_frame(void) {
 
 /* ---- Status ---- */
 
+/* At the menu only, reset the previous unpaused speech clock before starting another session. Verify
+ * the sites before acquiring the engine lock. */
+static double sclock_again_reset(int gate_used) {
+    if (gate_used || stats.active || sclock_armed || !sclock_pins()) {
+        return -1;
+    }
+    CRITICAL_SECTION *lock = (CRITICAL_SECTION *)(X4P(SCLOCK_LOCK));
+    EnterCriticalSection(lock);
+    const double before = *(volatile double *)(X4P(SCLOCK_CLOCK));
+    *(volatile double *)(X4P(SCLOCK_CLOCK)) = 0.0;
+    LeaveCriticalSection(lock);
+    return isfinite(before) ? before : -1;
+}
 static int sclock_status(char *out, size_t capacity) {
     double now = sclock_read();
     uint64_t bits;

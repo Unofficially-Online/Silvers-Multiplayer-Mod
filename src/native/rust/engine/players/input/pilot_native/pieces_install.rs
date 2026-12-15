@@ -83,10 +83,32 @@ fn found(controller: Address, post_ship: Address) -> Option<(Address, Address)> 
     Some((ship, input))
 }
 
+/// A shipless start's install (stock mode, no PlayerController, no ship): the input object only; pnat_ship stays
+/// NULL, as after slot 1's ship was lost while it walked.
+fn found_shipless() -> Option<(Address, Address)> {
+    if is(installed()) || (base() == image_base() && !pins_verify::native_pins()) || !stock() {
+        return None;
+    }
+    let input = read_input()?;
+    if input.is_null() || find_x4_space_entry(input) != 1 || count_own_space(input) != 0 {
+        return None;
+    }
+    Some((Address::NULL, input))
+}
+
 /// pnat_install_on: every piece inert, then switched on together; post_ship: slot 1 at a secondary post of that
 /// ship (stock mode only, no PlayerController). True live.
 pub fn install_on(controller: Address, post_ship: Address) -> bool {
-    let Some((ship, input)) = found(controller, post_ship) else {
+    install_found(controller, found(controller, post_ship))
+}
+
+/// install_on for a shipless start (Post::Shipless): no controller, no ship.
+pub fn install_shipless() -> bool {
+    install_found(Address::NULL, found_shipless())
+}
+
+fn install_found(controller: Address, found: Option<(Address, Address)>) -> bool {
+    let Some((ship, input)) = found else {
         set_vector_entry(Address::NULL);
         return false;
     };

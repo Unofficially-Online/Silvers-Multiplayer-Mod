@@ -53,6 +53,10 @@ static int rf_status(char *out, size_t capacity) {
     status_i64(&row, "failures", rf_failures);
     status_int(&row, "restored", rf_restored);
     status_u64(&row, "pass_live", rf_pass_live);
+    status_key(&row, "tls");
+    status_append_u64(&row, rf_tls_steps);
+    status_append_text(&row, "/");
+    status_append_u64(&row, rf_tls_fixed);
     return status_end(&row);
 }
 /* The split of the last step's MoveWorker frame (sim_us): slot 10 and the rest, plus the render-only frames

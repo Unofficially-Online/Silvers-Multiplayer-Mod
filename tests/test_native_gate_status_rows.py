@@ -25,17 +25,25 @@ def probed_methods():
 
 
 def gate_sources():
-    return {path.relative_to(ENGINE).as_posix(): path.read_text(encoding='utf-8') for path in sorted(ENGINE.rglob('*'))
+    # A generated Rust forwarder can have the same Lua name and sort before the original
+    # C implementation. Check that implementation, keeping unmatched forwarders visible.
+    paths = sorted(ENGINE.rglob('*'), key=lambda path: (path.name in ('rust.h', 'rust_lua.h'), path))
+    return {path.relative_to(ENGINE).as_posix(): path.read_text(encoding='utf-8') for path in paths
             if path.suffix in ('.h', '.c') and path.relative_to(ENGINE).parts[0] != 'linux'
             and 'tests' not in path.relative_to(ENGINE).parts}
 
 
 def method_body(sources, name):
-    """code() of the body of static int lua_NAME(lua_State *L), or None."""
+    """code() of the body of static int lua_NAME(lua_State *L), or None. None also for the C build's stub of a
+    Rust-only module (cache_prefetch, holo_steponly, pose_local): it gives nil so the probe logs the module ABSENT;
+    the row exists only in the Rust build."""
     head = code('static int lua_%s(lua_State *L) {' % name, True)
     for text in sources.values():
         if 'lua_%s(' % name in text and head in code(text, True):
-            return function(text, 'lua_' + name)
+            body = function(text, 'lua_' + name)
+            if body == code('p_lua_pushnil(L); return 1;') and '#ifndef X4MP_RUST_' in text:
+                return None
+            return body
     return None
 
 
@@ -69,8 +77,7 @@ class StatusRowSourceTests(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
 
     def test_the_rule_the_mark_and_the_count_are_wired(self):
-        sources = gate_sources()
-        row = sources['diagnostics/status_row.h']
+        row = module(ENGINE / 'diagnostics/status_row.h')
         self.assertIn('#define SROW_MARK "%s"' % MARK, row)
         self.assertIn(code('if(have!=capacity-1 && !(n>0 && (size_t)n>=capacity)) return 0;'), code(row))   # room left: nil as before
         gate = module(ENGINE / 'core/gate.c')   # the unit with its parts (core/gate/)

@@ -1,16 +1,20 @@
 //! Body pose's constants, modes, sites and records (C: determinism/physics/body_pose/types.h).
 use x4::data::{destructible, npc};
-use x4::facts::{Function, Site};
+use x4::facts::Function;
 use x4::{AtomicI64, Cell};
 
-/// Calls redirected: CreateBody's and the greeting test's two.
-pub const SITES: usize = 3;
+/// Calls redirected: CreateBody, mining and both greeting tests.
+pub const SITES: usize = 4;
 /// CreateBody's call (C's BPOSE_SITE_CREATE); also what an out-of-range site index becomes.
 pub const SITE_CREATE: u32 = 0;
 /// The greeting test's call for the player (C's BPOSE_SITE_GREET).
 pub const SITE_GREET: u32 = 1;
 /// The greeting test's call for another NPC of the room (C's BPOSE_SITE_NPC).
 pub const SITE_NPC: u32 = 2;
+/// Asteroid surface picker.
+pub const SITE_MINING: u32 = 3;
+/// The surface picker's transform call, pinned along with its caller in dock_contact.h.
+pub const MINING_CALL: u32 = 0x006e_6e3f;
 /// Rows kept in the ring.
 pub const RING: usize = 4096;
 /// Rows written in one tick at most.
@@ -34,7 +38,7 @@ pub const PAGE_BYTES: usize = 0x1000;
 /// Bytes from one stub to the next on the page.
 pub const STUB_STRIDE: u32 = 0x10;
 /// Bytes of the stubs together (C's `0x10 * BPOSE_SITES`).
-pub const STUBS_BYTES: u32 = STUB_STRIDE * SITES as u32;
+pub const STUBS_BYTES: u32 = STUB_STRIDE * (SITES as u32 + 1);
 /// Margin a site's displacement to the page keeps from the rel32 limits (C's 0x10000).
 pub const REACH_MARGIN: i64 = 0x10000;
 /// Floats of a transform matrix.
@@ -76,22 +80,22 @@ pub mod row_kind {
 /// One redirected call: its fact, its name in rows and the pins that must hold before it is swapped.
 pub struct SiteCall {
     /// The call instruction (its rel32 follows the opcode).
-    pub site: &'static Site,
+    pub rva: u32,
     /// Its name in rows and the status.
     pub name: &'static str,
     /// The pinned code around it, in C's order (one or two).
     pub pins: &'static [&'static Function],
 }
 
-/// The three calls of GetWorldTransform, in C's order (bpose_sites).
+/// The four calls of GetWorldTransform, in C's order (bpose_sites).
 pub const SITE_CALLS: [SiteCall; SITES] = [
     SiteCall {
-        site: &destructible::proposed::site::CREATE_BODY_VIEW_TRANSFORM_CALL,
+        rva: destructible::proposed::site::CREATE_BODY_VIEW_TRANSFORM_CALL.rva,
         name: "create",
         pins: &[&destructible::proposed::pin::CREATE_BODY_WHOLE],
     },
     SiteCall {
-        site: &npc::proposed::site::GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D,
+        rva: npc::proposed::site::GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D.rva,
         name: "greet",
         pins: &[
             &npc::proposed::pin::GREETING_TEST_HEAD,
@@ -99,13 +103,14 @@ pub const SITE_CALLS: [SiteCall; SITES] = [
         ],
     },
     SiteCall {
-        site: &npc::proposed::site::GREETING_TEST_NPC_TRANSFORM_CALL,
+        rva: npc::proposed::site::GREETING_TEST_NPC_TRANSFORM_CALL.rva,
         name: "npc",
         pins: &[
             &npc::proposed::pin::GREETING_TEST_HEAD,
             &npc::proposed::pin::GREETING_TEST_NPC_TRANSFORM_SETUP,
         ],
     },
+    SiteCall { rva: MINING_CALL, name: "mining", pins: &[] },
 ];
 
 /// A portable reference (C's ptf_ref_t, path transforms' record): the key of a component or of its nearest keyed

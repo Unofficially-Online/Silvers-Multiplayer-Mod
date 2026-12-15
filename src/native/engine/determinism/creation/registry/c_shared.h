@@ -1,6 +1,5 @@
-/* Registry, part: C-owned state the module reads while its neighbours are C: the construction fixture's
- * dynamic ships (determinism/creation/registry_fixture/state.h), whose handles give a dynamic slot its role.
- * Included by registry.h after types.h, and by registry/rust.h when the module is Rust (Rust reads them by
- * import). */
-
-#include "determinism/creation/registry_fixture/state.h"
+/* Shared actor slots. Actor role and seed readers still use the dynamic handle and prepared tick. */
+typedef struct {
+    uint64_t handle, prepared_tick;
+} dynamic_ship;
+static dynamic_ship dynamic_ships[ACTOR_DYNAMIC_COUNT];

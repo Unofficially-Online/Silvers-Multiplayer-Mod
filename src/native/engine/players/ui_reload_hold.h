@@ -18,10 +18,13 @@
 /* ---- X4 code: the frame update's test of the reload flag ---- */
 
 #include "players/ui_reload_hold/types.h"
+#include "players/ui_reload_hold/c_shared.h"
 
 /* ---- State ---- */
 
 static int uirh_armed, uirh_patched, uirh_held;
+static int uirh_leave, uirh_dropped;
+static uint64_t uirh_dropped_since;
 static unsigned char *uirh_site; /* UIRH_JUMP in the image, or a test's site */
 static const volatile unsigned char *uirh_flag; /* UIRH_FLAG in the image, or a test's byte */
 static uint64_t uirh_first_tick, uirh_passes;
@@ -45,6 +48,9 @@ static int uirh_pass(uint64_t tick) {
     if (!uirh_armed) {
         return 1;
     }
+    if (uirh_patched) {
+        uirh_test_pass(tick, uirh_flag);
+    }
     if (!uirh_patched) {
         if (!uirh_swap(UIRH_ORIGINAL, UIRH_PATCHED)) {
             uirh_why = "reload_hold_install";
@@ -67,8 +73,19 @@ static int uirh_pass(uint64_t tick) {
     }
     return 1;
 }
-/* At the stop and on an abort, before X4 runs on: X4's own bytes again; the flag is X4's to act on. */
+/* Drop only a reload already held when a resync is leaving for the start menu. */
+static void uirh_drop(void) {
+    if (!uirh_leave || uirh_dropped || !uirh_held || !uirh_flag || !*uirh_flag) {
+        return;
+    }
+    *(volatile unsigned char *)uirh_flag = 0;
+    uirh_dropped = 1;
+    uirh_dropped_since = uirh_first_tick;
+}
 static int uirh_uninstall(void) {
+    if (uirh_patched) {
+        uirh_drop();
+    }
     if (uirh_patched && uirh_swap(UIRH_PATCHED, UIRH_ORIGINAL)) {
         uirh_patched = 0;
     }
@@ -98,8 +115,25 @@ static int uirh_arm(void) {
     uirh_first_tick = 0;
     uirh_passes = 0;
     uirh_why = "-";
+    uirh_leave = 0;
+    uirh_dropped = 0;
+    uirh_dropped_since = 0;
+    uirh_test_read();
     uirh_armed = 1;
     return 1;
+}
+
+/* A leave announced after the restore drops the held request before the next frame.
+ * The probe queries the same result before and after stopping. */
+static int uirh_leave_now(char *out, size_t capacity) {
+    uirh_leave = 1;
+    if (uirh_armed && !uirh_patched) {
+        uirh_drop();
+    }
+    int n = snprintf(out, capacity, "leave=1 held=%d dropped=%d held_since=%llu passes=%llu", uirh_held,
+                     uirh_dropped, (unsigned long long)(uirh_dropped ? uirh_dropped_since : uirh_first_tick),
+                     (unsigned long long)uirh_passes);
+    return n > 0 && (size_t)n < capacity ? n : 0;
 }
 
 /* ---- Status: armed:patched:held:first_tick:passes ---- */

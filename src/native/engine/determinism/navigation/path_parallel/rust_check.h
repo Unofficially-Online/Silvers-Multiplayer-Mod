@@ -209,6 +209,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_keys_work), void (pp
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_tail_work), void (ppar_token *t)), "c_api.rs function ppar_tail_work: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_walk_finish), int (void)), "c_api.rs function ppar_walk_finish: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_make_schedule), void (int order)), "c_api.rs function ppar_make_schedule: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(ppar_find), uint32_t (uint32_t i)), "c_api.rs function ppar_find: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_map_get), int (const uint8_t *agent, uint32_t *task)), "c_api.rs function ppar_map_get: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_work), unsigned (ppar_token *t)), "c_api.rs function ppar_work: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(ppar_helper), void (void *arg)), "c_api.rs function ppar_helper: not the C prototype");

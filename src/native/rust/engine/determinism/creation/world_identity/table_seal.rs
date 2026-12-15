@@ -11,6 +11,8 @@ pub fn seal() {
         return;
     }
     STATE.lock.with_exclusive(|| {
+        let mode = crate::determinism::step_checks::mode(c"X4MP_ID_STEP");
+        super::phase(mode);
         SEALED.swap(1, Ordering::SeqCst);
         STATE.epochs.bump();
         EPOCH.swap(STATE.epochs.get(), Ordering::SeqCst);

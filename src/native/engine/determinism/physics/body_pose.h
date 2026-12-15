@@ -7,14 +7,14 @@
 
 #ifndef X4MP_RUST_BODY_POSE /* the C module; Rust: src/native/rust/engine */
 /* How it works.
- * Three calls of X4's view-cache composition (CreateBody's branch; the greeting test's player and NPC
+ * Four calls of X4's view-cache composition (CreateBody, mining, the greeting test's player and NPC
  * branches) go through stubs to bpose_hook*. There the call becomes X4's GetTransformRelativeTo at the
  * MoveWorker's game time. X4's own call still runs into a copy, for the comparison. In 'sim' the greeting
  * test's view word test also reads the live byte. Fail closed: pins, original call bytes, a readable time. */
 
 /* Entry points.
  *   bpose_arm(mode)                        Lua gate.body_pose(mode), UI thread, before the first step
- *   bpose_hook(), _greet(), _npc()         called by X4 through the three stubs, any thread
+ *   bpose_hook(), _greet(), _npc()         called by X4 through the transform stubs, any thread
  *   bpose_check()                          every gate tick (stop 181); resets the per-tick row budget
  *   bpose_restore()                        at the stop
  *   bpose_overlaps(), bpose_unpatch_copy() core/gate.c's pin view: X4's original bytes for other modules
@@ -42,7 +42,7 @@
 
 #include "determinism/physics/body_pose/types.h"
 
-/* The view word test's two byte forms, the three sites with their pins, then the state. */
+/* The view word test's two byte forms, the four sites with their pins, then the state. */
 static const unsigned char bpose_active_original[BPOSE_ACTIVE_SIZE] = {
         0x84, 0x38, 0x1c, 0x01, 0, 0, 0, 0, 0x01, 0};   /* [rax+rdi+0x11c], 0x10000 */
 static const unsigned char bpose_active_patched[BPOSE_ACTIVE_SIZE] = {
@@ -64,7 +64,12 @@ static const struct {
          "npc",
          {BPOSE_GREET, BPOSE_NPC_CALL},
          {BPOSE_GREET_HEAD_SIZE, BPOSE_NPC_CALL_SIZE},
-         {BPOSE_GREET_HEAD_SHA, BPOSE_NPC_CALL_SHA}}};
+         {BPOSE_GREET_HEAD_SHA, BPOSE_NPC_CALL_SHA}},
+        {BPOSE_MINING_SITE,
+         "mining",
+         {BPOSE_MINING_PICK, BPOSE_MINING_CALL},
+         {BPOSE_MINING_PICK_SIZE, BPOSE_MINING_CALL_SIZE},
+         {BPOSE_MINING_PICK_SHA, BPOSE_MINING_CALL_SHA}}};
 static ptf_hier_fn bpose_hier_native; /* tests only: replaces 0x3dde10 */
 static ptf_gtr_fn bpose_gtr_native; /* tests only: replaces 0x3db8a0 */
 static unsigned char *bpose_test_tls; /* tests only: the calling thread's TLS block */
@@ -81,6 +86,7 @@ static bpose_row_t *bpose_ring;
 
 #include "determinism/physics/body_pose/rows.h"
 #include "determinism/physics/body_pose/compose.h"
+#include "determinism/physics/body_pose/dock_contact.h"
 #include "determinism/physics/body_pose/sites.h"
 #include "determinism/physics/body_pose/install.h"
 #include "determinism/physics/body_pose/status.h"

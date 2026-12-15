@@ -5,11 +5,12 @@ use core::ffi::{CStr, c_char, c_void};
 use x4::c::*;
 use x4::{Address, CText};
 
+use super::crate_open;
 use super::state::STATE;
 use super::types::{MODE_APPLY, MODE_PASS, MODE_PEEK, NAME_MAX, SHADOW_SLOTS, TYPE_MAX};
 use super::{
-    classes_read, clicks_encode, clicks_resolve, compslot_arm, events_apply, performs_filter, seats_resolve,
-    status_write,
+    classes_read, clicks_encode, clicks_resolve, compslot_arm, events_apply, groups_settle, lift_decide,
+    parts_apply, performs_filter, seats_resolve, status_write,
 };
 
 /// Slots 1..N (pilot_inputs' PILOT_SLOTS).
@@ -292,6 +293,9 @@ x4::c_api! {
         uics_peeks: Volatile<i64> = STATE.counts.peeks;
         uics_faults: Volatile<i64> = STATE.counts.faults;
         uics_scans: Volatile<i64> = STATE.counts.scans;
+        uics_crate_stale: Volatile<i64> = STATE.counts.crate_stale;
+        uics_crate_applied: Volatile<i64> = STATE.counts.crate_applied;
+        uics_consoles: Volatile<i64> = STATE.counts.consoles;
         uics_seat_clicks: Volatile<i64> = STATE.counts.seat_clicks;
         uics_instant: Volatile<i64> = STATE.counts.instant;
         uics_menus: Volatile<i64> = STATE.counts.menus;
@@ -301,6 +305,8 @@ x4::c_api! {
         uics_goto_refused: Volatile<i64> = STATE.counts.goto_refused;
         uics_goto_applied: Volatile<i64> = STATE.counts.goto_applied;
         uics_goto_stale: Volatile<i64> = STATE.counts.goto_stale;
+        uics_goto_suits: Volatile<i64> = STATE.counts.goto_suits;
+        uics_goto_suit_on: c_int = STATE.arming.goto_suit_on;
         uics_hack_menus: Volatile<i64> = STATE.counts.hack_menus;
         uics_hack_refused: Volatile<i64> = STATE.counts.hack_refused;
         uics_hack_captured: Volatile<i64> = STATE.counts.hack_captured;
@@ -331,8 +337,32 @@ x4::c_api! {
         fn uics_status(out: *mut c_char, capacity: usize) -> c_int = status_continue(out, capacity);
         fn uics_hooks_wanted() -> c_int = STATE.arming.on.raw();
         fn uics_verdict(slot: c_uint, klass: u32) -> c_uint = classes_read::verdict(slot, klass);
+        fn uics_slot_performs(klass: u32) -> c_int = flag(classes_read::slot_performs(klass));
+        fn uics_crate_run(slot: c_uint, object: Address) -> CText = crate_open::run(slot, object);
         fn uics_is_bomb(klass: u32) -> c_int = flag(classes_read::is_bomb(klass));
         fn uics_under(component: *const u8, ship: *const u8) -> c_int = flag(classes_read::under(Address::new(component as usize), Address::new(ship as usize)));
+        fn uics_action(container: Address, index: c_uint, multi: c_int) -> Address =
+            classes_read::action(container, index, multi != 0);
+        fn uics_action_class(action: Address) -> u32 = classes_read::action_class(action);
+        fn pflift_duration(seconds: f64) -> f64 = lift_decide::duration(seconds);
+        fn pflift_rider(k: c_uint, ship_id: u64, now: f64, presser: c_uint) -> c_int =
+            i32::from(lift_decide::rider(k, ship_id, now, presser));
+        fn pflift_decide(k: c_uint, old: Address, room: Address, now: f64, placed: c_int, x: f32, z: f32) -> c_int =
+            i32::from(lift_decide::hold(k, old, room, now, (placed != 0).then_some((x, z))));
+        fn uics_entry_int(entry: *const u8, at: c_uint) -> c_int =
+            parts_apply::entry_int(Address::new(entry as usize), at);
+        fn uics_entry_set(entry: Address, at: c_uint, value: c_int) = parts_apply::entry_set(entry, at, value);
+        fn uics_entry_rest(entry: Address, state: c_int) = parts_apply::entry_rest(entry, state);
+        fn uics_group_member(record: Address, other: Address, none: c_int) -> c_int =
+            i32::from(groups_settle::member(record, other, none));
+        fn uics_memory_rest(player: Address) -> c_uint = groups_settle::update(player);
+        fn uics_group_rest_all(component: Address, record: Address) -> c_uint =
+            groups_settle::after_press(component, record);
+        fn uics_part_press(presser: Address, p1: Address, component: Address, record: Address, name: CText) -> CText =
+            parts_apply::press(presser, p1, component, record, name);
+        fn uics_part_record(component: Address, name: CText) -> Address = parts_apply::record(component, name);
+        fn uics_part_run(slot: c_uint, component: Address, name: CText) -> CText =
+            parts_apply::run(slot, component, name);
         fn uics_class(container: *mut u8, index: c_uint, multi: c_int) -> u32 = classes_read::class(Address::new(container as usize), index, multi);
         fn uics_container_kind(container: *mut u8) -> c_int = classes_read::container_kind(Address::new(container as usize));
         fn uics_is_zone(component: *mut u8) -> c_int = flag(classes_read::is_zone(Address::new(component as usize)));
@@ -345,6 +375,7 @@ x4::c_api! {
         fn uics_post_aboard_ok() -> c_int = flag(seats_resolve::post_aboard_ok());
         fn uics_slot_airlock(k: c_uint, klass: u32, component: *const u8) -> c_int = flag(seats_resolve::slot_airlock(k, klass, Address::new(component as usize)));
         fn uics_slot_terminal(k: c_uint, klass: u32, component: *const u8) -> c_int = flag(clicks_encode::slot_terminal(k, klass, Address::new(component as usize)));
+        fn uics_local_workbench(k: c_uint, klass: u32) -> c_int = flag(clicks_encode::local_workbench(k, klass));
         fn uics_local_scan(k: c_uint, klass: u32) -> c_int = flag(clicks_encode::local_scan(k, klass));
         fn uics_seat_record() -> c_int = flag(clicks_encode::seat_record());
         fn uics_hack_question(component: u64, connection: *const c_char) -> c_int = flag(clicks_encode::hack_question(component, text_arg(connection)));
@@ -360,6 +391,7 @@ x4::c_api! {
         fn uics_transport_decide(index: c_uint, frame: *const u64, ret: *mut u64) -> c_int = decide(index, frame, ret, clicks_resolve::transport_decide);
         fn uics_teleport_decide(index: c_uint, frame: *const u64, ret: *mut u64) -> c_int = decide(index, frame, ret, clicks_resolve::teleport_decide);
         fn uics_hack_decide(index: c_uint, frame: *const u64, ret: *mut u64) -> c_int = decide(index, frame, ret, clicks_resolve::hack_decide);
+        fn uics_goto_suited(k: c_uint) -> c_int = flag(clicks_resolve::goto_suited(k));
         fn uics_goto_may(k: c_uint, capture: c_int) -> c_int = flag(clicks_resolve::goto_may(k, is(capture)));
         fn uics_goto_run(slot: c_uint, runtime: u64, force: u8, why: *mut *const c_char) -> c_int = flag(clicks_resolve::goto_run(slot, runtime, force, Why::from_c(why)));
         fn uics_event_ok(slot: c_uint, op: c_uint, data: *const u8, n: c_uint, why: *mut *const c_char) -> c_int = flag(events_apply::event_ok(slot, op, refer_slice(data, n as usize), Why::from_c(why)));
@@ -367,6 +399,81 @@ x4::c_api! {
         fn uics_run(slot: c_uint, data: *const u8, why: *mut *const c_char) -> c_int = flag(events_apply::run(slot, event_bytes(data), Why::from_c(why)));
     }
     imports {
+        fn lift_press(player: Address, ship: Address, entry: Address, name: CText) = "pflift_press(player, ship, entry, name)";
+        fn lift_ground(k: c_uint) -> u64 = "pflift_ground_ship[k]";
+        fn lift_sample(k: c_uint) -> f64 = "pflift_ground_at[k]";
+        fn lift_until(k: c_uint) -> f64 = "pflift[k].until";
+        fn lift_room(k: c_uint) -> Address = "pflift[k].room";
+        fn lift_anchored(k: c_uint) -> c_int = "pflift[k].anchored";
+        fn lift_x(k: c_uint) -> f32 = "pflift[k].x";
+        fn lift_z(k: c_uint) -> f32 = "pflift[k].z";
+        fn lift_anchor(k: c_uint, x: f32, z: f32) = "pflift_anchor(k, x, z)";
+        fn lift_clear(k: c_uint, off: c_int) = "pflift_clear(k, off)";
+        fn lift_hold_add() = "(void)InterlockedIncrement64(&pflift_held)";
+        fn lift_on() -> c_int = "pflift_on";
+        fn lift_windows() -> i64 = "pflift_windows";
+        fn lift_moved() -> i64 = "pflift_moved";
+        fn lift_held() -> i64 = "pflift_held";
+        fn lift_ended() -> i64 = "pflift_ended";
+        fn lift_why() -> CText = "pflift_why";
+        fn lift_forced() -> i64 = "pflift_forced";
+        fn lift_future() -> i64 = "pflift_future";
+        fn lift_native() -> i64 = "pflift_native";
+        fn lift_timed() -> i64 = "pflift_timed";
+        fn lift_untimed() -> i64 = "pflift_untimed";
+        fn lift_hull_on() -> c_int = "pflift_hull_on";
+        fn lift_floor_on() -> c_int = "pflift_floor_on";
+        fn lift_floor_used() -> i64 = "pflift_floor_used";
+        fn lift_floor_changed() -> i64 = "pflift_floor_changed";
+        // X4LS_LIFT_MODULE (C's pflift_press: a carrier's hangar platform)
+        fn lift_module_on() -> c_int = "pflift_module_on";
+        fn lift_module_rides() -> i64 = "pflift_module_rides";
+        fn lift_module_missed() -> i64 = "pflift_module_missed";
+        // X4LS_DOOR_REST (groups_settle.rs door_rest)
+        fn door_rest_on() -> c_int = "uics_door_rest_on";
+        fn door_opened() -> i64 = "uics_door_opened";
+        fn door_closed() -> i64 = "uics_door_closed";
+        fn door_busy() -> i64 = "uics_door_busy";
+        fn door_rested(opened: c_int) = "(void)InterlockedIncrement64(opened ? &uics_door_opened : &uics_door_closed)";
+        fn door_held() = "(void)InterlockedIncrement64(&uics_door_busy)";
+        fn group_none(none: *mut c_int) -> c_int = "uics_group_none(none)";
+        fn group_after_on() -> c_int = "uics_group_after_on";
+        fn group_update_on() -> c_int = "uics_group_update_on";
+        fn group_calls() -> i64 = "uics_group_calls";
+        fn group_rested() -> i64 = "uics_group_rested";
+        fn update_rested() -> i64 = "uics_update_rested";
+        fn group_cuts() -> i64 = "uics_group_cuts";
+        fn group_call() = "(void)InterlockedIncrement64(&uics_group_calls)";
+        fn group_add(n: c_uint) = "(void)InterlockedAdd64(&uics_group_rested, (LONG64)n)";
+        fn update_add(n: c_uint) = "(void)InterlockedAdd64(&uics_update_rested, (LONG64)n)";
+        fn group_cut() = "(void)InterlockedIncrement64(&uics_group_cuts)";
+        fn parts_arm() = "uics_parts_arm()";
+        fn parts_on() -> c_int = "uics_parts_on";
+        fn menu_kind(klass: u32) -> c_int = "uics_menu_kind(klass)";
+        fn open_crate(open: Address, object: Address, player: Address) -> c_int = "uics_crate_call(open, object, player)";
+        fn part_player(k: c_uint) -> Address = "uics_slot_player(k)";
+        fn part_entry(player: Address, component: Address, record: Address) -> Address =
+            "uics_part_entry(player, component, record)";
+        fn part_docked(component: Address, record: Address) -> c_int = "uics_part_docked(component, record)";
+        fn can_toggle() -> c_int = "uics_can_toggle()";
+        fn toggle(player: Address, component: Address, record: Address) -> c_int =
+            "uics_toggle(player, component, record)";
+        fn has_record_test() -> c_int = "uics_part_record_test != NULL";
+        fn record_test(component: Address, name: CText) -> Address = "uics_part_record_test(component, name)";
+        fn part_pressed() -> i64 = "uics_part_pressed";
+        fn part_pressed_add() = "(void)InterlockedIncrement64(&uics_part_pressed)";
+        fn part_toggled() -> i64 = "uics_part_toggled";
+        fn part_toggled_add() = "(void)InterlockedIncrement64(&uics_part_toggled)";
+        fn part_moving() -> i64 = "uics_part_moving";
+        fn part_moving_add() = "(void)InterlockedIncrement64(&uics_part_moving)";
+        fn part_ended() -> i64 = "uics_part_ended";
+        fn part_ended_add() = "(void)InterlockedIncrement64(&uics_part_ended)";
+        fn part_undocked() -> i64 = "uics_part_undocked";
+        fn part_undocked_add() = "(void)InterlockedIncrement64(&uics_part_undocked)";
+        fn part_none() -> i64 = "uics_part_none";
+        fn part_none_add() = "(void)InterlockedIncrement64(&uics_part_none)";
+        fn part_p1() -> i64 = "uics_part_p1";
+        fn part_p1_add() = "(void)InterlockedIncrement64(&uics_part_p1)";
         fn shadow_vtable() -> Address = "(unsigned char *)uics_shadow_vtable";
         fn set_shadow_vtable(vtable: Address) = "(void)(uics_shadow_vtable = (uint64_t *)vtable)";
         fn replay_armed() -> c_int = "uirep_armed";
@@ -421,14 +528,45 @@ x4::c_api! {
         fn vehicle_ask(k: c_uint, tick: u64) -> c_int = "pvehk_ask(k, tick)";
         fn vehicle_allow(tick: u64) = "pveh_allow(tick)";
         fn transport_installed() -> c_int = "pftr_installed";
-        fn transport_note(slot: c_uint, runtime: u64) = "pftr_note(slot, runtime)";
+        fn transport_note(slot: c_uint, runtime: u64) -> Address =
+            "(unsigned char *)(void *)pftr_note(slot, runtime)";
+        // the press across X4's export (c_kept_booth.h: the snapshots, a second player's locked booth doors)
+        fn booth_before(slot: c_uint, to: Address, name: CText) =
+            "(void)(pftr_pressing = pftr_before(slot, to, name))";
+        fn booth_after(slot: c_uint, wait: Address) =
+            "pftr_after(slot, &pftr_pressing, (pftr_wait *)(void *)wait)";
         fn teleport_live() -> c_int = "(ptele_armed && ptele_installed && !ptele_failed)";
+        fn suited_one() -> c_int = "(pdeath_armed && pveh_in_suit && !pilot_slots[0].dead)";
+        fn suited_slot(k: c_uint) -> c_int = "(pvehk_suited(k) && ptele_board_on() && pvehk_home(k) && !ptele_slots[k].board)";
         fn death_armed() -> c_int = "pdeath_armed";
         fn image_base() -> Address = "pnat_base";
         fn native_live() -> c_int = "pnat_is_live()";
         fn issued() -> u64 = "stats.issued";
     }
     constants {
+        UICS_CLASS_TRIGGER = parts_apply::TRIGGER;
+        UICS_CLASS_DOOR = parts_apply::DOOR;
+        UICS_TEMPLATE = parts_apply::TEMPLATE;
+        UICS_TEMPLATE_RECORDS = parts_apply::RECORDS;
+        UICS_RECORD_SIZE = parts_apply::SIZE;
+        UICS_RECORD_HASH = parts_apply::HASH;
+        UICS_CLASS_CRATE = crate_open::CRATE;
+        UICS_CLASS_LOCKBOX = crate_open::LOCKBOX;
+        UICS_CRATE_OPEN = crate_open::OPEN;
+        UICS_CRATE_OPEN_SLOT = crate_open::SLOT;
+        UICS_CRATE_WARES = crate_open::WARES;
+        UICS_CRATE_MONEY = crate_open::MONEY;
+        UICS_CRATE_DATA = crate_open::DATA;
+        UICS_ENTRY_STATE = parts_apply::ENTRY;
+        UICS_ENTRY_QUEUED = parts_apply::ENTRY + 4;
+        UICS_ENTRY_COUNT = parts_apply::ENTRY + 8;
+        UICS_ENTRY_LOCKED = groups_settle::LOCKED;
+        UICS_RECORD_GROUP = groups_settle::GROUP;
+        UICS_MEMORY = groups_settle::MEMORY;
+        UICS_MEMORY_LISTS = groups_settle::LISTS;
+        UICS_MEMORY_STRIDE = groups_settle::STRIDE;
+        UICS_MEMORY_BOUND = groups_settle::BOUND;
+        UICS_ENTRY_TIMES = parts_apply::TIMES;
         UICS_NAME_MAX = NAME_MAX;
         UICS_TYPE_MAX = TYPE_MAX;
         UICS_SHADOW_SLOTS = SHADOW_SLOTS;
@@ -442,5 +580,11 @@ x4::c_api! {
     layouts {
         type uics_slot_arg = SlotArg { component: component, connection: connection };
         type uics_message_details = MessageDetails { poi: poi, component: component, type: kind, connection: connection, flags: flags };
+    }
+    c_includes {
+        "presentation/ui/menus/ui_compslot/c_kept_entries.h";
+        "presentation/ui/menus/ui_compslot/c_kept_menus.h";
+        "presentation/ui/menus/ui_compslot/c_kept_crate.h";
+        "presentation/ui/menus/ui_compslot/group_view.h";
     }
 }

@@ -127,7 +127,6 @@ fn charge_step(k: u32, mut slot: Slot, player_object: Address, now: f64, release
         STATE.slots.set_at(i, slot);
         STATE.sends.set(STATE.sends.get() + 1);
         STATE.last_tick.set(c_api::issued());
-        c_api::send_note(now);
         c_api::send(player_object); // clears the charging byte itself
     }
 }

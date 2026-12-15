@@ -26,6 +26,10 @@ static int swatch_arm(unsigned threshold_ms) {
     if (swatch_armed) {
         return 1;
     }
+    if (!gate_pin_module()) {
+        swatch_stage = "pin";
+        return 0;
+    }
     HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
     swatch_memory = (swatch_memory_fn)(void *)GetProcAddress(kernel, "K32GetProcessMemoryInfo");
     swatch_query = (swatch_query_fn)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"),

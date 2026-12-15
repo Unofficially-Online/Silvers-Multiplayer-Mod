@@ -48,7 +48,7 @@ static int mdv_ui_note(int id, int release) {
             if (!e) {
                 return 0;
             }
-            const int hidden = e->owner && e->owner != stats.slot;
+            const int hidden = e->show && e->show != stats.slot;
             if (release) {
                 InterlockedIncrement64(&mdv_ui_releases);
             } else if (hidden) {
@@ -89,10 +89,14 @@ static unsigned mdv_interaction_seq(int id) {
     }
     return 0;
 }
-/* The interaction ID of the newest live notification that asks something; 0 none (gate.md_media_question). */
-static int mdv_question(void) {
+/* The chat key is local to the monitor. The scripted probe can still query every live question.
+ * Display routing and simulation ownership may differ for world calls. */
+static int mdv_question_of(int here, unsigned *owner) {
     int best = 0;
     unsigned seq = 0;
+    if (owner) {
+        *owner = 0;
+    }
     if (!mdv_live()) {
         return 0;
     }
@@ -100,35 +104,69 @@ static int mdv_question(void) {
         if (mdv[i].used) {
             const mdv_t *e = mdv_valid(&mdv[i]);
             const int id = e ? mdv_interaction_id(e) : 0;
-            if (id && e->seq > seq) {
+            if (id && e->seq > seq && (!here || mdv_shown_here(e->show))) {
                 seq = e->seq;
                 best = id;
+                if (owner) {
+                    *owner = e->owner;
+                }
             }
         }
     }
     return best;
 }
-/* The apply, every client at one tick: the question of notification seq is answered as the UI's call does.
- * 1 the event is raised, 0 the notification or its question is gone, the same everywhere. */
-static int mdv_answer(unsigned seq) {
+static int mdv_question(void) {
+    return mdv_question_of(0, NULL);
+}
+/* A failed scope leaves the question open. Mark the question before the synchronous raise so
+ * the stock handler and the chat key can never answer the same notification twice. */
+static int mdv_answer_as(unsigned seq, unsigned slot) {
     unsigned char *notes = NULL;
     if (!mdv_live() || !seq || !mdv_fn.raise || !read_local(X4B(mdv_base, MDV_NOTES), &notes, 8) || !notes) {
         return 0;
     }
     for (unsigned i = 0; i < MDV_MAX; i++) {
         if (mdv[i].used && mdv[i].seq == seq) {
-            const mdv_t *e = mdv_valid(&mdv[i]);
+            mdv_t *e = mdv_valid(&mdv[i]);
             const int id = e ? mdv_interaction_id(e) : 0;
-            if (!id) {
+            if (!id || e->answered) {
                 break;
             }
+            const unsigned k = e->scope >= 2 && e->scope <= PILOT_SLOTS ? e->scope : 0;
+            if (k && slot != k) {
+                InterlockedIncrement64(&mdv_answers_foreign);
+            }
+            if (k && !mdv_scope_enter(k)) {
+                InterlockedIncrement64(&mdv_answers_refused);
+                return -1;
+            }
+            e->answered = 1;
             unsigned char text[32];
             memset(text, 0, sizeof(text)); /* X4 builds its std::string answer here: empty when raised */
             (void)mdv_fn.raise(notes, text, id);
+            if (k) {
+                mdv_scope_leave(k);
+                InterlockedIncrement64(&mdv_answers_scoped);
+            }
             InterlockedIncrement64(&mdv_answers);
             return 1;
         }
     }
     InterlockedIncrement64(&mdv_answers_gone);
+    return 0;
+}
+
+/* Match the speaker to the caller's offer before raising the interaction. */
+#include "x4/md_media/actor.h"
+static uint64_t mdv_question_actor(unsigned seq) {
+    if (!mdv_live() || !seq) {
+        return 0;
+    }
+    for (unsigned i = 0; i < MDV_MAX; i++) {
+        if (mdv[i].used && mdv[i].seq == seq) {
+            const mdv_t *e = mdv_valid(&mdv[i]);
+            return e && mdv_interaction_id(e) ? mdv_actor_parameter(e->note) : 0;
+        }
+    }
     return 0;
 }

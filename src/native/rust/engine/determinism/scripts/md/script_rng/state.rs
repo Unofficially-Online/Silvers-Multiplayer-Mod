@@ -23,6 +23,8 @@ pub struct State {
     pub exec_owned: Cell<i32>,
     /// 1 when census rows are written (hooks, at arm).
     pub rows: Cell<i32>,
+    /// Retain only outer AI executions with draws when the full trace is idle.
+    pub draw_ring: Cell<i32>,
     /// KIND_AI | KIND_MD | MASK_BOOT (hooks, at arm).
     pub mask: Cell<u32>,
     /// Deepest nesting seen.
@@ -63,6 +65,18 @@ pub struct State {
     pub now: Cell<Tally>,
     /// The last closed tick's tallies.
     pub last: Cell<Tally>,
+    /// Rolling digest of steps with script entries.
+    pub wake_digest: Cell<u64>,
+    /// Number of steps with script entries.
+    pub wake_steps: Cell<u64>,
+    /// Rolling digest of steps with outermost AI wakes.
+    pub ai_digest: Cell<u64>,
+    /// Number of steps with outermost AI wakes.
+    pub ai_steps: Cell<u64>,
+    /// Most recent step with script entries.
+    pub wake_last: Cell<Tally>,
+    /// Most recent step with outermost AI wakes.
+    pub ai_last: Cell<Tally>,
     /// Census rows ever written (any thread reads it).
     pub cursor: AtomicI64,
     /// Failures: stop 82 (core/gate.c reads it).
@@ -109,6 +123,7 @@ pub static STATE: State = State {
     stack_installed: Cell::new(0),
     exec_owned: Cell::new(0),
     rows: Cell::new(0),
+    draw_ring: Cell::new(0),
     mask: Cell::new(0),
     depth_max: Cell::new(0),
     name_count: Cell::new(0),
@@ -129,6 +144,12 @@ pub static STATE: State = State {
     ring: [const { RingRow::new() }; RING_ROWS],
     now: Cell::new(Tally::ZERO),
     last: Cell::new(Tally::ZERO),
+    wake_digest: Cell::new(0),
+    wake_steps: Cell::new(0),
+    ai_digest: Cell::new(0),
+    ai_steps: Cell::new(0),
+    wake_last: Cell::new(Tally::ZERO),
+    ai_last: Cell::new(Tally::ZERO),
     cursor: AtomicI64::new(0),
     failures: AtomicI64::new(0),
     threads: AtomicI64::new(0),

@@ -7,6 +7,7 @@ use x4::patch::{self, CodePage, CodeWriter};
 use x4::{CText, image};
 
 use super::c_api;
+use super::camera_owner;
 use super::pins_verify::{DROP_ENTRY, MAKE_ENTRY, pins};
 use super::state::STATE;
 use super::types::{
@@ -27,6 +28,8 @@ fn stubs_write(code: &mut CodeWriter<PAGE_BYTES>) -> bool {
         && code.copy(MAKE_TRAMPOLINE, &c_api::make_head())
         && code.jump_back(MAKE_TRAMPOLINE + PATCH_BYTES as u32, resume)
         && code.jump(DROP_STUB, c_api::drop_hook_code())
+        && camera_owner::write(code)
+        && super::speed_blur::write(code)
 }
 
 /// The entry's `jmp rel32` to our stub at `stub`, swapped in for X4's `head` by compare-and-swap; the jump is
@@ -93,5 +96,7 @@ pub fn arm(mode: c_int) -> bool {
     }
     STATE.installed.set(true);
     STATE.why.set(CText::of(c"-"));
+    camera_owner::arm(page);
+    super::speed_blur::arm(page);
     true
 }

@@ -148,50 +148,9 @@ static __attribute__((unused)) int path_det_item_order(const void *a,
  * correct sort gives the same array. An LSD radix sort (stable; byte passes whose bytes are all equal
  * skipped, then the class), not qsort. */
 static path_det_item path_det_sort_tmp[PATH_DET_CAPACITY];
-/* NAV_STORES and the store owner (diagnostics/watches/nav_refresh_watch.h): the walk's thread (the
- * MoveWorker; 0 before the first walk), whether it is inside the walk now, and (path_det_set_on, the
- * diagnostic's batched split) the walk's controllers as a sorted pointer set, published by a flip
- * between two buffers at each rebuild (a reader racing two rebuilds may misclassify one diagnostic
- * count, nothing else reads it). */
+/* The walk thread and its current phase are shared with path_stamp and navigation tests. */
 static volatile DWORD path_det_walk_thread;
-static volatile LONG path_det_walking, path_det_set_on, path_det_set_index;
-static uintptr_t path_det_set[2][PATH_DET_CAPACITY];
-static volatile LONG path_det_set_count[2];
-static int path_det_ptr_order(const void *a, const void *b) {
-    const uintptr_t x = *(const uintptr_t *)a, y = *(const uintptr_t *)b;
-    return x < y ? -1 : x > y;
-}
-static void path_det_set_publish(const path_det_item *items, unsigned n) {
-    const LONG next = 1 - InterlockedCompareExchange(&path_det_set_index, 0, 0);
-    uintptr_t *set = path_det_set[next];
-    for (unsigned i = 0; i < n; i++) {
-        set[i] = (uintptr_t)items[i].controller;
-    }
-    qsort(set, n, sizeof(*set), path_det_ptr_order);
-    InterlockedExchange(&path_det_set_count[next], (LONG)n);
-    InterlockedExchange(&path_det_set_index, next);
-}
-/* 1: the controller was in the last published walk; 0 not; -1 no set. */
-static int path_det_set_has(uintptr_t controller) {
-    if (!path_det_set_on) {
-        return -1;
-    }
-    const LONG at = InterlockedCompareExchange(&path_det_set_index, 0, 0);
-    const uintptr_t *set = path_det_set[at];
-    LONG lo = 0, hi = path_det_set_count[at] - 1;
-    while (lo <= hi) {
-        const LONG mid = lo + (hi - lo) / 2;
-        if (set[mid] == controller) {
-            return 1;
-        }
-        if (set[mid] < controller) {
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    return 0;
-}
+static volatile LONG path_det_walking;
 static void path_det_sort_items(path_det_item *items, unsigned n) {
     static uint32_t counts[9][256];
     memset(counts, 0, sizeof(counts));
@@ -513,9 +472,6 @@ static int path_det_collect(unsigned char *manager, const unsigned char *nav_vta
     }
     QueryPerformanceCounter(&sort_end);
     path_det_sort_us = path_det_elapsed_us(sort_start, sort_end);
-    if (path_det_set_on) {
-        path_det_set_publish(path_det_items, n);
-    }
     path_det_items_valid = 1;
     return 1;
 }

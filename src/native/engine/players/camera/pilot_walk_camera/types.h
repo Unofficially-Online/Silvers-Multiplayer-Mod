@@ -7,6 +7,7 @@
 
 /* ---- X4's camera chain ---- */
 
+#define PWCAM_LOCAL X4_OFF_CAMERA_OFFSET /* position and three rotation rows */
 #define PWCAM_CHAIN 0x20u /* Camera: its movement controller chain */
 #define PWCAM_NEXT 0x80u /* a controller: the next link (9828a0) */
 /* the walk's bound: a loop guard (X4's seated chain: 2 links, plus a shake per effect) */

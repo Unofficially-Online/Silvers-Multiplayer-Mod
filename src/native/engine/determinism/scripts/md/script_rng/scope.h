@@ -38,6 +38,7 @@ static int script_rng_enter(script_rng_frame *f, unsigned source, void *object, 
     script_rng_roll(f->tick);
     ++script_rng_sources[source];
     ++script_rng_now.entries;
+    ++script_rng_now.src[source];
     if (f->depth > script_rng_depth_max) {
         script_rng_depth_max = f->depth;
     }

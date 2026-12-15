@@ -1,5 +1,5 @@
 //! Restore highway junctions before the ID skip, then repair navigation relative to each local bank.
-//! The junction table, its pin checks, the shared byte writer and the counters belong to C.
+//! The junction table, the shared byte writer and the counters belong to C.
 use x4::c::c_int;
 use x4::data::{junction, pathing_state};
 use x4::{Address, CText, Row, image};
@@ -165,7 +165,7 @@ pub fn admit_hwcf(s: Tables) {
         c_api::hwcf_why(c"off");
     } else if s.hwcf_count() == 0 {
         c_api::hwcf_why(c"none");
-    } else if !c_api::hwcf_pins() {
+    } else if !highway_pins() {
         c_api::hwcf_why(c"pins");
     } else {
         s.apply_highways();
@@ -427,4 +427,23 @@ pub fn admit_nav(s: Tables, mine: Tables) -> c_int {
         }
     }
     1
+}
+
+/// Check the junction functions once. A replacement table bypasses the cache without changing it.
+pub fn highway_pins() -> bool {
+    static DONE: x4::Flag = x4::Flag::new(false);
+    static OK: x4::Flag = x4::Flag::new(false);
+    if c_api::hwcf_pinned_c() != 0 {
+        return true;
+    }
+    if !DONE.is_set() {
+        DONE.set(true);
+        OK.set(highway_pins_match());
+        if OK.is_set() {
+            c_api::bind_junction_ctor_c();
+            c_api::bind_junction_insert_c();
+            c_api::bind_junction_dtor_c();
+        }
+    }
+    OK.is_set()
 }

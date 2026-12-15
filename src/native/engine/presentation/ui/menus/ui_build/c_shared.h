@@ -85,7 +85,7 @@ static const uibuild_claim uibuild_claims[] = {
          * menu, user question) */
         {"SetConstructionSequenceFromConstructionMap", UIREP_FAMILY_BUILD, "IQ", UIBUILD_RET_VOID,
          UIBUILD_PRED_VOID, UIBUILD_SLOTS_ANY, 0, NULL},
-        {"CancelConstruction", UIREP_FAMILY_BUILD, "Iu", UIBUILD_RET_BOOL, UIBUILD_PRED_TRUE,
+        {"CancelConstruction", UIREP_FAMILY_BUILD, "IK", UIBUILD_RET_BOOL, UIBUILD_PRED_TRUE,
          UIBUILD_SLOTS_ANY, 0, NULL},
         /* boarding (menu_map.lua's boarding context: buttonUpdateBoardingOperation,
          * addShipToBoardingOperation, the abort): the operation on a target for a boarder faction, its
@@ -169,6 +169,8 @@ static void *uitrade_owner(void *object);
 static void *volatile *uitrade_player_faction(void);
 /* players/missions/mission_owners.h: slot k's own call scope. */
 static int mpp_call_enter(unsigned k);
+static uint64_t mpp_expect_push(unsigned k, const char *call);
+static void mpp_expect_cancel(uint64_t token);
 static int mpp_call_leave(unsigned k);
 /* presentation/ui/menus/ui_construct.h: the station plans, included at the end. */
 static uint64_t uicons_rx_base(void);

@@ -7,8 +7,11 @@ use core::ffi::c_void;
 use x4::c::*;
 use x4::{Address, CText, Cell, data};
 
+use super::actor_apply;
+use super::commands;
 use super::state::STATE;
 use super::types;
+use super::types::{ACTOR_WINDOW, GONE_KEEP, GoneRec};
 use super::types::{
     AI_ABOARD_DEPTH, ASK_ROWS, CREATE_SITES, DEPTH, FIRST, FIRST_SEEN, FRAME_A1, FRAME_AI_SHOW,
     FRAME_AI_SHOW_SHIFT, FRAME_FACTION, FRAME_GEN1, FRAME_NOTICE, FRAME_OUTER_SHIFT, FRAME_OWNED,
@@ -132,6 +135,12 @@ x4::c_api! {
     state {
         mpp_owners: [OwnerRec; 512] = STATE.owners;
         mpp_count: c_uint = STATE.count;
+        mpp_expect_slots: [c_uint; 8] = STATE.expect_slots;
+        mpp_expect_count: c_uint = STATE.expect_count;
+        mpp_expect_seq: u64 = STATE.expect_seq;
+        mpp_expect_pushed: Volatile<i64> = STATE.counts.expect_pushed;
+        mpp_expect_claimed: Volatile<i64> = STATE.counts.expect_claimed;
+        mpp_expect_dropped: Volatile<i64> = STATE.counts.expect_dropped;
         mpp_claims: Volatile<i64> = STATE.counts.claims;
         mpp_claim_gone: Volatile<i64> = STATE.counts.claim_gone;
         mpp_full: Volatile<i64> = STATE.counts.full;
@@ -183,6 +192,7 @@ x4::c_api! {
         mpp_notice_forwarded: Volatile<i64> = STATE.counts.notice_forwarded;
         mpp_notice_scoped: Volatile<i64> = STATE.counts.notice_scoped;
         mpp_notice_param: Volatile<i64> = STATE.counts.notice_param;
+        mpp_notice_deeds1: Volatile<i64> = STATE.counts.notice_deeds1;
         mpp_notice_rows: [NoticeRow; 64] = STATE.notice_rows;
         mpp_notice_rows_written: c_uint = STATE.notice_rows_written;
         mpp_notice_rows_read: c_uint = STATE.notice_rows_read;
@@ -222,6 +232,9 @@ x4::c_api! {
         mpp_switch_refused: Volatile<i64> = STATE.counts.switch_refused;
         mpp_switch_back_fails: Volatile<i64> = STATE.counts.switch_back_fails;
         mpp_ai_show_depth: [c_uint; 9] = STATE.ai_show_depth;
+        mpp_cmd_show_depth: [c_uint; 9] = STATE.cmd_show_depth;
+        mpp_cmd_notes: Volatile<i64> = STATE.counts.cmd_notes;
+        mpp_cmd_frames: Volatile<i64> = STATE.counts.cmd_frames;
         mpp_ai_on: c_int = STATE.ai_on;
         mpp_ai_frames: Volatile<i64> = STATE.counts.ai_frames;
         mpp_ai_entered: Volatile<i64> = STATE.counts.ai_entered;
@@ -249,6 +262,16 @@ x4::c_api! {
         mpp_mission_owner_test: Option<extern "C" fn(u64) -> c_uint> = STATE.mission_owner_test;
         mpp_active_refused: Volatile<i64> = STATE.counts.active_refused;
         mpp_active_repaired: Volatile<i64> = STATE.counts.active_repaired;
+        mpp_active_courses: Volatile<i64> = STATE.counts.active_courses;
+        mpp_course_test: Option<extern "C" fn(u64) -> c_int> = STATE.course_test;
+        mpp_actor_slot: c_uint = STATE.changes.actor;
+        mpp_actor_step: u64 = STATE.changes.step;
+        mpp_actor_noted: Volatile<i64> = STATE.changes.noted;
+        mpp_new_kept: Volatile<i64> = STATE.changes.kept;
+        mpp_new_given: Volatile<i64> = STATE.changes.given;
+        mpp_new_refused: Volatile<i64> = STATE.changes.refused;
+        mpp_gone_seen: Volatile<i64> = STATE.changes.removed;
+        mpp_gone_recs: [GoneRec; 2] = STATE.changes.gone;
         mpp_a1_open: c_int = STATE.a1_open;
         mpp_a1_known: c_int = STATE.a1_known;
         mpp_a1_guidance: c_int = STATE.a1_guidance;
@@ -279,12 +302,15 @@ x4::c_api! {
         fn mpp_slot_by_id(id: u64) -> c_uint = notices_resolve::slot_by_id(id);
         fn mpp_notice_rows_text(out: *mut c_char, capacity: usize) -> c_int =
             notice_rows_write::write_rows(slice_mut(out.cast::<u8>(), capacity));
+        fn mpp_static_id(cue: *const u8) -> u64 = place_resolve::static_id(at(cue));
         fn mpp_cue_state(cue: *const u8) -> u32 = place_resolve::cue_state(at(cue));
         fn mpp_script_denied(cue: *const u8) -> c_int = flag(place_resolve::script_denied(at(cue)));
         fn mpp_place_denied(cue: *const u8) -> c_int = flag(place_resolve::place_denied(at(cue)));
         fn mpp_place_call(k: c_uint, cue: *const u8) = place_latch::place_call(k, at(cue));
         fn mpp_place_fired(k: c_uint, cue: *const u8, before: u32) = place_latch::place_fired(k, at(cue), before);
         fn mpp_once_check(cue: *const u8) = place_latch::once_check(at(cue));
+        fn mpp_expect_push(k: c_uint, call: *const c_char) -> u64 = roots_latch::expect_push(k, cstr(call));
+        fn mpp_expect_cancel(token: u64) = roots_latch::expect_cancel(token);
         fn mpp_created_root(made: *const u8) = roots_latch::created_root(at(made));
         fn mpp_create_pins() -> c_int = flag(hooks_install::create_pins());
         fn mpp_sched_branch_stub(stub: *mut u8) =
@@ -295,6 +321,10 @@ x4::c_api! {
         fn mpp_faction_enter(k: c_uint) -> c_int = flag(faction_apply::faction_enter(k));
         fn mpp_faction_leave(k: c_uint) = faction_apply::faction_leave(k);
         fn mpp_show_slot() -> c_uint = frames_resolve::show_slot();
+        fn mpp_cmd_reset() = commands::reset();
+        fn mpp_cmd_note(slot: c_uint, runtime: u64) = commands::note(slot, runtime);
+        fn mpp_cmd_slot_of_object(object: usize) -> c_uint = commands::slot_of(Address::new(object));
+        fn mpp_present_slot() -> c_uint = commands::present_slot();
         fn mpp_story(k: c_uint, path: *const c_char) -> c_int = flag(story_latch::story(k, cstr(path)));
         fn mpp_frame_enter(cue: *mut c_void) -> c_uint = frames_resolve::frame_enter(Address::new(cue as usize));
         fn mpp_frame_leave(code: c_uint) = frames_resolve::frame_leave(code);
@@ -309,6 +339,8 @@ x4::c_api! {
         fn mpp_active_foreign(k: c_uint, id: u64) -> c_int = flag(active_apply::active_foreign(k, id));
         fn mpp_active_enter(k: c_uint, presentation: c_int) = active_apply::active_enter(k, presentation != 0);
         fn mpp_active_leave(k: c_uint, keep: c_int) = active_apply::active_leave(k, keep != 0);
+        fn mpp_is_course(id: u64) -> c_int = flag(active_apply::is_course(id));
+        fn mpp_actor_note(k: c_uint, kind: *const c_char) -> c_int = flag(actor_apply::note(k, cstr(kind)));
         fn mpp_a1_enter(md: c_int) -> c_uint = slot1_active_apply::a1_enter(md != 0);
         fn mpp_a1_leave() = slot1_active_apply::a1_leave();
         fn mpp_owners_hash() -> u64 = table_encode::owners_hash();
@@ -337,6 +369,8 @@ x4::c_api! {
         lua_mpp_claim = lua_export::mpp_claim;
         lua_mpp_scope = lua_export::mpp_scope;
         lua_mpp_unscope = lua_export::mpp_unscope;
+        lua_mpp_actor = lua_export::mpp_actor;
+        lua_mpp_cmd_note = lua_export::mpp_cmd_note;
         lua_mpp_sched = lua_export::mpp_sched;
         lua_mpp_status = lua_export::mpp_status;
         lua_mpp_owner = lua_export::mpp_owner;
@@ -356,6 +390,8 @@ x4::c_api! {
     imports {
         fn accept_ui() -> c_int = "accept_ui()";
         fn armed() -> c_int = "mpp_armed";
+        fn command_component(id: u64) -> Address = "mpp_cmd_component(id)";
+        fn command_ship(object: Address) -> c_int = "mpp_cmd_is_ship(object)";
         fn set_armed(on: c_int) = "(void)(mpp_armed = on)";
         fn issued() -> u64 = "stats.issued";
         fn stats_slot() -> c_uint = "(unsigned)stats.slot";
@@ -381,6 +417,9 @@ x4::c_api! {
         fn pilot_runtime(i: c_uint) -> u64 = "pilot_slots[i].runtime";
         fn computer_slot_by_id(id: u64) -> c_uint = "pvehk_computer_slot_by_id(id)";
         fn forward_slot() -> c_uint = "(unsigned)pvehk_forward_slot";
+        fn current_source() -> Address = "event_order_now_source";
+        fn current_event() -> Address = "event_order_now_event";
+        fn collect_event(event: Address) -> c_int = "mpp_collect_event(event)";
         fn place1_open() -> c_int = "pvehk_place1_open != 0";
         fn chains_on() -> c_int = "pvehk_chains_on";
         fn chain_calls() -> i64 = "pvehk_chain_calls";
@@ -391,6 +430,7 @@ x4::c_api! {
         fn frame_owner() -> u64 = "script_rng_current->id.owner";
         fn frame_kind() -> c_uint = "script_rng_current->id.kind";
         fn guidance_frames() -> i64 = "script_rng_guidance_frames";
+        fn signal_take(cue: Address) -> c_uint = "mdp_signal_take(cue)";
         fn speech_owner_enter(k: c_uint) = "spl_owner_enter(k)";
         fn speech_owner_leave() = "spl_owner_leave()";
         fn presentation_open() -> c_int = "pres_open != 0";
@@ -424,6 +464,8 @@ x4::c_api! {
         SR_CUE = FRAME_SOURCE_CUE;
         SCRIPT_RNG_MD = FRAME_KIND_MD;
         MPP_OWNERS = OWNERS;
+        MPP_ACTOR_WINDOW = ACTOR_WINDOW;
+        MPP_GONE_KEEP = GONE_KEEP;
         MPP_DEPTH = DEPTH;
         MPP_SLOT_MASK = SLOT_MASK;
         MPP_SLOT_ONCE = SLOT_ONCE;
@@ -446,6 +488,8 @@ x4::c_api! {
         MPP_FRAME_TREE = FRAME_TREE;
         MPP_FRAME_WATCH = FRAME_WATCH;
         MPP_FRAME_AI_SHOW = FRAME_AI_SHOW;
+        MPP_FRAME_CMD_SHOW = commands::SHOW;
+        MPP_CMD_MAX = commands::MAX;
         MPP_FRAME_SWITCH = FRAME_SWITCH;
         MPP_FRAME_SWITCH_A1 = FRAME_SWITCH_A1;
         MPP_FRAME_SHOWN = FRAME_SHOWN;
@@ -489,11 +533,13 @@ x4::c_api! {
         SCRIPT_RNG_AI_VT = data::ai_script_context::global::VTABLE.rva;
     }
     layouts {
+        type mpp_gone_rec = GoneRec { tick: tick, id: id, frame: frame };
         type mpp_owner_rec = OwnerRec { cue: cue, slot: slot };
         type mpp_notice_rec = NoticeRow { tick: tick, slot: slot, scope: scope, keyword: keyword, cue: cue };
         type mpp_shown_rec = ShownRec { script: script, id: id, slot: slot };
     }
     c_includes {
         "players/missions/mission_owners/c_kept.h";
+        "x4/ui/collection.h";
     }
 }

@@ -54,6 +54,12 @@ static int lua_body_clock_observe(lua_State *L) {
     p_lua_pushnumber(L, ok);
     return 1;
 }
+/* Observe (1) or apply (2) the shared end time for animations started at load. */
+static int lua_body_clock_load(lua_State *L) {
+    double mode = p_lua_tonumber(L, 1);
+    p_lua_pushnumber(L, accept_ui() && (mode == 1 || mode == 2) && bclk_load_arm((int)mode));
+    return 1;
+}
 static int lua_body_clock_row(lua_State *L) {
     double index = p_lua_tonumber(L, 1);
     char out[256];

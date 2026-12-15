@@ -23,6 +23,7 @@ pub fn observation_set(object: Opaque, character: u64, motion: u64) {
     {
         return;
     }
+    super::load_clock::first(now);
     let found = note_find(npc, motion_key(motion));
     if let Some(at) = found
         && clock.entries.at(at).observed == 0
@@ -51,21 +52,23 @@ pub fn observation_set(object: Opaque, character: u64, motion: u64) {
     if !(remaining > 0.0) || !remaining.is_finite() {
         return;
     }
+    if gate::tick() == 0 && clock.load_mode.load(Ordering::SeqCst) == 2 {
+        clock.load_boot.fetch_add(1, Ordering::SeqCst);
+        return;
+    }
+    let mut start = now - elapsed;
+    let mut whole = elapsed + remaining;
+    let mut seen = elapsed;
+    if let Some((base, duration)) = super::load_clock::note(npc, motion_key(motion), now, start, whole) {
+        start = base;
+        whole = duration;
+        seen = f64::INFINITY;
+    }
     let at = match found {
         Some(at) => at,
         None => entry_find(c_api::body_npc(), motion_key(motion), true).expect("made"),
     };
     let e = clock.entries.at(at);
-    clock.entries.set_at(
-        at,
-        Entry {
-            start: now - elapsed,
-            whole: elapsed + remaining,
-            seen: elapsed,
-            observed: 1,
-            over_tick: 0,
-            ..e
-        },
-    );
+    clock.entries.set_at(at, Entry { start, whole, seen, observed: 1, over_tick: 0, ..e });
     clock.observed.fetch_add(1, Ordering::SeqCst);
 }

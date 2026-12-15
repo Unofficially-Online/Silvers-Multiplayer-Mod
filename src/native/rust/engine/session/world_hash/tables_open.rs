@@ -39,6 +39,9 @@ fn saved_rows_take(count: u32) -> bool {
         return false;
     };
     STATE.tables.items.set(Some(items));
+    crate::diagnostics::mem_count::buffer(&STATE.tables.items);
+    crate::diagnostics::mem_count::buffer(&STATE.tables.changed);
+    crate::diagnostics::mem_count::buffer(&STATE.tables.created);
     for i in 0..identity_capacity() {
         let runtime = identity_runtime(i);
         if runtime != 0 {

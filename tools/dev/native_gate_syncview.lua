@@ -925,12 +925,31 @@ local function color(name)
   return type(Color) == 'table' and rawget(Color, name or 'text_normal') or nil
 end
 
+-- Only a report missing during this permit wait identifies a player. A relay
+-- without the optional suffix, or one gone quiet, gets a neutral notice.
+function M.waiting_slot(text, elapsed, step)
+  if type(text) ~= 'string' then return end
+  local age = tonumber(text:match('^age_ms=(%d+) '))
+  local report, slots = text:match('|b,(%d+),([1-8,]+)$')
+  report = tonumber(report)
+  if not age or age > math.min(elapsed, 2500) or not report or report < 1
+    or report > step or step - report > 16 then return end   -- gate's largest forwarding window
+  local first, previous = nil, 0
+  for value in (slots .. ','):gmatch('([^,]*),') do
+    local s = tonumber(value)
+    if not s or s <= previous or s > M.clients or s == M.slot then return end
+    previous, first = s, first or s
+  end
+  return first
+end
+
 -- The text of overlay row i (a function cell: X4 reads it every frame).
 function M.row_text(i)
   local row = M.rows and M.rows[i]
   if not row then
     return ''
   end
+  if M.stall then return row.text end
   local text = string.format('%-8s %s', row.label or '', row.text or '')
   return M.cols and #text > M.cols and text:sub(1, M.cols) or text   -- the box's width in characters (build)
 end
@@ -968,6 +987,20 @@ local function build()
   local width = math.floor(scaled(M.WIDTH))
   local x = math.floor((Helper.viewWidth or 1920) - width - scaled(M.MARGIN))
   local y = math.floor(scaled(M.MARGIN))
+  local size, height = M.FONTSIZE, M.ROW_HEIGHT
+  if M.stall then
+    local w, h, pad = Helper.viewWidth or 1920, Helper.viewHeight or 1080, scaled(18)
+    size, height = 12, 24
+    width = math.floor(math.min(w, scaled(M.stall.wait and 480 or 184)))
+    x, y = math.floor((w - width) / 2), math.floor(h * 0.12)
+    if M.stall.x >= 0 then
+      -- Flash beside the press, never underneath it. Keep the original target free.
+      local px, py = M.stall.x * w, M.stall.y * h
+      local tall = scaled(height * M.ROWS + 12)
+      x = math.floor(math.max(0, math.min(w - width, px - width / 2)))
+      y = math.floor(math.max(0, py + pad + tall <= h and py + pad or py - pad - tall))
+    end
+  end
   if m.frames and m.frames[M.LAYER] then
     Helper.clearDataForRefresh(m, M.LAYER)
   end
@@ -994,7 +1027,10 @@ local function build()
     borderEnabled = false})
   for i = 1, M.ROWS do
     local row = lines:addRow(false, {})
-    row[1]:createText(function() return M.row_text(i) end, {font = M.FONT, fontsize = M.FONTSIZE, minRowHeight = M.ROW_HEIGHT,
+    row[1]:createText(function()
+      if M.stall then M.stall.read = i end
+      return M.row_text(i)
+    end, {font = M.FONT, fontsize = size, minRowHeight = height, halign = M.stall and 'center' or 'left',
       color = function() return M.row_color(i) end})
   end
   M.geometry = string.format('x=%d y=%d w=%d view=%sx%s ui=%s cols=%d', x, y, width, tostring(Helper.viewWidth),
@@ -1123,11 +1159,58 @@ function M.ctypes()
   return ok and tonumber(tostring(t):match('struct (%d+)')) or nil
 end
 
+local presses = {'Left click', 'Right click', 'Middle click', 'Esc', 'Enter', 'Menu'}
+
+-- Borrow the sync box's layer, its free-frame checks and its menu-yield rule.
+-- No prediction of the action's success. The real press still belongs to X4.
+local function stall_draw(elapsed, kind, serial, x, y, age, step)
+  local wait = elapsed and elapsed > 0 and M.cfg.native_gate_stall_notice ~= false
+  local press = kind and presses[kind] and M.cfg.native_gate_stall_echo ~= false and presses[kind]
+  if not (wait or press) or not in_game() then
+    if M.stall then
+      M.hide()
+      M.stall, M.read_at, M.rows, M.ROWS = nil, nil, nil, M.MIN_ROWS
+      log('STALL_UI_CLEAR')
+    end
+    return false
+  end
+  local target = wait and M.gate.sync_view and M.waiting_slot(M.gate.sync_view(), elapsed, step) or nil
+  local mark = press and serial or 0
+  local s = M.stall
+  if not s or s.target ~= target or s.wait ~= wait or s.mark ~= mark then
+    M.hide()
+    s = {target = target, wait = wait, mark = mark, x = press and x or -1, y = y}
+    M.stall, M.rows = s, {}
+    if wait then
+      local line = 'Waiting for the session'
+      if target then
+        local chat = X4LAN_CHAT and X4LAN_CHAT.section
+        local name = chat and chat.name_of and chat.name_of(target)
+        if type(name) ~= 'string' or name == '' then name = 'Player ' .. target end
+        line = 'Waiting for ' .. name .. ' (busy)'
+      end
+      M.rows[1] = {text = line, color = 'text_warning'}
+    end
+    if press then M.rows[#M.rows + 1] = {text = '[ ' .. press .. ' ]', color = 'text_positive'} end
+    M.ROWS = #M.rows
+  end
+  if M.shown and layer_owner() ~= 'ours' then M.shown, M.frame = nil, nil end
+  if not M.shown then M.display() end
+  if M.shown and not s.logged and s.read == M.ROWS and layer_owner() == 'ours' then
+    s.logged = true
+    log(string.format('STALL_UI_SHOWN step=%d wait_ms=%d target=%d press=%d serial=%d age_ms=%d rows=%d',
+      step, elapsed, target or 0, press and kind or 0, mark, age, M.ROWS))
+  end
+  return true
+end
+
 function M.update()
   if not M.started then
     return
   end
   M.frames = (M.frames or 0) + 1
+  if M.gate and M.gate.stall_view and stall_draw(M.gate.stall_view()) then return end
+  if M.cfg.native_gate_sync_view == false then return end
   M.poll_key()
   if not M.on then
     M.perf = nil   -- closed: nothing is measured

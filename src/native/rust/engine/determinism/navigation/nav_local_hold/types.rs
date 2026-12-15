@@ -26,11 +26,13 @@ pub const INT3: u8 = 0xcc;
 pub const REACH_MARGIN: i64 = 0x2000;
 /// Tries of the switch, each with every other thread frozen.
 pub const SWITCH_ATTEMPTS: u32 = 200;
-/// Bytes of one row the watch writes for a call that ran (C's `char row[512]`).
-pub const WATCH_ROW_BYTES: usize = 512;
 
 /// X4's RefreshFromPathingState as the trampoline runs it (C's nrw_fn).
 pub type RefreshFn = extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u64;
+
+/// The Linear flight model's step: the model, its pose, the step's dt and the time its caller supplies (C's
+/// nlh_step_fn).
+pub type StepFn = extern "C" fn(*mut c_void, *const c_void, f32, f64);
 
 x4::c_enum! {
     /// What X4's entry holds (C's nrw_state).

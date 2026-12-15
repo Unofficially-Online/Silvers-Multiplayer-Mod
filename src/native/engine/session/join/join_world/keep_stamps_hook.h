@@ -1,3 +1,4 @@
+#ifndef X4MP_RUST_JOIN_WORLD
 /* Join world part: the keep-stamps hold in X4's PropagateCacheFlags calls (join_pcf_hook). Included by
  * session/join/join_world.h only. */
 
@@ -16,6 +17,7 @@
 #define JOIN_KS_MAX 1024u
 #define JOIN_KS_CURSOR 0xc8u
 #define JOIN_KS_SELECTOR 0x38f4ee4u /* g_PathingStateBufferIndex (JOIN_READ_SELECTOR, PATH_DET_READ_BANK) */
+/* in Rust: session/join/join_world/state.rs */
 /* The hold's list: built at the admission on the main thread; read by join_pcf_hook on X4's frame threads,
  * whose counters are Interlocked. */
 static int join_ks_on;
@@ -23,7 +25,7 @@ static unsigned char *join_ks_controller[JOIN_KS_MAX];
 static uint32_t join_ks_n;
 static volatile LONG64 join_ks_tick, join_ks_seen, join_ks_kept; /* the step the hold acts in (T+1; 0 none) */
 static uint64_t join_ks_listed, join_ks_pending, join_ks_spec, join_ks_missing, join_ks_over;
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/keep_stamps.rs */
+/* in Rust: session/join/join_world/keep_stamps.rs */
 static int join_ks_has(const unsigned char *controller) {
     uint32_t lo = 0, hi = join_ks_n;
     while (lo < hi) {
@@ -40,13 +42,14 @@ static int join_ks_has(const unsigned char *controller) {
     }
     return lo < join_ks_n && join_ks_controller[lo] == controller;
 }
-#endif
+/* in Rust: session/join/join_world/state.rs */
 static volatile LONG64 join_pcf_calls, join_pcf_dropped;
+/* in Rust: native_calls.rs */
 static void join_pcf_native(void *object, uint32_t view, const uint32_t *flags) {
     ((void (*)(void *, uint32_t, const uint32_t *))(void *)(X4P(JOIN_PCF_FN)))(object, view, flags);
 }
 static void (*join_pcf_call)(void *, uint32_t, const uint32_t *) = join_pcf_native; /* tests replace it */
-#ifndef X4MP_RUST_JOIN_WORLD /* in Rust: session/join/join_world/keep_stamps.rs */
+/* in Rust: session/join/join_world/keep_stamps.rs */
 static __attribute__((noinline)) void join_pcf_hook(void *object, uint32_t view, const uint32_t *flags) {
     InterlockedIncrement64(&join_pcf_calls);
     /* native_gate_join_keep_stamps: step T+1 alone */

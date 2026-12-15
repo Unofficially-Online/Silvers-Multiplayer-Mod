@@ -353,6 +353,7 @@ site evaluate_property_size_call_site  0xd0042e  in=component_evaluator  status=
 class script_action
 function create_position_action_execute  0xbe0ba0  status=proposed  -- sha256=9d94310ae24fd08d72280562248f875c499ede1630badd8987e399ba237170d3; SHA of 0x118 bytes
 function get_safe_pos_action_execute  0xbe2320  status=proposed  -- sha256=a1633b66afd1a2d3b9eebf5dedb92fb020a5e91f9b772921531f9184ad0f80ff; SHA of 0xe2 bytes
+function move_to_action_execute  0x109c100  pin=0  status=proposed  -- AI::MoveToAction::Execute, vtable slot 3, action identity only
 function raise_lua_event_action_execute  0xc20810  status=proposed  -- pin of Scripts::RaiseLuaEventAction::Execute (REGISTRY_MD_ACTION_SHA)
 function get_safe_pos_evaluate  0xc72380  status=proposed  -- sha256=e5a9077b31bf996cbea45c65aa59f755062fb4062ea7deb301f4dfae0cbf1419; SHA of 0xde0 bytes
 const raise_lua_event_action_number_return  0xc208cd  status=proposed  -- Execute+0xbd: the sink call of the other three events
