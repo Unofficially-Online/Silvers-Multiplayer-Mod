@@ -11,6 +11,12 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef CACHE_PREFETCH_STOP_REASON
+#define CACHE_PREFETCH_STOP_REASON 269u
+#endif
+
 /* ---- Functions ---- */
 
 int x4cpf_cache_prefetch_install(int flags);

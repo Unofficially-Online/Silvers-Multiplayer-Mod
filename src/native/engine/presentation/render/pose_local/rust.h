@@ -11,6 +11,12 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef POSE_LOCAL_STOP_REASON
+#define POSE_LOCAL_STOP_REASON 271u
+#endif
+
 /* ---- Functions ---- */
 
 int x4posel_pose_local_install(int flags);

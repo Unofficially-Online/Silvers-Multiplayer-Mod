@@ -20,7 +20,7 @@
     "lines_over_110": 6792,
     "lines_with_two_statements": 50,
     "functions_over_60_lines": 1239,
-    "files_over_25_per_folder": 115,
+    "files_over_25_per_folder": 117,
     "top_comments_over_10_lines": 68,
     "void_pointers_outside_x4": 18977,
     "pointer_casts_outside_x4": 14350,

@@ -33,6 +33,9 @@ fn stop_due() -> c_int {
     0
 }
 
+/// The stop reason the tick body names when the module asks for a stop (docs/LOCKSTEP-REGISTRY.txt 271).
+pub const STOP_REASON: u32 = 271;
+
 x4::c_api! {
     module "presentation/render/pose_local" prefix x4posel;
     functions {
@@ -43,5 +46,8 @@ x4::c_api! {
     lua {
         lua_pose_local = lua_export::pose_local;
         lua_pose_local_status = lua_export::pose_local_status;
+    }
+    constants {
+        #[c_define] POSE_LOCAL_STOP_REASON = STOP_REASON;
     }
 }

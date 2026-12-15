@@ -6,9 +6,8 @@
  * Turn on: native_gate_cache_prefetch (K 1..15; 0 off); needs a build with the Rust module selected
  * (--rust-modules presentation/render/cache_prefetch). Owner: perf-move-2. */
 
-#define CACHE_PREFETCH_STOP_REASON 269u /* the session stops when the module asks (tick body) */
-
 #ifndef X4MP_RUST_CACHE_PREFETCH /* the C module; Rust: src/native/rust/engine */
+#define CACHE_PREFETCH_STOP_REASON 269u /* the session stops when the module asks (tick body) */
 /* Entry points.
  *   cache_prefetch_install(flags), cache_prefetch_stop_due(), cache_prefetch_restore()   core's INSTALLS / tick / finish rows
  *   cpf_overlaps(source, bytes), cpf_unpatch_copy(source, copy, bytes)                  core's original-byte view rows

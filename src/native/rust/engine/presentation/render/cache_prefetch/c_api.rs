@@ -27,6 +27,9 @@ fn stop_due() -> c_int {
     0
 }
 
+/// The stop reason the tick body names when the module asks for a stop (docs/LOCKSTEP-REGISTRY.txt 269).
+pub const STOP_REASON: u32 = 269;
+
 x4::c_api! {
     module "presentation/render/cache_prefetch" prefix x4cpf;
     functions {
@@ -41,5 +44,8 @@ x4::c_api! {
     lua {
         lua_cache_prefetch = lua_export::cache_prefetch;
         lua_cache_prefetch_status = lua_export::cache_prefetch_status;
+    }
+    constants {
+        #[c_define] CACHE_PREFETCH_STOP_REASON = STOP_REASON;
     }
 }

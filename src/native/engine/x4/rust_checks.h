@@ -6746,6 +6746,9 @@ uint64_t x4ptrace_layout_ptrace_step_row(uint32_t index);
 uint64_t x4ptrace_layout_ptrace_body_row(uint32_t index);
 uint64_t x4ptrace_layout_ptrace_contact_row(uint32_t index);
 uint64_t x4ptrace_layout_ptrace_child_row(uint32_t index);
+int64_t x4cpf_const_CACHE_PREFETCH_STOP_REASON(void);
+int64_t x4hsk_const_HOLO_STEPONLY_STOP_REASON(void);
+int64_t x4posel_const_POSE_LOCAL_STOP_REASON(void);
 static unsigned x4_rust_shell_checks(void) {
     unsigned checked = 0;
     if (x4view_const_VIEW_MAX() != X4_RUST_CONST_BITS(VIEW_MAX)) {
@@ -67361,6 +67364,21 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4ptrace_layout_ptrace_child_row(13u) != (uint64_t)(offsetof(ptrace_child_row, readable))) {
         printf("rust shells: diagnostics/traces/physics_trace: ptrace_child_row: offsetof(ptrace_child_row, readable) differs\n");
+        abort();
+    }
+    ++checked;
+    if (x4cpf_const_CACHE_PREFETCH_STOP_REASON() != X4_RUST_CONST_BITS(CACHE_PREFETCH_STOP_REASON)) {
+        printf("rust shells: presentation/render/cache_prefetch: CACHE_PREFETCH_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hsk_const_HOLO_STEPONLY_STOP_REASON() != X4_RUST_CONST_BITS(HOLO_STEPONLY_STOP_REASON)) {
+        printf("rust shells: presentation/render/holo_steponly: HOLO_STEPONLY_STOP_REASON differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4posel_const_POSE_LOCAL_STOP_REASON() != X4_RUST_CONST_BITS(POSE_LOCAL_STOP_REASON)) {
+        printf("rust shells: presentation/render/pose_local: POSE_LOCAL_STOP_REASON differs from C's\n");
         abort();
     }
     ++checked;

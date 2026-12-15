@@ -5,9 +5,8 @@
  * Turn on: native_gate_pose_local ('count' or 'on'); needs a build with the Rust module selected
  * (--rust-modules presentation/render/pose_local). Owner: perf-scene-2. */
 
-#define POSE_LOCAL_STOP_REASON 271u /* the session stops when the module asks (tick body) */
-
 #ifndef X4MP_RUST_POSE_LOCAL /* the C module; Rust: src/native/rust/engine */
+#define POSE_LOCAL_STOP_REASON 271u /* the session stops when the module asks (tick body) */
 /* Entry points.
  *   pose_local_install(flags), pose_local_stop_due(), pose_local_restore()   core's INSTALLS / tick / finish rows
  *   lua_pose_local, lua_pose_local_status                                    gate.pose_local / _status */

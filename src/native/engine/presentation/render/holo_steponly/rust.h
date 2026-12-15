@@ -11,6 +11,12 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef HOLO_STEPONLY_STOP_REASON
+#define HOLO_STEPONLY_STOP_REASON 270u
+#endif
+
 /* ---- Functions ---- */
 
 int x4hsk_holo_steponly_install(int flags);

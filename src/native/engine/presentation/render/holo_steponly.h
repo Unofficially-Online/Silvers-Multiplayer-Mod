@@ -6,9 +6,8 @@
  * Turn on: native_gate_holo_steponly (1 HUD, 2 all); needs a build with the Rust module selected
  * (--rust-modules presentation/render/holo_steponly). Owner: perf-frame-2. */
 
-#define HOLO_STEPONLY_STOP_REASON 270u /* the session stops when the module asks (tick body) */
-
 #ifndef X4MP_RUST_HOLO_STEPONLY /* the C module; Rust: src/native/rust/engine */
+#define HOLO_STEPONLY_STOP_REASON 270u /* the session stops when the module asks (tick body) */
 /* Entry points.
  *   holo_steponly_install(flags), holo_steponly_stop_due(), holo_steponly_restore()   core's INSTALLS / tick / finish
  *   holo_steponly_status(out, capacity)                                                the HOLO_STEPONLY row

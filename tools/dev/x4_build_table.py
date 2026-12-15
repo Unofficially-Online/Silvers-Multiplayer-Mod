@@ -117,7 +117,9 @@ RUST_CONST = re.compile(r'^\s*pub const ([A-Z][A-Z0-9_]*): (?:Global|Function|Si
 
 def rust_named_facts(facts_text, rust):
     """The facts a Rust source names (its class or area and the constant, as x4::data::<area>::...::NAME): their C
-    names X4_RVA_<AREA>_<NAME>, so a global or a function only Rust reads is mapped on the later builds too."""
+    names X4_RVA_<AREA>_<NAME>, so a global or a function only Rust reads is mapped on the later builds too; and a
+    pinned function a Rust source checks by name (pin_ok(&<area>::...::pin::NAME)): the fact whose digest the
+    constant's definition carries, so its pin gets a row on the later builds too."""
     gen = rust / 'x4/src/generated.rs'
     if not gen.is_file():
         return set()
@@ -126,10 +128,14 @@ def rust_named_facts(facts_text, rust):
     mods = [(mm.start(), mm.group(1)) for mm in RUST_MOD.finditer(text)]
     starts = [a for a, _ in mods]
     by_name = collections.defaultdict(set)   # NAME -> {area}
+    digests = collections.defaultdict(set)   # (NAME, area) -> {digest of the constant's definition}
     for mm in RUST_CONST.finditer(text):
         i = bisect.bisect_right(starts, mm.start()) - 1
         if i >= 0:
             by_name[mm.group(1)].add(mods[i][1])
+            end = text.find(';', mm.end())
+            digests[(mm.group(1), mods[i][1])].update(RUST_SHA.findall(text[mm.end():end if end >= 0 else None]))
+    shas = set()
     used = set()
     for f in rust.rglob('*.rs'):
         if 'target' in f.parts or f.name == 'generated.rs':
@@ -140,6 +146,12 @@ def rust_named_facts(facts_text, rust):
                 c = f'X4_RVA_{area.upper()}_{name}'
                 if c in defined:
                     used.add(c)
+                shas.update(digests.get((name, area), ()))
+    if shas:
+        for line in facts_text.split('\n'):
+            m = FACT_LINE.match(line)
+            if m and any(x in shas for x in SHA.findall(line)):
+                used.add(m.group(1) or m.group(2))
     return used
 
 
@@ -548,7 +560,7 @@ def build(base, build_exe, name, number, steam):
         r['matcher'] = M.Matcher(old, new, m)
     # 2. pins
     pins, other = find_pins(files + tests, old, macros)
-    pin_rows, pin_problems, same = [], [], 0
+    pin_rows, pin_problems, same, same_pins = [], [], 0, []
     for sha, (a, n, where) in sorted(pins.items(), key=lambda kv: kv[1][:2]):
         if ts <= a < te:
             seg = m.tmap.find(a)
@@ -574,6 +586,7 @@ def build(base, build_exe, name, number, steam):
         new_sha = hashlib.sha256(new.img[a + d:a + d + n]).hexdigest()
         if new_sha == sha:
             same += 1
+            same_pins.append(sha)
         else:
             pin_rows.append((a + d, n, sha, new_sha, a))
     # 3. table segments: text segments, then one row per mapped data RVA (merged when adjacent with one delta),
@@ -670,7 +683,7 @@ def build(base, build_exe, name, number, steam):
         xrcp_rows.append(fnv1a64(new.img[a + d:a + d + n]))
     ranges = data_ranges(old)
     return dict(inputs=(ranges, source_inputs(ranges), placed_inputs(pins, literals)),
-                xrcp_rows=xrcp_rows, xrcp_problems=xrcp_problems, byte_notes=byte_notes, r=r, rows=rows, pins=pin_rows, same=same, other=other, unmapped=unmapped, problems=problems,
+                xrcp_rows=xrcp_rows, xrcp_problems=xrcp_problems, byte_notes=byte_notes, r=r, rows=rows, pins=pin_rows, same=same, same_pins=sorted(same_pins), other=other, unmapped=unmapped, problems=problems,
                 pin_problems=pin_problems + byte_problems, text_notes=text_notes, data_rows=data_rows, consts=consts,
                 name=name, number=number, steam=steam, vt_rows=vt_rows, pins_found=pins, byte_rows=byte_rows,
                 bytes_same=bytes_same)
@@ -830,6 +843,11 @@ def header(t, base):
     for i in range(0, len(order), 24):
         p('    ' + ''.join(f'{k},' for k in order[i:i + 24]))
     p('};')
+    p('/* The pins whose bytes this build keeps unchanged at the mapped address (no row: hash_ok passes on the build\'s')
+    p(' * own bytes), by 9.00 hash; the boot-pin test reads them.')
+    for sha in t.get('same_pins', ()):
+        p(f' * {sha}')
+    p(' */')
     p(f'#define X4B1_BYTES {max(1, len(t["byte_rows"]))}u')
     p('/* Byte literals of the sources whose bytes moved (9.00 RVA, length, 9.00 bytes, the build\'s bytes; X4EXPECT). */')
     p('static const x4_bytes x4b1_bytes[X4B1_BYTES]={')
