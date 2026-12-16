@@ -107,6 +107,7 @@ pub fn install_shipless() -> bool {
     install_found(Address::NULL, found_shipless())
 }
 
+/// What install_on and install_shipless share: installs on the found ship and input; false without them.
 fn install_found(controller: Address, found: Option<(Address, Address)>) -> bool {
     let Some((ship, input)) = found else {
         set_vector_entry(Address::NULL);

@@ -70,9 +70,14 @@ unsafe extern "system" {
     fn SetLastError(code: u32);
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetCurrentThreadId, GetModuleHandleW, GetLastError, SetLastError};
+pub(crate) use crate::platform::win32::{
+    AddVectoredExceptionHandler, EnterCriticalSection, FlushInstructionCache, GetCurrentProcess,
+    InitializeCriticalSection, LeaveCriticalSection, QueryPerformanceCounter, QueryPerformanceFrequency,
+    RaiseException, RtlCaptureContext, RtlCaptureStackBackTrace, RtlLookupFunctionEntry, RtlVirtualUnwind,
+    SetUnhandledExceptionFilter, TryEnterCriticalSection,
+};
 #[cfg(not(windows))]
-pub(crate) use crate::platform::win32::{FlushInstructionCache, GetCurrentProcess, RtlCaptureStackBackTrace, InitializeCriticalSection, EnterCriticalSection, LeaveCriticalSection, TryEnterCriticalSection, AddVectoredExceptionHandler, SetUnhandledExceptionFilter, QueryPerformanceCounter, QueryPerformanceFrequency, RaiseException, RtlCaptureContext, RtlLookupFunctionEntry, RtlVirtualUnwind};
+use crate::platform::win32::{GetCurrentThreadId, GetLastError, GetModuleHandleW, SetLastError};
 
 /// This thread's id.
 #[inline]
@@ -172,7 +177,11 @@ unsafe extern "system" {
     ) -> *mut u8;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetTickCount, GetTickCount64, FlushProcessWriteBuffers, OpenProcess, GetActiveProcessorGroupCount, GetProcessAffinityMask, GetLogicalProcessorInformationEx, CreateFileMappingW, MapViewOfFile};
+use crate::platform::win32::{
+    CreateFileMappingW, FlushProcessWriteBuffers, GetActiveProcessorGroupCount,
+    GetLogicalProcessorInformationEx, GetProcessAffinityMask, GetTickCount, GetTickCount64, MapViewOfFile,
+    OpenProcess,
+};
 
 /// C's `GetCurrentProcessId()`.
 pub fn process_id() -> u32 {
@@ -341,7 +350,10 @@ unsafe extern "system" {
     fn MapVirtualKeyW(code: u32, map: u32) -> u32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetModuleHandleA, GetProcAddress, LoadLibraryW, GetAsyncKeyState, GetForegroundWindow, GetWindowThreadProcessId, GetCurrentProcessId, MapVirtualKeyW};
+use crate::platform::win32::{
+    GetAsyncKeyState, GetCurrentProcessId, GetForegroundWindow, GetModuleHandleA, GetProcAddress,
+    GetWindowThreadProcessId, LoadLibraryW, MapVirtualKeyW,
+};
 
 /// The CPU's time-stamp counter (rdtsc).
 #[inline(always)]
@@ -466,7 +478,12 @@ unsafe extern "system" {
     ) -> i32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{IsProcessorFeaturePresent, GetSystemInfo, GetProcessHeap, HeapAlloc, HeapFree, HeapReAlloc, MultiByteToWideChar, CreateFileW, WriteFile, CloseHandle, ReadFile, GetFileSizeEx, FlushFileBuffers, MoveFileExW, SetFilePointerEx, DeleteFileW, CreateDirectoryW, GetFileAttributesW, GetVolumePathNameW, GetDiskFreeSpaceExW, DeviceIoControl};
+use crate::platform::win32::{
+    CloseHandle, CreateDirectoryW, CreateFileW, DeleteFileW, DeviceIoControl, FlushFileBuffers,
+    GetDiskFreeSpaceExW, GetFileAttributesW, GetFileSizeEx, GetProcessHeap, GetSystemInfo,
+    GetVolumePathNameW, HeapAlloc, HeapFree, HeapReAlloc, IsProcessorFeaturePresent, MoveFileExW,
+    MultiByteToWideChar, ReadFile, SetFilePointerEx, WriteFile,
+};
 
 /// Windows' SYSTEM_INFO (x64 layout, 48 bytes).
 #[repr(C)]
@@ -929,7 +946,7 @@ unsafe extern "system" {
     fn VirtualQuery(address: *const c_void, info: *mut MemoryBasicInformation, length: usize) -> usize;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{VirtualQuery};
+use crate::platform::win32::VirtualQuery;
 
 /// Keep the byte count as well as the region. The code writer requires a full record, the page checks
 /// and the audit only require a nonzero answer.
@@ -1072,7 +1089,11 @@ unsafe extern "system" {
     fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{K32GetProcessMemoryInfo, GlobalMemoryStatusEx, GetProcessIoCounters, GetProcessTimes, GetSystemTimeAsFileTime, FileTimeToSystemTime, K32EnumProcessModules, K32GetModuleBaseNameA, GetModuleHandleExW, GetModuleFileNameW, GetExitCodeProcess};
+use crate::platform::win32::{
+    FileTimeToSystemTime, GetExitCodeProcess, GetModuleFileNameW, GetModuleHandleExW, GetProcessIoCounters,
+    GetProcessTimes, GetSystemTimeAsFileTime, GlobalMemoryStatusEx, K32EnumProcessModules,
+    K32GetModuleBaseNameA, K32GetProcessMemoryInfo,
+};
 
 /// A little-endian u64 of a Windows record.
 fn u64_at(bytes: &[u8], at: usize) -> u64 {

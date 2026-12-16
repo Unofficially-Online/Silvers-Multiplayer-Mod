@@ -2,7 +2,13 @@
 //!
 //! Handles are `Object`s from the C heap (pseudo handles: -1 the process, -2 the calling thread). Waits sleep on
 //! one futex word that every signal bumps. The last error is errno: each call that fails stores its Windows code.
-#![allow(non_snake_case, dead_code, unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc)]
+#![allow(
+    non_snake_case,
+    dead_code,
+    unsafe_op_in_unsafe_fn,
+    clippy::undocumented_unsafe_blocks,
+    clippy::missing_safety_doc
+)]
 
 use super::libc::{self as c, Timespec, clock_ns, futex_wait, futex_wake, gettid, set_errno};
 use super::sha256::Sha256;
@@ -225,7 +231,12 @@ pub(crate) unsafe extern "C" fn WaitForSingleObject(handle: *mut c_void, millise
     wait(&[handle], false, milliseconds)
 }
 
-pub(crate) unsafe extern "C" fn WaitForMultipleObjects<H>(count: u32, handles: *const H, all: i32, ms: u32) -> u32 {
+pub(crate) unsafe extern "C" fn WaitForMultipleObjects<H>(
+    count: u32,
+    handles: *const H,
+    all: i32,
+    ms: u32,
+) -> u32 {
     if count == 0 || count > 64 || size_of::<H>() != size_of::<usize>() {
         return fail(ERROR_INVALID_PARAMETER, WAIT_FAILED);
     }
@@ -399,7 +410,12 @@ pub(crate) unsafe extern "C" fn SwitchToThread() -> i32 {
 
 // ---- events, semaphores, timers ----
 
-pub(crate) unsafe extern "C" fn CreateEventW(_attr: *mut c_void, manual: i32, initial: i32, _name: *const u16) -> *mut c_void {
+pub(crate) unsafe extern "C" fn CreateEventW(
+    _attr: *mut c_void,
+    manual: i32,
+    initial: i32,
+    _name: *const u16,
+) -> *mut c_void {
     let object = new_object(KIND_EVENT);
     if !object.is_null() {
         (*object).manual = u32::from(manual != 0);
@@ -425,7 +441,12 @@ pub(crate) unsafe extern "C" fn ResetEvent(handle: *mut c_void) -> i32 {
     1
 }
 
-pub(crate) unsafe extern "C" fn CreateSemaphoreW(_attr: *mut c_void, initial: i32, maximum: i32, _name: *const u16) -> *mut c_void {
+pub(crate) unsafe extern "C" fn CreateSemaphoreW(
+    _attr: *mut c_void,
+    initial: i32,
+    maximum: i32,
+    _name: *const u16,
+) -> *mut c_void {
     if initial < 0 || maximum <= 0 || initial > maximum {
         return fail(ERROR_INVALID_PARAMETER, null_mut());
     }
@@ -458,7 +479,12 @@ pub(crate) unsafe extern "C" fn ReleaseSemaphore(handle: *mut c_void, count: i32
     1
 }
 
-pub(crate) unsafe extern "C" fn CreateWaitableTimerExW(_attr: *mut c_void, _name: *const u16, flags: u32, _access: u32) -> *mut c_void {
+pub(crate) unsafe extern "C" fn CreateWaitableTimerExW(
+    _attr: *mut c_void,
+    _name: *const u16,
+    flags: u32,
+    _access: u32,
+) -> *mut c_void {
     let object = new_object(KIND_TIMER);
     if !object.is_null() {
         (*object).manual = flags & 1;
@@ -611,7 +637,10 @@ pub(crate) unsafe extern "C" fn SetLastError(code: u32) {
 }
 
 /// Vectored handlers have no Linux form yet (signals come with the image layer): refused.
-pub(crate) unsafe extern "C" fn AddVectoredExceptionHandler(_first: u32, _handler: *const c_void) -> *mut c_void {
+pub(crate) unsafe extern "C" fn AddVectoredExceptionHandler(
+    _first: u32,
+    _handler: *const c_void,
+) -> *mut c_void {
     fail(ERROR_CALL_NOT_IMPLEMENTED, null_mut())
 }
 
@@ -623,7 +652,12 @@ pub(crate) unsafe extern "C" fn SetUnhandledExceptionFilter(
 
 /// The debugger's thread-name exception (0x406D1388) is nothing on Linux; any other exception ends the process,
 /// as an unhandled one does on Windows.
-pub(crate) unsafe extern "C" fn RaiseException(code: u32, _flags: u32, _count: u32, _arguments: *const usize) {
+pub(crate) unsafe extern "C" fn RaiseException(
+    code: u32,
+    _flags: u32,
+    _count: u32,
+    _arguments: *const usize,
+) {
     if code != 0x406D_1388 {
         c::abort();
     }
@@ -631,14 +665,23 @@ pub(crate) unsafe extern "C" fn RaiseException(code: u32, _flags: u32, _count: u
 
 pub(crate) unsafe extern "C" fn RtlCaptureContext(_context: *mut c_void) {}
 
-pub(crate) unsafe extern "C" fn RtlCaptureStackBackTrace(_skip: u32, _count: u32, _frames: *mut *mut c_void, hash: *mut u32) -> u16 {
+pub(crate) unsafe extern "C" fn RtlCaptureStackBackTrace(
+    _skip: u32,
+    _count: u32,
+    _frames: *mut *mut c_void,
+    hash: *mut u32,
+) -> u16 {
     if !hash.is_null() {
         *hash = 0;
     }
     0
 }
 
-pub(crate) unsafe extern "C" fn RtlLookupFunctionEntry(_pc: u64, _base: *mut u64, _history: *mut c_void) -> *mut c_void {
+pub(crate) unsafe extern "C" fn RtlLookupFunctionEntry(
+    _pc: u64,
+    _base: *mut u64,
+    _history: *mut c_void,
+) -> *mut c_void {
     null_mut()
 }
 
@@ -664,7 +707,11 @@ pub(crate) unsafe extern "C" fn RtlDeleteFunctionTable<F>(_function: *mut F) -> 
     1
 }
 
-pub(crate) unsafe extern "C" fn FlushInstructionCache(_process: *mut c_void, _address: *const c_void, _size: usize) -> i32 {
+pub(crate) unsafe extern "C" fn FlushInstructionCache(
+    _process: *mut c_void,
+    _address: *const c_void,
+    _size: usize,
+) -> i32 {
     1
 }
 
@@ -783,7 +830,11 @@ pub(crate) unsafe extern "C" fn GetActiveProcessorGroupCount() -> u16 {
     1
 }
 
-pub(crate) unsafe extern "C" fn GetProcessAffinityMask(_process: *mut c_void, process_mask: *mut usize, system_mask: *mut usize) -> i32 {
+pub(crate) unsafe extern "C" fn GetProcessAffinityMask(
+    _process: *mut c_void,
+    process_mask: *mut usize,
+    system_mask: *mut usize,
+) -> i32 {
     let mut mask = [0u64; 16];
     if c::sched_getaffinity(0, size_of_val(&mask), mask.as_mut_ptr()) != 0 {
         return fail(ERROR_INVALID_PARAMETER, 0);
@@ -795,7 +846,11 @@ pub(crate) unsafe extern "C" fn GetProcessAffinityMask(_process: *mut c_void, pr
 }
 
 /// Processor topology records have no Linux form yet: refused (callers fall back to the affinity mask).
-pub(crate) unsafe extern "C" fn GetLogicalProcessorInformationEx(_relationship: u32, _buffer: *mut u8, _size: *mut u32) -> i32 {
+pub(crate) unsafe extern "C" fn GetLogicalProcessorInformationEx(
+    _relationship: u32,
+    _buffer: *mut u8,
+    _size: *mut u32,
+) -> i32 {
     fail(ERROR_CALL_NOT_IMPLEMENTED, 0)
 }
 
@@ -833,15 +888,15 @@ pub(crate) unsafe extern "C" fn IsProcessorFeaturePresent(feature: u32) -> i32 {
     #[allow(unused_unsafe)]
     let (one, seven) = unsafe { (__cpuid(1), __cpuid_count(7, 0)) };
     let present = match feature {
-        6 | 10 => true,                                // SSE, SSE2
-        13 => one.ecx & 1 != 0,                        // SSE3
-        17 => one.ecx & (1 << 26) != 0,                // XSAVE
-        36 => one.ecx & (1 << 9) != 0,                 // SSSE3
-        37 => one.ecx & (1 << 19) != 0,                // SSE4.1
-        38 => one.ecx & (1 << 20) != 0,                // SSE4.2
-        39 => one.ecx & (1 << 28) != 0,                // AVX
-        40 => seven.ebx & (1 << 5) != 0,               // AVX2
-        41 => seven.ebx & (1 << 16) != 0,              // AVX-512F
+        6 | 10 => true,                   // SSE, SSE2
+        13 => one.ecx & 1 != 0,           // SSE3
+        17 => one.ecx & (1 << 26) != 0,   // XSAVE
+        36 => one.ecx & (1 << 9) != 0,    // SSSE3
+        37 => one.ecx & (1 << 19) != 0,   // SSE4.1
+        38 => one.ecx & (1 << 20) != 0,   // SSE4.2
+        39 => one.ecx & (1 << 28) != 0,   // AVX
+        40 => seven.ebx & (1 << 5) != 0,  // AVX2
+        41 => seven.ebx & (1 << 16) != 0, // AVX-512F
         _ => false,
     };
     i32::from(present)
@@ -892,7 +947,11 @@ fn parse_decimal(text: &[u8]) -> u64 {
     text.iter().take_while(|b| b.is_ascii_digit()).fold(0, |v, &b| v * 10 + u64::from(b - b'0'))
 }
 
-pub(crate) unsafe extern "C" fn K32GetProcessMemoryInfo(_process: *mut c_void, counters: *mut u8, size: u32) -> i32 {
+pub(crate) unsafe extern "C" fn K32GetProcessMemoryInfo(
+    _process: *mut c_void,
+    counters: *mut u8,
+    size: u32,
+) -> i32 {
     let mut length = 0;
     let text = read_proc(c"/proc/self/statm", &mut length);
     if text.is_null() {
@@ -924,8 +983,14 @@ pub(crate) unsafe extern "C" fn GlobalMemoryStatusEx(status: *mut u8) -> i32 {
     let total = c::sysconf(c::SC_PHYS_PAGES) as u64 * page;
     let free = c::sysconf(c::SC_AVPHYS_PAGES) as u64 * page;
     let words = status as *mut u64;
-    (status.add(4) as *mut u32).write_unaligned(if total == 0 { 0 } else { (100 - free * 100 / total) as u32 });
-    for (index, value) in [total, free, total, free, 0x7FFF_FFFE_0000, 0x7FFF_FFFE_0000, 0].into_iter().enumerate() {
+    (status.add(4) as *mut u32).write_unaligned(if total == 0 {
+        0
+    } else {
+        (100 - free * 100 / total) as u32
+    });
+    for (index, value) in
+        [total, free, total, free, 0x7FFF_FFFE_0000, 0x7FFF_FFFE_0000, 0].into_iter().enumerate()
+    {
         words.add(1 + index).write_unaligned(value);
     }
     1
@@ -1101,7 +1166,11 @@ pub(crate) unsafe extern "C" fn GetModuleHandleExW<M>(flags: u32, name: *const u
     i32::from(base != 0)
 }
 
-pub(crate) unsafe extern "C" fn GetModuleHandleExA<M>(flags: u32, name: *const c_char, module: *mut M) -> i32 {
+pub(crate) unsafe extern "C" fn GetModuleHandleExA<M>(
+    flags: u32,
+    name: *const c_char,
+    module: *mut M,
+) -> i32 {
     let base = if flags & 4 != 0 { module_by_address(name.cast()) } else { GetModuleHandleA(name) as usize };
     (module as *mut usize).write_unaligned(base);
     i32::from(base != 0)
@@ -1152,7 +1221,12 @@ pub(crate) unsafe extern "C" fn GetModuleFileNameA<M>(module: M, name: *mut c_ch
     if length >= size as usize { fail(ERROR_INSUFFICIENT_BUFFER, size) } else { written as u32 }
 }
 
-pub(crate) unsafe extern "C" fn K32EnumProcessModules(_process: *mut c_void, out: *mut usize, bytes: u32, needed: *mut u32) -> i32 {
+pub(crate) unsafe extern "C" fn K32EnumProcessModules(
+    _process: *mut c_void,
+    out: *mut usize,
+    bytes: u32,
+    needed: *mut u32,
+) -> i32 {
     let modules = modules();
     let room = bytes as usize / size_of::<usize>();
     for i in 0..modules.count.min(room) {
@@ -1162,7 +1236,12 @@ pub(crate) unsafe extern "C" fn K32EnumProcessModules(_process: *mut c_void, out
     1
 }
 
-pub(crate) unsafe extern "C" fn K32GetModuleBaseNameA(_process: *mut c_void, module: usize, name: *mut u8, size: u32) -> u32 {
+pub(crate) unsafe extern "C" fn K32GetModuleBaseNameA(
+    _process: *mut c_void,
+    module: usize,
+    name: *mut u8,
+    size: u32,
+) -> u32 {
     let mut path = [0u8; 4096];
     let length = module_path(module, &mut path);
     if length == 0 || size == 0 {
@@ -1238,7 +1317,12 @@ pub(crate) unsafe extern "C" fn HeapAlloc(_heap: *mut c_void, flags: u32, bytes:
     if flags & 8 != 0 { c::calloc(1, bytes.max(1)) } else { c::malloc(bytes.max(1)) }
 }
 
-pub(crate) unsafe extern "C" fn HeapReAlloc(_heap: *mut c_void, _flags: u32, memory: *mut c_void, bytes: usize) -> *mut c_void {
+pub(crate) unsafe extern "C" fn HeapReAlloc(
+    _heap: *mut c_void,
+    _flags: u32,
+    memory: *mut c_void,
+    bytes: usize,
+) -> *mut c_void {
     c::realloc(memory, bytes.max(1))
 }
 
@@ -1319,7 +1403,11 @@ struct MemoryInfoLayout {
     kind: u32,
 }
 
-pub(crate) unsafe extern "C" fn VirtualQuery<T>(address: *const c_void, info: *mut T, length: usize) -> usize {
+pub(crate) unsafe extern "C" fn VirtualQuery<T>(
+    address: *const c_void,
+    info: *mut T,
+    length: usize,
+) -> usize {
     if length < size_of::<MemoryInfoLayout>() {
         return fail(ERROR_INSUFFICIENT_BUFFER, 0);
     }
@@ -1357,7 +1445,12 @@ pub(crate) unsafe extern "C" fn VirtualQuery<T>(address: *const c_void, info: *m
     size_of::<MemoryInfoLayout>()
 }
 
-pub(crate) unsafe extern "C" fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32 {
+pub(crate) unsafe extern "C" fn VirtualProtect(
+    address: *mut c_void,
+    size: usize,
+    protect: u32,
+    old: *mut u32,
+) -> i32 {
     let page = address as usize & !0xFFF;
     let mut before = 0x01;
     for_each_mapping(|mapping| {
@@ -1367,7 +1460,12 @@ pub(crate) unsafe extern "C" fn VirtualProtect(address: *mut c_void, size: usize
         }
         false
     });
-    if c::mprotect(page as *mut c_void, (address as usize + size - page).next_multiple_of(4096), linux_protection(protect)) != 0 {
+    if c::mprotect(
+        page as *mut c_void,
+        (address as usize + size - page).next_multiple_of(4096),
+        linux_protection(protect),
+    ) != 0
+    {
         return fail(windows_error(c::errno()), 0);
     }
     if !old.is_null() {
@@ -1377,7 +1475,12 @@ pub(crate) unsafe extern "C" fn VirtualProtect(address: *mut c_void, size: usize
 }
 
 /// MEM_RESERVE (0x2000) without MEM_COMMIT (0x1000) maps no access; an address asks for exactly that place.
-pub(crate) unsafe extern "C" fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void {
+pub(crate) unsafe extern "C" fn VirtualAlloc(
+    address: *mut c_void,
+    size: usize,
+    kind: u32,
+    protect: u32,
+) -> *mut c_void {
     let protection = if kind & 0x1000 == 0 { c::PROT_NONE } else { linux_protection(protect) };
     let mut flags = c::MAP_PRIVATE | c::MAP_ANONYMOUS | c::MAP_NORESERVE;
     if !address.is_null() {
@@ -1466,7 +1569,13 @@ pub(crate) unsafe extern "C" fn CreateFileMappingW(
     fail(ERROR_CALL_NOT_IMPLEMENTED, null_mut())
 }
 
-pub(crate) unsafe extern "C" fn MapViewOfFile(_mapping: *mut c_void, _access: u32, _high: u32, _low: u32, _bytes: usize) -> *mut u8 {
+pub(crate) unsafe extern "C" fn MapViewOfFile(
+    _mapping: *mut c_void,
+    _access: u32,
+    _high: u32,
+    _low: u32,
+    _bytes: usize,
+) -> *mut u8 {
     fail(ERROR_CALL_NOT_IMPLEMENTED, null_mut())
 }
 
@@ -1537,7 +1646,7 @@ pub(crate) unsafe extern "C" fn CreateFileW(
         flags |= c::O_APPEND;
     }
     flags |= match disposition {
-        1 => c::O_CREAT | c::O_EXCL, // CREATE_NEW
+        1 => c::O_CREAT | c::O_EXCL,  // CREATE_NEW
         2 => c::O_CREAT | c::O_TRUNC, // CREATE_ALWAYS
         4 => c::O_CREAT,              // OPEN_ALWAYS
         5 => c::O_TRUNC,              // TRUNCATE_EXISTING
@@ -1557,7 +1666,13 @@ pub(crate) unsafe extern "C" fn CreateFileW(
     object.cast()
 }
 
-pub(crate) unsafe extern "C" fn WriteFile(file: *mut c_void, data: *const u8, length: u32, done: *mut u32, _ov: *mut c_void) -> i32 {
+pub(crate) unsafe extern "C" fn WriteFile(
+    file: *mut c_void,
+    data: *const u8,
+    length: u32,
+    done: *mut u32,
+    _ov: *mut c_void,
+) -> i32 {
     let Some(fd) = file_fd(file) else {
         return fail(ERROR_INVALID_HANDLE, 0);
     };
@@ -1578,7 +1693,13 @@ pub(crate) unsafe extern "C" fn WriteFile(file: *mut c_void, data: *const u8, le
     if put == length as usize { 1 } else { fail(windows_error(c::errno()), 0) }
 }
 
-pub(crate) unsafe extern "C" fn ReadFile(file: *mut c_void, data: *mut u8, length: u32, done: *mut u32, _ov: *mut c_void) -> i32 {
+pub(crate) unsafe extern "C" fn ReadFile(
+    file: *mut c_void,
+    data: *mut u8,
+    length: u32,
+    done: *mut u32,
+    _ov: *mut c_void,
+) -> i32 {
     let Some(fd) = file_fd(file) else {
         return fail(ERROR_INVALID_HANDLE, 0);
     };
@@ -1614,7 +1735,12 @@ pub(crate) unsafe extern "C" fn GetFileSizeEx(file: *mut c_void, size: *mut i64)
     1
 }
 
-pub(crate) unsafe extern "C" fn SetFilePointerEx(file: *mut c_void, at: i64, position: *mut i64, method: u32) -> i32 {
+pub(crate) unsafe extern "C" fn SetFilePointerEx(
+    file: *mut c_void,
+    at: i64,
+    position: *mut i64,
+    method: u32,
+) -> i32 {
     let Some(fd) = file_fd(file) else {
         return fail(ERROR_INVALID_HANDLE, 0);
     };
@@ -1680,7 +1806,12 @@ pub(crate) unsafe extern "C" fn GetVolumePathNameW(_path: *const u16, root: *mut
     1
 }
 
-pub(crate) unsafe extern "C" fn GetDiskFreeSpaceExW(path: *const u16, caller: *mut u64, total: *mut u64, free: *mut u64) -> i32 {
+pub(crate) unsafe extern "C" fn GetDiskFreeSpaceExW(
+    path: *const u16,
+    caller: *mut u64,
+    total: *mut u64,
+    free: *mut u64,
+) -> i32 {
     path_or_fail!(path, text, 0);
     let mut stat = [0u64; 14];
     if c::statvfs(text.as_ptr().cast(), &mut stat) != 0 {
@@ -1822,12 +1953,22 @@ pub(crate) unsafe extern "C" fn BCryptCreateHash(
     0
 }
 
-pub(crate) unsafe extern "C" fn BCryptHashData(hash: *mut c_void, data: *const u8, length: u32, _flags: u32) -> i32 {
+pub(crate) unsafe extern "C" fn BCryptHashData(
+    hash: *mut c_void,
+    data: *const u8,
+    length: u32,
+    _flags: u32,
+) -> i32 {
     (*(hash as *mut Sha256)).update(core::slice::from_raw_parts(data, length as usize));
     0
 }
 
-pub(crate) unsafe extern "C" fn BCryptFinishHash(hash: *mut c_void, out: *mut u8, length: u32, _flags: u32) -> i32 {
+pub(crate) unsafe extern "C" fn BCryptFinishHash(
+    hash: *mut c_void,
+    out: *mut u8,
+    length: u32,
+    _flags: u32,
+) -> i32 {
     if length != 32 {
         return STATUS_UNSUCCESSFUL;
     }
@@ -1841,7 +1982,12 @@ pub(crate) unsafe extern "C" fn BCryptDestroyHash(hash: *mut c_void) -> i32 {
     0
 }
 
-pub(crate) unsafe extern "C" fn BCryptGenRandom(_algorithm: *mut c_void, buffer: *mut u8, length: u32, _flags: u32) -> i32 {
+pub(crate) unsafe extern "C" fn BCryptGenRandom(
+    _algorithm: *mut c_void,
+    buffer: *mut u8,
+    length: u32,
+    _flags: u32,
+) -> i32 {
     let mut filled = 0usize;
     while filled < length as usize {
         let got = c::syscall(c::SYS_GETRANDOM, buffer.add(filled), length as usize - filled, 0);
@@ -1933,8 +2079,16 @@ pub(crate) unsafe extern "C" fn recv(socket: usize, buffer: *mut u8, length: i32
     if got < 0 { socket_failed(-1) } else { got as i32 }
 }
 
-pub(crate) unsafe extern "C" fn sendto<A>(socket: usize, data: *const u8, length: i32, flags: i32, to: *const A, size: i32) -> i32 {
-    let put = c::sendto(socket as c_int, data.cast(), length as usize, flags | 0x4000, to.cast(), size as u32);
+pub(crate) unsafe extern "C" fn sendto<A>(
+    socket: usize,
+    data: *const u8,
+    length: i32,
+    flags: i32,
+    to: *const A,
+    size: i32,
+) -> i32 {
+    let put =
+        c::sendto(socket as c_int, data.cast(), length as usize, flags | 0x4000, to.cast(), size as u32);
     if put < 0 { socket_failed(-1) } else { put as i32 }
 }
 
@@ -1947,7 +2101,14 @@ pub(crate) unsafe extern "C" fn recvfrom<A>(
     from: *mut A,
     size: *mut i32,
 ) -> i32 {
-    let got = c::recvfrom(socket as c_int, buffer.cast(), length as usize, flags | c::MSG_TRUNC, from.cast(), size.cast());
+    let got = c::recvfrom(
+        socket as c_int,
+        buffer.cast(),
+        length as usize,
+        flags | c::MSG_TRUNC,
+        from.cast(),
+        size.cast(),
+    );
     if got < 0 {
         return socket_failed(-1);
     }

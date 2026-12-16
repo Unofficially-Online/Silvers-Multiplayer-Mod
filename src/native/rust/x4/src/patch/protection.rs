@@ -14,7 +14,7 @@ unsafe extern "system" {
     fn GetModuleFileNameA(module: Ptr, path: *mut c_char, size: u32) -> u32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetModuleHandleExA, GetModuleFileNameA};
+use crate::platform::win32::{GetModuleFileNameA, GetModuleHandleExA};
 
 unsafe extern "C" {
     /// The selected policy receives the four API arguments followed by the caller.

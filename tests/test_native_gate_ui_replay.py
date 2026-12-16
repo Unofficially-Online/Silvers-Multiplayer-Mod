@@ -3425,6 +3425,34 @@ class RoomFrameAndLiftPressTests(unittest.TestCase):
 class GuestPickerTests(unittest.TestCase):
     def test_shift_d_fallback_opens_the_walkers_picker_only_once_in_their_scope(self):
         lua, g = client()
+        lua.execute("""
+          MENUS={};WALK=1;SCOPED=true;sent={};stands=0
+          gate.ui_replay_local=function() return 1 end
+          gate.pilot_foot_walking=function(slot) assert(slot==2);return WALK end
+          C.GetUp=function() stands=stands+1 end
+          C.TeleportPlayerTo=function(id) sent[#sent+1]=id end
+          S=X4LAN_UI_REPLAY_CORE.session{gate=gate,C=C,env=env,log=log,mask=7,own_slot=2,compslot=true,
+            menus=function() return MENUS end,local_mark=function() end,
+            present=function(on) in_scope=on and SCOPED;return in_scope end}
+          requests=0;opens=0
+          gate.ui_compslot_picker=function() local pending=requests;requests=0;return pending end
+          env.GetPlayerContextByClass=function(cls) assert(in_scope and cls=='container');return 77 end
+          env.OpenMenu=function(name,params) assert(in_scope and name=='PlatformUndockMenu' and #params==2);opens=opens+1 end
+          S.fast_travel(39);requests=1;S.fast_travel(40);S.fast_travel(41)
+          requests=1;MENUS[1]={name='PlatformUndockMenu',shown=true};S.fast_travel(42)
+          requests=1;MENUS[1]=nil;WALK=0;S.fast_travel(43)
+          requests=1;WALK=1;SCOPED=false;S.fast_travel(44)
+        """)
+        self.assertEqual((g.opens, g.requests, g.stands, values(g.sent)), (1, 0, 0, []))
+        self.assertIn('UI_FAST_TRAVEL tick=40 slot=2 result=opened', values(g.logs))
+        self.assertIn('UI_FAST_TRAVEL tick=44 slot=2 result=no_player_scope', values(g.logs))
+
+
+class MapTeleportTests(unittest.TestCase):
+    """The stock interaction callback, with player scope and the guarded exports mocked."""
+
+    def arm(self):
+        lua, g = client()
         lua.execute(OTHER_SHIP + r"""
           MENUS={IM,MM};OWN=2;WALK=1;SCOPED=true;LOCAL=1;GRANT='granted';CAN=true;SENT=true
           checks={};sent={};notices={};stands=0;closed=0;stock=0

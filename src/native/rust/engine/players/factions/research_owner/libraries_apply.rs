@@ -10,12 +10,13 @@ use super::kinds_resolve::kind_of;
 use super::state::STATE;
 use super::types::{KIND_OWN, KIND_SHARED, LIBRARY_BYTES};
 
+// What makes a research show: the headquarters' research menu lists a research only when the universe's player knows it
+// as one of the 'researchables' (IsKnownItem), where MD's add_encyclopedia_entry puts it; inside slot k's scope that
+// player is P_k, so a script run as slot k (its Timelines reward, a plot copy) unhid its research in a list no menu
+// reads (measured 15 Dec in a coop save: slot 2's Odachi research). Exchanged in the same scopes as the library, the
+// list slot k's scripts add to is the one its menus read.
 /// The two players' library vectors change places, and with native_gate_research_known their researchables lists
-/// too (rsch_exchange: C's three memcpy each, plain). What makes a research show: the headquarters' research menu
-/// lists a research only when the universe's player knows it as one of the 'researchables' (IsKnownItem), where MD's
-/// add_encyclopedia_entry puts it; inside slot k's scope that player is P_k, so a script run as slot k (its Timelines
-/// reward, a plot copy) unhid its research in a list no menu reads (measured 15 Dec in a coop save: slot 2's Odachi
-/// research). Exchanged in the same scopes as the library, the list slot k's scripts add to is the one its menus read.
+/// too (rsch_exchange: C's three memcpy each, plain).
 fn exchange(a: Address, b: Address) {
     let (a_library, b_library) = (a.offset(player::BLUEPRINTS), b.offset(player::BLUEPRINTS));
     let held = a_library.load_plain::<[u8; LIBRARY_BYTES]>();

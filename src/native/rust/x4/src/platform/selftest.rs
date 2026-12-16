@@ -128,7 +128,10 @@ unsafe fn run(report: &mut Report) {
     let mut digest = [0u8; 32];
     BCryptFinishHash(hash, digest.as_mut_ptr(), 32, 0);
     BCryptDestroyHash(hash);
-    report.check("sha256 abc", digest[..4] == [0xba, 0x78, 0x16, 0xbf] && digest[28..] == [0xf2, 0x00, 0x15, 0xad]);
+    report.check(
+        "sha256 abc",
+        digest[..4] == [0xba, 0x78, 0x16, 0xbf] && digest[28..] == [0xf2, 0x00, 0x15, 0xad],
+    );
     let mut long = Sha256::new();
     long.update(&[b'a'; 1000]);
     let first = long.finish();
@@ -154,7 +157,11 @@ unsafe fn run(report: &mut Report) {
     report.check("auto-reset event", once == 0 && twice == 0x102);
     CloseHandle(event);
     let semaphore = CreateSemaphoreW(null_mut(), 2, 4, null());
-    let taken = [WaitForSingleObject(semaphore, 0), WaitForSingleObject(semaphore, 0), WaitForSingleObject(semaphore, 0)];
+    let taken = [
+        WaitForSingleObject(semaphore, 0),
+        WaitForSingleObject(semaphore, 0),
+        WaitForSingleObject(semaphore, 0),
+    ];
     let mut previous = -1;
     let released = ReleaseSemaphore(semaphore, 1, &mut previous);
     report.check("semaphore counts", taken == [0, 0, 0x102] && released == 1 && previous == 0);
@@ -211,8 +218,14 @@ unsafe fn run(report: &mut Report) {
     let mut info = [0usize; 6];
     let queried = VirtualQuery(pages.add(0x1000).cast(), &mut info, 48);
     let state_protect = info[4];
-    report.check("virtual alloc/protect/query", protected == 1 && old == 0x04 && queried == 48
-        && state_protect & 0xFFFF_FFFF == 0x1000 && state_protect >> 32 == 0x01);
+    report.check(
+        "virtual alloc/protect/query",
+        protected == 1
+            && old == 0x04
+            && queried == 48
+            && state_protect & 0xFFFF_FFFF == 0x1000
+            && state_protect >> 32 == 0x01,
+    );
     let mut copy = [0u8; 1];
     let readable = crate::guard::copy(&mut copy, pages);
     let unreadable = crate::guard::copy(&mut copy, pages.add(0x1000));
@@ -220,7 +233,8 @@ unsafe fn run(report: &mut Report) {
     VirtualProtect(pages.cast(), 0x1000, 0x20, &mut old);
     let byte = 0x22u8;
     let mut written = 0usize;
-    let put = WriteProcessMemory(GetCurrentProcess(), pages.cast(), (&byte as *const u8).cast(), 1, &mut written);
+    let put =
+        WriteProcessMemory(GetCurrentProcess(), pages.cast(), (&byte as *const u8).cast(), 1, &mut written);
     report.check("write into read-only page", put == 1 && written == 1 && *pages == 0x22);
     report.check("virtual free", VirtualFree(pages.cast(), 0, 0x8000) == 1);
 
@@ -232,7 +246,14 @@ unsafe fn run(report: &mut Report) {
     qsort_s(items.as_mut_ptr().cast(), items.len(), 8, compare_key, null_mut());
     let sorted = items.windows(2).all(|pair| pair[0][0] <= pair[1][0]);
     let key = [3u32, 0];
-    let found = bsearch_s((&key as *const [u32; 2]).cast(), items.as_ptr().cast(), items.len(), 8, compare_key, null_mut());
+    let found = bsearch_s(
+        (&key as *const [u32; 2]).cast(),
+        items.as_ptr().cast(),
+        items.len(),
+        8,
+        compare_key,
+        null_mut(),
+    );
     report.check("qsort_s / bsearch_s", sorted && !found.is_null() && (*(found as *const [u32; 2]))[0] == 3);
     let mut order = 0u64;
     for item in items {
@@ -268,7 +289,10 @@ unsafe fn run(report: &mut Report) {
     let protect = GetProcAddress(kernel, c"VirtualProtect".as_ptr());
     let mut name = [0u16; 512];
     let named = GetModuleFileNameW(0usize, name.as_mut_ptr(), 512);
-    report.check("modules", !kernel.is_null() && !protect.is_null() && !GetModuleHandleW(null()).is_null() && named > 1);
+    report.check(
+        "modules",
+        !kernel.is_null() && !protect.is_null() && !GetModuleHandleW(null()).is_null() && named > 1,
+    );
     let mut converted = [0u16; 8];
     let units = MultiByteToWideChar(65001, 0, "h\u{e9}llo\0".as_ptr(), -1, converted.as_mut_ptr(), 8);
     report.check("utf-8 to utf-16", units == 6 && converted[1] == 0xe9);
@@ -295,8 +319,12 @@ unsafe fn run(report: &mut Report) {
     let empty = recv(udp, small.as_mut_ptr(), 2, 0);
     let empty_error = WSAGetLastError();
     closesocket(udp);
-    report.check("udp send/select", udp != usize::MAX && bound == 0 && sent == 5 && ready == 1 && set[0] == 1);
-    report.check("udp WSAEMSGSIZE / WSAEWOULDBLOCK", cut == -1 && cut_error == 10040 && empty == -1 && empty_error == 10035);
+    report
+        .check("udp send/select", udp != usize::MAX && bound == 0 && sent == 5 && ready == 1 && set[0] == 1);
+    report.check(
+        "udp WSAEMSGSIZE / WSAEWOULDBLOCK",
+        cut == -1 && cut_error == 10040 && empty == -1 && empty_error == 10035,
+    );
 }
 
 /// Run the Linux platform's self-test: the report into `out` (NUL-terminated), the number of failures as the answer.

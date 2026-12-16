@@ -29,7 +29,10 @@ unsafe extern "system" {
     fn BCryptDestroyHash(hash: *mut c_void) -> i32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{BCryptOpenAlgorithmProvider, BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptHashData, BCryptFinishHash, BCryptDestroyHash};
+use crate::platform::win32::{
+    BCryptCloseAlgorithmProvider, BCryptCreateHash, BCryptDestroyHash, BCryptFinishHash, BCryptHashData,
+    BCryptOpenAlgorithmProvider,
+};
 
 /// BCRYPT_SHA256_ALGORITHM, L"SHA256".
 const SHA256: [u16; 7] = [b'S' as u16, b'H' as u16, b'A' as u16, b'2' as u16, b'5' as u16, b'6' as u16, 0];

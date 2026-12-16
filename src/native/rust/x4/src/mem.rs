@@ -111,7 +111,7 @@ unsafe extern "system" {
     ) -> i32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{WriteProcessMemory};
+use crate::platform::win32::WriteProcessMemory;
 
 /// `bytes` written at `dest` as the modules' C writes X4's memory (predict_write, hitn_write, pfire_write_byte):
 /// `WriteProcessMemory(GetCurrentProcess(), dest, bytes, n, &done) && done == n`. Windows checks the range: a

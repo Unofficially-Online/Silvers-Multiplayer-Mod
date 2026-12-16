@@ -84,7 +84,8 @@ pub const KNOWN_TYPE: u32 = player::proposed::KNOWN_RESEARCHABLES;
 /// One known list's bytes, {begin, end, capacity} (RSCH_KNOWN_VECTOR).
 pub const KNOWN_LIST_BYTES: usize = player::proposed::KNOWN_LIST_SIZE as usize;
 /// The researchables list in a player (RSCH_KNOWN_AT): (type + 0x499) * 0x18 = 0x7170, before the library.
-pub const KNOWN_AT: usize = ((player::proposed::KNOWN_FIRST + KNOWN_TYPE) * player::proposed::KNOWN_LIST_SIZE) as usize;
+pub const KNOWN_AT: usize =
+    ((player::proposed::KNOWN_FIRST + KNOWN_TYPE) * player::proposed::KNOWN_LIST_SIZE) as usize;
 /// Where the known read's compared bytes start, after its one call (RSCH_KNOWN_READ_TAIL).
 pub const KNOWN_READ_TAIL: u32 = 0x1a;
 /// How many bytes are compared (RSCH_KNOWN_READ_TAIL_SIZE; the table rsch_known_read_tail in c_shared.h).

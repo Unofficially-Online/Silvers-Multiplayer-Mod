@@ -84,7 +84,12 @@ unsafe extern "system" {
     fn SetThreadIdealProcessor(thread: *mut c_void, number: u32) -> u32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{CreateThread, WaitForSingleObject, CloseHandle, SuspendThread, ResumeThread, SetThreadPriority, CreateEventW, SetEvent, ResetEvent, CreateSemaphoreW, ReleaseSemaphore, Sleep, OpenThread, GetThreadTimes, WaitForMultipleObjects, GetCurrentThread, CreateWaitableTimerExW, SetWaitableTimer, SwitchToThread, SetThreadIdealProcessor};
+use crate::platform::win32::{
+    CloseHandle, CreateEventW, CreateSemaphoreW, CreateThread, CreateWaitableTimerExW, GetCurrentThread,
+    GetThreadTimes, OpenThread, ReleaseSemaphore, ResetEvent, ResumeThread, SetEvent,
+    SetThreadIdealProcessor, SetThreadPriority, SetWaitableTimer, Sleep, SuspendThread, SwitchToThread,
+    WaitForMultipleObjects, WaitForSingleObject,
+};
 
 /// OpenThread's right to suspend and resume (THREAD_SUSPEND_RESUME).
 pub const OPEN_SUSPEND_RESUME: u32 = 0x0002;

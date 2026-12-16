@@ -51,7 +51,10 @@ unsafe extern "system" {
     fn SwitchToThread() -> i32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetModuleHandleW, GetProcAddress, CreateToolhelp32Snapshot, Thread32First, Thread32Next, GetCurrentProcessId, OpenThread, LocalFree, SwitchToThread};
+use crate::platform::win32::{
+    CreateToolhelp32Snapshot, GetCurrentProcessId, GetModuleHandleW, GetProcAddress, LocalFree, OpenThread,
+    SwitchToThread, Thread32First, Thread32Next,
+};
 
 /// The answer of `tls_slot_by_name`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

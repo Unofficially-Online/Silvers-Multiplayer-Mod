@@ -425,6 +425,35 @@ function K.hud_look(w)
  return ship,table.concat(out,','),(w.flight and w.flight()) and true or false
 end
 K.SEND_ROOM=48   -- of the 64 calls a client can have waiting to be sent (S.spread_orders)
+-- The menus' order entries that run once per ship (S.wrap_spread): each call is one ship's order, a unit of the waiting list.
+K.SPREAD={
+ InteractMenu={'orderAssignCommander','orderAttack','orderAttackInRange','orderAttackSurfaceElements','orderCollect',
+  'orderCollectDeployable','orderCollectLockbox','orderCollectRadius','orderDeployAtPosition','orderDeployToStation',
+  'orderDepositInventoryAtHQ','orderDock','orderExplore','orderExploreUpdate','orderFollow','orderGetSupplies','orderMining',
+  'orderMoveWait','orderPlayerDockToTrade','orderProtect','orderRemove','orderRescueInRange','orderRescueShip',
+  'orderSalvageCollect','orderSalvageCrush','orderSalvageDeliver','orderSalvageDeliver_NoTrade','orderSalvageInRadius',
+  'orderStopAndHoldFire','orderTacticalAttack','orderWithdrawAndHold','orderWithdrawFromCombat'},
+ MapMenu={'orderMoveWait','orderAttack','orderAttackMultiple','orderFollow','orderWithdrawFromCombat','orderCollectDeployables',
+  'orderDeployToStation'},
+}
+-- The interact menu's switches its order entries read (menu_interactmenu.lua: clear the queue, priority order; Explore's
+-- gate reads the target), which its close resets: a waiting unit runs with those of its click.
+K.SPREAD_SWITCHES={'clearOtherOrders','priorityOrderMode','componentSlot'}
+K.SPREAD_COST=12      -- calls of one ship's order at most: Assign's reset, CreateOrder, 7 parameters, EnableOrder, AdjustOrder (+1)
+K.SPREAD_MAX=4096     -- ship orders one client may have waiting
+-- The calls one unit can make: a removal is one per order the ship has and up to six more; collecting deployables a parameter
+-- per deployable; every other order at most K.SPREAD_COST.
+function K.spread_cost(menu,name,C,ship,...)
+ if name=='orderRemove' then
+  local ok,n=pcall(function() return tonumber(C.GetNumOrders(ship)) end)
+  return (ok and n or 0)+6
+ end
+ if menu=='MapMenu' and name=='orderCollectDeployables' then
+  local deployables=...
+  return (type(deployables)=='table' and #deployables or 0)+4
+ end
+ return K.SPREAD_COST
+end
 -- A selection's order as ONE batch (presentation/ui/menus/ui_bulk.h; native_gate_ui_bulk_orders, a session default; the owner, 14 Dec:
 -- "assigning ships to stations happens 1 by 1 which is quite slow when a player does a bunch of orders it should be in
 -- bulk"). The click's events are held natively (gate.ui_bulk_hold) while X4's loop calls the order entry once per selected
@@ -587,6 +616,16 @@ function K.bulk_decode(record)
  for _,e in ipairs(events) do if e.op==K.OP_BULK then return nil,'nested' end end
  return events
 end
+-- The interact menu's entries whose loop over the selected ships makes its calls itself (no order entry between): the
+-- target's part runs as the click (the entry with no selection), each selected ship's part is a unit, X4's own loop body
+-- (menu_interactmenu.lua). when(...): the entry's arguments that loop over the selection.
+K.SPREAD_LOOPS={InteractMenu={
+ -- "Remove assignment" of all selected ships: RemoveCommander2 (a faction claim), a default Wait, enabled
+ buttonRemoveAssignment={when=function(removeall) return removeall end,
+  body=function(C,ship) C.RemoveCommander2(ship);C.CreateOrder(ship,'Wait',true);C.EnablePlannedDefaultOrder(ship,false) end},
+ -- "Arm turrets" / "Disarm turrets" of the selection: no guard refuses it (its call is captured), so it is wrapped always
+ buttonArmTurrets={always=true,when=function() return true end,body=function(C,ship,armed) C.SetAllTurretsArmed(ship,armed) end},
+}}
 K.ORDER_OPS={[0x41]=true,[0x42]=true,[0x43]=true,[0x44]=true,[0x45]=true,[0x46]=true}
 -- A refusal FOR LENGTH: a selection too large for the events one click may send (too_long, too_many: a click's calls
 -- longer than its events hold; never_fits, parts, count: the same found later). Until 13 Dec most such refusals reached
@@ -2903,6 +2942,21 @@ function K.session(p)
   queued=ok and queued or 0
   return queued==0 or queued+cost<=K.SEND_ROOM
  end
+ S.spread_wrapped={}
+ local assign_scope=false
+ local function unit_run(unit)
+  local menu,saved=unit.menu,nil
+  if unit.switches then
+   saved={}
+   for _,name in ipairs(K.SPREAD_SWITCHES) do saved[name]=menu[name];menu[name]=unit.switches[name] end
+  end
+  local ok,why=pcall(function()
+   if unit.reset then C.ResetOrderLoop(unit.ship) end
+   return unit.fn(unit.ship,unpack(unit,1,unit.n))
+  end)
+  if saved then for _,name in ipairs(K.SPREAD_SWITCHES) do menu[name]=saved[name] end end
+  return ok,why
+ end
  -- A selection's order as one batch (K.bulk_encode; native_gate_ui_bulk_orders): the first ship's entry of a click opens
  -- the native hold, each ship's entry runs at once and marks where its events end; the next frame (S.spread_orders)
  -- closes it. nil when no batch is open now (the switch off, the hold refused): the waiting list as before.
@@ -2949,20 +3003,44 @@ function K.session(p)
   log(string.format('UI_BULK_SENT tick=%s clicked=%s ships=%d events=%d bytes=%d parts=%d templates=%d repeats=%d raw=%d',tostring(tick),
    tostring(b.tick),#b.units,#events,#record,parts,counts.templates,counts.repeats,counts.raw))
  end
- function S.wrap_order_remove()
-  if not S.unblocked['InteractMenu.orderRemove'] or not p.menus or S.order_remove then return end
-  for _,menu in ipairs(p.menus()) do
-   if type(menu)=='table' and menu.name=='InteractMenu' and type(menu.orderRemove)=='function' then
-    local orig=menu.x4lan_order_remove or menu.orderRemove
-    menu.x4lan_order_remove,S.order_remove=orig,orig
-    menu.orderRemove=function(ship,...)
-     if #spread==0 then
-      local done=bulk_unit(orig,ship,...)
-      if done then return unpack(done,2,table.maxn(done)) end
-     end
-     if #spread==0 and send_room(ship) then return orig(ship,...) end
-     spread[#spread+1]={n=select('#',...),ship=ship,...}
-    end
+ -- One ship's unit: at once when nothing waits and its calls fit, else into the waiting list.
+ local function spread_add(menu,name,fn,cost,ship,...)
+  if #spread==0 then
+   local done=bulk_unit(fn,ship,...)
+   if done then return unpack(done,2,table.maxn(done)) end
+  end
+  if #spread==0 and send_room(cost) then return fn(ship,...) end
+  if #spread>=K.SPREAD_MAX then
+   log('UI_REPLAY_SPREAD tick='..tostring(S.tick)..' refused='..menu.name..'.'..name..' waiting='..#spread)
+   S.tell_order('queue_full')
+   return
+  end
+  local unit={n=select('#',...),ship=ship,fn=fn,menu=menu,cost=cost,...}
+  if menu.name=='InteractMenu' then
+   unit.switches={}
+   for _,field in ipairs(K.SPREAD_SWITCHES) do unit.switches[field]=menu[field] end
+  end
+  if assign_scope and name=='orderAssignCommander' then unit.reset=true;quiet_resets=true end
+  spread[#spread+1]=unit
+ end
+ local function spread_entry(menu,name,orig)
+  return function(ship,...) return spread_add(menu,name,orig,K.spread_cost(menu.name,name,C,ship,...),ship,...) end
+ end
+ -- K.SPREAD_LOOPS: the entry runs with no selection (the target's part, the menu's close), then a unit per selected ship.
+ local function spread_loop(menu,name,spec)
+  return function(orig)
+   return function(...)
+    local ships=menu.selectedplayerships
+    if not (spec.when(...) and type(ships)=='table' and #ships>0) then return orig(...) end
+    local n,args=select('#',...),{...}
+    local none={}
+    menu.selectedplayerships=none
+    local results={pcall(orig,...)}
+    if menu.selectedplayerships==none then menu.selectedplayerships=ships end   -- still open: the menu's own list again
+    local function body(ship,...) return spec.body(C,ship,...) end
+    for _,ship in ipairs(ships) do spread_add(menu,name,body,K.SPREAD_COST,ship,unpack(args,1,n)) end
+    if not results[1] then error(results[2],0) end
+    return unpack(results,2,table.maxn(results))
    end
   end
  end
@@ -2972,6 +3050,7 @@ function K.session(p)
   return function(...)
    local was=assign_scope
    assign_scope=true
+   S.bulk_open()   -- the loop's own resets come before the first ship's entry: held with the batch
    local results={pcall(orig,...)}
    assign_scope=was
    if not results[1] then error(results[2],0) end

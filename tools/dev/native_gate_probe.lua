@@ -2040,6 +2040,7 @@ function ticklog.unwind(tick)
  if cfg.native_gate_slot_walk then
   ticklog.status('SLOT_WALK',tick,gate.slot_walk_status,'slot walk status unavailable')
   if cfg.native_gate_slot_walk_rows then ticklog.slot_walk_cursor=ticklog.rows_drain('SLOT_WALK_ROW',gate.slot_walk_row,ticklog.slot_walk_cursor or 0) end
+ end
  if cfg.native_gate_move_samples then
   if not ticklog.move_enabled then ticklog.move_begin() end
   for _,cut in ipairs(ticklog.move_enabled) do ticklog.status(cut.name,tick,cut.get,'Move status unavailable') end

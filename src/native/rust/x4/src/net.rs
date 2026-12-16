@@ -127,7 +127,10 @@ unsafe extern "system" {
     fn GetEnvironmentVariableA(name: *const core::ffi::c_char, out: *mut u8, size: u32) -> u32;
 }
 #[cfg(not(windows))]
-use crate::platform::win32::{GetTickCount64, ioctlsocket, WSAGetLastError, send, recv, BCryptGenRandom, socket, bind, getpeername, getsockname, sendto, recvfrom, closesocket, select, GetEnvironmentVariableA};
+use crate::platform::win32::{
+    BCryptGenRandom, GetEnvironmentVariableA, GetTickCount64, WSAGetLastError, bind, closesocket,
+    getpeername, getsockname, ioctlsocket, recv, recvfrom, select, send, sendto, socket,
+};
 
 /// sizeof(struct sockaddr_in).
 const ADDRESS_BYTES: i32 = core::mem::size_of::<SocketAddress>() as i32;

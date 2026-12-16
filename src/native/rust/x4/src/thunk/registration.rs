@@ -18,7 +18,7 @@ unsafe extern "system" {
     pub(crate) fn RtlAddFunctionTable(function: *mut Function, count: u32, base: u64) -> u8;
 }
 #[cfg(not(windows))]
-pub(crate) use crate::platform::win32::{RtlAddFunctionTable};
+pub(crate) use crate::platform::win32::RtlAddFunctionTable;
 
 unsafe extern "C" {
     /// Validate and register the slot through the selected engine implementation.

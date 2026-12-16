@@ -3,7 +3,12 @@
 //! The gate sorts and searches its own records with these; a Linux player must put tied records in the same order
 //! and find the same one of several equal keys as a Windows player, so both follow the steps of Microsoft's C
 //! runtime (median-of-three quicksort, selection sort at 8 elements and below, the smaller part first), not glibc's.
-#![allow(non_snake_case, unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc)]
+#![allow(
+    non_snake_case,
+    unsafe_op_in_unsafe_fn,
+    clippy::undocumented_unsafe_blocks,
+    clippy::missing_safety_doc
+)]
 
 use core::ffi::{c_int, c_void};
 
@@ -36,7 +41,13 @@ unsafe fn short_sort(lo: *mut u8, mut hi: *mut u8, width: usize, compare: Compar
     }
 }
 
-pub(crate) unsafe extern "C" fn qsort_s(base: *mut c_void, count: usize, width: usize, compare: Compare, context: *mut c_void) {
+pub(crate) unsafe extern "C" fn qsort_s(
+    base: *mut c_void,
+    count: usize,
+    width: usize,
+    compare: Compare,
+    context: *mut c_void,
+) {
     if count < 2 || width == 0 {
         return;
     }
@@ -177,7 +188,11 @@ pub(crate) unsafe extern "C" fn bsearch_s(
                 num = half;
             }
         } else if num != 0 {
-            return if compare(context, key, lo.cast()) != 0 { core::ptr::null_mut() } else { lo as *mut c_void };
+            return if compare(context, key, lo.cast()) != 0 {
+                core::ptr::null_mut()
+            } else {
+                lo as *mut c_void
+            };
         } else {
             break;
         }

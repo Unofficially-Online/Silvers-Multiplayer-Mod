@@ -109,8 +109,14 @@ pub(crate) type ThreadStart = extern "C" fn(*mut c_void) -> *mut c_void;
 
 #[link(name = "c")]
 unsafe extern "C" {
-    pub(crate) fn mmap(address: *mut c_void, length: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64)
-    -> *mut c_void;
+    pub(crate) fn mmap(
+        address: *mut c_void,
+        length: usize,
+        prot: c_int,
+        flags: c_int,
+        fd: c_int,
+        offset: i64,
+    ) -> *mut c_void;
     pub(crate) fn munmap(address: *mut c_void, length: usize) -> c_int;
     pub(crate) fn mprotect(address: *mut c_void, length: usize, prot: c_int) -> c_int;
     pub(crate) fn malloc(size: usize) -> *mut c_void;
@@ -186,7 +192,10 @@ unsafe extern "C" {
     pub(crate) fn pthread_attr_init(attributes: *mut [u64; 7]) -> c_int;
     pub(crate) fn pthread_attr_setstacksize(attributes: *mut [u64; 7], size: usize) -> c_int;
     pub(crate) fn pthread_attr_destroy(attributes: *mut [u64; 7]) -> c_int;
-    pub(crate) fn pthread_key_create(key: *mut u32, destructor: Option<unsafe extern "C" fn(*mut c_void)>) -> c_int;
+    pub(crate) fn pthread_key_create(
+        key: *mut u32,
+        destructor: Option<unsafe extern "C" fn(*mut c_void)>,
+    ) -> c_int;
     pub(crate) fn pthread_getspecific(key: u32) -> *mut c_void;
     pub(crate) fn pthread_setspecific(key: u32, value: *const c_void) -> c_int;
 }
@@ -226,7 +235,10 @@ pub(crate) fn clock_ns(clock: c_int) -> u64 {
 
 /// Sleep on a 32-bit word while it holds `expected` (or until `timeout_ns`, when given, passes).
 pub(crate) fn futex_wait(word: *const u32, expected: u32, timeout_ns: Option<u64>) {
-    let limit = timeout_ns.map(|ns| Timespec { seconds: (ns / 1_000_000_000) as i64, nanoseconds: (ns % 1_000_000_000) as i64 });
+    let limit = timeout_ns.map(|ns| Timespec {
+        seconds: (ns / 1_000_000_000) as i64,
+        nanoseconds: (ns % 1_000_000_000) as i64,
+    });
     let pointer = limit.as_ref().map_or(core::ptr::null(), |t| t as *const Timespec);
     // SAFETY: an aligned word of this process; the kernel only compares and sleeps.
     unsafe { syscall(SYS_FUTEX, word, FUTEX_WAIT_PRIVATE, expected, pointer, 0usize, 0u32) };
