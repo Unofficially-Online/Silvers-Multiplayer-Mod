@@ -1721,9 +1721,10 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     then x4ls play's monitor."""
     if not Form(start.overlay, start.snapshot, start.clients).same(lobby_game.form):
         raise SystemExit('the session to load is not the one this X4 runs (the flow installs it before the start)')
-    wait_for_page(lobby_game, start.arm_at - PAGE_WAIT_MARGIN_S, log)
+    arm_at = netplay.local_arm(start)   # a master game's second by this PC's clock (armclock), else the start's
+    wait_for_page(lobby_game, arm_at - PAGE_WAIT_MARGIN_S, log)
     text = lobby.session_config(start.overlay, lobby_game.files, start.slot, start.port, start.token, start.clients,
-                                lobby_game.profile_id, start.arm_at, start.relay_host, adaptive=start.adaptive,
+                                lobby_game.profile_id, arm_at, start.relay_host, adaptive=start.adaptive,
                                 window=start.window, chat_name=player_name(o, lobby_game.profile_id)[0] or None,
                                 chat_keys=chat_key_lines(o, lobby_game.profile_id, log),
                                 timelines=timelines.own_line(log), hosted_rows=getattr(lobby_game, 'hosted_rows', False),
@@ -1739,7 +1740,7 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     status_file = run_dir / 'desync-status.json'
     flow.session_running(run_dir=run_dir, tick=lambda: relay_tick(status_file))
     log(f'lobby: player {start.slot} of {start.clients}, {start.mode}, relay {start.relay_host}:{start.port}, '
-        f'loads in {start.arm_at - int(time.time())} s')
+        f'loads in {arm_at - int(time.time())} s')
     play = play_options(o, start)
     # its saves' sidecars name the game, and this PC's player in it (a joiner's Continue says it plays player 1)
     play.saved_game = {'name': str(flow.session_info.get('game_name') or ''), 'slot': int(start.slot)}
@@ -1761,7 +1762,7 @@ def play_session(o, flow, lobby_game, start, relay, run_dir, log):
     play.client_hook = both(play.client_hook, progress.client_line)   # the load's passes, the first steps (progress.py)
     play.relay_hook = both(play.relay_hook, progress.relay_line)
     if not getattr(start, 'late', False):   # every player's load, shown to every player (loadview: until the first steps)
-        loadview.begin(start.slot, start.clients, start.arm_at)
+        loadview.begin(start.slot, start.clients, arm_at)
         play.client_hook = both(play.client_hook, loadview.client_line)
         play.relay_hook = both(play.relay_hook, loadview.relay_line)
     if getattr(o, 'rejoin', None):   # this round restarted the game after a desync: back in sync
@@ -1795,7 +1796,7 @@ def inplace_prepare(lobby_game, start, again, log):
         if again:   # only a kept X4's profile is written (to_start_menu cleared both files there)
             folder = profile.profile_dir(lobby_game.profile_id)
             (folder / MENU_NOW_FILE).unlink(missing_ok=True)
-            at = int(start.arm_at or time.time() + 20)
+            at = int(netplay.local_arm(start) or time.time() + 20)   # by this PC's clock (armclock)
             part = folder / (ARM_AGAIN_FILE + '.part')
             part.write_text(f'{at} {AGAIN_FAR}\n', encoding='ascii')
             part.replace(folder / ARM_AGAIN_FILE)

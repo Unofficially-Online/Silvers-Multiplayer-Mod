@@ -285,6 +285,24 @@ static void test_xp_installs(void) {
     assert(!memcmp(view + 4, test_xp_twin[XP_CALL].original, 5));
     assert(!memcmp(view + (XP_THROUGH_FN + 7 - XP_CALLER), test_xp_twin[XP_THROUGH].original, 6));
     assert(!memcmp(view + (XP_LOADER - XP_CALLER), test_xp_twin[XP_LOAD].original, 7));
+    /* The gate's pin view (core/gate/view.h, under hash_ok) reads the same list: a module's start check over
+     * bytes another module patched through the library sees X4's bytes (15 Dec: the background stage's call at
+     * 0x9fe29d made pilot foot's pin refuse the start on both clients). Whole range, a range starting inside a
+     * site, and the pin hash itself. */
+    unsigned char gate_view[0x400];
+    char want[65];
+    assert(fp_patch_overlaps(X4P(XP_CALLER), sizeof(gate_view)));
+    memcpy(gate_view, X4P(XP_CALLER), sizeof(gate_view));
+    assert(memcmp(gate_view, view, sizeof(view)));
+    fp_patch_view(X4P(XP_CALLER), gate_view, sizeof(gate_view));
+    assert(!memcmp(gate_view, view, sizeof(view)));
+    assert(fp_patch_overlaps(X4P(XP_CALLER + 6), 0x20));
+    memcpy(gate_view, X4P(XP_CALLER + 6), 0x20);
+    fp_patch_view(X4P(XP_CALLER + 6), gate_view, 0x20);
+    assert(!memcmp(gate_view, view + 6, 0x20));
+    assert(digest_hex(view, sizeof(view), want) && hash_ok(X4P(XP_CALLER), (ULONG)sizeof(view), want));
+    /* The library's own state still reads its sites in place: ours, not the view's X4 bytes. */
+    assert(x4_patch_state(test_xp_site(XP_CALL)) == X4_PATCH_OURS && !x4_patch_reading_in_place);
     /* The C twin installed where the Rust site was writes the same bytes. */
     unsigned char rust_bytes[5];
     memcpy(rust_bytes, X4P(XP_CALLER + 4), 5);

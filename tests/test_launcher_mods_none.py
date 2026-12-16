@@ -23,6 +23,7 @@ from lockstep.launcher import extension, game, mods, profile  # noqa: E402
 
 # The commit the mods feature (contrib/ferrite-mods-1) was made on: the release line's tree before it.
 BASE = os.environ.get('X4MP_MODS_BASE', 'b1c63e34b')
+MODS_COMMIT = os.environ.get('X4MP_MODS_COMMIT', 'c4c95007c')   # 'Mods in multiplayer games'
 
 
 def git(*args, **options):
@@ -81,8 +82,12 @@ class NoModPicked(unittest.TestCase):
     def test_the_recipe_code_only_adds_the_mods_key_when_there_are_mods(self):
         """build_play_overlay.py writes the recipe: against the base commit only added lines, the mods key behind
         'if used_mods' (game_mods() is [] without active mods; tests/test_launcher_mods.py covers both)."""
-        old = git('show', f'{BASE}:tools/build_play_overlay.py', check=True).stdout.decode('utf-8').splitlines()
-        new = (ROOT / 'tools/build_play_overlay.py').read_text(encoding='utf-8').splitlines()
+        # the mods commit's own diff (later commits renamed source paths in comments and added the companies' keys)
+        old = git('show', f'{MODS_COMMIT}^:tools/build_play_overlay.py', check=True).stdout.decode('utf-8').splitlines()
+        new = git('show', f'{MODS_COMMIT}:tools/build_play_overlay.py', check=True).stdout.decode('utf-8').splitlines()
+        now = (ROOT / 'tools/build_play_overlay.py').read_text(encoding='utf-8')
+        self.assertIn("    if used_mods:   # the game's mods", now)
+        self.assertIn("        recipe['mods'] = used_mods", now)
         diff = [line for line in difflib.unified_diff(old, new, lineterm='', n=0) if line[:1] in '+-' and line[:3] not in ('+++', '---')]
         self.assertFalse([line for line in diff if line.startswith('-')], diff)
         added = [line[1:].strip() for line in diff]

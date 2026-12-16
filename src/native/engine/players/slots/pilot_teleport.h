@@ -51,6 +51,15 @@
 
 static ptele_fn ptele_original; /* tests: in place of X4's handler */
 static int ptele_room_entry; /* native_gate_teleport_room_entry, set at the arming */
+/* The MD refresh covers every slot, including moves whose diagnostic rows overflowed. */
+static volatile LONG ptele_arrival_pending;
+static int ptele_take_arrival(void) {
+    return InterlockedExchange(&ptele_arrival_pending, 0) != 0;
+}
+/* view_points' arrival attention (evaluate.h / latch.h view_arrival_*) for an occupied dock. */
+#if !defined(X4MP_RUST_PILOT_FOOT_BODY) && !defined(X4MP_RUST_VIEW_SCENES) && !defined(X4MP_RUST_VIEW_POINTS)
+#define PTELE_ROOM_SUPPORT
+#endif
 static pfbody_room_fn ptele_room_handler; /* 55d2a0 (the image's at the arming, a test's) */
 static void (*ptele_set_camera)(void *camera); /* 97df60 */
 static unsigned char (*ptele_room_ok_test)(void *room); /* tests: in place of the room's vfunc 0x1398 */

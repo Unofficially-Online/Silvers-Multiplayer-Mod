@@ -30,6 +30,7 @@
     X(hud_weapons_status)             \
     X(pilot_bomb_status)              \
     X(anim_clock_status)              \
+    X(anim_load_status)               \
     X(present_rng_status)             \
     X(sample_profile_status)          \
     X(nav_local_hold_status)          \

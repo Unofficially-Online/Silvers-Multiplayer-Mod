@@ -11,6 +11,7 @@
 #include "x4/rust_standalone.h" /* a test program without core/gate.c */
 #endif
 #include "players/on_foot/pilot_foot_transport/types.h"
+#include "players/on_foot/pilot_foot_transport/c_shared.h"
 
 /* ---- State: the Rust fields under the C names ---- */
 
@@ -52,6 +53,14 @@ static inline void pftr_place(const float *entity, const float *from, const floa
 void x4pftr_pftr_identity(float *m);
 static inline void pftr_identity(float *m) {
     x4pftr_pftr_identity(m);
+}
+void x4pftr_pftr_end_effects(void *player, void *from, void *source, void *to, void *target);
+static inline void pftr_end_effects(void *player, void *from, void *source, void *to, void *target) {
+    x4pftr_pftr_end_effects(player, from, source, to, target);
+}
+void x4pftr_pftr_rest_after(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target);
+static inline void pftr_rest_after(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target) {
+    x4pftr_pftr_rest_after(from, source, to, target);
 }
 void x4pftr_pftr_install(int on);
 static inline void pftr_install(int on) {

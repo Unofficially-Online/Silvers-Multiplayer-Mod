@@ -196,5 +196,8 @@ static const char *ptele_apply(unsigned k, double time, unsigned char *room, voi
     ptele_slots[k].room = is;
     InterlockedIncrement64(&ptele_slots[k].applied);
     InterlockedIncrement64(&ptele_applied);
+    if (ptele_room_entry && !ptele_failed) {
+        InterlockedExchange(&ptele_arrival_pending, 1);
+    }
     return NULL;
 }

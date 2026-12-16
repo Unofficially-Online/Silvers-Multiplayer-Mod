@@ -433,7 +433,7 @@ class TradeTests(unittest.TestCase):
         lua.execute(self.STOCK)
         events = click(lua, g, 2, self.MANY)
         self.assertEqual([hex_[:2] for _, hex_ in events], ['09', '09', '02'])  # 5 + 2 wares ahead, 5 with the trade
-        self.assertTrue(all(len(hex_)/2 <= 200 for _, hex_ in events))
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events))
         self.assertEqual(values(g.stock_calls), [])
         for own in (1, 2):
             lua.execute(self.STOCK)
@@ -444,6 +444,53 @@ class TradeTests(unittest.TestCase):
             self.assertEqual(amounts(g, 'p2'), {})
             self.assertIn('2:trade_part:ran:staged=5;2:trade_part:ran:staged=7;2:trade:ran:', receipt)
             self.assertIsNone(g.FAILED)
+
+    def test_trader_corner_basket_fits_the_native_limit_with_real_ware_names(self):
+        lua, g = client()
+        wares = ['inv_securecontainer', 'inv_interfaceunit', 'engine_gen_spacesuit_01_mk2', 'inv_capacitor',
+                 'inv_snailshells', 'inv_seminar_management_1', 'inv_rapidsandfilter', 'inv_seminar_piloting_1']
+        want = dict(zip(wares, [2, 4, 1, 1, 1, 1, 1, 1]))
+        stock = "INV['300']={%s};INV.p2={};MONEY.player=1000;stock_calls={};marks={}" % ','.join(f'{w}={n}' for w, n in want.items())
+        lua.execute(stock)
+        events = click(lua, g, 2, "TRADE={money=120,wares={%s}};menu('InventoryTraderMenu').buttonConfirm()"
+                       % ','.join(f"'{w}',{n}" for w, n in want.items()))
+        self.assertEqual(events[-1][1][:2], '02')
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events),
+                        [len(hex_)//2 for _, hex_ in events])
+        for own in (1, 2):
+            lua.execute(stock)
+            apply(lua, g, 2, events, own=own, trade=True)
+            self.assertIsNone(g.FAILED)
+            self.assertEqual(amounts(g, 'p2'), want)
+            self.assertEqual(values(g.stock_calls), ['pay:player:120'] + [f'take:p2:{w}:{n}' for w, n in want.items()])
+            self.assertEqual(dict(g.MONEY)['player'], 880)
+
+    def test_largest_allowed_ware_names_are_split_even_in_the_staged_parts(self):
+        lua, g = client()
+        wares = ['w%063d' % i for i in range(60)]
+        lua.execute("INV.p2={%s};INV['300']={}" % ','.join(w + '=1' for w in wares))
+        events = click(lua, g, 2, "TRADE={money=-85,wares={%s}};menu('InventoryTraderMenu').buttonConfirm()"
+                       % ','.join("'%s',-1" % w for w in wares))
+        self.assertTrue(all(len(hex_)/2 <= g.X4LAN_UI_REPLAY_CORE.EVENT_FIT for _, hex_ in events))
+        apply(lua, g, 2, events, trade=True)
+        self.assertIsNone(g.FAILED)
+        self.assertEqual(amounts(g, '300'), dict.fromkeys(wares, 1))
+        self.assertEqual(dict(g.MONEY)['player'], 1085)
+
+    def test_unencodable_trade_leaves_no_parts_waiting(self):
+        lua, g = client()
+        events = click(lua, g, 2, self.MANY.replace("'w12'", "string.rep('w',300)"))
+        self.assertEqual(events, [])
+        self.assertTrue(any('UI_INVENTORY_REFUSED' in row and 'why=string' in row for row in values(g.logs)))
+
+    def test_abandoned_parts_do_not_break_the_next_single_event_trade(self):
+        lua, g = client()
+        part = click(lua, g, 2, self.MANY)[:1]
+        lua.execute('pushed={}')
+        one = click(lua, g, 2, self.BUY)
+        apply(lua, g, 2, part + one, trade=True)
+        self.assertIsNone(g.FAILED)
+        self.assertEqual(amounts(g, 'p2'), {'medkit': 2, 'scrap': 1})
 
     def test_nothing_of_a_large_trade_runs_when_one_ware_is_gone(self):
         lua, g = client()
@@ -942,6 +989,109 @@ class ExportTests(unittest.TestCase):
         lua, g = client(factions=True)                                                     # slot 1 is the player faction
         lua.execute(setup + "inv_session(1,{factions=true,trade=true,research_own=true});S.frame(41);LOCAL=1;env.Helper.ffiVLA({},'UniverseID',C.GetNumHQs,C.GetHQs,'player')")
         self.assertEqual(values(g.ASKED), ['player/0'])
+
+    RESEARCH_MENU = r'''
+      NOW=100;env.getElapsedTime=function() return NOW end
+      MODULE_STATE={}
+      env.GetProductionModuleData=function(id) return {state=MODULE_STATE[(tostring(id):gsub('U?LL$',''))] or 'empty'} end
+      updates=0
+      local m=menu('ResearchMenu')
+      m.onUpdate=function() updates=updates+1 end
+      m.frame={};m.researchmodules={500ULL}
+      m.expandedNode={customdata={data={techdata={tech='research_seen'}}}}
+    '''
+
+    def research_menu(self, slot, **extra):
+        lua, g = client(factions=extra.get('factions', False))
+        lua.execute(self.RESEARCH_MENU)
+        options = ','.join(f'{k}={str(v).lower()}' for k, v in extra.items())
+        lua.execute(f'inv_session({slot},{{{options}}});S.frame(41)')
+        return lua, g
+
+    def test_the_research_menu_waits_for_its_own_click_and_redraws_at_the_apply(self):
+        """The owner's "research complete" flash (two-PC game of 10 Dec): the stock Start marks the module, X4's
+        StartResearch runs only at the apply a few steps later, and the menu's onUpdate meanwhile read the module as
+        "empty", which it takes for a research that has ended. The wrapped onUpdate waits while this client's own click
+        is on its way and the apply asks the menu for its redraw from the world. Players 1, 3 and 8 alike."""
+        for slot in (1, 3, 8):
+            lua, g = self.research_menu(slot)
+            lua.execute("LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0")
+            events = [(int(e[1]), e[2]) for e in values(g.pushed)]
+            self.assertEqual([(op, hex_[:2]) for op, hex_ in events], [(0x90, '05')], slot)
+            lua.execute("NOW=100.1;menu('ResearchMenu').onUpdate();NOW=100.4;menu('ResearchMenu').onUpdate()")
+            self.assertEqual((g.updates, lua.eval("menu('ResearchMenu').refresh")), (0, None), slot)   # held: nothing redrawn from the old state
+            due = ';'.join(f'{slot}:{op}:{hex_}' for op, hex_ in events)
+            lua.execute(f"NOW=100.5;DUE={{[50]='{due}'}};RECEIPT=S.frame(50)")
+            self.assertIn(f'|UIINV_1:{slot}:research:ran:research_x', g.RECEIPT)
+            self.assertEqual(values(g.exports), ['StartResearch:research_x:500@player'])
+            self.assertEqual(lua.eval("menu('ResearchMenu').refresh"), 100.5)                # the stock redraw, from the world
+            self.assertEqual(lua.eval("menu('ResearchMenu').restoreNodeTech"), 'research_seen')
+            lua.execute("NOW=100.6;menu('ResearchMenu').onUpdate()")
+            self.assertEqual((g.updates, lua.eval('I.research_held')), (1, 0), slot)
+
+    def test_a_cancel_waits_the_same_and_a_lost_apply_ends_the_wait_after_five_seconds(self):
+        lua, g = self.research_menu(2)
+        lua.execute("LOCAL=1;menu('ResearchMenu').buttonCancelResearch('research_x');LOCAL=0")
+        self.assertEqual([e[2][:2] for e in values(g.pushed)], ['06'])
+        lua.execute("NOW=104.9;menu('ResearchMenu').onUpdate()")
+        self.assertEqual(g.updates, 0)
+        lua.execute("NOW=105.0;menu('ResearchMenu').onUpdate()")          # K.RESEARCH_HOLD: the menu goes on by itself
+        self.assertEqual((g.updates, lua.eval("menu('ResearchMenu').refresh")), (1, 105.0))
+        self.assertTrue(any(row.startswith('UI_INVENTORY_RESEARCH_HOLD ') and 'released=cap held=1' in row for row in values(g.logs)))
+
+    def test_a_click_that_sends_nothing_does_not_hold_the_menu(self):
+        lua, g = self.research_menu(2, factions=True, trade=True)          # factions mode without research per faction: refused
+        lua.execute("LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0;NOW=100.1;menu('ResearchMenu').onUpdate()")
+        self.assertEqual((values(g.pushed), g.updates), ([], 1))
+
+    def test_another_players_apply_does_not_end_this_clients_wait(self):
+        lua, g = client()
+        lua.execute(self.RESEARCH_MENU)
+        other = click(lua, g, 8, "menu('ResearchMenu').buttonStartResearch('research_z')")   # player 8's click, on its client
+        lua.execute('pushed={};MODULE_STATE={}')
+        lua.execute("inv_session(1,{});S.frame(41);LOCAL=1;menu('ResearchMenu').buttonStartResearch('research_x');LOCAL=0")
+        mine = [(int(e[1]), e[2]) for e in values(g.pushed)]
+        lua.execute("C.StartResearch=function(ware,module) exports[#exports+1]='StartResearch:'..ware end")
+        lua.execute(f"NOW=100.2;DUE={{[50]='8:{other[0][0]}:{other[0][1]}'}};S.frame(50);menu('ResearchMenu').onUpdate()")
+        self.assertEqual((g.updates, lua.eval('I.research_held')), (0, 1))     # player 8's research ran; ours is still on its way
+        lua.execute(f"NOW=100.3;DUE={{[51]='1:{mine[0][0]}:{mine[0][1]}'}};S.frame(51);menu('ResearchMenu').onUpdate()")
+        self.assertEqual((g.updates, lua.eval('I.research_held')), (1, 0))
+        self.assertEqual(values(g.exports), ['StartResearch:research_z', 'StartResearch:research_x'])
+
+    def test_every_open_research_menu_is_redrawn_when_any_player_starts_research(self):
+        """Player 2 (or 3, or 8) starts a research at the shared headquarters: player 1's open menu is drawn again at that
+        apply (its free module is taken, the research runs), not at its next reopen; a closed menu is left alone."""
+        for slot in (2, 3, 8):
+            lua, g = client()
+            lua.execute(self.RESEARCH_MENU)
+            events = click(lua, g, slot, "menu('ResearchMenu').buttonStartResearch('research_x')")
+            lua.execute("menu('ResearchMenu').refresh=nil;menu('ResearchMenu').restoreNodeTech=nil;NOW=200")
+            receipt = apply(lua, g, slot, events, own=1)
+            self.assertIn(f'{slot}:research:ran:research_x', receipt)
+            self.assertEqual((lua.eval("menu('ResearchMenu').refresh"), lua.eval("menu('ResearchMenu').restoreNodeTech")), (200, 'research_seen'))
+            self.assertEqual(lua.eval('S.inventory.research_held'), 0)          # client 1 held nothing of its own
+            lua.execute("menu('ResearchMenu').refresh=nil;menu('ResearchMenu').frame=nil")   # closed (the stock cleanup)
+            apply(lua, g, slot, events, own=1, tick=51)
+            self.assertIsNone(lua.eval("menu('ResearchMenu').refresh"))
+
+    def test_a_start_on_a_module_that_is_no_longer_free_is_skipped_everywhere(self):
+        """Two players' menus offer the shared headquarters' one free module; both press Start in the same second. X4's
+        StartResearch puts the ware on the module whatever it holds (it would end the first one's research), so the second
+        start is skipped at the apply, by the world every client has at that tick."""
+        lua, g = client()
+        lua.execute(self.RESEARCH_MENU)
+        first = click(lua, g, 1, "menu('ResearchMenu').buttonStartResearch('research_x')")
+        lua.execute('pushed={}')
+        second = click(lua, g, 2, "menu('ResearchMenu').buttonStartResearch('research_y')")
+        due = ';'.join([f'1:{op}:{hex_}' for op, hex_ in first] + [f'2:{op}:{hex_}' for op, hex_ in second])
+        lua.execute('''C.StartResearch=function(ware,module) exports[#exports+1]='StartResearch:'..ware;MODULE_STATE['500']='producing' end''')
+        lua.execute(f"inv_session(1,{{}});DUE={{[50]='{due}'}};RECEIPT=S.frame(50)")
+        self.assertIn('1:research:ran:research_x', g.RECEIPT)
+        self.assertIn('2:research:skipped:busy_producing', g.RECEIPT)
+        self.assertEqual(values(g.exports), ['StartResearch:research_x'])
+        lua.execute("MODULE_STATE['500']='waitingforresources';exports={}")
+        self.assertIn('research:skipped:busy_waitingforresources', apply(lua, g, 3, second, tick=60))
+        self.assertEqual(values(g.exports), [])
 
     def test_a_record_the_native_half_lost_refuses_the_click(self):
         lua, g = client()

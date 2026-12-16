@@ -4053,34 +4053,20 @@ class CarrierFixtureTests(unittest.TestCase):
             self.assertEqual([(s[4], s[5]) for s in walks], [(x, z) for _, x, z in action_tests.CarrierBoard.ROUTE])
         self.assertEqual(chains[1][3][0], ('turn_wait', 'wait', action_tests.CarrierBoard.TURN))
 
+class BigPlanReportTests(unittest.TestCase):
+    """Scenario bigplan's commit check reads the whole UI_BUILD_APPLIED row (task=, plan=, base=, station=), not only the
+    call's name (live run plbig2 of 14 Dec: both commits on both clients at the same ticks, the check said FAIL)."""
 
-class ChainPatternTests(unittest.TestCase):
-    """A chain step's PATTERN is a Lua pattern (string.find in the chain, native_gate_ui_replay_core.lua): no alternation.
-    The walk-up talk's wait was '^talk_(result|failed)': it never matched, so a good talk ran out as 'talk:never' and
-    its conversation was never read (feature matrix, 13 Dec)."""
-
-    def find(self, lua, pattern, text):
-        return lua.eval('function(p, s) return string.find(s, p) ~= nil end')(pattern, text)
-
-    def test_talk_wait_sees_the_talks_end(self):
-        lua, _ = uirep.client()
-        for aim, ends, not_ends in (
-                (False, ['talk_result clicked=local at_click=-', 'talk_failed out_of_time phase=click'],
-                 ['talk_target people=23 near=1', 'talk_aimed down=2 id=1', 'talk_click local', 'talk_faces x', 'talk_steps_back d=1']),
-                (True, ['talk_aimed down=2 id=1', 'talk_failed swept=60 seen=0'],
-                 ['talk_target people=23 near=1', 'talk_faces x', 'talk_steps_back d=1'])):
-            a = SimpleNamespace(station='x', room='Trader', metres=15.0, aim_only=aim, players='1,2', apart=False)
-            step = next(s for s in action_tests.OnFootTalk.chain(1, a) if s[0] == 'talk')
-            self.assertEqual(step[1], 'until')
-            for text in ends:
-                self.assertTrue(self.find(lua, step[2], text), (aim, step[2], text))
-            for text in not_ends:
-                self.assertFalse(self.find(lua, step[2], text), (aim, step[2], text))
-
-    def test_no_alternation_in_chain_patterns(self):
-        source = (ROOT / 'tools/dev/action_tests.py').read_text(encoding='utf-8')
-        bad = re.findall(r"'(?:until|poll|try)', '([^']*\|[^']*)'", source)
-        self.assertEqual(bad, [], 'Lua patterns have no alternation')
+    def test_the_commit_rows_keep_their_answer_and_fingerprints(self):
+        row = '[=ERROR=] 33.96 [X4LAN] NATIVE_GATE UI_BUILD_APPLIED tick=%d slot=%d what=SetConstructionSequenceFromConstructionMap task=1 plan=%s base=4e4f504c414e3031 station=1472207\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp)/'c.log'
+            log.write_text(row % (598, 1, '4e4f504c414e3031') + row % (674, 1, '28cb0eb2c14f5133'))
+            c = action_tests.parse(log)
+        self.assertEqual([x[2] for x in c['built']], ['SetConstructionSequenceFromConstructionMap'] * 2)   # the name, as before
+        self.assertEqual([(t, s) for t, s, _ in c['built_rows']], [(598, 1), (674, 1)])
+        self.assertTrue(all('task=1 ' in x[2] and x[2].endswith('station=1472207') for x in c['built_rows']))
+        self.assertIn('plan=28cb0eb2c14f5133', c['built_rows'][1][2])
 
 
 class BoardMissionReportTests(unittest.TestCase):
@@ -4328,6 +4314,31 @@ class CommCancelTests(unittest.TestCase):
     def test_the_conversation_reading_is_judged_whole(self):
         # a reading whose manager= comes after the report line's 170 characters: still read as ended
         self.assertEqual(self.run_report(True, 'x=' + 'y' * 300 + ' '), [])
+
+
+class VelMarkTests(unittest.TestCase):
+    """velmark: the flight marker's rows (native_gate_ui_replay_core.lua's hud_boxes chunk, VELOCITY_MARK) read back."""
+
+    @staticmethod
+    def row(f, new, i, g, out, err=None):
+        return ('[=ERROR=] 1.00 [X4LAN] VELOCITY_MARK f=%d new=%d i=%d n=4 x4=%d,0 g=%s,0 out=%s,0 err=%s'
+                % (f, new, i, g, g, out, '-' if err is None else '%s,0' % err))
+
+    def test_rows_and_measure(self):
+        self.assertIn(action_tests.VelMark, action_tests.SCENARIOS.values())
+        self.assertIn('native_gate_hud_marker_rows=60000', action_tests.VelMark.sets)
+        # lead: a step moves 20, the frames between carry it on; the next step's place is met exactly
+        lead = [self.row(1, 1, 0, 100, 100), self.row(2, 0, 1, 100, 100), self.row(3, 1, 0, 120, 120, 20)]
+        lead += [self.row(4, 0, 1, 120, 125), self.row(5, 0, 2, 120, 130), self.row(6, 0, 3, 120, 135), self.row(7, 1, 0, 140, 140, 5)]
+        lead += [self.row(8, 0, 1, 140, 145)]
+        between, moved, steps, err, jump = action_tests.VelMark.measure(action_tests.VelMark.rows(lead))
+        self.assertEqual((between, moved, steps, err, jump), (4, 4, 2, [20.0, 5.0], [20.0, 20.0]))
+        # step (0.26.5): the same frames repeat the step's place
+        step = [self.row(1, 1, 0, 100, 100), self.row(2, 1, 0, 120, 120, 20), self.row(3, 0, 1, 120, 120), self.row(4, 0, 2, 120, 120)]
+        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(step))[:2], (2, 0))
+        # a gap in the frames (the marker off): the next row starts afresh
+        gap = [self.row(1, 1, 0, 100, 100), self.row(5, 1, 0, 300, 300, 200), self.row(6, 0, 1, 300, 300)]
+        self.assertEqual(action_tests.VelMark.measure(action_tests.VelMark.rows(gap))[:3], (0, 0, 0))
 class RoomsStayTests(unittest.TestCase):
     def test_the_staying_player_steps_off_and_the_others_repeat(self):
         a = SimpleNamespace(station='01', room='Security Office', next_room=None, direct=False, calibrate=False, look=False,

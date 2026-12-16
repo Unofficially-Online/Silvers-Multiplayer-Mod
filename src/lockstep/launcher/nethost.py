@@ -913,11 +913,14 @@ class HostJob(netplay.Job):
             relay_host = netplay.resolve_ipv4(start['host'])
         self.flow.log(f'netplay: the game starts in {start["mode"]} mode, relay {relay_host}:{start["port"]}, '
                       f'load at {start["load_at"]}')
+        # the master picked the second by its clock, not this PC's: the host's gate arms by the master's too (armclock)
+        shift = netplay.master_arm_shift(game, self.config.master_url, start['load_at'], self.flow.log)
         return netplay.SessionStart(slot=self.own_slot(), clients=files.players, relay_host=relay_host, port=start['port'],
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
                                     snapshot=files.snapshot, mode=start['mode'], relay=plan,
                                     adaptive=netplay.start_adaptive(start, files.overlay), window=start.get('window'),
-                                    stand_in=stand_in, host_slot=self.own_slot(), open_slots=tuple(game['open']))
+                                    stand_in=stand_in, host_slot=self.own_slot(), open_slots=tuple(game['open']),
+                                    arm_shift=shift)
 
     def alone_start(self, game, lobby_host, files):
         """A continued game started by its host alone: the master's game ends (nobody can join a continued game once it
@@ -1191,7 +1194,7 @@ class HostJob(netplay.Job):
                 self.kick(game, None, command.slot, running=True)
             fields = {'code': game.get('code'), 'public': game.get('public'), 'host': True, 'network': game.get('network'),
                       'players': players, 'slot': start.slot, 'arm_at': start.arm_at}
-            left = netplay.load_in(start.arm_at)
+            left = netplay.load_in(netplay.local_arm(start))
             if left > 0:   # before the load: the page counts the last seconds 3, 2, 1 (also from 'session')
                 fields['load_in'] = left
             if not self.flow.session_started.is_set():

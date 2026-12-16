@@ -246,10 +246,16 @@ static int x4_patch_reaches(const x4_patch_site *site, const unsigned char *targ
 
 /* ---- Install, state, restore ---- */
 
+/* Nonzero while the library reads its own sites' bytes as they are in place: the gate's original-byte view
+ * (core/gate/view.h, the registry row) leaves them alone then, so x4_patch_state sees our bytes, not X4's. */
+static __attribute__((unused)) _Thread_local unsigned x4_patch_reading_in_place;
 /* X4_PATCH_X4, X4_PATCH_OURS or X4_PATCH_FOREIGN. Compares every byte of the span, the skipped ones too. */
 static int x4_patch_state(const x4_patch_site *site) {
     unsigned char now[X4_PATCH_BYTES];
-    if (!site->length || !read_local(X4P(site->at), now, site->length)) {
+    ++x4_patch_reading_in_place;
+    const int read = site->length && read_local(X4P(site->at), now, site->length);
+    --x4_patch_reading_in_place;
+    if (!read) {
         return X4_PATCH_FOREIGN;
     }
     if (!memcmp(now, site->original, site->length)) {

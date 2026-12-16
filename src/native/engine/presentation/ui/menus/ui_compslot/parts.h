@@ -143,3 +143,47 @@ static const char *uics_part_run(unsigned slot, unsigned char *component, const 
     InterlockedIncrement64(refused ? &uics_stale : &uics_applied);
     return refused;
 }
+
+/* The end of a walking slot's own transporter event. X4's listener completes only the universe player's
+ * entry (as in uics_part_press). The slot's booth can stay at 1 with no animation running or request
+ * queued, even after X4 has ended both effects. A terminal requires its group's rest state 4. */
+static int uics_transporter_rest(unsigned char *player, unsigned char *component, unsigned char *connection) {
+    unsigned char *const e = uics_part_entry(player, component, connection);
+    if (!e || e[UICS_ENTRY_LOCKED] || uics_entry_int(e, UICS_ENTRY_COUNT)) {
+        return 0;
+    }
+    const int state = uics_entry_int(e, UICS_ENTRY_STATE), queued = uics_entry_int(e, UICS_ENTRY_QUEUED);
+    if ((state != 1 && state != 3) || (queued && queued != 0x23)) {
+        return 0;
+    }
+    uics_entry_rest(e, 4);
+    return 1;
+}
+
+/* A trip can leave the next rider's entry moving forever. Check both booths for each distinct player. */
+static unsigned uics_transporter_rest_all(unsigned char *from, unsigned char *source, unsigned char *to,
+                                          unsigned char *target) {
+    unsigned char *seen[PILOT_SLOTS];
+    unsigned n = 0, rested = 0;
+    for (unsigned k = 1; k <= PILOT_SLOTS; k++) {
+        unsigned char *const player = uics_slot_player(k);
+        int twice = 0;
+        if (!player) {
+            continue;
+        }
+        for (unsigned i = 0; i < n; i++) {
+            twice |= seen[i] == player;
+        }
+        if (twice) {
+            continue;
+        }
+        seen[n++] = player;
+        if (from && source) {
+            rested += (unsigned)uics_transporter_rest(player, from, source);
+        }
+        if (to && target && (to != from || target != source)) {
+            rested += (unsigned)uics_transporter_rest(player, to, target);
+        }
+    }
+    return rested;
+}

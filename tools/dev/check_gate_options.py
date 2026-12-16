@@ -120,6 +120,7 @@ PROBE_OPTIONS = {
     'native_gate_talk_look': (('true', 'observe'), (), None),   # players/camera/talk_look.h, stop reason 265
     'native_gate_foot_avatar_landing': (('true',), ('native_gate_foot_avatar_lift',), None),
     'native_gate_anim_clock': (('true', 'ends', 'next', 'events'), (), None),
+    'native_gate_anim_load': (('observe', 'sync'), (), None),   # presentation/render/anim_load.h, stop reason 250
     'native_gate_present_rng': (('true', 'effect', 'combat', 'hooks'), (), None),   # determinism/random/present_rng.h, stop reason 251
     'native_gate_cover_slots': (('true',), (), None),
     'native_gate_sound_rng': (('split',), (), None),

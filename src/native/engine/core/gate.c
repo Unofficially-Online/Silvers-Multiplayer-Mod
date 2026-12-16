@@ -482,6 +482,7 @@ static int world_nav_live_prefixes(void) {
 #include "determinism/navigation/nav_octree.h"
 #include "determinism/navigation/nav_mesh.h"
 #include "presentation/render/character_play.h"
+#include "presentation/render/anim_load.h" /* an animated part's file loaded before the simulation reads it */
 #include "determinism/random/present_rng.h" /* a client's own effects draw from a private word */
 #include "determinism/scripts/radar/gravidar_digest.h"
 #include "determinism/scripts/radar/gravidar_deadlines.h"
@@ -898,6 +899,7 @@ static int lua_fast_reads(lua_State *L) {
 #include "diagnostics/traces/physics_trace/physics_trace_lua.h"
 #include "determinism/physics/shape_order/shape_order_lua.h"
 #include "presentation/render/character_play/character_play_lua.h"
+#include "presentation/render/lua/anim_load_lua.h"
 #include "determinism/random/lua/present_rng_lua.h"
 #include "determinism/navigation/nav_octree/nav_octree_lua.h"
 #include "determinism/navigation/nav_mesh/nav_mesh_lua.h"

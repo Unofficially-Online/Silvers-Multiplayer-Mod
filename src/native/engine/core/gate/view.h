@@ -6,21 +6,60 @@ static void pcol_unpatch_copy(const void *source, void *copy, size_t bytes); /* 
 /* Every site the unpatchers put back is in X4's code: a read outside its executable sections needs none.
  * An image without section headers (a test's) keeps it all. */
 #define FP_VIEW_IMAGE_SPAN 0x6fa9000u
+/* The patch library's installed sites (x4/patch.h, x4_patches_installed: every module that installs through it,
+ * the Rust ones included, e.g. the background stage's call at 0x9fe29d inside pilot foot's pin): a site whose bytes
+ * in place are ours reads as X4's, as x4_require's x4_patch_read_original reads it; not while the library reads
+ * its own sites in place (x4_patch_state; 15 Dec: every installed site read as X4's, test_x4_patch / view points). */
+static int fp_registry_overlaps(const void *source, size_t bytes) {
+    const unsigned char *s = (const unsigned char *)source;
+    if (!image || !s || !bytes || x4_patch_reading_in_place) {
+        return 0;
+    }
+    for (const x4_patch_site *site = x4_patches_installed; site; site = site->next) {
+        const unsigned n = site->length - site->skip;
+        const unsigned char *p = X4B(image, site->at + site->skip);
+        if (site->installed && site->aimed && n && p < s + bytes && p + n > s &&
+            !memcmp(p, site->ours + site->skip, n)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* copy holds bytes read from source: X4's bytes put back where an installed site's bytes are ours. */
+static void fp_registry_unpatch_copy(const void *source, void *copy, size_t bytes) {
+    const unsigned char *s = (const unsigned char *)source;
+    unsigned char *c = (unsigned char *)copy;
+    if (!image || !s || !bytes || x4_patch_reading_in_place) {
+        return;
+    }
+    for (const x4_patch_site *site = x4_patches_installed; site; site = site->next) {
+        const unsigned n = site->length - site->skip;
+        const unsigned char *p = X4B(image, site->at + site->skip);
+        if (!site->installed || !site->aimed || !n || p >= s + bytes || p + n <= s) {
+            continue;
+        }
+        const unsigned char *lo = p > s ? p : s, *hi = p + n < s + bytes ? p + n : s + bytes;
+        if (memcmp(c + (lo - s), site->ours + site->skip + (lo - p), (size_t)(hi - lo))) {
+            continue;
+        }
+        memcpy(c + (lo - s), site->original + site->skip + (lo - p), (size_t)(hi - lo));
+    }
+}
 static int fp_patch_overlaps(const void *source, size_t bytes) {
     return foreign_overlaps(source, bytes) || osolv_overlaps(source, bytes) ||
            nsolv_overlaps(source, bytes) || xrcp_overlaps(source, bytes) || pcol_overlaps(source, bytes) ||
            pmath_overlaps(source, bytes) || nrw_overlaps(source, bytes) || scw_overlaps(source, bytes) ||
            navs_overlaps(source, bytes) || pdec_overlaps(source, bytes) || pbud_overlaps(source, bytes) ||
            ptf_overlaps(source, bytes) || bpose_overlaps(source, bytes) || sinit_overlaps(source, bytes) ||
-           ppar_overlaps(source, bytes) || ppass_overlaps(source, bytes) ||
-           travel_overlaps(source, bytes) || seta_overlaps(source, bytes) ||
-           park_overlaps(source, bytes) || gshadow_overlaps(source, bytes) ||
+           ppar_overlaps(source, bytes) || ppass_overlaps(source, bytes) || travel_overlaps(source, bytes) ||
+           seta_overlaps(source, bytes) || park_overlaps(source, bytes) || gshadow_overlaps(source, bytes) ||
            gplay_overlaps(source, bytes) || gturn_overlaps(source, bytes) ||
            pvehk_now_overlaps(source, bytes) || fnot_overlaps(source, bytes) ||
            uipev_overlaps(source, bytes) || scf_overlaps(source, bytes) || tsig_overlaps(source, bytes) ||
            phyc_overlaps(source, bytes) || rwalk_overlaps(source, bytes) || txf_overlaps(source, bytes) ||
-           dring_overlaps(source, bytes) || arng_overlaps(source, bytes) ||
-           lkey_overlaps(source, bytes);
+           dring_overlaps(source, bytes) || arng_overlaps(source, bytes) || lkey_overlaps(source, bytes) ||
+           cpf_overlaps(source, bytes) || animld_overlaps(source, bytes) ||
+           fp_registry_overlaps(source, bytes);
 }
 /* [lo, hi): the RVAs of base's executable sections, from its headers; 0 when it has none. */
 static int fp_view_exec_span(const unsigned char *base, uint32_t *lo, uint32_t *hi) {
@@ -132,5 +171,8 @@ static void fp_patch_view(const void *source, void *copy, size_t bytes) {
     dring_unpatch_copy(source, copy, bytes);
     arng_unpatch_copy(source, copy, bytes);
     lkey_unpatch_copy(source, copy, bytes);
+    cpf_unpatch_copy(source, copy, bytes);
+    animld_unpatch_copy(source, copy, bytes);
+    fp_registry_unpatch_copy(source, copy, bytes);
 }
 #endif

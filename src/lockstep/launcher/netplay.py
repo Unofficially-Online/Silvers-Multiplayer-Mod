@@ -25,7 +25,7 @@ import re
 import threading
 import time
 
-from . import hoststarts, lobby, session
+from . import armclock, hoststarts, lobby, session
 
 PLAYERS_MIN = 2
 PLAYERS_MAX = 8
@@ -671,6 +671,24 @@ class SessionStart:
     # A slot is a slot (a session with rejoin slots, slots_on): the rejoin slots nobody plays at the Start; this PC's own
     # relay drops them from tick 0 (--gone-at-start) and a player joins them while the game runs.
     gone_at_start: tuple = ()
+    # A master game (armclock, X4MP_ARM_CLOCK): seconds this PC's clock is behind the master's, rounded; its gate arms at
+    # arm_at - arm_shift by its own clock (local_arm). arm_at stays the master's second: the round's identity.
+    arm_shift: int = 0
+
+
+def local_arm(start):
+    """The load second by this PC's clock: what its gate waits for and its page counts down to (arm_at less arm_shift)."""
+    arm_at = getattr(start, 'arm_at', None)
+    if not isinstance(arm_at, (int, float)) or isinstance(arm_at, bool):
+        return arm_at
+    shift = getattr(start, 'arm_shift', 0)
+    return arm_at - shift if isinstance(shift, int) and not isinstance(shift, bool) else arm_at
+
+
+def master_arm_shift(game, master_url, load_at, log):
+    """The arm shift of a master game's start (armclock.arm_shift), by the master the game's client talks to."""
+    client = (game or {}).get('master')
+    return armclock.arm_shift(getattr(client, 'base_url', None) or master_url, load_at, log)
 
 
 @dataclass
@@ -917,7 +935,7 @@ class Job:
             self.check()
             if self.flow.session_over.is_set():
                 return
-            left = load_in(start.arm_at) if isinstance(start.arm_at, (int, float)) else 0
+            left = load_in(local_arm(start)) if isinstance(start.arm_at, (int, float)) else 0
             extra = {'load_in': left} if left > 0 else {}   # the page counts the last seconds 3, 2, 1 from it
             self.show('loading', loading_line(start.slot, start.clients), **extra, **fields)
             self.sleep(LOADING_POLL_S)
@@ -1105,6 +1123,8 @@ class LobbyWatch:
         self.stopped = threading.Event()
         self.thread = threading.Thread(target=self.run, name='netplay-lobby', daemon=True)
         self.thread.start()
+        # the master's clock while the lobby runs (armclock: a few timed /health probes; a fake client has none)
+        threading.Thread(target=armclock.sharpen, args=(client, self.stopped), name='netplay-clock', daemon=True).start()
 
     def run(self):
         while not self.stopped.is_set():
@@ -1630,13 +1650,15 @@ class Flow:
         self.log('netplay: the host\'s mods: ' + (', '.join(names) or 'none'))
         self.show_host_mods()
 
+        pending = hoststarts.Starts(self.read_host_starts, self.log)
+        self.host_starts = pending   # a HOST from now on waits for the table read WITH these mods (not the old one)
+
         def again():
             try:
                 self.activate_host_mods()
             except JobFailed as error:
                 self.log(f'netplay: {error}')
-            self.host_starts = hoststarts.Starts(self.read_host_starts, self.log)
-            self.host_starts.start(self.show_host_starts)
+            pending.start(self.show_host_starts)
         threading.Thread(target=again, name='netplay-host-mods', daemon=True).start()
 
     def activate_host_mods(self):
@@ -1848,7 +1870,11 @@ class Flow:
         from . import netkit
         netkit.set_players_start()
         wanted = start or self.default_start()
-        rows = self.host_starts.wait(HOST_STARTS_WAIT_S)
+        starts = self.host_starts
+        rows = starts.wait(HOST_STARTS_WAIT_S)
+        while self.host_starts is not starts:   # the host's mods came meanwhile (first_host_mods): their table counts
+            starts = self.host_starts
+            rows = starts.wait(HOST_STARTS_WAIT_S)
         if rows is None:
             return wanted, None
         try:

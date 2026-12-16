@@ -16447,6 +16447,11 @@ X4_API int x4pfbody_c_transport_installed(void);
 X4_API int x4pfbody_c_transport_installed(void) {
     return pftr_installed;
 }
+X4_API void x4pfbody_c_travel_rest(int64_t (*out)[3]);
+X4_API void x4pfbody_c_travel_rest(int64_t (*out)[3]) {
+    (void)out;
+    (void)((*out)[0] = pftr_rest_carries, (*out)[1] = pftr_rested, (*out)[2] = pftr_rest_last);
+}
 X4_API void x4pfbody_c_transport_counts(int64_t (*out)[4]);
 X4_API void x4pfbody_c_transport_counts(int64_t (*out)[4]) {
     (void)out;
@@ -16631,6 +16636,10 @@ X4_API unsigned x4pfoot_c_pilot_dead(unsigned j);
 X4_API unsigned x4pfoot_c_pilot_dead(unsigned j) {
     (void)j;
     return pilot_slots[j - 1].dead;
+}
+X4_API int x4pfoot_c_shipless_first(void);
+X4_API int x4pfoot_c_shipless_first(void) {
+    return pilot_slots[0].saved == 0x7f4c415445000001ull && !pilot_slots[0].object;
 }
 X4_API unsigned char *x4pfoot_c_slot_controller(unsigned k);
 X4_API unsigned char *x4pfoot_c_slot_controller(unsigned k) {
@@ -16941,6 +16950,52 @@ X4_API int x4eev_c_install_c(void) {
 /* ---- players/on_foot/pilot_foot_transport ---- */
 
 #if defined(X4_GATE_UNIT) || defined(X4_RUST_OWN_IMPORTS_PILOT_FOOT_TRANSPORT)
+X4_API int x4pftr_c_bind_effects(void);
+X4_API int x4pftr_c_bind_effects(void) {
+    return pftr_effects_bind();
+}
+X4_API int x4pftr_c_effects_set(void);
+X4_API int x4pftr_c_effects_set(void) {
+    return pftr_deactivate && pftr_unlock;
+}
+X4_API void x4pftr_c_deactivate(unsigned char *player, unsigned char *pad, unsigned char *link);
+X4_API void x4pftr_c_deactivate(unsigned char *player, unsigned char *pad, unsigned char *link) {
+    (void)player;
+    (void)pad;
+    (void)link;
+    pftr_deactivate(player, pad, link);
+}
+X4_API void x4pftr_c_unlock(unsigned char *player, unsigned char *pad, unsigned char *link);
+X4_API void x4pftr_c_unlock(unsigned char *player, unsigned char *pad, unsigned char *link) {
+    (void)player;
+    (void)pad;
+    (void)link;
+    pftr_unlock(player, pad, link);
+}
+X4_API void x4pftr_c_rest(unsigned char *player, unsigned char *pad, unsigned char *link);
+X4_API void x4pftr_c_rest(unsigned char *player, unsigned char *pad, unsigned char *link) {
+    (void)player;
+    (void)pad;
+    (void)link;
+    (void)uics_transporter_rest(player, pad, link);
+}
+X4_API unsigned x4pftr_c_rest_all(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target);
+X4_API unsigned x4pftr_c_rest_all(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target) {
+    (void)from;
+    (void)source;
+    (void)to;
+    (void)target;
+    return uics_transporter_rest_all(from, source, to, target);
+}
+X4_API void x4pftr_c_count_rest(unsigned n);
+X4_API void x4pftr_c_count_rest(unsigned n) {
+    (void)n;
+    (void)(InterlockedIncrement64(&pftr_rest_carries), InterlockedAdd64(&pftr_rested, (LONG64)n), InterlockedExchange64(&pftr_rest_last, (LONG64)n));
+}
+X4_API void x4pftr_c_rest_clear(void);
+X4_API void x4pftr_c_rest_clear(void) {
+    (void)(pftr_rest_carries = pftr_rested = pftr_rest_last = 0);
+}
 X4_API unsigned char *x4pftr_c_pnat_base(void);
 X4_API unsigned char *x4pftr_c_pnat_base(void) {
     return pnat_base;
@@ -46096,6 +46151,45 @@ X4_API void x4gate_c_lkey_unpatch_c(unsigned char *s, uint8_t *c, size_t n) {
     (void)n;
     lkey_unpatch_copy(s, c, n);
 }
+X4_API int x4gate_c_cpf_overlaps_c(unsigned char *s, size_t n);
+X4_API int x4gate_c_cpf_overlaps_c(unsigned char *s, size_t n) {
+    (void)s;
+    (void)n;
+    return cpf_overlaps(s, n);
+}
+X4_API void x4gate_c_cpf_unpatch_c(unsigned char *s, uint8_t *c, size_t n);
+X4_API void x4gate_c_cpf_unpatch_c(unsigned char *s, uint8_t *c, size_t n) {
+    (void)s;
+    (void)c;
+    (void)n;
+    cpf_unpatch_copy(s, c, n);
+}
+X4_API int x4gate_c_animld_overlaps_c(unsigned char *s, size_t n);
+X4_API int x4gate_c_animld_overlaps_c(unsigned char *s, size_t n) {
+    (void)s;
+    (void)n;
+    return animld_overlaps(s, n);
+}
+X4_API void x4gate_c_animld_unpatch_c(unsigned char *s, uint8_t *c, size_t n);
+X4_API void x4gate_c_animld_unpatch_c(unsigned char *s, uint8_t *c, size_t n) {
+    (void)s;
+    (void)c;
+    (void)n;
+    animld_unpatch_copy(s, c, n);
+}
+X4_API int x4gate_c_registry_overlaps_c(unsigned char *s, size_t n);
+X4_API int x4gate_c_registry_overlaps_c(unsigned char *s, size_t n) {
+    (void)s;
+    (void)n;
+    return fp_registry_overlaps(s, n);
+}
+X4_API void x4gate_c_registry_unpatch_c(unsigned char *s, uint8_t *c, size_t n);
+X4_API void x4gate_c_registry_unpatch_c(unsigned char *s, uint8_t *c, size_t n) {
+    (void)s;
+    (void)c;
+    (void)n;
+    fp_registry_unpatch_copy(s, c, n);
+}
 X4_API size_t x4gate_c_view_image_c(void);
 X4_API size_t x4gate_c_view_image_c(void) {
     return (uintptr_t)fp_view_image;
@@ -47303,6 +47397,10 @@ X4_API void x4gate_c_cplay_restore_c(void);
 X4_API void x4gate_c_cplay_restore_c(void) {
     cplay_restore();
 }
+X4_API void x4gate_c_animld_uninstall_c(void);
+X4_API void x4gate_c_animld_uninstall_c(void) {
+    animld_uninstall();
+}
 X4_API void x4gate_c_prng_uninstall_c(void);
 X4_API void x4gate_c_prng_uninstall_c(void) {
     prng_uninstall();
@@ -47818,6 +47916,10 @@ X4_API int x4gate_c_pbomb_installed_c(void) {
 X4_API int x4gate_c_animc_installed_c(void);
 X4_API int x4gate_c_animc_installed_c(void) {
     return animc_installed != 0;
+}
+X4_API int x4gate_c_animld_installed_c(void);
+X4_API int x4gate_c_animld_installed_c(void) {
+    return animld_installed != 0;
 }
 X4_API int x4gate_c_prng_installed_c(void);
 X4_API int x4gate_c_prng_installed_c(void) {
@@ -50026,6 +50128,10 @@ X4_API int x4gate_c_cplay_stop_due_c(void) {
 X4_API int x4gate_c_areaj_stop_due_c(void);
 X4_API int x4gate_c_areaj_stop_due_c(void) {
     return (areaj_defer_on || areaj_in_flight()) && !areaj_release(stats.issued, AREAJ_JOIN_MS);
+}
+X4_API int x4gate_c_animld_stop_due_c(void);
+X4_API int x4gate_c_animld_stop_due_c(void) {
+    return animld_installed && !animld_check();
 }
 X4_API int x4gate_c_prng_stop_due_c(void);
 X4_API int x4gate_c_prng_stop_due_c(void) {

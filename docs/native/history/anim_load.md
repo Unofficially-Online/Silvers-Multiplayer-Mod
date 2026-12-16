@@ -91,3 +91,9 @@ overlay sets it false for Linux players.
 The module, its Lua methods, switches, tests and tools were removed with the cut of code no game reaches (group 1
 of the 8 Dec cut proposal, accepted by the owner). Its stop reason number, if it had one, stays reserved. The code
 is in the history before that commit.
+
+## Restored (15 Dec 2026)
+
+Restored on the Rust release line (0.27.0) as a C module, session default 'sync' as in 0.26.5.9 (10 Dec, a9743593b):
+a continued save split for one step at step 3 in 3 of 4 replays (a docked ship's bay platform one step ahead on
+one PC); with 'sync' 5 of 5 replays had no desync line. Its patches are rows of the gate's original-byte view.

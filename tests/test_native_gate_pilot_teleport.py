@@ -60,6 +60,26 @@ class ProbeTests(unittest.TestCase):
                 self.assertEqual(c.errors(), [])
                 self.assertIn('entry=%d' % enabled, c.values('calls'))
 
+    def test_success_without_a_diagnostic_row_refreshes_the_stock_interior_script(self):
+        prelude = PROBE_TELEPORT + r'''
+          gate.ui_replay_bypass=function() end
+          gate.ui_inventory_player=function(k) return tostring(1000+k) end
+          ConvertStringToLuaID=function(id) return 'lua:'..id end
+          AddUITriggeredEvent=function(screen,control,list)
+            if screen=='X4LAN_PlayerGroups' then calls[#calls+1]=control..' '..table.concat(list,',') end
+          end
+          gate.pilot_teleport_frame=function()
+            teleport_rows=teleport_rows+1
+            return nil,teleport_rows==3 and 1 or 0
+          end
+        '''
+        clients = [foot.foot_client(k, prelude=prelude, native_gate_teleport_room_entry=True,
+                                    native_gate_player_groups=True, **ON) for k in (1, 2)]
+        stock.run(clients, 12)
+        for c in clients:
+            self.assertEqual(c.errors(), [])
+            self.assertEqual([v for v in c.values('calls') if v.startswith('Arrival ')], ['Arrival lua:1001,lua:1002'])
+
     def test_refusals_name_themselves(self):
         for extra, prelude, why in (
                 (dict(ON, native_gate_teleport_room_entry='yes'), PROBE_TELEPORT, 'pilot teleport refused: invalid room entry option'),

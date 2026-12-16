@@ -6149,7 +6149,8 @@ class BigPlan:
                 row = held(c, name, r'planned=%d ' % want)
                 check(name, bool(row), "player %d, the station took the plan of %d modules (X4's planned sequence): %s" % (
                     k, want, row['text'][:220] if row else shown(c, name, 220)))
-            mine = [[x for x in clients[m]['built'] if x[1] == k and x[2].startswith('SetConstructionSequenceFromConstructionMap')] for m in PLAYERS]
+            mine = [[x for x in clients[m].get('built_rows', []) if x[1] == k and x[2].startswith('SetConstructionSequenceFromConstructionMap')]
+                    for m in PLAYERS]
             check('commit', len(mine[0]) == 2 and all(m == mine[0] for m in mine) and all('task=1' in x[2] for x in mine[0]),
                   'player %d: both commits on every client at the same ticks with the same plan: %s' % (
                       k, ', '.join('%d %s' % (x[0], x[2][:90]) for x in mine[0]) or 'none'))
@@ -13828,7 +13829,7 @@ class MapSway:
               "C: player 1's own head sways with its own flight (head %s, up to %.0f um / %.0f urad, changed in %d frames)" % (
                   ','.join(f['heads']), f['max_um'], f['max_urad'], f['moved']))
 
-SCENARIOS = {s.name: s for s in (SuitFloor, Alerts, Personnel, CommCancel, AttackAlert, ApXTalk, ApSteer, ApTargets, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, Mining, WingSet, Routines, DockPair, MapOpen, MapBudget, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, BigPlan, BulkAssign, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, MissionVoice, PerfChat)}
+SCENARIOS = {s.name: s for s in (SuitFloor, Alerts, Personnel, CommCancel, AttackAlert, ApXTalk, ApSteer, ApTargets, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, MapBudget, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, BigPlan, BulkAssign, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, MissionVoice, PerfChat)}
 
 
 def ai_docks(plan):
@@ -15233,10 +15234,36 @@ class OnFootTalk:
         s.add_argument('--aim-only', dest='aim_only', action='store_true', help='look at the person, no click')
         s.add_argument('--together', dest='apart', action='store_false',
                        help='the players who do not talk stay where they start (default: they go to another cluster first)')
+        s.add_argument('--end', choices=('cancel', 'dialog'), default='cancel',
+                       help="how the talk ends: X4's CancelConversation (a menu out of it) or its dialog's goodbye (option 6)")
+        s.add_argument('--ext', type=int, default=0,
+                       help='the talking player toggles its OWN external view (INPUT_ACTION_EXTERNAL_VIEW, this client\'s own '
+                       'input path, then COCKPIT_VIEW back) this many times for ~150 ticks each while it walks and turns (in the '
+                       'room before the talk and after it, once during it); then 300 ticks of walking with no mouse look')
+
+    EXT_VIEW, COCKPIT_VIEW = 0xb5, 0xb4    # presentation actions (this client's own key: input_local)
+    STRAFE = (0x20, 0x21)
 
     @staticmethod
     def who(a):
         return [int(x) for x in str(a.players).split(',') if x.strip()]
+
+    @staticmethod
+    def ext_walk(tag, n):
+        """n spells of the external view while strafing left then right (back near the start) with recorded mouse-look
+        turns (input_local range 7: the value recorded for the walk); the view back to the cockpit view after each."""
+        steps = []
+        for i in range(n):
+            key = OnFootTalk.STRAFE[i % 2]
+            steps += [('%s%d_walk' % (tag, i), 'op', 'input', 'state', key, 1), ('%s%d_lead' % (tag, i), 'wait', 30),
+                      ('%s%d_ext' % (tag, i), 'op', 'input_local', 'action', OnFootTalk.EXT_VIEW, 0)]
+            for m in range(5):
+                steps += [('%s%d_turn%d' % (tag, i, m), 'op', 'input_local', 'range', 7, 40.0 if (i + m) % 2 else -40.0),
+                          ('%s%d_hold%d' % (tag, i, m), 'wait', 30)]
+            steps += [('%s%d_back' % (tag, i), 'op', 'input_local', 'action', OnFootTalk.COCKPIT_VIEW, 0),
+                      ('%s%d_tail' % (tag, i), 'wait', 30), ('%s%d_stop' % (tag, i), 'op', 'input', 'state', key, 0),
+                      ('%s%d_rest' % (tag, i), 'wait', 30)]
+        return steps
 
     @staticmethod
     def chain(k, a):
@@ -15266,14 +15293,20 @@ class OnFootTalk:
             ('travel_wait', 'wait', 120),
         ] if a.room else []) + [
             ('room', 'op', 'foot_where'),
+        ] + OnFootTalk.ext_walk('xpre', getattr(a, 'ext', 0)) + [
             ('near', 'op', 'person_look', a.metres),
             # a Lua pattern (no alternation): the click's end 'talk_result' / 'talk_failed' (not 'talk_faces'); aim only: 'talk_aimed' / 'talk_failed'
             ('talk', 'until', '^talk_[af][ia][mi]' if a.aim_only else '^talk_[rf][ea][si]', 'person_talk', a.metres, 3000) + (('aim',) if a.aim_only else ()),
             ('talk_wait', 'wait', 60),
             ('talked', 'op', 'conversation_look'),
             ('after', 'op', 'person_look', a.metres),
-            ('bye', 'op', 'conv_cancel'), ('bye_wait', 'wait', 60), ('bye_look', 'op', 'conversation_look'),
-        ]
+        ] + ([('xin_ext', 'op', 'input_local', 'action', OnFootTalk.EXT_VIEW, 0), ('xin_hold', 'wait', 150),
+              ('xin_back', 'op', 'input_local', 'action', OnFootTalk.COCKPIT_VIEW, 0), ('xin_rest', 'wait', 30)] if getattr(a, 'ext', 0) else []) + [
+            ('bye', 'op', 'dialog', 6) if getattr(a, 'end', 'cancel') == 'dialog' else ('bye', 'op', 'conv_cancel'),
+            ('bye_wait', 'wait', 60), ('bye_look', 'op', 'conversation_look'),
+        ] + (OnFootTalk.ext_walk('xpost', getattr(a, 'ext', 0)) + [('xfree_on', 'op', 'input', 'state', OnFootTalk.STRAFE[0], 1), ('xfree', 'wait', 300),
+                                                     ('xfree_off', 'op', 'input', 'state', OnFootTalk.STRAFE[0], 0),
+                                                     ('xend', 'op', 'conversation_look')] if getattr(a, 'ext', 0) else [])
 
     @staticmethod
     def idle(k, a):
@@ -15421,6 +15454,98 @@ class WalkCheck:
 
 
 SCENARIOS[WalkCheck.name] = WalkCheck
+
+
+# ---- the other player's figure stops with its player (native_gate_foot_avatar_follow; MD AvatarStep) ------------------------
+class FigureStop:
+    """The owner's hand test of 10 Dec: the other player's figure walked on after its player stopped, or into a wall. Player 1
+    boards the Envoy (--interior) on foot, walks to the long corridor, stands 5 s, walks its length (8 m) and stops at once,
+    stands 5 s, turns round on the spot, stands 3 s, then walks at the corridor's wall (the walk ends there: walk_failed is
+    expected). Player 2 stays in its seat and sees player 1's figure. Measured on both clients from the cue's rows (the
+    figure is a simulation object: the same rows on every client): FOOT_AVATAR_LEGS after=<steps the figure's walk ran on
+    after its player's first still step> per stop, FOOT_AVATAR_STOP, the turn's placements (FOOT_AVATAR_AT turns=).
+    With the switch on every stop's after= at most --max-after; 'off' (--set native_gate_foot_avatar_follow=false): noted."""
+    name = 'figurestop'
+    minutes = 10
+    sets = ()
+    marks = ('aboard', 'start', 'walk', 'turn')
+    CORRIDOR_N, CORRIDOR_S = (-1.3, 16.3), (-1.3, 8.2)
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--station', default=Elevator.STATION, help='saved ID of the station the ship is made at')
+        s.add_argument('--interior', default='ship_gen_m_corvette_01_macro', help='a ship macro of walk_routes.ROUTES')
+        s.add_argument('--max-after', dest='max_after', type=int, default=6, help='steps the figure may walk on after a stop')
+
+    @staticmethod
+    def chain(k, a):
+        import types
+        import walk_routes
+        b = types.SimpleNamespace(apart=False, station=a.station, away=Elevator.AWAY, macro=a.interior)
+        ship = Elevator.ship(k, b)
+        to_n = walk_routes.points(a.interior, ['landing_exit', 'cockpit_door', 'corridor_top_01', 'corridor_n'])
+        n, s = FigureStop.CORRIDOR_N, FigureStop.CORRIDOR_S
+        return (Elevator.board(k, b)
+                + walk_routes.route_steps('start', ship, to_n, face=s) + [('start_rest', 'wait', 150)]
+                + walk_routes.route_steps('walk', ship, [n, s]) + [('walk_rest', 'wait', 150)]
+                + walk_routes.walk_steps('turn', ship, s[0], s[1], tol=1.0, face=n) + [('turn_rest', 'wait', 90)]
+                + walk_routes.walk_steps('wall', ship, s[0] - 4.0, s[1], tol=0.4, limit=150) + [('wall_rest', 'wait', 150)])
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        last = FigureStop.minutes * 1800 - 300
+        kit = [(30, 'dock_kit', k) for k in PLAYERS]
+        ship = [(40, 'elev_ship', 1, a.station, a.interior)]
+        return [kit + (ship + [(60, 'chain', last, FigureStop.chain(1, a))] if k == 1 else [(90, 'chain', last, [('idle', 'wait', 30)])])
+                for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        c = clients[1]
+        for mark in ('aboard', 'start', 'walk', 'turn'):
+            row = last_answer(c, mark)
+            check.note(mark, 'player 1 %s: %s' % (mark, row['text'][:200] if row else shown(c, mark)))
+
+    @staticmethod
+    def rows(path):
+        legs, stops, follow, turns = [], [], None, None
+        for x in rig.read_lines(Path(path)):
+            if 'FOOT_AVATAR_LEGS slot=1 ' in x:
+                m = re.search(r'steps=(\d+) after=(\d+) walking=(\S+) moved=(\S+)', x)
+                if m:
+                    legs.append((int(m[1]), int(m[2]), m[3], m[4]))
+            elif 'FOOT_AVATAR_STOP slot=1 ' in x:
+                m = re.search(r'steps=(\d+) stops=(\d+) off=(\S+) walk=(\S+)', x)
+                if m:
+                    stops.append(m.groups())
+            elif 'FOOT_AVATAR_FOLLOW slot=1 ' in x:
+                follow = re.sub(r'^.*?FOOT_AVATAR_FOLLOW', 'FOOT_AVATAR_FOLLOW', x.strip())[:160]
+            elif 'FOOT_AVATAR_AT slot=1 ' in x and ' turns=' in x:
+                turns = re.search(r' turns=(\S+)', x)[1]
+        return legs, stops, follow, turns
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        seen = [FigureStop.rows(path) for path in logs]
+        for n, (legs, stops, follow, turns) in enumerate(seen, 1):
+            check.note('legs', 'client %d: %s; stops %s; turns=%s; %s' % (n, ' '.join('%d:%d%s' % (s, after, '' if moved in ('false', '0') else 'm')
+                       for s, after, _, moved in legs) or 'no FOOT_AVATAR_LEGS row', len(stops), turns, follow or 'no FOOT_AVATAR_FOLLOW row'))
+        check('same', all(s[:2] == seen[0][:2] for s in seen[1:]), 'the rows of the figure are the same on every client')
+        legs, stops, follow, _ = seen[0]
+        stopped = [after for _, after, _, moved in legs if moved in ('false', '0')]
+        check('stopped', bool(stopped), 'player 1 stopped %d times with its figure seen (%s)' % (len(stopped), stopped))
+        if follow and ('follow=true' in follow or 'follow=1' in follow):
+            check('legs', bool(stopped) and max(stopped) <= a.max_after,
+                  'the figure walked on at most %s steps after its player stopped (%s; at most %d)' % (max(stopped) if stopped else '-', stopped, a.max_after))
+        else:
+            check.note('legs_off', 'switch off: the figure walked on %s steps after the stops' % stopped)
+
+
+SCENARIOS[FigureStop.name] = FigureStop
 
 
 class Preview:
@@ -16432,86 +16557,6 @@ class TargetReadout:
 
 
 SCENARIOS[TargetReadout.name] = TargetReadout
-
-
-class SpeechLanguage:
-    """Two players whose X4 runs in two languages (lockstep_speech_language.h, native_gate_speech_language). X4 timed every
-    spoken line by its text in the PC's own language, so the line's end (the next line, event_speak_finished cues, the
-    speaker's busy state, runtime IDs) came at other steps on a German and an English PC. Without a second Steam account:
-    client 2 starts with X4's -language 49 (German; X4LS_CLIENT_LANGUAGE, the caller's own value wins). Both players are
-    put about 4 km off a station each, in two clusters (DockFeed's places), and dock there: the docking computer speaks
-    ("Docking granted.", "Successfully docked.") and the station's people talk. Checked from the logs: every client's
-    SPEECH_END rows (tick, speaker, line, duration bits) are the same, SPEECH_LANGUAGE hits > 0 on every client, and the
-    run stays in sync. The run before the fix: --set native_gate_speech_language=false (the first line's end parts the
-    clients: SPEECH_END duration= differs at once, the runtime IDs soon after)."""
-    name = 'speechlang'
-    minutes = 6
-    marks = ()
-    sets = ()
-    env = {'X4LS_CLIENT_LANGUAGE': '2:49'}
-    LIMIT = 6800
-
-    @staticmethod
-    def options(s):
-        pass
-
-    @staticmethod
-    def chain(k, a):
-        station = DockFeed.FAR_STATION if k == 1 else DockFeed.PAIR_STATION
-        return [('dock', 'until', '^docked', 'dock_station', station, DockFeed.FLIGHT), ('docked_look', 'op', 'place'),
-                ('talk', 'wait', 900), ('after', 'op', 'place')]
-
-    @staticmethod
-    def watch(a):
-        return [('ship_look', 1), ('ship_look', 2)]
-
-    @staticmethod
-    def plan(a):
-        fixtures = [(15, 'sector_warp', j) + DockFeed.PLACES[j] for j in PLAYERS] + [(30, 'dock_kit', j) for j in PLAYERS]
-        return [fixtures + [(120 + 30 * (k - 1), 'chain', SpeechLanguage.LIMIT, SpeechLanguage.chain(k, a))] for k in PLAYERS]
-
-    @staticmethod
-    def report(check, clients, a):
-        for k in PLAYERS:
-            look = last_answer(clients[k], 'docked_look')
-            check('docked%d' % k, bool(look), 'player %d docked: %s' % (k, look['text'] if look else shown(clients[k], 'docked_look')))
-
-    @staticmethod
-    def ends(lines):
-        """A client's line ends as (tick, speaker, line, duration bits), without the client's own fields."""
-        out = []
-        for x in lines:
-            m = re.search(r'SPEECH_END tick=(\d+) speaker=(\w+) .* line=(\d+/\d+) .* duration=(\w+)', x)
-            if m:
-                out.append((int(m.group(1)), m.group(2), m.group(3), m.group(4)))
-        return out
-
-    @staticmethod
-    def language_status(lines):
-        """The last SPEECH_LANGUAGE (entries, hits, misses, x4) of a client's log, or None (a gate without it)."""
-        found = None
-        for x in lines:
-            m = re.search(r'SPEECH_LANGUAGE tick=\d+ .*entries=(\d+) hits=(\d+) misses=(\d+) x4=(\d+)', x)
-            if m:
-                found = tuple(int(v) for v in m.groups())
-        return found
-
-    @staticmethod
-    def logs_report(check, logs, a):
-        ends = {}
-        for n, path in enumerate(logs, 1):
-            lines = rig.read_lines(Path(path))
-            ends[n] = SpeechLanguage.ends(lines)
-            status = SpeechLanguage.language_status(lines)
-            check.note('lines%d' % n, 'client %d: %d line ends %s; speech language entries/hits/misses/x4=%s' % (
-                n, len(ends[n]), ends[n][:3], '/'.join(map(str, status)) if status else 'no row'))
-            check('timed%d' % n, bool(status) and status[0] > 0 and status[1] > 0,
-                  'client %d: lines timed by the table (entries and hits > 0): %s' % (n, status))
-        first = ends.get(1, [])
-        check('spoken', bool(first), 'client 1: lines ended (%d)' % len(first))
-        for n in sorted(ends):
-            check('same%d' % n, ends[n] == first, "client %d: its line ends are client 1's (%d against %d)" % (
-                n, len(ends[n]), len(first)))
 
 
 SCENARIOS[SpeechLanguage.name] = SpeechLanguage

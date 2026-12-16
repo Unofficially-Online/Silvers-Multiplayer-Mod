@@ -86,6 +86,13 @@ RUNS = {
     'bench': dict(scenario='bench', args=['--players', '2'], minutes=10),
     'bench_p1': dict(scenario='bench', args=['--players', '1'], minutes=10),
     'bench_wa': dict(scenario='bench', args=['--players', '1', '--others', 'dock', '--benches', 'mod'], minutes=10),
+    # Built modules' element slots (determinism/random/slot_walk.h): player 2 elsewhere asks GetDefensibleSpeeds 8 times a step from
+    # step 600 (the map's ship info: X4's equipment walk inside the frame) while the NPC economy builds; SLOT_WALK_ROW rows.
+    # slotwalk_c = the control (the walk on the thread's word), slotwalk = the fix. The verdict is the run's sync + rows.
+    'slotwalk': dict(scenario='getupkey', args=['--clients', '2', '--elsewhere', '2', '--set', 'native_gate_slot_walk_rows=true',
+                                                '--set', 'native_gate_test_ui_speeds={slot=2,from=600,to=1000000,per=8}'], minutes=11),
+    'slotwalk_c': dict(scenario='getupkey', args=['--clients', '2', '--elsewhere', '2', '--set', 'native_gate_slot_walk=false',
+                                                  '--set', 'native_gate_test_ui_speeds={slot=2,from=600,to=1000000,per=8}'], minutes=11),
 }
 
 # The REAL INPUT cell of a feature: cell id -> (run, check names). The table shows both kinds; the release gate needs both.

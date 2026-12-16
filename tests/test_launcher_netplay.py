@@ -340,6 +340,82 @@ class HostWithMaster(FlowCase):
         self.assertIn('made for 2 players', host.state.lines[0])
 
 
+class ArmClock(FlowCase):
+    """armclock (X4MP_ARM_CLOCK): a master game's load second is the master's; this PC's gate arms by its own clock at
+    load_at - shift once the master's Date answers say this PC is behind (here: 1.147 s, fed as answers before the
+    lobby). The host and the joiner both shift (the master is the clock source); the round keeps the master's second.
+    Mocked flows (fake master in memory, its answers' Dates fed directly), no X4: not evidence of a live load."""
+    URL = 'http://master.example.org:47100'
+
+    def setUp(self):
+        super().setUp()
+        from lockstep.launcher import armclock
+        self.armclock = armclock
+        self.addCleanup(armclock.FITS.pop, armclock.key(self.URL), None)
+
+    def feed(self, offset, count=24, rtt=0.06):
+        """Answers of the master whose clock is this PC's + offset, sent over the last minute at spread phases."""
+        import math
+        fit = self.armclock.fit_for(self.URL)
+        to_wall = time.time() - time.monotonic()
+        first = time.monotonic() - 60
+        for i in range(count):
+            sent = first + i * 0.37
+            fit.add(sent, sent + rtt, math.floor(sent + rtt / 2 + to_wall + offset))
+
+    def pair(self):
+        master = fakes.FakeMaster()
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(map_ok=False, reachable=False)),
+                         host_files=self.session_files(2))
+        host.request('HOST|0|2|')
+        self.wait_phase(host, 'hosting')
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|k7qx3fna')
+        mine = host.take_start(timeout=20)
+        self.assertIsNotNone(mine, (host.state.lines, host.logs[-6:]))
+        theirs = joiner.take_start(timeout=20)
+        self.assertIsNotNone(theirs, (joiner.state.lines, joiner.logs[-6:]))
+        load_at = next(iter(master.games.values()))['start']['load_at']
+        return host, joiner, mine, theirs, load_at
+
+    def test_a_pc_behind_the_master_arms_one_second_earlier_by_its_clock(self):
+        self.feed(1.147)
+        with mock.patch.dict(os.environ):
+            os.environ['X4MP_ARM_CLOCK'] = '1'   # on (off by default until its live pair)
+            host, joiner, mine, theirs, load_at = self.pair()
+        for flow, start in ((host, mine), (joiner, theirs)):
+            self.assertEqual(start.arm_at, load_at)                       # the round's second: the master's
+            self.assertEqual(start.arm_shift, 1)
+            self.assertEqual(netplay.local_arm(start), load_at - 1)       # what its gate waits for
+            rows = [line for line in flow.logs if 'netplay: arm clock:' in line]
+            self.assertEqual(len(rows), 1, flow.logs[-8:])
+            self.assertIn(f'this PC arms at {load_at - 1} by its own clock (shift +1 s)', rows[0])
+
+    def test_the_switch_off_keeps_the_masters_second(self):
+        self.feed(1.147)
+        with mock.patch.dict(os.environ, {'X4MP_ARM_CLOCK': '0'}):
+            host, joiner, mine, theirs, load_at = self.pair()
+        for flow, start in ((host, mine), (joiner, theirs)):
+            self.assertEqual((start.arm_at, start.arm_shift, netplay.local_arm(start)), (load_at, 0, load_at))
+            self.assertTrue(any('off (X4MP_ARM_CLOCK not 1)' in line for line in flow.logs), flow.logs[-8:])
+
+    def test_a_lan_game_is_never_shifted(self):
+        self.feed(1.147)
+        master = fakes.FakeMaster(reachable=False)
+        host = self.flow('host', fakes.network(master), host_files=self.session_files(2))
+        host.request('HOST|0|2|')
+        self.wait_phase(host, 'hosting')
+        invite = self.fields(host)['code']
+        joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+        joiner.backend.clipboard = invite.replace(lobby.parse_invite(invite)[0], '127.0.0.1')
+        joiner.request('JOIN')
+        theirs = joiner.take_start(timeout=20)
+        mine = host.take_start(timeout=10)
+        self.assertIsNotNone(theirs, joiner.logs[-6:])
+        self.assertEqual((mine.arm_shift, theirs.arm_shift), (0, 0))
+        self.assertFalse(any('arm clock' in line for line in host.logs + joiner.logs))
+
+
 class ContinuedByAnyPlayer(FlowCase):
     """hostslot (7 Dec; the user: saves did not work for players other than the host): the PC that continues a save hosts
     it as the player it was. Player 1 is then a slot its player gets back by name in the lobby; a player missing at the

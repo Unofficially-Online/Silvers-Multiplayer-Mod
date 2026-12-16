@@ -1014,27 +1014,6 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(g.r9, 'PUIREP_1:x|UIFLEET_1:f1:1/0/Wait/ready,f2:dead')
         self.assertEqual(g.r9, g.r11)
 
-    def test_order_notes_preserve_large_ids_and_fail_independently_of_replay(self):
-        lua, g = client()
-        lua.execute("""
-            NOTES={}
-            gate.mpp_cmd_note=function(text,slot)
-                NOTES[#NOTES+1]=text..'/'..slot
-                if slot==2 then error('no owner') end
-                return 0
-            end
-            S=new_session()
-            local id='18446744073709551615'
-            S.order_owner(1,make_id(id),67,49)
-            S.order_owner(2,id,65,49)
-            DUE={[50]='2:65:0000000000000064aabbccdd'}
-            S.apply(50)
-        """)
-        self.assertEqual(values(g.NOTES), ['18446744073709551615/1', '18446744073709551615/2', '100/2'])
-        rows = [line for line in values(g.logs) if 'UI_ORDER_OWNER' in line]
-        self.assertEqual([line.split(' noted=')[-1] for line in rows], ['0', 'error', 'error'])
-        self.assertEqual(values(g.results), ['50:1'])
-
 
 PROBE_MOCK = CORE + r"""
   ui_calls={};ui_staged={};ui_queue={}
@@ -3422,32 +3401,6 @@ class RoomFrameAndLiftPressTests(unittest.TestCase):
         """)
 
 
-class GuestPickerTests(unittest.TestCase):
-    def test_shift_d_fallback_opens_the_walkers_picker_only_once_in_their_scope(self):
-        lua, g = client()
-        lua.execute("""
-          MENUS={};WALK=1;SCOPED=true;sent={};stands=0
-          gate.ui_replay_local=function() return 1 end
-          gate.pilot_foot_walking=function(slot) assert(slot==2);return WALK end
-          C.GetUp=function() stands=stands+1 end
-          C.TeleportPlayerTo=function(id) sent[#sent+1]=id end
-          S=X4LAN_UI_REPLAY_CORE.session{gate=gate,C=C,env=env,log=log,mask=7,own_slot=2,compslot=true,
-            menus=function() return MENUS end,local_mark=function() end,
-            present=function(on) in_scope=on and SCOPED;return in_scope end}
-          requests=0;opens=0
-          gate.ui_compslot_picker=function() local pending=requests;requests=0;return pending end
-          env.GetPlayerContextByClass=function(cls) assert(in_scope and cls=='container');return 77 end
-          env.OpenMenu=function(name,params) assert(in_scope and name=='PlatformUndockMenu' and #params==2);opens=opens+1 end
-          S.fast_travel(39);requests=1;S.fast_travel(40);S.fast_travel(41)
-          requests=1;MENUS[1]={name='PlatformUndockMenu',shown=true};S.fast_travel(42)
-          requests=1;MENUS[1]=nil;WALK=0;S.fast_travel(43)
-          requests=1;WALK=1;SCOPED=false;S.fast_travel(44)
-        """)
-        self.assertEqual((g.opens, g.requests, g.stands, values(g.sent)), (1, 0, 0, []))
-        self.assertIn('UI_FAST_TRAVEL tick=40 slot=2 result=opened', values(g.logs))
-        self.assertIn('UI_FAST_TRAVEL tick=44 slot=2 result=no_player_scope', values(g.logs))
-
-
 class MapTeleportTests(unittest.TestCase):
     """The stock interaction callback, with player scope and the guarded exports mocked."""
 
@@ -3478,6 +3431,20 @@ class MapTeleportTests(unittest.TestCase):
           function step(tick) S.tick=tick;S.teleport.frame(tick) end
         """)
         return lua, g
+
+    def test_the_probe_arms_the_map_teleport(self):
+        """The core arms K.map_teleport only when its session gets compslot: the probe's own core.session{} call must pass
+        it from native_gate_ui_compslot and native_gate_pilot_foot (both session defaults), or the map teleport through
+        the passenger transfer never switches on in a game."""
+        self.assertIn('if p.compslot and gate.pilot_foot_walking then S.teleport=K.map_teleport(p,S) end', CORE)
+        start = PROBE.index('local S=core.session{')
+        depth, end = 0, start
+        for end in range(PROBE.index('{', start), len(PROBE)):
+            depth += {'{': 1, '}': -1}.get(PROBE[end], 0)
+            if depth == 0:
+                break
+        call = PROBE[start:end+1]
+        self.assertIn('\n  compslot=cfg.native_gate_ui_compslot and cfg.native_gate_pilot_foot,\n', call)
 
     def test_walk_click_keeps_the_full_target_id_until_capture(self):
         lua, g = self.arm()

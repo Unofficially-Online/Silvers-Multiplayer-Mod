@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import armclock
 from .nat import normalize_code
 
 API_PREFIX = '/api/v1'
@@ -193,10 +194,15 @@ class MasterClient:
         return request
 
     def _open(self, request, timeout=None):
-        """The response of a 2xx answer; MasterError for an error answer or none at all."""
+        """The response of a 2xx answer; MasterError for an error answer or none at all. Every answer's Date header goes
+        to the master's clock estimate (armclock: the common load second by this PC's clock)."""
+        sent = time.monotonic()
         try:
-            return self._opener.open(request, timeout=timeout or self.timeout)
+            response = self._opener.open(request, timeout=timeout or self.timeout)
+            armclock.note_answer(self.base_url, sent, time.monotonic(), getattr(response, 'headers', None))
+            return response
         except urllib.error.HTTPError as error:
+            armclock.note_answer(self.base_url, sent, time.monotonic(), getattr(error, 'headers', None))
             try:
                 raw = error.read(ANSWER_MAX + 1)
             except (OSError, AttributeError, http.client.HTTPException):
@@ -249,6 +255,10 @@ class MasterClient:
     def health(self):
         """{version, games, relays, uptime_s, echo_port}."""
         return self._call('GET', '/health')
+
+    def clock_probe(self):
+        """One timed /health for the clock estimate (armclock.sharpen): its answer's Date is the sample."""
+        return self._call('GET', '/health', timeout=5)
 
     def echo_address(self):
         """(host, port) of the master's UDP echo for nat.public_endpoint(), or None (no health answer, no echo).

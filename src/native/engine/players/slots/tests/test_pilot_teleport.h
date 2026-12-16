@@ -659,6 +659,9 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
         ptele_original = test_ptele_entry_x4;
         ptele_room_entry = 1;
         test_ptele_x4_count = test_ptele_room_count = 0;
+#ifndef X4MP_RUST_PILOT_TELEPORT /* the arrival refresh is C only (no Rust twin) */
+        assert(!ptele_take_arrival()); /* the earlier path and player 1 do not request a refresh */
+#endif
         assert(ptele_arm(1) && !ptele_arm(0) && ptele_room_entry);
         for (unsigned j = 0; j < 2; j++) {
             unsigned char *to = j ? bridge : test_ptele_dock, *from = j ? test_ptele_dock : bridge;
@@ -684,6 +687,10 @@ static void test_pilot_teleport_slots(unsigned char *region, unsigned char *p1) 
             const char *rows = ptele_take_rows();
             assert(rows && strstr(rows, " applied entry"));
         }
+#ifndef X4MP_RUST_PILOT_TELEPORT /* the arrival refresh is C only (no Rust twin) */
+        assert(ptele_take_arrival() &&
+               !ptele_take_arrival()); /* both moves, one refresh, independent of the rows */
+#endif
         const LONG64 applied = ptele_applied;
         test_ptele_entry.refuse = 1;
         test_ptele_entry.phase = 0;

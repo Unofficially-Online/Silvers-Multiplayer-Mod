@@ -39,7 +39,7 @@ fn stands_on(k: u32, from_connection: Address) -> Option<bool> {
 
 /// Whether slot k may be carried at all: X4's functions set, the slot walking, alive, its ship not dying, both
 /// transporters given and the clock answering; the clock's time when so (C's second refusal list, in its order).
-fn may_carry(k: u32, from: Address, to: Address) -> Option<f64> {
+fn may_carry(k: u32, from: Address, to: Address, target: Address) -> Option<f64> {
     let mut now = 0.0;
     let refused = !c_api::functions_set()
         || c_api::walking_fpc(k).is_null()
@@ -49,6 +49,8 @@ fn may_carry(k: u32, from: Address, to: Address) -> Option<f64> {
         || c_api::slot_ship_dying(k) != 0
         || from.is_null()
         || to.is_null()
+        || target.is_null()
+        || c_api::effects_set() == 0
         || c_api::time_set() == 0
         || c_api::time_now(&mut now) == 0;
     (!refused).then_some(now)
@@ -60,8 +62,27 @@ fn room_open(room: Address) -> bool {
         && room.offset(component::IN_UNIVERSE.offset).read::<u8>().is_some_and(|placed| placed != 0)
 }
 
+/// The source and target order matters. Both effects end before either booth is unlocked.
+fn finish_pair<T: Copy>([from, source, to, target]: [T; 4], mut effect: impl FnMut(bool, T, T)) {
+    for unlock in [false, true] {
+        effect(unlock, from, source);
+        effect(unlock, to, target);
+    }
+}
+
+/// End both effects on the walking player, including a player who left the source.
+pub fn end_effects(player: Address, ends: [Address; 4]) {
+    finish_pair(ends, |unlock, pad, link| {
+        if unlock {
+            c_api::unlock(player, pad, link);
+        } else {
+            c_api::deactivate(player, pad, link);
+        }
+    });
+}
+
 /// The transforms and the move, all under ONE access-violation guard as in C: true when nothing faulted.
-fn carry_moves(k: u32, ends: [Address; 4], rooms: [Address; 2], now: f64, time: f64) -> bool {
+fn carry_moves(k: u32, ends: [Address; 4], rooms: [Address; 2], now: f64, time: f64, ride: bool) -> bool {
     let [from, from_connection, to, to_connection] = ends;
     let [room_from, room_to] = rooms;
     let mut pad_from = Matrix::identity();
@@ -69,7 +90,14 @@ fn carry_moves(k: u32, ends: [Address; 4], rooms: [Address; 2], now: f64, time: 
     let mut entity = Matrix::identity();
     let mut placed = Matrix::identity();
     catch(Filter::AccessViolation, || {
-        c_api::departure_rest(c_api::slot_player(k), from, from_connection);
+        let player = c_api::slot_player(k);
+        end_effects(player, ends);
+        c_api::departure_rest(player, from, from_connection);
+        c_api::rest(player, from, from_connection);
+        c_api::rest(player, to, to_connection);
+        if !ride {
+            return;
+        }
         c_api::connection(from, &mut pad_from, from_connection, now);
         c_api::relative_to(from, &mut pad_from, time, room_from);
         c_api::connection(to, &mut pad_to, to_connection, now);
@@ -87,13 +115,9 @@ fn carry_moves(k: u32, ends: [Address; 4], rooms: [Address; 2], now: f64, time: 
 
 /// Slot k's carry from the transporter `from` to `to` (pftr_slot_carry).
 pub fn slot_carry(k: u32, ends: [Address; 4], time: f64) -> Outcome {
-    let [from, from_connection, to, _] = ends;
-    match stands_on(k, from_connection) {
-        None => return Outcome::Skipped,
-        Some(false) => return Outcome::Idle,
-        Some(true) => {}
-    }
-    let Some(now) = may_carry(k, from, to) else { return Outcome::Skipped };
+    let [from, from_connection, to, target] = ends;
+    let Some(ride) = stands_on(k, from_connection) else { return Outcome::Skipped };
+    let Some(now) = may_carry(k, from, to, target) else { return Outcome::Skipped };
     let (room_from, room_to) = (room_of(from), room_of(to));
     if room_from.is_null() || room_to.is_null() {
         return Outcome::Skipped;
@@ -103,14 +127,14 @@ pub fn slot_carry(k: u32, ends: [Address; 4], time: f64) -> Outcome {
     else {
         return Outcome::Skipped;
     };
-    if parent != c_api::slot_at(k) || parent != room_from || !room_open(room_to) {
+    if parent != c_api::slot_at(k) || (ride && parent != room_from) || !room_open(room_to) {
         return Outcome::Skipped;
     }
     let own = c_api::scope_slot() == k;
     if !own && (c_api::scope_slot() != 0 || c_api::slot_enter(k) == 0) {
         return Outcome::Skipped;
     }
-    let moved = carry_moves(k, ends, [room_from, room_to], now, time);
+    let moved = carry_moves(k, ends, [room_from, room_to], now, time, ride);
     if !own && c_api::slot_leave(k) == 0 {
         c_api::slot_async(CText::of(c"travel_leave"));
     }
@@ -118,6 +142,25 @@ pub fn slot_carry(k: u32, ends: [Address; 4], time: f64) -> Outcome {
         c_api::slot_async(CText::of(c"travel_fault"));
         return Outcome::Skipped;
     }
+    if !ride {
+        return Outcome::Idle;
+    }
     c_api::room_notice(k, parent, room_to);
     Outcome::Carried
+}
+
+#[cfg(test)]
+/// The engine consumes an ordered pair of calls for each operation.
+mod tests {
+    /// Each pad is always paired with its own connection.
+    #[test]
+    fn unlock_after_deactivation() {
+        let mut calls = [(false, 0, 0); 4];
+        let mut i = 0;
+        super::finish_pair([1, 2, 3, 4], |op, pad, link| {
+            calls[i] = (op, pad, link);
+            i += 1;
+        });
+        assert_eq!(calls, [(false, 1, 2), (false, 3, 4), (true, 1, 2), (true, 3, 4)]);
+    }
 }

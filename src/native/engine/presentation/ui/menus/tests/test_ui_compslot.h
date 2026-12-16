@@ -547,8 +547,31 @@ static void test_uics_part_verdicts(void) {
     }
 }
 
+/* 0.26.5.9: only the completed, unlocked and idle booth of the travelling slot rests. */
+static void test_uics_own_booth(unsigned char *p3, unsigned char *component, unsigned char *record) {
+    test_uics_states(1, 1, 1);
+    uics_transporter_rest(p3, component, record);
+    assert(test_uics_state(3) == 4 && test_uics_state(1) == 1 && test_uics_state(PILOT_SLOTS) == 1);
+    test_uics_states(1, 3, 1);
+    part_test.entries[3][UICS_ENTRY_LOCKED] = 1;
+    uics_transporter_rest(p3, component, record);
+    assert(test_uics_state(3) == 3);
+    part_test.entries[3][UICS_ENTRY_LOCKED] = 0;
+    uics_entry_set(part_test.entries[3], UICS_ENTRY_COUNT, 1);
+    uics_transporter_rest(p3, component, record);
+    assert(test_uics_state(3) == 3);
+    uics_entry_set(part_test.entries[3], UICS_ENTRY_COUNT, 0);
+    uics_entry_set(part_test.entries[3], UICS_ENTRY_QUEUED, 4);
+    uics_transporter_rest(p3, component, record);
+    assert(test_uics_state(3) == 3);
+    uics_entry_set(part_test.entries[3], UICS_ENTRY_QUEUED, 0x23);
+    uics_transporter_rest(p3, component, record);
+    assert(test_uics_state(3) == 4 && !uics_entry_int(part_test.entries[3], UICS_ENTRY_QUEUED));
+}
+
 static void test_uics_part_motion(unsigned char *p1, unsigned char *p3, unsigned char *p8) {
     unsigned char component[16], record[16];
+    test_uics_own_booth(p3, component, record);
     test_uics_states(2, 4, 4);
     part_test.toggles = 0;
     assert(!uics_part_press(p3, p1, component, record, NULL) && part_test.toggles == 1 &&
@@ -1450,6 +1473,79 @@ static void test_ui_compslot_booth_doors(void) {
     pfdoor_asks = asks;
     uics_entry_test = entry_was;
     uics_slot_player_test = player_was;
+}
+/* The same two booths may be used by different riders on consecutive trips (0.26.5.9: both booths rest after
+ * every carry; players 1..2 = fixture rows 0..1). */
+static int test_booth_state(unsigned p, unsigned b) {
+    return uics_entry_int(test_booth_entry[p][b], UICS_ENTRY_STATE);
+}
+static int test_booths_idle(void) {
+    for (unsigned p = 0; p < 2; p++) {
+        for (unsigned b = 0; b < 2; b++) {
+            const int state = test_booth_state(p, b);
+            if (state != 2 && state != 4 && !uics_entry_int(test_booth_entry[p][b], UICS_ENTRY_COUNT)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+static unsigned test_booth_carry(unsigned from) {
+    const LONG64 carries = pftr_rest_carries;
+    pftr_rest_after(test_booth[from], test_booth_record[from], test_booth[1 - from],
+                    test_booth_record[1 - from]);
+    assert(pftr_rest_carries == carries + 1);
+    return (unsigned)pftr_rest_last;
+}
+static void test_ui_compslot_booth_rest(void) {
+    const uics_entry_fn entry_was = uics_entry_test;
+    unsigned char *(*const player_was)(unsigned) = uics_slot_player_test;
+    const LONG64 carries = pftr_rest_carries, rested = pftr_rested, last = pftr_rest_last;
+    char row[4096];
+    uics_entry_test = test_booth_entry_of;
+    uics_slot_player_test = test_booth_player_of;
+    memset(test_booth_entry, 0, sizeof(test_booth_entry));
+    for (unsigned p = 0; p < 2; p++) {
+        for (unsigned b = 0; b < 2; b++) {
+            test_booth_set(p, b, 4, 0, 0);
+        }
+    }
+    /* The guest arrives, then the first player follows with an animation still running. */
+    test_booth_set(1, 0, 3, 0, 0);
+    test_booth_set(1, 1, 1, 0, 0);
+    assert(test_booth_carry(0) == 2 && test_booths_idle());
+    assert(test_booth_state(1, 0) == 4 && test_booth_state(1, 1) == 4);
+    test_booth_set(0, 0, 3, 0, 1);
+    test_booth_set(0, 1, 1, 0, 0);
+    assert(test_booth_carry(0) == 1 && test_booth_state(0, 1) == 4);
+    assert(test_booth_state(0, 0) == 3 && test_booths_idle());
+    assert(uics_entry_int(test_booth_entry[0][0], UICS_ENTRY_COUNT) == 1);
+    test_booth_set(0, 0, 4, 0, 0);
+    /* The return clears a pending close, leaves a lock alone, then sees the unlocked booth. */
+    test_booth_set(1, 1, 3, 35, 0);
+    test_booth_set(1, 0, 1, 0, 0);
+    test_booth_entry[0][1][UICS_ENTRY_LOCKED] = 1;
+    test_booth_set(0, 1, 1, 0, 0);
+    assert(test_booth_carry(1) == 2 && test_booth_state(0, 1) == 1);
+    assert(test_booth_state(1, 0) == 4 && test_booth_state(1, 1) == 4);
+    test_booth_entry[0][1][UICS_ENTRY_LOCKED] = 0;
+    assert(test_booth_carry(0) == 1 && test_booths_idle());
+    test_booth_set(0, 1, 3, 4, 0);
+    test_booth_set(0, 0, 1, 0, 0);
+    assert(test_booth_carry(1) == 1 && test_booth_state(0, 1) == 3 && test_booth_state(0, 0) == 4);
+    test_booth_set(0, 1, 4, 0, 0);
+    assert(test_booth_carry(0) == 0 && test_booths_idle() && pftr_rested == rested + 7);
+    test_booth_set(1, 0, 1, 0, 0);
+    assert(uics_transporter_rest_all(test_booth[0], test_booth_record[0], test_booth[0],
+                                     test_booth_record[0]) == 1);
+    assert(test_booths_idle() && uics_transporter_rest_all(NULL, NULL, NULL, NULL) == 0);
+    assert(pfbody_status(row, sizeof(row)) > 0 && strstr(row, " travel_rest="));
+    memset(test_booth_entry, 0, sizeof(test_booth_entry));
+    uics_entry_test = entry_was;
+    uics_slot_player_test = player_was;
+    pftr_rest_carries = carries;
+    pftr_rested = rested;
+    pftr_rest_last = last;
 }
 
 static void test_ui_compslot_group(void) {
@@ -2445,6 +2541,7 @@ static void test_ui_compslot(void) {
     test_ui_compslot_lift_module();
     test_ui_compslot_booth_snaps();
     test_ui_compslot_booth_doors();
+    test_ui_compslot_booth_rest();
     test_ui_compslot_lift();
     {
         char out[1024];

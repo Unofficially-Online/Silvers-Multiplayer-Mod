@@ -352,6 +352,10 @@ x4::c_api! {
         fn uics_entry_int(entry: *const u8, at: c_uint) -> c_int =
             parts_apply::entry_int(Address::new(entry as usize), at);
         fn uics_entry_set(entry: Address, at: c_uint, value: c_int) = parts_apply::entry_set(entry, at, value);
+        fn uics_transporter_rest(player: Address, component: Address, connection: Address) -> c_int =
+            i32::from(parts_apply::transporter_rest(player, component, connection));
+        fn uics_transporter_rest_all(from: Address, source: Address, to: Address, target: Address) -> c_uint =
+            parts_apply::rest_all([from, source, to, target]);
         fn uics_entry_rest(entry: Address, state: c_int) = parts_apply::entry_rest(entry, state);
         fn uics_group_member(record: Address, other: Address, none: c_int) -> c_int =
             i32::from(groups_settle::member(record, other, none));

@@ -20,5 +20,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_door_held), int (con
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_take), unsigned (uint64_t to)), "c_api.rs function pftr_take: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_place), void (const float *entity, const float *from, const float *to, float *out)), "c_api.rs function pftr_place: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_identity), void (float *m)), "c_api.rs function pftr_identity: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pftr_end_effects), void (void *player, void *from, void *source, void *to, void *target)), "c_api.rs function pftr_end_effects: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pftr_rest_after), void (unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target)), "c_api.rs function pftr_rest_after: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pftr_install), void (int on)), "c_api.rs function pftr_install: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_pilot_foot_place), int(lua_State *)), "c_api.rs lua lua_pilot_foot_place: not a Lua method");

@@ -3595,6 +3595,7 @@ local probe_last_us -- previous frame() wall time, native_gate_frame_timing only
 local nav_cadence_cursor=0
 local row_cursors={solver_init=0,coverage=0,step_trace=0,fp_redirect=0,fp_attack=0,view=0,policy=0,highway=0,command_order=0,actor_rng=0,warp_rng=0,transition=0,tempzone=0,gravidar_post=0,physics={[0]=0,0,0,0},shape_order=0,character_play=0,present_rng=0,nav_octree=0,nav_octree_lookup=0,nav_mesh=0,nav_mesh_req=0,nav_mesh_geom=0,anim_hold=0,anim_served=0,vplayer_map=0,vplayer_spike='',event_rng=0,build_rng=0,economy_load_rng=0,supply=0,ui_lazy=0,supply_wants=0,loadout_order=0,order_canon=0,address_order=0,pick_order=0,macro_arena=0,path_transforms=0,body_pose=0,render_display=0,ui_exports=0,runtime_ids=0} -- one upvalue: frame() is at LuaJIT's limit of 60
 row_cursors.navmesh_post = 0
+row_cursors.anim_load = 0
 row_cursors.render_foot = 0
 row_cursors.drain_navmesh_post = function(can_resolve)
   while row_cursors.navmesh_post < 8192 do
@@ -3696,6 +3697,13 @@ local function drain_gravidar_watch(final)
    local row=gate.present_rng_row(row_cursors.present_rng)
    if not row then break end
    ticklog.present_rng(row);row_cursors.present_rng=row_cursors.present_rng+1
+  end
+ end
+ if cfg.native_gate_anim_load then -- animation sets made in play, their first read and the read that loaded them: written at once
+  for _=1,8192 do
+   local row=gate.anim_load_row(row_cursors.anim_load)
+   if not row then break end
+   ticklog.write('ANIM_LOAD_ROW '..row);row_cursors.anim_load=row_cursors.anim_load+1
   end
  end
  if cfg.native_gate_nav_octree then
@@ -6079,6 +6087,7 @@ function pilot_view.arm_ui_replay(slot,window)
  local S=core.session{gate=gate,C=ffi.C,env=_G,mask=mask,log=ticklog.write,slot_ships=slot_ships,script=core.script(plan,window[1],tools),trade_fund=trade_fund,
   bulk_orders=cfg.native_gate_ui_bulk_orders and true or nil,
   fleet=cfg.native_gate_ui_replay_fleet,fleet_tick=window[1]-4,saved_lua=tools.saved_lua,queue_of=queue_of,
+  compslot=cfg.native_gate_ui_compslot and cfg.native_gate_pilot_foot,
   local_mark=(cfg.native_gate_runtime_ids_local or guard or math.floor(mask/core.FAMILY.events)%2==1 or math.floor(mask/core.FAMILY.trade)%2==1) and gate.runtime_ids_probe or nil,present=present,
   min_hull=min_hull,slots=#cfg.native_gate_pilot_slots,slot_lua=tools.slot_lua,own_slot=slot,guard=guard,pss=pss,pss_spawn=pss_spawn,
   -- a slot 2..N's own playerUndocked (presentation/ui/undock_screen.h: X4 raises it for player 1's ship only), read and raised in
@@ -6162,6 +6171,14 @@ function pilot_view.arm_ui_replay(slot,window)
     landing=cfg.native_gate_foot_avatar_landing==true,
     -- a figure that X4 moved out of its player's room is placed in it again (native_gate_foot_avatar_room, a session default)
     room=cfg.native_gate_foot_avatar_room==true,
+    -- how a figure follows its player (native_gate_foot_avatar_follow, a session default): true = its walk's aim 6 steps
+    -- ahead, a number 0..45 = that many steps, false or 'off' = the walk as before 10 Dec (45 steps, the smoothed stop)
+    follow=(function(v)
+     if v==nil or v==false or v=='off' then return nil end
+     if v==true then return 6 end
+     assert(type(v)=='number' and v>=0 and v<=45 and v==math.floor(v),'native_gate_foot_avatar_follow must be true, off or 0..45 steps')
+     return v
+    end)(cfg.native_gate_foot_avatar_follow),
     galaxy=function() return ConvertStringTo64Bit(tostring(ffi.C.GetPlayerGalaxyID())) end} or nil,
   -- a start's blueprints and research go to a slot's own faction's library (S.slot_library): the gate keeps one per faction
   library=cfg.native_gate_research_per_faction==true and cfg.native_gate_missions_per_player==true and
@@ -7829,6 +7846,7 @@ local function pilot_frame(s,tick)
   if cfg.native_gate_hud_weapons and gate.hud_weapons_status and ticklog.due(tick,600) then ticklog.status('HUD_WEAPONS_STATUS',tick,gate.hud_weapons_status) end
   if cfg.native_gate_pilot_bomb and gate.pilot_bomb_status and ticklog.due(tick,600) then ticklog.status('PILOT_BOMB_STATUS',tick,gate.pilot_bomb_status) end
   if cfg.native_gate_anim_clock and gate.anim_clock_status and ticklog.due(tick,600) then ticklog.status('ANIM_CLOCK',tick,gate.anim_clock_status) end
+  if cfg.native_gate_anim_load and gate.anim_load_status and ticklog.due(tick,600) then ticklog.status('ANIM_LOAD',tick,gate.anim_load_status) end
   if cfg.native_gate_present_rng and gate.present_rng_status and ticklog.due(tick,600) then ticklog.status('PRESENT_RNG',tick,gate.present_rng_status) end
   -- Runs without people (native_gate_pilot_aim_script = {{from,to,x,y,z,fire,mode},...}): this client's own record carries
   -- an aim between the two ticks, with the trigger when fire: a manual aim at that point of its ship's frame (x mirrored
@@ -10726,6 +10744,14 @@ stages.arm_players=function()
     log('ANIM_CLOCK_REST_ARMED')
    end
   end
+  -- An animated part's animation file is loaded before the simulation reads it, on every client: a set made in play is made
+  -- with its file, a set read in play is loaded before the read (presentation/render/anim_load.h; 'observe': rows only). Before the load.
+  if cfg.native_gate_anim_load then
+   local mode=cfg.native_gate_anim_load
+   assert((mode=='sync' or mode=='observe') and gate.anim_load and gate.anim_load_status and gate.anim_load_row and gate.anim_load(mode)==1,
+    'anim load refused '..tostring(gate.anim_load_status and gate.anim_load_status()))
+   log('ANIM_LOAD_ARMED mode='..mode)
+  end
   -- A client's own effects (SpawnEffect) and its player's combat check draw from a private word, never from the simulation's:
   -- inside a keyed ship scope one client's effect or combat pick moved every later draw of that scope (determinism/random/present_rng.h).
   if cfg.native_gate_present_rng then
@@ -12382,6 +12408,7 @@ stages.step_stop=function(s)
   if cfg.native_gate_anim_clock and gate.anim_clock_def_row then -- rule 'events': the definitions it read (ANIM_CLOCK_DEF_ROW, 512 at most)
    for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
   end
+  if cfg.native_gate_anim_load and gate.anim_load_status then log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end
   if cfg.native_gate_present_rng and gate.present_rng_status then log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end
   if cfg.native_gate_supply_rows then log('SUPPLY_ROWS_STOP '..tostring(gate.supply_rows_status())) end
   if cfg.native_gate_ui_lazy then log('UI_LAZY_STOP '..tostring(gate.ui_lazy_status())) end
@@ -15385,6 +15412,7 @@ function ticklog.step()
    if cfg.native_gate_anim_clock and gate.anim_clock_def_row then ticklog.try(function()
     for i=0,511 do local row=gate.anim_clock_def_row(i);if not row then break end;log('ANIM_CLOCK_DEF_ROW '..row) end
    end) end
+   if cfg.native_gate_anim_load and gate.anim_load_status then ticklog.try(function() log('ANIM_LOAD_STOP '..tostring(gate.anim_load_status())) end) end
    if cfg.native_gate_present_rng and gate.present_rng_status then ticklog.try(function() log('PRESENT_RNG_STOP '..tostring(gate.present_rng_status())) end) end
    if cfg.native_gate_economy_load_rng then ticklog.try(function() log('ECONOMY_LOAD_RNG_STOP '..tostring(gate.economy_load_rng_status())) end) end
    if cfg.native_gate_load_steer then ticklog.try(function() log('LOAD_STEER_STOP '..tostring(gate.load_steer_status())) end) end

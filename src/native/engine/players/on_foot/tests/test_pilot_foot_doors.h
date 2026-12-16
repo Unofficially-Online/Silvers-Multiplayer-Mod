@@ -450,6 +450,7 @@ static void test_pflock_call(unsigned char *mapped, unsigned call, unsigned targ
 }
 static void test_pilot_foot_doors_native_image(const char *path) {
     unsigned char *mapped = test_pmath_map(path);
+    test_pftr_end_image(mapped);
     assert(hash_ok(X4B(mapped, PFDOOR_PRESENT), PFDOOR_PRESENT_SIZE, PFDOOR_PRESENT_SHA));
     assert(hash_ok(X4B(mapped, PFDOOR_PASS), PFDOOR_PASS_SIZE, PFDOOR_PASS_SHA));
     assert(!memcmp(X4B(mapped, PFDOOR_PRESENT), pfdoor_head, sizeof(pfdoor_head)) &&

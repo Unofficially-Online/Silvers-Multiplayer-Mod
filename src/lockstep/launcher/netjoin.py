@@ -819,11 +819,15 @@ class JoinJob(netplay.Job):
         files_port = self.lobby_port(start, game) if game.get('late') and start['mode'] == 'direct' else 0
         self.flow.log(f'netplay: the game starts in {start["mode"]} mode: player {game["slot"]}, relay {relay_host}:'
                       f'{start["port"]}, ' + ('a drop-in join' if game.get('late') else f'load at {start["load_at"]}'))
+        # the master's second by this PC's clock (armclock; a drop-in join has no load second)
+        shift = 0 if game.get('late') else netplay.master_arm_shift(game, self.config.master_url, start['load_at'],
+                                                                    self.flow.log)
         return netplay.SessionStart(slot=game['slot'], clients=files.players, relay_host=relay_host, port=start['port'],
                                     token=start['token'], arm_at=start['load_at'], overlay=files.overlay,
                                     snapshot=files.snapshot, mode=start['mode'], late=bool(game.get('late')),
                                     adaptive=not game.get('late') and netplay.start_adaptive(start, files.overlay),
-                                    window=start.get('window'), host_slot=game.get('host_slot', 1), files_port=files_port)
+                                    window=start.get('window'), host_slot=game.get('host_slot', 1), files_port=files_port,
+                                    arm_shift=shift)
 
     @staticmethod
     def lobby_port(start, game):
@@ -931,7 +935,7 @@ class JoinJob(netplay.Job):
                 share.tick(players)
             first = ('You left the session; it goes on for the others.' if game.get('left')
                      else f'You are player {start.slot} of {start.clients}' + (', joined while it runs.' if start.late else '.'))
-            left = netplay.load_in(start.arm_at) if isinstance(start.arm_at, int) and not start.late else 0
+            left = netplay.load_in(netplay.local_arm(start)) if isinstance(start.arm_at, int) and not start.late else 0
             extra = {'load_in': left} if left > 0 else {}   # before the load: the page counts 3, 2, 1 ('session' too)
             if start.late:   # the progress window says what a join into the running game does (progress.LATE_LOADING)
                 extra['late'] = True

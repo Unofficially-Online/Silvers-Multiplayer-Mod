@@ -336,7 +336,7 @@ def register(at):
     class ApDSave:
         """Leg 1 of 'a save made docked resumes docked' (the owner's rule; ap-13, 13 Dec: the owner's continued game had
         player 2's ship, saved seated and docked on a station pad, NOT docked for X4 after the continue). Each player docks
-        its ship on a pad seated (player 1 at a station of another cluster) and stays; the session saves every --save-every
+        its ship on a pad seated (player 1 at a station of another cluster) and stays; the session saves every --dsave-every
         minutes (RUN/saves/c<K>-t<TICK>.xml.gz with its sidecar): the newest save is the continue's input (leg 2, apdresume).
         --foot2: player 2 stands up after the docking and stays on foot in its docked ship (the variant)."""
         name = 'apdsave'
@@ -348,7 +348,7 @@ def register(at):
         @staticmethod
         def options(s):
             s.add_argument('--together', dest='apart', action='store_false', help='both players dock at the same station')
-            s.add_argument('--save-every', dest='dsave_every', type=float, default=1.0, help='minutes between the periodic saves')
+            s.add_argument('--dsave-every', dest='dsave_every', type=float, default=1.0, help='minutes between the periodic saves')
             s.add_argument('--foot2', action='store_true', help='player 2 stands up after its docking and stays on foot')
             s.add_argument('--stations', nargs=2, metavar='SAVED', help="the station each player docks at (saved IDs; a session's "
                            'own save: no flight to another cluster first)')

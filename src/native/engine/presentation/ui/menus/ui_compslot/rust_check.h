@@ -154,6 +154,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pflift_rider), int (unsig
 _Static_assert(__builtin_types_compatible_p(__typeof__(pflift_decide), int (unsigned k, unsigned char *old, unsigned char *room, double now, int placed, float x, float z)), "c_api.rs function pflift_decide: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_entry_int), int (const uint8_t *entry, unsigned at)), "c_api.rs function uics_entry_int: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_entry_set), void (unsigned char *entry, unsigned at, int value)), "c_api.rs function uics_entry_set: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_transporter_rest), int (unsigned char *player, unsigned char *component, unsigned char *connection)), "c_api.rs function uics_transporter_rest: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_transporter_rest_all), unsigned (unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target)), "c_api.rs function uics_transporter_rest_all: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_entry_rest), void (unsigned char *entry, int state)), "c_api.rs function uics_entry_rest: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_group_member), int (unsigned char *record, unsigned char *other, int none)), "c_api.rs function uics_group_member: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_memory_rest), unsigned (unsigned char *player)), "c_api.rs function uics_memory_rest: not the C prototype");

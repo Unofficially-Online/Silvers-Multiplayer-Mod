@@ -16,7 +16,7 @@ use super::types::{
     CARRY_STUB, CarryFn, DOOR_TICKS, DispatchFn, Door, LAST_SLOT, MATRIX_FLOATS, Matrix, WAIT_TICKS, WAITS,
     Wait,
 };
-use super::{event_dispatch, lua_export, place_compute, transport_install, travel_note};
+use super::{event_dispatch, lua_export, place_compute, slot_carry, transport_install, travel_note};
 
 /// The dispatch's entry in the event's vtable, slot 2 (the slot fact holds the entry's RVA over 8, not the index).
 const DISPATCH_SLOT: u32 = 2;
@@ -158,12 +158,26 @@ x4::c_api! {
         fn pftr_place(entity: *const f32, from: *const f32, to: *const f32, out: *mut f32) =
             place_at(entity, from, to, out);
         fn pftr_identity(m: *mut f32) = identity_at(m);
+        fn pftr_end_effects(player: *mut void, from: *mut void, source: *mut void, to: *mut void, target: *mut void) =
+            slot_carry::end_effects(Address::new(player as usize), [from, source, to, target].map(|v| Address::new(v as usize)));
+        fn pftr_rest_after(from: Address, source: Address, to: Address, target: Address) =
+            event_dispatch::rest_after([from, source, to, target]);
         fn pftr_install(on: c_int) = transport_install::install(on != 0);
     }
     lua {
         lua_pilot_foot_place = lua_export::pilot_foot_place;
     }
     imports {
+        fn bind_effects() -> c_int = "pftr_effects_bind()";
+        fn effects_set() -> c_int = "pftr_deactivate && pftr_unlock";
+        fn deactivate(player: Address, pad: Address, link: Address) = "pftr_deactivate(player, pad, link)";
+        fn unlock(player: Address, pad: Address, link: Address) = "pftr_unlock(player, pad, link)";
+        fn rest(player: Address, pad: Address, link: Address) = "(void)uics_transporter_rest(player, pad, link)";
+        fn rest_all(from: Address, source: Address, to: Address, target: Address) -> c_uint =
+            "uics_transporter_rest_all(from, source, to, target)";
+        fn count_rest(n: c_uint) =
+            "(void)(InterlockedIncrement64(&pftr_rest_carries), InterlockedAdd64(&pftr_rested, (LONG64)n), InterlockedExchange64(&pftr_rest_last, (LONG64)n))";
+        fn rest_clear() = "(void)(pftr_rest_carries = pftr_rested = pftr_rest_last = 0)";
         fn pnat_base() -> Address = "pnat_base";
         fn slots_page() -> Address = "pslot_page";
         fn slots_page_alloc() -> Address = "(pslot_page = pslot_alloc_page())";

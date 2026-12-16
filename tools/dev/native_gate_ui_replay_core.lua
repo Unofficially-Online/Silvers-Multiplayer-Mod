@@ -2561,6 +2561,14 @@ function K.session(p)
      gate.ui_replay_bypass(0);S.replaying=false
      log('FOOT_AVATAR_LIFT tick='..tick..' slot='..k..' lift='..tostring(a.lift==true)..' '..(ok and 'signalled' or 'error:'..tostring(why)))
     end
+    -- How a figure follows its player (native_gate_foot_avatar_follow, on by default): its walk's aim a.follow steps ahead,
+    -- a stop by the player's own step motion, no walk for a turn on the spot (MD Avatar's AvatarFollow); nil: as before.
+    for k=1,p.slots do
+     S.replaying=true;gate.ui_replay_bypass(1)
+     local ok,why=pcall(function() stock.SignalObject(a.galaxy(),'x4lan_avatar_follow',k*100+(a.follow and a.follow+1 or 0)) end)
+     gate.ui_replay_bypass(0);S.replaying=false
+     log('FOOT_AVATAR_FOLLOW tick='..tick..' slot='..k..' lead='..tostring(a.follow)..' '..(ok and 'signalled' or 'error:'..tostring(why)))
+    end
     -- A figure that X4 moved out of its player's room is placed in it again (native_gate_foot_avatar_room, on by default;
     -- MD Avatar's AvatarRoom): told once to every slot's figure cue with the lift, the same tick on every client.
     for k=1,p.slots do
@@ -2744,15 +2752,16 @@ function K.session(p)
  -- 1, whose own sector change reaches the manager at once. Stateless: the same ticks on every client and for a joiner.
  function S.player_groups(tick)
   local g=p.groups
-  if not g or tick<g.first then return end
+  local arrival=S.room_arrival
+  S.room_arrival=nil
+  if not g or (tick<g.first and not arrival) then return end
   -- A join save omits other player entities. The plot watch tests its own slot
   -- against this list before it can wake. On a join, refresh the list before the
   -- watch signal, even between scheduled namings. A regular naming still runs once.
-  local joined=g.join_t1 and g.join_t1(tick)
-  if not joined and (tick-g.first)%g.every~=0 then
-   local before=false
-   for k=2,p.slots do if S.slot_offers_due(tick+1,k) then before=true;break end end
-   if not before then return end
+  local joined=tick>=g.first and g.join_t1 and g.join_t1(tick)
+  local scheduled=tick>=g.first and (joined or (tick-g.first)%g.every==0)
+  if not scheduled and tick>=g.first then
+   for k=2,p.slots do if S.slot_offers_due(tick+1,k) then scheduled=true;break end end
   end
   if not scheduled and not arrival then return end
   local list={}
@@ -2771,7 +2780,9 @@ function K.session(p)
   if scheduled then ok,why=pcall(env.AddUITriggeredEvent,'X4LAN_PlayerGroups','Players',list)
   else ok,why=pcall(env.AddUITriggeredEvent,'X4LAN_PlayerGroups','Arrival',list) end
   gate.ui_replay_bypass(0);S.replaying=false
-  if tick==g.first or joined or not ok then log('PLAYER_GROUPS tick='..tick..' players='..#list..' '..(ok and 'named' or 'error:'..tostring(why))) end
+  if arrival or joined or tick==g.first or not ok then
+   log('PLAYER_GROUPS tick='..tick..' players='..#list..' '..(ok and (scheduled and 'named' or 'arrival') or 'error:'..tostring(why)))
+  end
  end
  -- Every client, the probe's frame of the tick, the events in slot order and call order.
  -- One event (a single one or one of a batch's): runs, joins the receipt, its rows and what follows from it.
@@ -9834,7 +9845,7 @@ function K.script(plan,start,tools)
     pcall(ffi.cdef,'UniverseID GetPlayerContainerID(void);')
     local c=tonumber((tostring(tools.C.GetPlayerContainerID()):gsub('ULL$','')))
     if not c or c<=0 then return 'body_census=nocontainer' end
-    return 'body_census=c'..c..' '..tostring(tools.gate.body_census(c)) end
+    return 'body_census=c'..c..' '..tostring(tools.gate.body_census(c,tools.own_slot)) end
   elseif op=='body_look' then call=function()
     if not tools.gate.body_look then return 'body_look=none' end
     local function n(v) if type(v)=='number' then return v end return tonumber((tostring(v):gsub('ULL$',''))) end

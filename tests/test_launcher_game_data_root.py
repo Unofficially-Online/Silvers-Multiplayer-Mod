@@ -71,9 +71,9 @@ class Writes:
         self.calls = 0
         self.real = gamedata.write_tree
 
-    def __call__(self, found, folder):
+    def __call__(self, found, folder, files=()):
         self.calls += 1
-        return self.real(found, folder)
+        return self.real(found, folder, files)
 
 
 class Base(unittest.TestCase):

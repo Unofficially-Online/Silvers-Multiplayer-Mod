@@ -216,6 +216,14 @@ void x4uics_uics_entry_set(unsigned char *entry, unsigned at, int value);
 static inline void uics_entry_set(unsigned char *entry, unsigned at, int value) {
     x4uics_uics_entry_set(entry, at, value);
 }
+int x4uics_uics_transporter_rest(unsigned char *player, unsigned char *component, unsigned char *connection);
+static inline int uics_transporter_rest(unsigned char *player, unsigned char *component, unsigned char *connection) {
+    return x4uics_uics_transporter_rest(player, component, connection);
+}
+unsigned x4uics_uics_transporter_rest_all(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target);
+static inline unsigned uics_transporter_rest_all(unsigned char *from, unsigned char *source, unsigned char *to, unsigned char *target) {
+    return x4uics_uics_transporter_rest_all(from, source, to, target);
+}
 void x4uics_uics_entry_rest(unsigned char *entry, int state);
 static inline void uics_entry_rest(unsigned char *entry, int state) {
     x4uics_uics_entry_rest(entry, state);

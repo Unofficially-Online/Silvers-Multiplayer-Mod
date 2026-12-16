@@ -243,17 +243,6 @@ def rewrite_forward(text, name):
     return ''.join(out), count
 
 
-def code_at_spans(spans, pos):
-    lo, hi = 0, len(spans)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if spans[mid][1] <= pos:
-            lo = mid + 1
-        else:
-            hi = mid
-    return lo < len(spans) and spans[lo][0] <= pos < spans[lo][1]
-
-
 def back_group(s, j, open_, close):
     """s[j] == close: index of the matching open."""
     depth = 0

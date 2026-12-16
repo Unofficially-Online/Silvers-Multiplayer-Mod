@@ -58,6 +58,7 @@ static int ptele_arm_using(void) {
         (ptele_room_entry && (!pfbody_connect || !pfbody_filter || !pfbody_mark || !pfbody_attention))) {
         return pstk_arm_refuse("teleport_functions");
     }
+    ptele_arrival_pending = 0;
     ptele_failed = 0;
     ptele_failed_slot = 0;
     ptele_why = "-";

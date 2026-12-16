@@ -116,6 +116,7 @@ const UNDER_LOCK: &[Step] = &[
     Step::Call(c_api::ptrace_restore_c),
     Step::Call(c_api::sorder_restore_c),
     Step::Call(c_api::cplay_restore_c),
+    Step::Call(c_api::animld_uninstall_c),
     Step::Call(c_api::prng_uninstall_c),
     Step::Call(c_api::noct_restore_c),
     // opens the builds first: a build waiting in a stub runs as natively
@@ -273,6 +274,7 @@ const LATE: &[Step] = &[
     Step::Held(c_api::hudw_installed_c),
     Step::Held(c_api::pbomb_installed_c),
     Step::Held(c_api::animc_installed_c),
+    Step::Held(c_api::animld_installed_c),
     Step::Held(c_api::prng_installed_c),
     Step::Held(c_api::pcov_installed_c),
     Step::Held(c_api::ul_installed_c),

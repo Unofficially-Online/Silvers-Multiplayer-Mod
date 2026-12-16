@@ -466,6 +466,48 @@ def ET_text(element):
     import xml.etree.ElementTree as ET
     return ET.tostring(element, encoding='unicode')
 
+
+class FigureRetireTests(unittest.TestCase):
+    """The stand-in figures of earlier sessions come back with the save; each session start signals every slot again.
+    A newer signal for a figure's slot (or any, for a figure whose slot is no player's) retires it, on every client."""
+
+    def setUp(self):
+        import xml.etree.ElementTree as ET
+        doc = ET.parse(ROOT/'tools/dev/native_gate_ui_replay.xml')
+        self.avatar = next(c for c in doc.iter('cue') if c.get('name') == 'Avatar')
+        subs = self.avatar.find('cues')
+        self.retire = next(c for c in subs.findall('cue') if c.get('name') == 'AvatarRetire')
+
+    def test_it_hears_the_figures_signal_after_its_own(self):
+        signal = self.retire.find('conditions/event_object_signalled')
+        self.assertEqual((signal.get('object'), signal.get('param')), ('player.galaxy', "'x4lan_avatar'"))
+        check = self.retire.find('conditions/check_value').get('value')
+        self.assertIn('event.param2 == parent.$slot', check)            # its own slot's newer figure
+        self.assertIn('not (parent.$slot ge 1)', check)                # a figure for no player (slot 0 from older saves)
+        self.assertIn('player.age gt @parent.$born', check)            # never the signal that made it
+        born = [s for s in self.avatar.find('actions').findall('set_value') if s.get('name') == '$born']
+        self.assertEqual([s.get('exact') for s in born], ['player.age'])
+        self.assertIsNone(self.retire.get('instantiate'))                # one per figure
+
+    def test_it_takes_the_figure_out_and_ends(self):
+        actions = self.retire.find('actions')
+        self.assertEqual(actions.find('do_if/do_if/remove_actor_from_room').get('actor'), 'parent.$body')
+        self.assertEqual(actions.find('do_if/destroy_object').get('object'), 'parent.$body')
+        self.assertEqual(actions.find('cancel_cue').get('cue'), 'parent')
+
+    def test_slots_one_two_three_and_eight(self):
+        # the condition as MD evaluates it, for the slots of the session and a figure of an older save (slot 0)
+        def retires(own, signalled, born=1.0, now=2.0):
+            return ((signalled == own) or not (own >= 1)) and now > born
+        for k in (1, 2, 3, 8):
+            self.assertTrue(retires(k, k))                    # the next session's figure for the same slot
+            self.assertFalse(retires(k, k, born=2.0))         # its own signal
+            for other in (1, 2, 3, 8):
+                if other != k:
+                    self.assertFalse(retires(k, other))       # another slot's figure leaves it alone
+            self.assertTrue(retires(0, k))                    # a figure for nobody goes at any player's signal
+
+
 class FigureLiftTests(unittest.TestCase):
     """A player that a lift carries is seen riding it (native_gate_foot_avatar_lift, a session default): X4's NPC walk keeps
     the figure on the floor of the room's paths, which has no moving platform, so the figure is PLACED at its player's

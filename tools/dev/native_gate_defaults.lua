@@ -143,7 +143,6 @@ D.ON={
  {'native_gate_cache_prefetch',4,'','the view cache build prefetches the cache flags of the child 4 places ahead (presentation/render/cache_prefetch, Rust; the same world; cut 4 P11 -0.27..-0.45 ms a step)'},
  {'native_gate_holo_steponly',1,'','prepare the HUD holo maps only on step frames (presentation/render/holo_steponly, Rust; cut 4 P7a ~-0.40 ms a step)'},
  {'native_gate_pose_local',4,'','undrawn characters: refresh attachments and bounds every 4th visit (presentation/render/pose_local, Rust; with prefetch -0.27..-0.45 ms a step)'},
- {'native_gate_move_samples','active','','Move scans only the occupied fixture slots, in the original order (determinism/physics/weapon move_index, Rust; verify | active; cut 5a ~-54 us a step)'},
  {'native_gate_gravidar_key_all',true,'','Gravidar units keyed'},
  {'native_gate_gravidar_time_sync',true,'','Gravidar times on game time'},
  {'native_gate_gravidar_load_pass',true,'','Gravidar load pass fixed'},
@@ -196,6 +195,7 @@ D.ON={
  -- Every object a save loads drew from the loading thread's own word (import and activation): a crewman's first greeting
  -- test fell on another tick on each PC, his greeting much later split the game (10 Dec, the owner's 'get out of the chair').
  {'native_gate_load_keys',true,'native_gate_world_identities','what a save loads (people, stations, ships) starts out the same on every PC'},
+ {'native_gate_anim_load','sync','','an animated part loads its animation file before the simulation reads it, on every PC (the bay platform of a docked ship one step apart after a continue, 10 Dec; costs short hitches in the first steps)'},
  {'native_gate_loadout_order','canonical','','restock wishes in macro-id order'},
  {'native_gate_order_canon','canonical','','generated loadouts and script tables in id order'},
  {'native_gate_pick_order','canonical','','weighted library picks in file order'},
@@ -423,7 +423,7 @@ D.ON={
  -- seated first-person pose X4 glides to identity for its own player was left from the first stand-up).
  {'native_gate_pfslot_settle',true,'native_gate_pilot_foot_slots','STOPGAP: a player 2+ who gets up a second time on a bridge starts at the seat, as player 1 does, and does not fall through the floor (on every client)'},
  {'native_gate_pilot_teleport',true,'native_gate_pilot_foot_slots native_gate_pilot_foot_bodies','a player 2+ who gets up where nobody may stand (a fighter docked inside a carrier) is put at the ship bridge transporter as player 1 is, in that player own scope on every client, the fade on its own screen only; X4 connecting such a player stops safely (222)'},
- {'native_gate_teleport_room_entry',true,'native_gate_pilot_teleport','use the game player teleport handler for a walking player in slots 2 and up, including first-person placement in the destination room'},
+ {'native_gate_teleport_room_entry',true,'native_gate_pilot_teleport','run the game teleport handler for walking players in slots 2 and up, then refresh interiors and evaluate room attention with the arriving player'},
  {'native_gate_player_settings_per_slot',true,'native_gate_ui_replay~faction','each slot its own faction settings'},
  {'native_gate_missions_per_player',true,'native_gate_ui_replay~events native_gate_ui_replay~missions native_gate_script_rng native_gate_pilot_stock_slots','a mission slot k accepts runs as slot k player on every client (personal missions, first form)'},
  {'native_gate_missions_per_player_offers',true,'native_gate_missions_per_player','generic mission offers around every player, not only player 1'},
@@ -501,7 +501,6 @@ D.ON={
  {'native_gate_map_specs',true,'','a player map or radar no longer refreshes the positions the simulation reads (the radar of a far place looked at on one client saw other contacts there)'},
  -- ...and the refresh comes back on every client alike (6 Dec: far ships stood still on the map).
  {'native_gate_map_fresh',true,'@wire3 native_gate_map_specs','the sectors a player map shows are refreshed on every client at the same tick, so the map shows ships where they are'},
- {'native_gate_ui_build_long',true,'native_gate_ui_replay','Transfer large station plans over several steps and check the full plan before any client builds it.'},
  -- X4 plays music and region ambience through one music system per PC, fed by whichever player X4 moves (every
  -- client heard every player's ambience and combat edges, and player 1's cluster music); the collect sound only for
  -- player 1's ship (4 Dec, docs/P1_ONLY_CONTENT.md). The sounds a client then starts alone draw from the sound words
@@ -532,6 +531,9 @@ D.ON={
  {'native_gate_head_own',true,'','each player view and map sway only with its own ship (Head Movement Intensity): another player flying no longer moves them'},
  {'native_gate_foot_avatars',true,'native_gate_missions_per_player native_gate_pilot_foot_slots','players see each other on foot: a figure stands where each walking player is'},
 {'native_gate_foot_avatar_lift',true,'native_gate_foot_avatars','a player that a lift carries is seen riding it: its figure stands on the moving platform with it'},
+ -- The owner's hand test of 10 Dec: the other player's figure walked on after its player stopped, sometimes on its own,
+ -- or into walls before it was placed again; it floated 15-19 cm.
+ {'native_gate_foot_avatar_follow',true,'native_gate_foot_avatars','the figure of another player stops when its player stops, walks for where its player is (not 1.5 s ahead, through walls), does not walk round its player that turns on the spot, and stands on the floor'},
  -- The Hyperion runs of 14 Dec (and the owner's report): after the hangar lift X4 put player 2's figure into the carrier's
  -- bridge at its place on the deck, and nothing placed it again while its player stood near: seen in another room.
  {'native_gate_foot_avatar_room',true,'native_gate_foot_avatars','the figure of another player that the game moved into another room (after a lift ride) is placed in its player room again'},
@@ -938,10 +940,10 @@ D.DIAGNOSTIC={
 }
 -- Neither a feature default nor a diagnostic: fixtures, experiments, alternatives and cross-platform keys. {'key','why'}.
 D.EXCLUDED={
+ {'native_gate_move_samples','weapon Move scans only the occupied fixture slots (cut 5a): the Rust weapon module only; the release builds determinism/physics/weapon as C (modules.txt), whose gate.weapon has no move_samples command: off until that module is Rust'},
  {'native_gate_teleport_arrival_scene','eager scene creation at teleport for comparisons, off by default'},
  {'native_gate_step_driver','UI Move step driver experiment (shadow or drive), off by default'},
  {'native_gate_ui_cap','cap full UI Moves with the step driver (1..120 Hz, at most one adjacent skip), off by default'},
- {'native_gate_teleport_arrival_scene','eager scene creation at teleport for comparisons, off by default'},
  {'native_gate_cutscene_keep','load speed-up (cutscene video lengths kept for the process, ~1.4 s per load): off until the combined batch run proves it'},
  {'native_gate_probe_strings','probe row and pilot receipt assembly experiment (verify or fast), off by default'},
  {'native_gate_again','a second session in the same X4 from the gate DLL copy n (x4lan_gate_64_<n>.dll; test only, experiment E1a/E1b of norestart-1): off'},

@@ -65,6 +65,21 @@ class OfferNamingOrderTests(unittest.TestCase):
         joined, j = session(2, join_t1='function(t) return t==93 or t==240 or t==449 end')
         self.assertEqual(run(joined, j, ticks), regular[:1] + [(93, 'named')] + regular[1:])
 
+    def test_room_arrival_refreshes_interiors_once_without_moving_the_naming_schedule(self):
+        lua, g = session(3)
+        for tick, expected in ((24, 'Arrival'), (90, 'Players'), (156, 'Arrival'), (240, 'Players')):
+            with self.subTest(tick=tick):
+                lua.execute('calls={}; S.room_arrival=true; S.apply(%d); S.apply(%d)' % (tick, tick + 1))
+                self.assertEqual([c for c in base.values(g.calls) if c.startswith('ui:X4LAN_PlayerGroups/')],
+                                 ['ui:X4LAN_PlayerGroups/' + expected])
+                self.assertIsNone(g.S.room_arrival)
+
+    def test_arrival_without_player_groups_has_no_effect(self):
+        lua, g = session(2, groups=False)
+        lua.execute('calls={}; S.room_arrival=true; S.apply(135)')
+        self.assertFalse(any(c.startswith('ui:X4LAN_PlayerGroups/') for c in base.values(g.calls)))
+        self.assertIsNone(g.S.room_arrival)
+
     def test_each_slots_offers_have_a_naming_the_tick_before(self):
         for slots in (2, 3, 8):
             lua, g = session(slots)

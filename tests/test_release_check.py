@@ -1068,6 +1068,49 @@ class StaleState(unittest.TestCase):
         self.assertFalse(rc.names_folder('', ''))
 
 
+class EndOwn(unittest.TestCase):
+    """The tool ends a client X4 only while it descends from the launcher the tool started (end_own, proctree): never
+    taskkill /T, whose tree also held orphans of an older process with that PID; a reused or made-up pid is refused.
+    Fake process tables only (nothing is ended)."""
+    def table(self):
+        P = self.proctree.Proc
+        return {p.pid: p for p in (
+            P(50, 4, 1000.0, 'python.exe'),            # the launcher the tool started
+            P(100, 50, 1001.0, 'X4.exe'),              # its client X4
+            P(101, 100, 1002.0, 'crashhandler.exe'),   # ... and the client's own child
+            P(200, 100, 900.0, 'bash.exe'),            # an orphan of an older process 100
+            P(300, 7, 950.0, 'X4.exe'))}               # another program's X4
+
+    def setUp(self):
+        if str(ROOT / 'src') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'src'))
+        from lockstep.launcher import proctree
+        self.proctree = proctree
+        self.ended = []
+        for name, value in (('snapshot', self.table), ('end', self.ended.append)):
+            patcher = mock.patch.object(proctree, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_the_launchers_client_goes_with_its_own_children_only(self):
+        self.assertEqual(rc.end_own(100, 50), [101, 100])
+        self.assertEqual(self.ended, [101, 100])                    # the orphan 200 stays
+
+    def test_without_its_tree_only_the_client_goes(self):
+        self.assertEqual(rc.end_own(100, 50, tree=False), [100])
+        self.assertEqual(self.ended, [100])
+
+    def test_a_pid_not_from_the_launcher_is_refused(self):
+        for pid in (300, 200, 4242, 50):                            # another program's, an orphan, made up, the launcher
+            for tree in (True, False):
+                self.assertEqual(rc.end_own(pid, 50, tree=tree), [], (pid, tree))
+        self.assertEqual(self.ended, [])
+
+    def test_no_taskkill_in_the_tool(self):
+        text = (ROOT / 'tools/dev/release_check.py').read_text(encoding='utf-8')
+        self.assertNotIn("'taskkill'", text)
+
+
 class Limits(unittest.TestCase):
     """Every wait of the tool has a time limit (CI, 30 Nov: a lock wait hung the Linux job): at the limit it refuses."""
 

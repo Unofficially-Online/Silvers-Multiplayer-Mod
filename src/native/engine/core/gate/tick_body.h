@@ -607,6 +607,11 @@ static void gate_tick_body(void *frame, unsigned char loading) {
             gate_original_once(original, frame, loading);
             return;
         }
+        if (animld_installed && !animld_check()) {
+            finish(ANIMLD_STOP_REASON);
+            gate_original_once(original, frame, loading);
+            return;
+        }
         if (prng_installed && !prng_check()) {
             finish(PRNG_STOP_REASON);
             gate_original_once(original, frame, loading);

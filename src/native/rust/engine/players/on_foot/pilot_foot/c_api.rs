@@ -382,6 +382,7 @@ x4::c_api! {
         fn pilot_resolved(j: c_uint) -> c_uint = "pilot_slots[j - 1].resolved";
         fn pilot_object(j: c_uint) -> Address = "pilot_slots[j - 1].object";
         fn pilot_dead(j: c_uint) -> c_uint = "pilot_slots[j - 1].dead";
+        fn shipless_first() -> c_int = "pilot_slots[0].saved == 0x7f4c415445000001ull && !pilot_slots[0].object";
         fn slot_controller(k: c_uint) -> Address = "(unsigned char *)vpl_slot_controller(k)";
         fn slot_seated(k: c_uint) -> c_int = "vpl_slot_seated(k)";
         fn slot_player(k: c_uint) -> Address = "(unsigned char *)vpl_slot_player(k)";

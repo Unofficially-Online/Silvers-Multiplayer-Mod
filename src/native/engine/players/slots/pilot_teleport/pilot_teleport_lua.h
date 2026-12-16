@@ -23,13 +23,15 @@ static int lua_pilot_teleport(lua_State *L) {
 }
 /* gate.pilot_teleport_frame(): the PILOT_TELEPORT rows since the last call, nil if none. */
 static int lua_pilot_teleport_frame(lua_State *L) {
-    const char *text = accept_ui() ? ptele_take_rows() : NULL;
+    const int ok = accept_ui();
+    const char *text = ok ? ptele_take_rows() : NULL;
     if (text) {
         p_lua_pushlstring(L, text, strlen(text));
     } else {
         p_lua_pushnil(L);
     }
-    return 1;
+    p_lua_pushnumber(L, ok && ptele_take_arrival());
+    return 2;
 }
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "players/slots/pilot_teleport/rust_check.h"

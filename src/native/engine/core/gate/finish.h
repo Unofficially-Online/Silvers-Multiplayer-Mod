@@ -96,6 +96,7 @@ static void finish(unsigned reason) {
     ptrace_restore();
     sorder_restore();
     cplay_restore();
+    animld_uninstall();
     prng_uninstall();
     noct_restore();
     nmesh_restore(); /* opens the builds first: a build waiting in a stub runs as natively */
@@ -330,6 +331,9 @@ static void finish(unsigned reason) {
         stats.restored = 0;
     }
     if (animc_installed) {
+        stats.restored = 0;
+    }
+    if (animld_installed) {
         stats.restored = 0;
     }
     if (prng_installed) {

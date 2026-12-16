@@ -5,7 +5,7 @@ use x4::{Address, CText};
 use super::posts_resolve::{aboard_at, post_aboard, post_player, ship_docks};
 use super::state::{STATE, count};
 use super::types::FootState;
-use super::{at, base, read_pointer};
+use super::{at, base, c_api, read_pointer};
 
 /// Slot 1's new state from tick `tick` on, with its stage.
 fn take(state: FootState, tick: u64, stage: &'static core::ffi::CStr) {
@@ -40,13 +40,16 @@ pub fn docked_start(tick: u64, controller: Address, ship: Address) -> bool {
     true
 }
 
-/// A save made on foot starts walking: X4 loads its player with its FirstPersonController and no
-/// PlayerController, the same on every PC: true = WALKING taken (pfoot_walking_start).
+/// A save made on foot starts walking (FirstPersonController, no PlayerController, the same on every PC):
+/// true = WALKING taken (pfoot_walking_start); a shipless start walks with no ship.
 pub fn walking_start(tick: u64, controller: Address, ship: Address) -> bool {
+    // A shipless start (slot 1's saved ID the placeholder, no ship yet: Queen's Herald, Stranded, Boso) is
+    // the state a slot 1 whose ship was lost while it walked is in, until it sits down in a ship
+    // (check_resolve's Adopt).
     let player_object = post_player();
     if !STATE.armed.is_set()
         || !controller.is_null()
-        || ship.is_null()
+        || (ship.is_null() && c_api::shipless_first() == 0)
         || player_object.is_null()
         || base().is_null()
     {

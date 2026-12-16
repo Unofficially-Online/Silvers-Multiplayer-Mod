@@ -70,6 +70,12 @@ static void pfbody_status_room(status_row *row) {
     status_append_i64(row, pftr_skipped);
     status_append_text(row, "/");
     status_append_i64(row, pftr_idle);
+    status_key(row, "travel_rest");
+    status_append_i64(row, pftr_rest_carries);
+    status_append_text(row, "/");
+    status_append_i64(row, pftr_rested);
+    status_append_text(row, "/");
+    status_append_i64(row, pftr_rest_last);
     status_key(row, "doors");
     status_append_int(row, pfdoor_installed);
     status_append_text(row, "/");

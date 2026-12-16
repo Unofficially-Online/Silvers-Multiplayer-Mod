@@ -81,6 +81,51 @@ pub fn entry_rest(entry: Address, state: i32) {
     entry.offset(TIMES + 8).store_plain(-1.0f64);
 }
 
+/// Only a completed booth motion or its pending unlock can be cleared.
+fn finished(state: i32, queued: i32) -> bool {
+    matches!(state, 1 | 3) && matches!(queued, 0 | 0x23)
+}
+
+/// End an idle booth motion for one player, preserving active and locked entries.
+pub fn transporter_rest(player: Address, component: Address, link: Address) -> bool {
+    let e = c_api::part_entry(player, component, link);
+    if e.is_null() || e.offset(ENTRY + 12).load_plain::<u8>() != 0 || entry_int(e, (ENTRY + 8) as u32) != 0 {
+        return false;
+    }
+    if !finished(entry_int(e, ENTRY as u32), entry_int(e, (ENTRY + 4) as u32)) {
+        return false;
+    }
+    entry_rest(e, 4);
+    true
+}
+
+/// Count distinct, complete endpoints. The same booth may appear at both ends.
+fn booths([from, source, to, target]: [Address; 4], mut visit: impl FnMut(Address, Address) -> bool) -> u32 {
+    let mut rested = 0;
+    if !from.is_null() && !source.is_null() {
+        rested += u32::from(visit(from, source));
+    }
+    if !to.is_null() && !target.is_null() && (from != to || source != target) {
+        rested += u32::from(visit(to, target));
+    }
+    rested
+}
+
+/// Either trip can leave a different rider's booth entry in motion. Visit each distinct player once.
+pub fn rest_all(ends: [Address; 4]) -> u32 {
+    let mut seen = [Address::NULL; c_api::SLOTS as usize];
+    let mut rested = 0;
+    for k in 1..=c_api::SLOTS {
+        let player = c_api::part_player(k);
+        if player.is_null() || seen.contains(&player) {
+            continue;
+        }
+        seen[k as usize - 1] = player;
+        rested += booths(ends, |pad, link| transporter_rest(player, pad, link));
+    }
+    rested
+}
+
 /// Copy only the three words and two animation times the engine tracks on player one.
 fn transfer(own: Address, reference: Address) {
     reference.offset(ENTRY).store_plain(own.offset(ENTRY).load_plain::<[u8; 12]>());
@@ -191,6 +236,26 @@ pub fn run(slot: u32, component: Address, name: CText) -> CText {
 /// Motion, record ordering and the two allowed action classes.
 mod tests {
     use super::{DOOR, TRIGGER, is_part, name_hash, rest};
+
+    /// An arrival on a second connection still counts when both pads share a component.
+    #[test]
+    fn two_booths_and_one_repeated_endpoint() {
+        let [a, b, c, d] = [1, 2, 3, 4].map(x4::Address::new);
+        assert_eq!(super::booths([a, b, c, d], |_, _| true), 2);
+        assert_eq!(super::booths([a, b, a, d], |_, _| true), 2);
+        assert_eq!(super::booths([a, b, a, b], |_, _| true), 1);
+        assert_eq!(super::booths([a, b, c, d], |_, link| link == b), 1);
+        assert_eq!(super::booths([x4::Address::NULL; 4], |_, _| true), 0);
+    }
+
+    /// An unrelated queued request survives even when the state looks like a completed motion.
+    #[test]
+    fn only_end_requests_clear() {
+        assert!(super::finished(1, 0));
+        assert!(super::finished(3, 0x23));
+        assert!(!super::finished(2, 0));
+        assert!(!super::finished(3, 4));
+    }
 
     /// Only moving entries advance. Resting entries and unknown states remain unchanged.
     #[test]

@@ -28,7 +28,7 @@ pub fn install(on: bool) {
         {
             return;
         }
-        if !pinned() {
+        if !pinned() || c_api::bind_effects() == 0 {
             return;
         }
         STATE
@@ -45,6 +45,7 @@ pub fn install(on: bool) {
         }
         STATE.current.set(0);
         c_api::counters_clear();
+        c_api::rest_clear();
         // X4LS_BOOTH_DOORS=0 restores the old door pass during a carry
         let mut setting = [0u8; 8];
         let off = x4::net::environment_variable(c"X4LS_BOOTH_DOORS", &mut setting) == 1 && setting[0] == b'0';

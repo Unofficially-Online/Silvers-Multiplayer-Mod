@@ -442,6 +442,28 @@ class SessionStart(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'not the one this X4 runs'):
             netlobby.play_session(self.options, flow, game, other, None, self.run_dir, lambda text: None)
 
+    def test_a_master_start_arms_the_gate_by_this_pcs_clock(self):
+        """armclock: a master game's start with arm_shift 1 (this PC behind the master): the gate's config names the
+        master's second less one; the round itself keeps the master's second. Mocked, no X4."""
+        game = FakeGame(self.folder.path / 'game')
+        game.form = netlobby.Form(self.overlay, self.snapshot, 2)
+        kit = netkit.Kit(fakes.release_kit(self.folder.path / 'kit'))
+        flow = netplay.Flow(netplay.FlowConfig(kit=kit, release=kit.release), fakes.FakeBackend(self.folder.path / 'work'),
+                            net=fakes.network(None), log=lambda text: None)
+        start = netplay.SessionStart(slot=2, clients=2, relay_host='203.0.113.50', port=47200, token='cd' * 16,
+                                     arm_at=1800000000, overlay=self.overlay, snapshot=self.snapshot, mode='relay',
+                                     arm_shift=1)
+        seen = {}
+
+        def monitor(play, run_dir, relay, clients, log):
+            seen['config'] = (game.target / 'ui/config.lua').read_text()
+            return {'outcome': 'played'}
+        with mock.patch.object(netlobby.session, 'monitor_play', monitor):
+            netlobby.play_session(self.options, flow, game, start, None, self.run_dir, lambda text: None)
+        self.assertIn('native_gate_arm_at = 1799999999', seen['config'])
+        self.assertNotIn('native_gate_arm_at = 1800000000', seen['config'])
+        self.assertEqual(start.arm_at, 1800000000)
+
     def test_the_config_waits_for_the_page_of_x4s_first_ui_state(self):
         """Live 3 Dec 2026: an X4 started again for a story session (and a quick joiner's first X4) came up after the
         session's config was in place, so its first UI state had no page: X4's main menu until the load. The config

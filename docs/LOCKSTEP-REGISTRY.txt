@@ -687,7 +687,7 @@ Modules (define, owner):
                                 control unit's call in the sequence's sample (0x1165f91) no longer jump to its stub; why
                                 site_lost. The pins refuse the arming: pins; a page or CAS failure: page, site; status
                                 ANIM_CLOCK)
-  250 ANIMLD_STOP_REASON        presentation/render/anim_load.h (REMOVED in the 8 Dec cut; number reserved) (native_gate_anim_load, an opt-in 'sync': an animated part's
+  250 ANIMLD_STOP_REASON        presentation/render/anim_load.h (native_gate_anim_load, session default 'sync' since 10 Dec: an animated part's
                                 animation file loaded before the simulation reads it, the same on every client; the
                                 reader's entry (0x1165340), the instance init's call (0x755145) or the making's call
                                 (0x11620a7) no longer ours: entry_lost, init_site_lost, site_lost; a synchronous load

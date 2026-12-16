@@ -290,6 +290,8 @@ x4::c_api! {
         fn kill_site_swap_in() -> c_int = "pview_cas(PFBODY_KILL_SITE, pfbody_kill_bytes, pfbody_kill_patched, 5)";
         fn kill_site_swap_out() -> c_int = "pview_cas(PFBODY_KILL_SITE, pfbody_kill_patched, pfbody_kill_bytes, 5)";
         fn transport_installed() -> c_int = "pftr_installed";
+        fn travel_rest(out: &mut [i64; 3]) =
+            "(void)((*out)[0] = pftr_rest_carries, (*out)[1] = pftr_rested, (*out)[2] = pftr_rest_last)";
         fn transport_counts(out: &mut [i64; 4]) = "(void)((*out)[0] = pftr_notes, (*out)[1] = pftr_carried, (*out)[2] = pftr_skipped, (*out)[3] = pftr_idle)";
         fn doors_installed() -> c_int = "pfdoor_installed";
         fn locks_installed() -> c_int = "pflock_installed";

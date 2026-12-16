@@ -184,6 +184,14 @@ class InPlace(unittest.TestCase):
         self.assertEqual((self.game.profile / netlobby.ARM_AGAIN_FILE).read_text(), '1800000123 4000000000\n')
         self.assertFalse(self.game.again)
 
+    def test_a_kept_x4_of_a_master_resync_arms_by_this_pcs_clock(self):
+        # armclock: a master round's start with arm_shift 1 (this PC 1.15 s behind the master): the next copy waits
+        # for the master's second by this PC's clock
+        self.game.played = 1
+        start = mock.Mock(arm_at=1800000123, arm_shift=1)
+        netlobby.inplace_prepare(self.game, start, True, self.log)
+        self.assertEqual((self.game.profile / netlobby.ARM_AGAIN_FILE).read_text(), '1800000122 4000000000\n')
+
     def menu_reached_later(self):
         def later():
             for _ in range(100):

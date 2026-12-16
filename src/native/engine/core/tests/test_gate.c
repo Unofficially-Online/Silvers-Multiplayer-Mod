@@ -1356,6 +1356,7 @@ static void test_actor_registry_roles(void) {
 #include "determinism/random/tests/test_load_keys.h"
 #include "determinism/physics/tests/test_body_look.h"
 #include "presentation/render/tests/test_anim_clock.h"
+#include "presentation/render/tests/test_anim_load.h"
 #include "determinism/random/tests/test_present_rng.h"
 #include "players/missions/tests/test_mission_owners.h"
 #include "players/missions/tests/test_mission_waypoint.h"
@@ -1566,6 +1567,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
         test_hud_weapons_image(argv[1]);
         test_pilot_bomb_image(argv[1]);
         test_anim_clock_image(argv[1]);
+        test_anim_load_image(argv[1]);
         test_ship_ml_image(argv[1]);
         test_cover_slots_image(argv[1]);
         test_pilot_foot_image(argv[1]);
@@ -1992,6 +1994,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_anim_clock();
     test_anim_clock_contexts();
     test_anim_clock_catch_up();
+    test_anim_load();
     test_present_rng();
     test_fpc_seat();
     test_fpc_external();

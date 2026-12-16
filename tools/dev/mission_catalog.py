@@ -1052,6 +1052,11 @@ def tutorial_reasons(record):
     saves = 'nosave' not in record['tags']
     location = (record['player'] or {}).get('location') or {}
     other_galaxy = [reason for reason in record['refused'] if reason.startswith('galaxy ')]
+    # 741ae16d2: a start of another galaxy is no longer refused; its record names the galaxy instead
+    if not other_galaxy and record.get('galaxy'):
+        import native_gate_gamestarts as gamestarts
+        if record['galaxy'] != gamestarts.MAIN_GALAXY:
+            other_galaxy = [f"galaxy {record['galaxy']} (not the shared main galaxy)"]
     if saves:
         world = other_galaxy[0] if other_galaxy else 'a world of its own'
         why_1 = ("its tags are 'tutorial' only (no 'nosave': X4's no-save rule does not block it), but its world is "

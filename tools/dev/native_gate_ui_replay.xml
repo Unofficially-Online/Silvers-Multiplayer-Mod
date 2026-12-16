@@ -69,26 +69,6 @@
     <debug_text text="'[X4LAN] AP_FAIL why=%s ship=%s pilot=%s player=%s time=%s'.[event.param, @player.occupiedship.idcode, @player.occupiedship.pilot, player.entity, player.age]"/>
    </actions>
   </cue>
-  <!-- Test only (the scripted op ui_raw X4LAN_UiReplay PlanWatch, in every client's plan at the same tick; station_build_test.py
-       with plan_watch): from then on every UI event of the construction map (a module put into or taken out of a station plan,
-       posted by X4 natively, lockstep_ui_plan_events.h) makes a cue instance and a row, as the HQ build tutorial of the
-       mentor story does (HQ_Tutorial_Build_Dock_Module_Added): the row's time is the same on every client, or the event came
-       on one client only (one runtime ID more there). -->
-  <cue name="PlanWatch">
-   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'PlanWatch'"/></conditions>
-   <actions><debug_text text="'[X4LAN] UI_PLAN_MD_WATCH time=%s'.[player.age]"/></actions>
-   <cues>
-    <cue name="PlanEvent" instantiate="true">
-     <conditions>
-      <event_ui_triggered/>
-      <check_value value="event.param == 'AddFloatingItemsToConstructionPlan' or event.param == 'RemoveMacroFromConstructionPlan'"/>
-     </conditions>
-     <actions>
-      <debug_text text="'[X4LAN] UI_PLAN_MD_EVENT screen=%s macro=%s time=%s'.[event.param, event.param3, player.age]"/>
-     </actions>
-    </cue>
-   </cues>
-  </cue>
   <cue name="GuardEvent" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiGuard'"/></conditions>
    <actions>
@@ -1231,7 +1211,7 @@
       <position value="$At"/>
       <rotation value="$Look"/>
      </warp>
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, $Ship.isdocked, event.param3.$up, player.age]"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, @$Ship.dock != null, event.param3.$up, player.age]"/>
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK_REFUSED ship=%s dock=%s time=%s'.[@$Ship.idcode, @$Dock, player.age]"/>
@@ -1247,6 +1227,10 @@
    <actions>
     <set_value name="$Station" exact="event.param3.$station"/>
     <set_value name="$Slot" exact="event.param3.$slot"/>
+    <!-- event.param3.$on (a slot number, optional): made at a ship this cue made for that slot (a carrier) -->
+    <do_if value="@event.param3.$on">
+     <set_value name="$Station" exact="@global.$X4LAN_ElevMade.{event.param3.$on}"/>
+    </do_if>
     <set_value name="$Macro" exact="null"/>
     <set_value name="$Ship" exact="null"/>
     <set_value name="$Docks" exact="[]"/>
@@ -1297,12 +1281,16 @@
         <position value="$At"/>
         <rotation value="$Look"/>
        </warp>
-       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.isdocked, player.age]"/>
+       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.dock != null, player.age]"/>
       </do_if>
      </do_elseif>
     </do_if>
     <do_if value="@$Ship.isoperational">
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.isdocked, @$Ship.pilot.knownname, player.age]"/>
+     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.dock.object == $Station, @$Ship.pilot.knownname, player.age]"/>
+     <do_if value="not @global.$X4LAN_ElevMade">
+      <set_value name="global.$X4LAN_ElevMade" exact="table[]"/>
+     </do_if>
+     <set_value name="global.$X4LAN_ElevMade.{$Slot}" exact="$Ship"/>
      <raise_lua_event name="'X4LAN_UiReplay.ElevShip%s'.[$Slot]" param="$Ship"/>
     </do_if>
     <do_else>
@@ -4568,121 +4556,6 @@
   </cue>
   <!-- Test only (script op gm_limit, in every client's plan at the same tick): the generic missions' limit per sector, so a
        run in one sector can see a second player's generation make offers. -->
-  <cue name="Research" instantiate="true">
-   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'Research'"/></conditions>
-   <actions>
-    <set_value name="$wares" exact="[]"/>
-    <do_if value="@event.param3.$set == 'teleport'">
-     <set_value name="$wares" exact="['research_teleportation', 'research_teleportation_range_01', 'research_teleportation_range_02', 'research_teleportation_range_03']"/>
-    </do_if>
-    <set_value name="$added" exact="''"/>
-    <do_for_each name="$id" in="$wares">
-     <do_if value="$id and @ware.{$id}">
-      <add_research ware="ware.{$id}"/>
-      <set_value name="$added" exact="$added + ' ' + $id"/>
-     </do_if>
-    </do_for_each>
-    <debug_text text="'[X4LAN] UI_REPLAY_RESEARCH added=%s time=%s'.[$added, player.age]"/>
-   </actions>
-  </cue>
-  <cue name="ElevUndock" instantiate="true">
-   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ElevUndock'"/></conditions>
-   <actions>
-    <set_value name="$Ship" exact="event.param3.$ship"/>
-    <set_value name="$Dock" exact="@$Ship.dock"/>
-    <do_if value="@$Ship.isoperational and @$Dock.exists">
-     <create_position name="$At" object="$Dock" space="$Dock.zone" value="position.[0m, event.param3.$up * 1m, 0m]"/>
-     <create_position name="$To" object="$Dock" space="$Dock.zone" value="position.[0m, event.param3.$up * 1m, 1km]"/>
-     <create_orientation name="$Look" orientation="look_at" refposition="$To">
-      <position value="$At"/>
-     </create_orientation>
-     <warp object="$Ship" zone="$Dock.zone">
-      <position value="$At"/>
-      <rotation value="$Look"/>
-     </warp>
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK ship=%s docked=%s up=%s time=%s'.[$Ship.idcode, @$Ship.dock != null, event.param3.$up, player.age]"/>
-    </do_if>
-    <do_else>
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_UNDOCK_REFUSED ship=%s dock=%s time=%s'.[@$Ship.idcode, @$Dock, player.age]"/>
-    </do_else>
-   </actions>
-  </cue>
-  <cue name="ElevShip" instantiate="true">
-   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ElevShip'"/></conditions>
-   <actions>
-    <set_value name="$Station" exact="event.param3.$station"/>
-    <set_value name="$Slot" exact="event.param3.$slot"/>
-    <!-- event.param3.$on (a slot number, optional): made at a ship this cue made for that slot (a carrier) -->
-    <do_if value="@event.param3.$on">
-     <set_value name="$Station" exact="@global.$X4LAN_ElevMade.{event.param3.$on}"/>
-    </do_if>
-    <set_value name="$Macro" exact="null"/>
-    <set_value name="$Ship" exact="null"/>
-    <set_value name="$Docks" exact="[]"/>
-    <do_if value="@macro.{event.param3.$macro}">
-     <set_value name="$Macro" exact="macro.{event.param3.$macro}"/>
-    </do_if>
-    <do_if value="@$Station.isoperational and $Macro">
-     <find_dockingbay name="$Docks" object="$Station" multiple="true">
-      <match_dock size="$Macro.docksize" storage="false" free="true"/>
-     </find_dockingbay>
-     <do_if value="$Docks.count gt 0 and @event.param3.$crew == 2">
-      <!-- CREW 2 (apcrewl): the crewed ship made 4 km off the station and docked by its own NPC pilot (DockAndWait), so
-           X4 docks it at a pier as it docks any large ship (a ship made at a pier dock is not docked for X4: isdocked
-           false, 13 Dec) -->
-      <create_ship name="$Ship" macro="$Macro" zone="$Station.zone">
-       <owner exact="faction.player" overridenpc="true"/>
-       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
-       <position x="$Station.position.x + 4km" y="$Station.position.y + 500m" z="$Station.position.z + 1km"/>
-      </create_ship>
-      <do_if value="@$Ship.isoperational">
-       <create_order object="$Ship" id="'DockAndWait'" immediate="true">
-        <param name="destination" value="$Station"/>
-        <param name="dockfollowers" value="false"/>
-        <param name="noattackresponse" value="true"/>
-       </create_order>
-      </do_if>
-     </do_if>
-     <do_elseif value="$Docks.count gt 0 and @event.param3.$crew">
-      <!-- CREW (apcrew): the ship with an NPC pilot of its own, as a crewed ship a player bought or was given -->
-      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">
-       <owner exact="faction.player" overridenpc="true"/>
-       <pilot><select faction="faction.argon" tags="tag.aipilot"/></pilot>
-      </create_ship>
-     </do_elseif>
-     <do_elseif value="$Docks.count gt 0">
-      <create_ship name="$Ship" macro="$Macro" dock="$Docks.{1}">
-       <owner exact="faction.player" overridenpc="true"/>
-      </create_ship>
-      <!-- event.param3.$up (metres, optional): made out of that dock at once, at rest $up over it (the carrier tests:
-           ElevUndock of a carrier made here got no ship, 13 Dec b1 and k1; the dock it was made at is known here) -->
-      <do_if value="@$Ship.isoperational and (@event.param3.$up gt 0)">
-       <create_position name="$At" object="$Docks.{1}" space="$Station.zone" value="position.[0m, event.param3.$up * 1m, 0m]"/>
-       <create_position name="$To" object="$Docks.{1}" space="$Station.zone" value="position.[0m, event.param3.$up * 1m, 1km]"/>
-       <create_orientation name="$Look" orientation="look_at" refposition="$To">
-        <position value="$At"/>
-       </create_orientation>
-       <warp object="$Ship" zone="$Station.zone">
-        <position value="$At"/>
-        <rotation value="$Look"/>
-       </warp>
-       <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_OUT slot=%s ship=%s up=%s docked=%s time=%s'.[$Slot, $Ship.idcode, event.param3.$up, @$Ship.dock != null, player.age]"/>
-      </do_if>
-     </do_elseif>
-    </do_if>
-    <do_if value="@$Ship.isoperational">
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP slot=%s ship=%s macro=%s station=%s docks=%s docked=%s pilot=%s time=%s'.[$Slot, $Ship.idcode, $Macro.id, $Station.idcode, $Docks.count, @$Ship.dock.object == $Station, @$Ship.pilot.knownname, player.age]"/>
-     <do_if value="not @global.$X4LAN_ElevMade">
-      <set_value name="global.$X4LAN_ElevMade" exact="table[]"/>
-     </do_if>
-     <set_value name="global.$X4LAN_ElevMade.{$Slot}" exact="$Ship"/>
-     <raise_lua_event name="'X4LAN_UiReplay.ElevShip%s'.[$Slot]" param="$Ship"/>
-    </do_if>
-    <do_else>
-     <debug_text text="'[X4LAN] UI_REPLAY_ELEV_SHIP_REFUSED slot=%s macro=%s station=%s docks=%s time=%s'.[$Slot, event.param3.$macro, @$Station.idcode, $Docks.count, player.age]"/>
-    </do_else>
-   </actions>
-  </cue>
   <cue name="GmLimit" instantiate="true">
    <conditions><event_ui_triggered screen="'X4LAN_UiMissions'" control="'GmLimit'"/></conditions>
    <actions>

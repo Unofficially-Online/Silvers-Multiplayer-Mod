@@ -36,6 +36,7 @@
  *   did not stand on the source transporter; in a small ship the menu's only target is its own cockpit. */
 
 #include "players/on_foot/pilot_foot_transport/types.h"
+#include "players/on_foot/pilot_foot_transport/c_shared.h"
 
 /* ---- State ---- */
 
@@ -196,6 +197,14 @@ static unsigned char *pftr_room_of(unsigned char *transporter) {
 /* A second player's departure door that only it has finishes its uncounted close once X4 unlocked it
  * (presentation/ui/menus/ui_compslot/c_kept_booth.h). */
 static void uics_departure_rest(unsigned char *player, unsigned char *component, unsigned char *connection);
+/* End both effects before unlocking the terminals, even when the rider stepped away. */
+static void pftr_end_effects(pftr_object player, pftr_object from, pftr_object from_connection,
+                             pftr_object to, pftr_object to_connection) {
+    pftr_deactivate(player, from, from_connection);
+    pftr_deactivate(player, to, to_connection);
+    pftr_unlock(player, from, from_connection);
+    pftr_unlock(player, to, to_connection);
+}
 /* Slot k's carry: 1 carried; 2 the player does not stand on the source transporter, so X4 would carry
  * nobody either; 0 it could not be made. */
 static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connection, unsigned char *to,
@@ -203,7 +212,7 @@ static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connectio
     pslot_slot *s = &pslots[k];
     unsigned char *parent = NULL, life = 1, in = 0;
     double now = 0;
-    int fault = 0;
+    int fault = 0, ride = 0;
     /* As 0x445fc0 asks: the part under the player is in the source's group and has the transporter tag. */
     {
         unsigned char *fpc = pfslot_walking_fpc(k), *part = NULL, *under = NULL;
@@ -215,19 +224,17 @@ static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connectio
             !read_local(under + 0xf0, &tags, 8)) {
             return 0;
         }
-        if (group != want || !(tags & 0x800000000000000ULL)) {
-            return 2;
-        }
+        ride = group == want && (tags & 0x800000000000000ULL);
     }
     __attribute__((aligned(16))) float pad_from[16], pad_to[16], entity[16], place[16];
     if (!pftr_connection || !pftr_relative || !pftr_room_handler || !pfslot_walking_fpc(k) || !s->walking ||
         (pfbody_mask >> (k - 1) & 1u) || pilot_slots[k - 1].dead || pslot_ship_dying(s) || !from || !to ||
-        !pnat_fn.time || !pnat_fn.time(&now)) {
+        !to_connection || !pftr_deactivate || !pftr_unlock || !pnat_fn.time || !pnat_fn.time(&now)) {
         return 0;
     }
     unsigned char *const room_from = pftr_room_of(from), *const room_to = pftr_room_of(to);
     if (!room_from || !room_to || !read_local(s->player + 0x70, &parent, 8) || parent != pslot_at(s) ||
-        parent != room_from) {
+        (ride && parent != room_from)) {
         return 0;
     }
     if (!read_local(room_to + PFBODY_LIFECYCLE, &life, 1) || life ||
@@ -242,17 +249,22 @@ static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connectio
     pftr_identity(pad_to);
     pftr_identity(entity);
     __try {
+        pftr_end_effects(s->player, from, from_connection, to, to_connection);
         uics_departure_rest(s->player, from, from_connection);
-        pftr_connection(from, pad_from, from_connection, now, 1, 1, NULL);
-        pftr_relative(from, pad_from, time, room_from, 0);
-        pftr_connection(to, pad_to, to_connection, now, 1, 1, NULL);
-        pftr_relative(to, pad_to, time, room_to, 0);
-        pftr_relative(s->player, entity, now, room_from, 0);
-        pftr_place(entity, pad_from, pad_to, place);
-        *(unsigned char *volatile *)(s->player + 0x70) = room_to;
-        s->walk_room = room_to == s->room ? NULL : room_to;
-        pftr_room_handler(s->player, s->player, time, room_to, place, 1,
-                          1); /* X4's own: it is in that room, so the place and the events */
+        uics_transporter_rest(s->player, from, from_connection);
+        uics_transporter_rest(s->player, to, to_connection);
+        if (ride) {
+            pftr_connection(from, pad_from, from_connection, now, 1, 1, NULL);
+            pftr_relative(from, pad_from, time, room_from, 0);
+            pftr_connection(to, pad_to, to_connection, now, 1, 1, NULL);
+            pftr_relative(to, pad_to, time, room_to, 0);
+            pftr_relative(s->player, entity, now, room_from, 0);
+            pftr_place(entity, pad_from, pad_to, place);
+            *(unsigned char *volatile *)(s->player + 0x70) = room_to;
+            s->walk_room = room_to == s->room ? NULL : room_to;
+            pftr_room_handler(s->player, s->player, time, room_to, place, 1,
+                              1); /* X4's own: it is in that room, so the place and the events */
+        }
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         fault = 1;
@@ -263,6 +275,9 @@ static int pftr_slot_carry(unsigned k, unsigned char *from, void *from_connectio
     if (fault) {
         pslot_async("travel_fault");
         return 0;
+    }
+    if (!ride) {
+        return 2;
     }
     pfbody_room_notice(k, parent, room_to);
     return 1;
@@ -285,6 +300,14 @@ static void pftr_dispatch(void *event, void *listener, void *target, double time
 /* Diagnostics (status booth=): the trip's booth entries (presentation/ui/menus/ui_compslot/c_kept_booth.h). */
 static void pftr_snap(unsigned which, unsigned slot, unsigned char *from, unsigned char *from_connection,
                       unsigned char *to, unsigned char *to_connection);
+/* Guest and native trips both finish the idle entries at the two terminals. */
+static void pftr_rest_after(unsigned char *from, unsigned char *source, unsigned char *to,
+                            unsigned char *target) {
+    const unsigned rested = uics_transporter_rest_all(from, source, to, target);
+    InterlockedIncrement64(&pftr_rest_carries);
+    InterlockedAdd64(&pftr_rested, (LONG64)rested);
+    InterlockedExchange64(&pftr_rest_last, (LONG64)rested);
+}
 /* The handler's call of X4's carry: a slot's event carries that slot's player instead of X4's search. */
 static void pftr_carry(void *container, void *out, void *from, void *from_connection, void *to,
                        void *to_connection, void *entity, double time) {
@@ -298,6 +321,7 @@ static void pftr_carry(void *container, void *out, void *from, void *from_connec
         ((pftr_carry_fn)(X4P(PFTR_CARRY)))(container, out, from, from_connection, to, to_connection, entity,
                                            time);
     }
+    pftr_rest_after(from, from_connection, to, to_connection);
     pftr_snap(PFTR_SNAP_CARRIED, k ? k : 1, (unsigned char *)from, (unsigned char *)from_connection,
               (unsigned char *)to, (unsigned char *)to_connection);
 }
@@ -314,7 +338,7 @@ static void pftr_install(int on) {
             !hash_ok(X4P(PFTR_HANDLER), PFTR_HANDLER_SIZE, PFTR_HANDLER_SHA) ||
             !hash_ok(X4P(PFTR_EXECUTE), PFTR_EXECUTE_SIZE, PFTR_EXECUTE_SHA) ||
             !hash_ok(X4P(PFTR_CONNECTION), PFTR_CONNECTION_SIZE, PFTR_CONNECTION_SHA) ||
-            !hash_ok(X4P(PFTR_RELATIVE), PFTR_RELATIVE_SIZE, PFTR_RELATIVE_SHA)) {
+            !hash_ok(X4P(PFTR_RELATIVE), PFTR_RELATIVE_SIZE, PFTR_RELATIVE_SHA) || !pftr_effects_bind()) {
             return;
         }
         pftr_connection = (pftr_connection_fn)(X4P(PFTR_CONNECTION));
@@ -323,6 +347,7 @@ static void pftr_install(int on) {
         memset(pftr_waits, 0, sizeof(pftr_waits));
         pftr_current = 0;
         pftr_notes = pftr_carried = pftr_skipped = pftr_idle = 0;
+        pftr_rest_carries = pftr_rested = pftr_rest_last = 0;
         char setting[8];
         pftr_doors_on = !(GetEnvironmentVariableA("X4LS_BOOTH_DOORS", setting, sizeof(setting)) == 1 &&
                           setting[0] == '0');

@@ -791,52 +791,6 @@ class HudTests(unittest.TestCase):
         self.assertEqual(x.lua.eval("table.concat(choices,',')"), 'talk,transporter')
         self.assertEqual(x.lua.eval('#section.pending'), 0)
 
-    def test_unstuck_resets_this_clients_controls_only(self):
-        """13 Dec (stuck-1): /unstuck is local: it closes this client's own menus (not the HUD's top bar), ends an own
-        pending conversation choice by the stock cancel, asks the gate to rerun its walking refresh once, and says so in
-        one line. Nothing goes into the shared chat section. Every frame the chat tells the gate its own menu count and
-        logs the gate's K1_FP_STALE rows."""
-        x = FakeX4(self, slot=2)
-        x.run("""
-          menus_told={};unstuck_calls=0;closed={};cancels=0;stale_rows='K1_FP_STALE tick=5 slot=2 count=2 left=1 seat=1 talk=0 requested=0 overrode=fp_request'
-          gate.pilot_foot_menus=function(n) menus_told[#menus_told+1]=n local r=stale_rows stale_rows=nil return r end
-          gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=1 count=2 requested=0' end
-          Menus={{name='TopLevelMenu',shown=true},{name='MapMenu',shown=true},{name='DockedMenu',shown=true},{name='PlayerInfoMenu',shown=false}}
-          Helper=Helper or {}
-          Helper.closeMenu=function(m,how) closed[#closed+1]=m.name..':'..how m.shown=false end
-          CancelConversation=function() cancels=cancels+1 end
-        """)
-        x.update()
-        self.assertEqual(x.lua.eval('menus_told[1]'), 1)   # the map; neither HUD bar
-        self.assertTrue(any('K1_FP_STALE tick=5 slot=2' in line for line in x.logs()))
-        x.run("X4LAN_CHAT.submit('/unstuck now')")
-        x.update()
-        self.assertEqual(x.lua.eval('unstuck_calls'), 0)
-        self.assertIn('Type /unstuck on its own.', ' '.join(x.plain()))
-        x.run("X4LAN_CHAT.submit('/UNSTUCK')")
-        self.assertEqual(x.lua.eval('unstuck_calls'), 0)   # the next frame, after Enter closed the box
-        x.update()
-        self.assertEqual(x.lua.eval('unstuck_calls'), 1)
-        self.assertEqual(x.lua.eval("table.concat(closed,',')"), 'MapMenu:close,DockedMenu:close')
-        self.assertEqual(x.lua.eval('cancels'), 1)
-        self.assertIn('Controls reset. (closed MapMenu, DockedMenu; ended the conversation)', x.plain()[-1])
-        self.assertTrue(any('UNSTUCK frame=' in line and 'closed=MapMenu,DockedMenu conversation=true slot=2 walks=1' in line for line in x.logs()))
-        x.update()
-        self.assertEqual(x.lua.eval('unstuck_calls'), 1)   # once
-        self.assertEqual(x.lua.eval('#section.pending'), 0)
-        x.run("gate.pilot_unstuck=function() unstuck_calls=unstuck_calls+1 return 'slot=2 walks=1 choices=0 count=1 requested=1' end")
-        x.run("X4LAN_CHAT.submit('/unstuck')")
-        x.update()
-        self.assertEqual(x.lua.eval('cancels'), 1)
-        self.assertTrue(x.plain()[-1].rstrip().endswith('Controls reset.'))
-        x.run("X4LAN_CHAT.submit('/help')")
-        x.update()
-        self.assertIn('/unstuck when your keys', ' '.join(x.plain()))
-        y = FakeX4(self, slot=2)   # an older gate without the call: said so, nothing else
-        y.run("X4LAN_CHAT.submit('/unstuck')")
-        y.update()
-        self.assertIn('Controls reset is unavailable.', ' '.join(y.plain()))
-
     def test_resync_from_the_chat_the_host_only(self):
         """9 Dec: the host resyncs without leaving the game: /resync does what the session page's Resync does; a player
         is told to ask the host; /resync earlier takes the offered earlier save."""

@@ -234,6 +234,8 @@ pub const SECOND: &[Step] = &[
     // native_gate_area_jobs_defer: the area jobs due now posted, in request order.
     // AREAJ_STOP_REASON
     Step::Stop(c_api::areaj_stop_due_c, 259),
+    // ANIMLD_STOP_REASON
+    Step::Stop(c_api::animld_stop_due_c, 250),
     // PRNG_STOP_REASON
     Step::Stop(c_api::prng_stop_due_c, 251),
     // NOCT_STOP_REASON

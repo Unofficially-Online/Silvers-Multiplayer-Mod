@@ -381,6 +381,12 @@ x4::c_api! {
         fn arng_unpatch_c(s: Address, c: *mut u8, n: usize) = "arng_unpatch_copy(s, c, n)";
         fn lkey_overlaps_c(s: Address, n: usize) -> c_int = "lkey_overlaps(s, n)";
         fn lkey_unpatch_c(s: Address, c: *mut u8, n: usize) = "lkey_unpatch_copy(s, c, n)";
+        fn cpf_overlaps_c(s: Address, n: usize) -> c_int = "cpf_overlaps(s, n)";
+        fn cpf_unpatch_c(s: Address, c: *mut u8, n: usize) = "cpf_unpatch_copy(s, c, n)";
+        fn animld_overlaps_c(s: Address, n: usize) -> c_int = "animld_overlaps(s, n)";
+        fn animld_unpatch_c(s: Address, c: *mut u8, n: usize) = "animld_unpatch_copy(s, c, n)";
+        fn registry_overlaps_c(s: Address, n: usize) -> c_int = "fp_registry_overlaps(s, n)";
+        fn registry_unpatch_c(s: Address, c: *mut u8, n: usize) = "fp_registry_unpatch_copy(s, c, n)";
         fn view_image_c() -> usize = "(uintptr_t)fp_view_image";
         fn view_lo_c() -> usize = "(uintptr_t)fp_view_lo";
         fn view_hi_c() -> usize = "(uintptr_t)fp_view_hi";
@@ -683,6 +689,7 @@ x4::c_api! {
         fn ptrace_restore_c() = "ptrace_restore()";
         fn sorder_restore_c() = "sorder_restore()";
         fn cplay_restore_c() = "cplay_restore()";
+        fn animld_uninstall_c() = "animld_uninstall()";
         fn prng_uninstall_c() = "prng_uninstall()";
         fn noct_restore_c() = "noct_restore()";
         fn nmesh_restore_c() = "nmesh_restore()";
@@ -812,6 +819,7 @@ x4::c_api! {
         fn hudw_installed_c() -> c_int = "hudw_installed != 0";
         fn pbomb_installed_c() -> c_int = "pbomb_installed != 0";
         fn animc_installed_c() -> c_int = "animc_installed != 0";
+        fn animld_installed_c() -> c_int = "animld_installed != 0";
         fn prng_installed_c() -> c_int = "prng_installed != 0";
         fn pcov_installed_c() -> c_int = "pcov_installed != 0";
         fn ul_installed_c() -> c_int = "ul_installed != 0";
@@ -1358,6 +1366,7 @@ x4::c_api! {
         fn cplay_stop_due_c() -> c_int = "cplay_installed && !cplay_check()";
         fn areaj_stop_due_c() -> c_int =
             "(areaj_defer_on || areaj_in_flight()) && !areaj_release(stats.issued, AREAJ_JOIN_MS)";
+        fn animld_stop_due_c() -> c_int = "animld_installed && !animld_check()";
         fn prng_stop_due_c() -> c_int = "prng_installed && !prng_check()";
         fn noct_stop_due_c() -> c_int =
             "noct_installed && (check_turn(CHECK_TURN_NOCT) || noct_failures) && !noct_check()";
@@ -1852,7 +1861,7 @@ fn exec_span(base: *const u8, lo: *mut u32, hi: *mut u32) -> c_int {
 type Patcher = (fn(Address, usize) -> c_int, fn(Address, *mut u8, usize));
 
 /// How many modules have code patches (fp_patch_overlaps / fp_patch_view's list).
-pub const PATCHERS: usize = 33;
+pub const PATCHERS: usize = 36;
 
 /// The modules with code patches, in C's order.
 const PATCHER_CALLS: [Patcher; PATCHERS] = [
@@ -1889,6 +1898,10 @@ const PATCHER_CALLS: [Patcher; PATCHERS] = [
     (|s, n| dring_overlaps_c(s, n), |s, c, n| dring_unpatch_c(s, c, n)),
     (|s, n| arng_overlaps_c(s, n), |s, c, n| arng_unpatch_c(s, c, n)),
     (|s, n| lkey_overlaps_c(s, n), |s, c, n| lkey_unpatch_c(s, c, n)),
+    (|s, n| cpf_overlaps_c(s, n), |s, c, n| cpf_unpatch_c(s, c, n)),
+    (|s, n| animld_overlaps_c(s, n), |s, c, n| animld_unpatch_c(s, c, n)),
+    // The patch library's installed sites (x4_patches_installed), the Rust modules' included.
+    (|s, n| registry_overlaps_c(s, n), |s, c, n| registry_unpatch_c(s, c, n)),
 ];
 
 /// Module `module`'s code patch lies inside the `bytes` at `source`.

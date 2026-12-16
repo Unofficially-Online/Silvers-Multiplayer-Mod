@@ -41,5 +41,12 @@ pub fn carry(ends: [Address; 4], entity: Address, time: f64, run_native: impl Fn
     } else {
         run_native();
     }
+    rest_after(ends);
     c_api::snap_carried(if k != 0 { k } else { 1 }, from, source, to, target);
+}
+
+/// Both terminals can block the next player even after the local effects have ended.
+pub fn rest_after([from, source, to, target]: [Address; 4]) {
+    let rested = c_api::rest_all(from, source, to, target);
+    c_api::count_rest(rested);
 }

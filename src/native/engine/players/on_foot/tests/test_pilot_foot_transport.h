@@ -1,6 +1,52 @@
-/* players/on_foot/pilot_foot_transport.h: the place at the target transporter and the noted travels (synthetic; the carry
- * itself runs X4's routines and is checked live: tools/dev/station_walk_test.py --scenario transport). */
+/* Synthetic ending effects, placement and travel order for a transporter. */
+typedef struct {
+    int player, pad[2], connection[2];
+    unsigned calls;
+} test_pftr_booths;
+static test_pftr_booths *test_pftr_fixture(void) {
+    static test_pftr_booths booths;
+    return &booths;
+}
+static void test_pftr_effect(pftr_object player, pftr_object component, pftr_object connection,
+                             int unlock) {
+    test_pftr_booths *const fixture = test_pftr_fixture();
+    const unsigned end = fixture->calls % 2;
+    assert(player == &fixture->player && component == &fixture->pad[end] &&
+           connection == &fixture->connection[end]);
+    assert(fixture->calls < 4 && (fixture->calls >= 2) == unlock);
+    ++fixture->calls;
+}
+static void test_pftr_deactivate(pftr_object player, pftr_object component, pftr_object connection) {
+    test_pftr_effect(player, component, connection, 0);
+}
+static void test_pftr_unlock(pftr_object player, pftr_object component, pftr_object connection) {
+    test_pftr_effect(player, component, connection, 1);
+}
+static void test_pftr_end_image(unsigned char *mapped) {
+    assert(hash_ok(X4B(mapped, PFTR_END_CALLS), PFTR_END_CALLS_SIZE, PFTR_END_CALLS_SHA));
+    assert(hash_ok(X4B(mapped, PFTR_DEACTIVATE), PFTR_DEACTIVATE_SIZE, PFTR_DEACTIVATE_SHA));
+    assert(hash_ok(X4B(mapped, PFTR_UNLOCK), PFTR_UNLOCK_SIZE, PFTR_UNLOCK_SHA));
+    for (unsigned i = 0; i < 4; i++) {
+        const unsigned call = PFTR_END_CALLS + 14u * i;
+        int32_t rel = 0;
+        memcpy(&rel, X4B(mapped, call) + 1, 4);
+        assert(X4B(mapped, call)[0] == 0xe8 &&
+               X4REL(call + 5u, rel) == (i < 2 ? PFTR_DEACTIVATE : PFTR_UNLOCK));
+    }
+}
 static void test_pilot_foot_transport(void) {
+    {
+        test_pftr_booths *const fixture = test_pftr_fixture();
+        const pftr_effect_fn stop = pftr_deactivate, unlock = pftr_unlock;
+        pftr_deactivate = test_pftr_deactivate;
+        pftr_unlock = test_pftr_unlock;
+        fixture->calls = 0;
+        pftr_end_effects(&fixture->player, &fixture->pad[0], &fixture->connection[0], &fixture->pad[1],
+                         &fixture->connection[1]);
+        assert(fixture->calls == 4);
+        pftr_deactivate = stop;
+        pftr_unlock = unlock;
+    }
     /* A player 1 m in front of (+z) and 0.5 m right of (+x) the source transporter, facing along +z. The target
      * transporter stands at (10, 2, -4) turned a quarter to the right (its x axis along -z, its z axis along +x). */
     float from[16], to[16], entity[16], out[16];

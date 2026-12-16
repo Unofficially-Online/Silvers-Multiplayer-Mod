@@ -6,7 +6,17 @@
 
 /* players/on_foot/pilot_foot_transport.h: a slot's travel by X4's transporter. */
 static int pftr_installed;
-static volatile LONG64 pftr_notes, pftr_carried, pftr_skipped, pftr_idle;
+typedef struct {
+    volatile LONG64 noted, carried, skipped, idle, rest_carries, rested, last;
+} pftr_counts;
+static pftr_counts pftr_travel;
+#define pftr_notes pftr_travel.noted
+#define pftr_carried pftr_travel.carried
+#define pftr_skipped pftr_travel.skipped
+#define pftr_idle pftr_travel.idle
+#define pftr_rest_carries pftr_travel.rest_carries
+#define pftr_rested pftr_travel.rested
+#define pftr_rest_last pftr_travel.last
 static void pftr_install(int on);
 /* Its booth doors held closed during a carry (status booth_door=): the switch (X4LS_BOOTH_DOORS=0 restores the
  * old door pass), the last tick a press's locked door is held, the doors pass's answers it held and those of a

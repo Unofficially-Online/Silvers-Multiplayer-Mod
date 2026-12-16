@@ -13,6 +13,15 @@
 #define PFTR_HANDLER_SHA "3bf443e958a6c029e54c42dc160a697a53e74843cd9f5173a0c992b557527cec"
 #define PFTR_CARRY_SITE 0x3f6822u /* its call of 0x445bf0 */
 #define PFTR_CARRY 0x445bf0u
+#define PFTR_END_CALLS 0x445c79u             /* end both effects before unlocking */
+#define PFTR_END_CALLS_SIZE 47u
+#define PFTR_END_CALLS_SHA "c34f5db582a31beb798c7999ba8ecee6a08a422290e3eb86a7e40bb9fe844dd6"
+#define PFTR_DEACTIVATE 0x73b490u
+#define PFTR_DEACTIVATE_SIZE 131u
+#define PFTR_DEACTIVATE_SHA "0b24383a3186152b27a0748e5f5a7c5356a72b8eac56047a3c0da8ab52258099"
+#define PFTR_UNLOCK 0x73b3d0u
+#define PFTR_UNLOCK_SIZE 63u
+#define PFTR_UNLOCK_SHA "187ff4d0b1a0bec4a03a4f9b2ca8eadf953673b68b5862a3cace2118e4eed60f"
 #define PFTR_CARRY_STUB 0xf40u /* on the slots' near page, after the UI holds' (0xf00, 0xf20) */
 #define PFTR_EXECUTE 0xef3bf0u
 #define PFTR_EXECUTE_SIZE 0x442u
@@ -36,11 +45,13 @@ enum {
     PFTR_SNAP_CARRIED,
     PFTR_SNAPS
 };
+typedef void *pftr_object;
 typedef void (*pftr_dispatch_fn)(void *event, void *listener, void *target, double time);
 typedef void (*pftr_carry_fn)(void *container, void *out, void *from, void *from_connection, void *to,
                               void *to_connection, void *entity, double time);
 typedef void (*pftr_connection_fn)(void *component, float *out, void *connection, double time,
                                    unsigned char a, unsigned char b, void *c);
+typedef void (*pftr_effect_fn)(pftr_object player, pftr_object component, pftr_object connection);
 typedef void (*pftr_relative_fn)(void *component, float *inout, double time, void *space, unsigned char flag);
 #define PFTR_DOOR_TICKS 90u /* the carry takes two seconds, bound a missing event */
 /* The booth has two entries. Its effect is on the rider, but its nearby door must close in every player's door
