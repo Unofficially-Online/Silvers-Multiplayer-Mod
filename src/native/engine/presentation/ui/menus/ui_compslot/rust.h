@@ -61,6 +61,10 @@ unsigned char **x4uics_state_uics_shadow_action(void);
 #define uics_shadow_action (*x4uics_state_uics_shadow_action())
 uint64_t *x4uics_state_uics_talk(void);
 #define uics_talk (*x4uics_state_uics_talk())
+unsigned *x4uics_state_uics_hint_slot(void);
+#define uics_hint_slot (*x4uics_state_uics_hint_slot())
+uint64_t *x4uics_state_uics_hint_tick(void);
+#define uics_hint_tick (*x4uics_state_uics_hint_tick())
 volatile int64_t *x4uics_state_uics_captured(void);
 #define uics_captured (*x4uics_state_uics_captured())
 volatile int64_t *x4uics_state_uics_refused(void);
@@ -85,6 +89,10 @@ volatile int64_t *x4uics_state_uics_consoles(void);
 #define uics_consoles (*x4uics_state_uics_consoles())
 volatile int64_t *x4uics_state_uics_seat_clicks(void);
 #define uics_seat_clicks (*x4uics_state_uics_seat_clicks())
+volatile int64_t *x4uics_state_uics_seat_whys(void);
+#define uics_seat_whys (*x4uics_state_uics_seat_whys())
+volatile int64_t *x4uics_state_uics_seat_picks(void);
+#define uics_seat_picks (*x4uics_state_uics_seat_picks())
 volatile int64_t *x4uics_state_uics_instant(void);
 #define uics_instant (*x4uics_state_uics_instant())
 volatile int64_t *x4uics_state_uics_menus(void);
@@ -268,6 +276,10 @@ size_t x4uics_uics_name(const char *from, char *name);
 static inline size_t uics_name(const char *from, char *name) {
     return x4uics_uics_name(from, name);
 }
+const char *x4uics_uics_seat_term_at(unsigned k, uint32_t klass, const uint8_t *component, int position);
+static inline const char *uics_seat_term_at(unsigned k, uint32_t klass, const uint8_t *component, int position) {
+    return x4uics_uics_seat_term_at(k, klass, component, position);
+}
 const char *x4uics_uics_seat_term(unsigned k, uint32_t klass, const uint8_t *component);
 static inline const char *uics_seat_term(unsigned k, uint32_t klass, const uint8_t *component) {
     return x4uics_uics_seat_term(k, klass, component);
@@ -303,6 +315,30 @@ static inline int uics_local_workbench(unsigned k, uint32_t klass) {
 int x4uics_uics_local_scan(unsigned k, uint32_t klass);
 static inline int uics_local_scan(unsigned k, uint32_t klass) {
     return x4uics_uics_local_scan(k, klass);
+}
+float x4uics_uics_seat_gap2(const float *walker, const float *chair, const float *bounds);
+static inline float uics_seat_gap2(const float *walker, const float *chair, const float *bounds) {
+    return x4uics_uics_seat_gap2(walker, chair, bounds);
+}
+const char *x4uics_uics_seat_why(unsigned k, unsigned char *player, const char **sit, char *text, size_t capacity, int *picked);
+static inline const char *uics_seat_why(unsigned k, unsigned char *player, const char **sit, char *text, size_t capacity, int *picked) {
+    return x4uics_uics_seat_why(k, player, sit, text, capacity, picked);
+}
+void x4uics_uics_seat_hover(uint8_t *player);
+static inline void uics_seat_hover(uint8_t *player) {
+    x4uics_uics_seat_hover(player);
+}
+int x4uics_uics_seat_hint_take(void);
+static inline int uics_seat_hint_take(void) {
+    return x4uics_uics_seat_hint_take();
+}
+void x4uics_uics_seat_pick(uint8_t *player);
+static inline void uics_seat_pick(uint8_t *player) {
+    x4uics_uics_seat_pick(player);
+}
+int x4uics_uics_seat_record_at(int position, int fallback);
+static inline int uics_seat_record_at(int position, int fallback) {
+    return x4uics_uics_seat_record_at(position, fallback);
 }
 int x4uics_uics_seat_record(void);
 static inline int uics_seat_record(void) {
@@ -391,4 +427,5 @@ static inline int uics_run(unsigned slot, const uint8_t *data, const char **why)
 #include "presentation/ui/menus/ui_compslot/c_kept_menus.h"
 #include "presentation/ui/menus/ui_compslot/c_kept_crate.h"
 #include "presentation/ui/menus/ui_compslot/group_view.h"
+#include "presentation/ui/menus/ui_compslot/chair_probe.h"
 #endif /* X4_RUST_SHELL_UI_COMPSLOT_H */

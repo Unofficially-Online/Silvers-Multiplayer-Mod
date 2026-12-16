@@ -25,7 +25,11 @@ static const join_steer_range join_steer_ranges[JOIN_STEER_NRANGES] = {
         {0x20, 0x40, 1},  {0x68, 8, 0},     {0xa8, 12, 0},    {0xb8, 0x60, 0}, {0x120, 0xa0, 1},
         {0x1c0, 8, 0},    {0x1d0, 0x20, 0}, {0x1f0, 0x80, 1}, {0x270, 4, 0},   {0x280, 0x80, 1},
         {0x330, 0x14, 0}, {0x350, 0x10, 1}, {0x378, 9, 0},    {0x390, 8, 0}};
+#endif /* X4MP_RUST_JOIN_WORLD */
+/* Shared with load_steer (x4/loading/steer_fields.h) even when the join capture uses Rust. */
+#ifndef JOIN_STEER_NCLASSES
 #define JOIN_STEER_NCLASSES 13u /* the steering behaviours with a constructor_fields facts table */
+#endif
 /* in Rust: x4 facts (port_tail_join.facts), read by steers_carry.rs */
 typedef struct {
     uint32_t vtable;
@@ -61,6 +65,7 @@ static const join_steer_class join_steer_classes[JOIN_STEER_NCLASSES] = {
         {0x2c4ed00u, 5, {{0x10, 2, 0}, {0x18, 4, 0}, {0x20, 0x10, 0}, {0x30, 0x10, 1}, {0x40, 1, 0}}},
         /* MiningBehaviour (0x60 bytes): a drawn sign */
         {0x2c4e6c0u, 3, {{0x10, 2, 0}, {0x18, 8, 0}, {0x20, 0x40, 1}}}};
+#ifndef X4MP_RUST_JOIN_WORLD
 static __attribute__((unused)) unsigned join_steer_bytes(const join_steer_range *r, unsigned n) {
     unsigned b = 0;
     for (unsigned i = 0; i < n; i++) {

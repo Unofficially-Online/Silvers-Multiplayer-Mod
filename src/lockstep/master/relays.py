@@ -236,9 +236,14 @@ class MasterDropIn(serve.DropIn):
     the two files over HTTP."""
     def __init__(self, run_dir, token, bind, port, open_slots, addresses, log):
         super().__init__(None, run_dir, token, bind, port, open_slots, addresses, log)
+        self.poll_lock = threading.Lock()   # the sweep and a player's leave both read the relay's rows (one reader)
 
     def poll(self):
         """Follow the relay's join rows; True when a saver has a join to send (the lobby answers change)."""
+        with self.poll_lock:
+            return self._poll()
+
+    def _poll(self):
         asked = False
         for line in self.relay_log.lines():
             row = serve.JOIN_ROW.match(line)
@@ -266,6 +271,11 @@ class MasterDropIn(serve.DropIn):
         takes it (joinfiles.fetch_package)."""
         size, _ = self.service.offer(path.name, path)
         self.log(f'relay: join {path.name}: offered compressed ({size >> 20} MB)')
+
+    def join_state(self, slot):
+        """The relay's last join row for `slot` ('queued', ..., 'joined'), or None (none, or its join failed)."""
+        with self.lock:
+            return self.taken.get(slot)
 
     def played(self, slot):
         """Whether the relay has taken `slot` for a join (requested and on); a slot it never took, or whose join failed,

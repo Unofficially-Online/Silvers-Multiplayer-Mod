@@ -39,12 +39,22 @@ pub fn ship_of(mut c: Address) -> Address {
 /// The other ship slot k stands in: null for its seat's ship, a ship its seat's ship is under, or none
 /// (pfslot_ship_here).
 pub fn ship_here(k: u32) -> Address {
+    ship_at(k, false)
+}
+
+/// Keep the assigned ship only for a local chair lookup.
+fn assigned(here: Address, include_own: bool) -> Address {
+    if include_own { here } else { Address::NULL }
+}
+
+/// A chair probe may include the player's own ship, never a carrier holding it.
+pub fn ship_at(k: u32, include_own: bool) -> Address {
     let here = ship_of(c_api::slot_at(k));
     let seat_ship = c_api::slot_ship(k);
-    if here.is_null() || here == seat_ship || c_api::under(seat_ship, here) != 0 {
-        return Address::NULL;
+    if here.is_null() || here == seat_ship {
+        return assigned(here, include_own);
     }
-    here
+    if c_api::under(seat_ship, here) != 0 { Address::NULL } else { here }
 }
 
 /// Where player 1 is: what its Player is under; inside this client's presentation scope that pointer is the room
@@ -193,5 +203,20 @@ mod tests {
         assert!(!pilot_matches(0, 119));
         assert!(!pilot_matches(120, 119));
         assert!(pilot_matches(119, 119));
+    }
+}
+
+#[cfg(test)]
+/// The chair probe's view of the assigned ship.
+mod chair_tests {
+    use super::*;
+
+    /// Only the local chair probe counts the assigned ship as the ship the slot stands in.
+    #[test]
+    fn only_the_chair_probe_can_include_the_assigned_ship() {
+        let ship = Address::new(16);
+        assert!(assigned(ship, false).is_null());
+        assert!(assigned(ship, true) == ship);
+        assert!(assigned(Address::NULL, true).is_null());
     }
 }

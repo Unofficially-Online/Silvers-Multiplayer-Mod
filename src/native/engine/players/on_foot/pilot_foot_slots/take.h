@@ -153,14 +153,17 @@ static unsigned char *pfslot_ship_of(unsigned char *c) {
     }
     return NULL;
 }
-/* The other ship slot k stands in: NULL for its seat's ship, a ship its seat's ship is under, or none. */
-static unsigned char *pfslot_ship_here(unsigned k) {
+/* The local chair probe can include the assigned ship. Reseating cannot. */
+static unsigned char *pfslot_ship_at(unsigned k, int include_own) {
     pslot_slot *s = &pslots[k];
     unsigned char *here = pfslot_ship_of(pslot_at(s));
-    if (!here || here == s->ship || uics_under(s->ship, here)) {
-        return NULL;
+    if (!here || here == s->ship) {
+        return include_own ? here : NULL;
     }
-    return here;
+    return uics_under(s->ship, here) ? NULL : here;
+}
+static unsigned char *pfslot_ship_here(unsigned k) {
+    return pfslot_ship_at(k, 0);
 }
 /* Where player 1 is: what its Player is under. Inside this client's presentation scope that pointer is the
  * room slot k stands in, so player 1's own, kept aside by the scope, is read there. */

@@ -733,6 +733,18 @@ static void test_rft_follow_across(void) {
     assert(rfoot_status(text, sizeof(text)) && strstr(text, " across=3"));
     printf("render foot follow across rooms: the player's place through both rooms' published transforms, its motion consecutive; tests PASS\n");
 }
+/* An angle into -pi..pi (the test's own copy: the C module's rfoot_wrap is left out when the Rust
+ * module stands in). */
+static double test_rft_wrap(double a) {
+    const double pi = 3.14159265358979323846;
+    while (a > pi) {
+        a -= 2.0 * pi;
+    }
+    while (a < -pi) {
+        a += 2.0 * pi;
+    }
+    return a;
+}
 /* The jump ('follow'): slot 2's player in the air is drawn as high above its floor as that player is above its own. */
 static float test_rft_figure_drop; /* the figure's published height this much lower at the next step (#107) */
 static void test_rft_jump_step(uint64_t tick, double n, double height, unsigned char ground, float speed) {
@@ -790,8 +802,8 @@ static void test_rft_pivot_orientation(void) {
             d = o;
         }
         const double det0 = test_rft_det(&d), up_y = d.r[4], h = 1.9 - 0.7 * k, turn = rfoot_face(&d, h);
-        assert(fabs(rfoot_wrap(test_rft_yaw_of(&d) - h)) < 1e-9 && turn >= 0 && turn <= 3.15 && d.t[0] == 1 &&
-               d.t[1] == 2 && d.t[2] == 3 && fabs(d.r[4] - up_y) < 1e-12);
+        assert(fabs(test_rft_wrap(test_rft_yaw_of(&d) - h)) < 1e-9 && turn >= 0 && turn <= 3.15 &&
+               d.t[0] == 1 && d.t[1] == 2 && d.t[2] == 3 && fabs(d.r[4] - up_y) < 1e-12);
         assert(fabs(test_rft_det(&d) - det0) < 1e-9);
         for (unsigned i = 0; i < 3; i++) {
             for (unsigned j = 0; j < 3; j++) {
@@ -826,11 +838,11 @@ static void test_rft_pivot_turn(void) {
         test_rd_xf(&d, 1, -2.2, 7, 1.1, 9);
         rfoot_follow_place(&it, at, 1, &d, &turn);
         assert(d.t[0] == 120.0 && d.t[2] == -340.0 && d.t[1] == 1.1 &&
-               fabs(rfoot_wrap(test_rft_yaw_of(&d) - heading)) < 1e-9);
+               fabs(test_rft_wrap(test_rft_yaw_of(&d) - heading)) < 1e-9);
         test_rd_xf(&o, 1, -2.2, 7, 1.1, 9);
         rfoot_follow_place(&it, at, 0, &o, &turn);
         assert(turn == 0 && fabs(hypot(o.t[0] - 120.0, o.t[2] + 340.0) - RFOOT_BACK) < 1e-9 &&
-               fabs(rfoot_wrap(test_rft_yaw_of(&o) + 2.2)) < 1e-9);
+               fabs(test_rft_wrap(test_rft_yaw_of(&o) + 2.2)) < 1e-9);
         if (k) {
             ring += hypot(o.t[0] - px, o.t[2] - pz);
         }
@@ -972,7 +984,7 @@ static void test_rft_follow_pivot(int interpolate, int mode) {
                          yaw = a[2] + f * (b[2] - a[2]), eye = a[3] + f * (b[3] - a[3]);
             const float *g = test_rft_seen_pose[TRFT_A];
             assert(fabs((double)g[0] - x) < 1e-4 && fabs((double)g[2] - z) < 1e-4 &&
-                   fabs(rfoot_wrap(atan2((double)g[12], (double)g[14]) - yaw)) < 1e-4);
+                   fabs(test_rft_wrap(atan2((double)g[12], (double)g[14]) - yaw)) < 1e-4);
             if (mode == RFOOT_CARRY) {
                 assert(fabs((double)g[1] - (eye - RFOOT_EYE)) < 1e-4);
             }
@@ -1005,7 +1017,7 @@ static void test_rft_pivot_disabled(int interpolate) {
         test_rft_figure_xf(TRFT_A, interpolate ? 11 : 12,
                            &fig); /* its own turn at the world's offset (interpolate: -1) */
         assert(fabs(hypot((double)g[0] - 120.0, (double)g[2] + 340.0) - RFOOT_BACK) < 1e-3 &&
-               fabs(rfoot_wrap(atan2((double)g[12], (double)g[14]) - test_rft_yaw_of(&fig))) < 1e-4);
+               fabs(test_rft_wrap(atan2((double)g[12], (double)g[14]) - test_rft_yaw_of(&fig))) < 1e-4);
     }
     assert(rfoot_status(text, sizeof(text)) && strstr(text, " pivot=off/"));
 }

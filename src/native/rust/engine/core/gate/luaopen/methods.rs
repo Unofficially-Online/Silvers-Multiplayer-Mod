@@ -844,6 +844,7 @@ pub(super) static NAMES: &[&CStr] = &[
     c"ui_compslot",
     c"ui_compslot_talk",
     c"ui_compslot_picker",
+    c"ui_compslot_seat_hint",
     c"ui_compslot_parts",
     c"ui_compslot_part",
     c"ui_compslot_group",

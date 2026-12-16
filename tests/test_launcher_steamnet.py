@@ -318,6 +318,8 @@ class HelperAnswers(PipeHelperCase):
         opened = []
         self.helper.open_log_folder = lambda: opened.append(True)
         self.ask('openlog')
+        # the answer never waits: the request is handled beside it, so the folder opens a moment after the answer
+        self.assertTrue(fakes.wait_for(lambda: opened), 'the page\'s Open log folder never reached the helper')
         self.assertEqual(opened, [True])
 
 

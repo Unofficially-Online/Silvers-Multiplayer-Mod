@@ -236,6 +236,13 @@ class HostWithMaster(FlowCase):
         reached = netlan.check_in([('127.0.0.1', self.port + 1)], game['game_id'], slot)   # the joiner's check-in
         self.assertEqual(reached, '127.0.0.1')
         self.assertIsNone(netlan.check_in([('127.0.0.1', self.port + 1)], game['game_id'], 7))   # not a player: refused
+        # another X4 build is refused at the check-in (bug-join-12, 15 Dec): the host thread is 9.00, this one the hotfix
+        import threading
+        def build():
+            return 'x4-634655' if threading.current_thread() is threading.main_thread() else 'x4-611726'
+        with mock.patch.object(netlan.game, 'local_build', build):
+            self.assertIsNone(netlan.check_in([('127.0.0.1', self.port + 1)], game['game_id'], slot))
+        self.assertTrue(any('same X4 build' in line for line in host.logs), host.logs[-5:])
         self.assertEqual(start.relay.allow_file.read_text().split(), ['127.0.0.1'])
         self.wait_phase(host, 'loading')                           # config.lua is not written yet: not 'session'
         seconds = self.fields(host)['load_in']                     # the page counts these down after 'session' too
@@ -1387,6 +1394,16 @@ class SameDlcs(FlowCase):
         self.assertIn('install them in Steam', joiner.state.lines[1])
         self.assertEqual(self.builds, [])
         self.assertEqual(joiner.backend.installed, [])
+
+    def test_a_dlc_switched_off_here_stops_the_join(self):
+        # issue #10 (16 Dec): X4LS_DLC_OFF=ego_dlc_boron on the joiner; it has Kingdom End installed, runs it not, and joined
+        from lockstep.launcher import game as x4game
+        with mock.patch.object(x4game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures', 'ego_dlc_boron'})):
+            joiner = self.joined({'ego_dlc_split': '900'})   # installed_dlcs less the switched-off ones
+            self.wait_phase(joiner, 'error', 20)
+        self.assertIn('this PC switches off: Kingdom End', joiner.state.lines[0])
+        self.assertIn('X4LS_DLC_OFF', joiner.state.lines[1])
+        self.assertEqual(self.builds, [])
 
     def test_an_extra_dlc_stops_the_join(self):
         joiner = self.joined({**self.HOST_DLCS, 'ego_dlc_ventures': '900'})

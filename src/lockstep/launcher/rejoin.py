@@ -379,9 +379,16 @@ def origin_entry(save, log=None):
         source = made.get(key) if isinstance(made, dict) else None
         if not source or Path(str(source)) == save:
             continue
+        # The file this marker names by its hash too: where the continued save was, a later game's save of that name may
+        # be now (steps count from 0 in every game and periodic saves come at the same steps; 16 Dec, an outside reading)
+        sha = made.get('sha256') if isinstance(made.get('sha256'), str) else None
         e = origin_entry(Path(str(source)))
+        if e is not None and sha and e['sha256'] != sha:
+            e = None
         if e is None and isinstance(made.get('sidecar'), str):   # the sidecar the continue read, and the file it continued
             e = savedgames.entry(Path(made['sidecar']), save=Path(str(source)))
+            if e is not None and sha and e['sha256'] != sha:
+                e = None
         if e is None:   # a resync in place moved it aside (inplace.archive_saves: RUN/saves/earlier-<n>/)
             e = archived_entry(Path(str(source)), made.get('sha256'))
         if e is None and log is not None:

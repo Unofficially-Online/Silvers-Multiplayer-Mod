@@ -529,6 +529,42 @@ def declared_inside(text, f, name):
     return re.search(declaration, f['params']+')') or re.search(declaration, mask(text[f['body']:f['end']]))
 
 
+RUST_GUARD = re.compile(r'^\s*#\s*(ifndef|ifdef|if|elif|else|endif)\b\s*(\w*)', re.M)
+
+
+def rust_only_guard(relative, name, cache={}):
+    """The X4MP_RUST_<M> macro whose #ifndef holds the row function's C when no Rust shell (rust.h) gives the
+    name in that build; None when the function is C in every build or the shell forwards it."""
+    if cache.get('engine') != ENGINE:   # one tree per cache (tests point ENGINE elsewhere)
+        cache.clear()
+        cache['engine'] = ENGINE
+        cache['shells'] = '\n'.join(p.read_text(encoding='utf-8', errors='replace')
+                                    for p in sorted(ENGINE.rglob('rust.h')))
+    if relative not in cache:
+        path = ENGINE/relative
+        cache[relative] = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else ''
+    text = cache[relative]
+    found = re.search(r'^[^\n;#]*\b%s\s*\([^;{]*\)\s*\{' % re.escape(name), text, re.M)
+    if not found or re.search(r'\b%s\s*\(' % re.escape(name), cache['shells']):
+        return None
+    stack = []
+    for line in RUST_GUARD.finditer(text, 0, found.start()):
+        word, macro = line.group(1), line.group(2)
+        if word in ('ifndef', 'ifdef', 'if'):
+            stack.append(macro if word == 'ifndef' and macro.startswith('X4MP_RUST_') else None)
+        elif word in ('else', 'elif') and stack:
+            stack[-1] = None
+        elif word == 'endif' and stack:
+            stack.pop()
+    return next((m for m in reversed(stack) if m), None)
+
+
+def guarded(r, statements):
+    """statements under #ifndef X4MP_RUST_<M> when the row function is a C-only helper of a ported part."""
+    guard = rust_only_guard(r['file'], r['function']) if 'file' in r else None
+    return ['#ifndef %s' % guard]+statements+['#endif'] if guard else statements
+
+
 def null_calls(rows, tree):
     """The null pass's calls, each as the statements of its own function: a file-scope text the row prints set to
     null around the call (and put back), or a const char * parameter given as null."""
@@ -554,14 +590,16 @@ def null_calls(rows, tree):
         wrap = '((void)%s, 0)' if r['result'] == 'void' else '(%s != NULL)' if '*' in r['result'] else '%s'
         for text_name, where_text, where in printed_texts(source, f, params[out][1], defined):
             if text_name in texts and not declared_inside(where_text, where, text_name):
-                yield (['    __typeof__(%s) const saved = %s;' % (text_name, text_name), '    %s = NULL;' % text_name]
-                       + prepare+dump_call('%s null %s' % (name, text_name), wrap % ('%s(%s)' % (r['function'], arguments)))
-                       + ['    %s = saved;' % text_name])
+                yield guarded(r, ['    __typeof__(%s) const saved = %s;' % (text_name, text_name),
+                                  '    %s = NULL;' % text_name]
+                              + prepare+dump_call('%s null %s' % (name, text_name),
+                                                  wrap % ('%s(%s)' % (r['function'], arguments)))
+                              + ['    %s = saved;' % text_name])
         values = arguments.split(', ')
         for i, (kind, parameter) in enumerate(params):
             if re.fullmatch(r'const\s+char\s*\*', kind) and i not in (out, out+1):
                 call = '%s(%s)' % (r['function'], ', '.join(values[:i]+['NULL']+values[i+1:]))
-                yield prepare+dump_call('%s null %s' % (name, parameter or i), wrap % call)
+                yield guarded(r, prepare+dump_call('%s null %s' % (name, parameter or i), wrap % call))
 
 
 DUMP_GROUP_LINES = 50   # lines per function of the dump list (under the ratchet's 60)
@@ -653,6 +691,7 @@ def dump_list_text():
                 name += ' '+pattern
                 statement.append('    test_status_dump_scratch_%s();' % pattern)
             statement += dump_call(name, wrap % ('%s(%s)' % (r['function'], arguments)))
+            statement = guarded(r, statement)   # a C-only helper of a ported part: only where its C is
             one = 'test_status_dump_one_%d' % calls
             calls += 1
             ones += ['static __attribute__((noinline)) void %s(void) {' % one]+statement+['}']

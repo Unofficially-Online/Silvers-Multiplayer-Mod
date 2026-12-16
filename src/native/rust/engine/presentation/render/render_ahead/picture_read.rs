@@ -84,22 +84,6 @@ fn child(object: Address, zone: Address, bank: u32) -> Option<(u64, [f32; 16])> 
     (id != 0).then_some((id, pose(block)?))
 }
 
-/// Published ship sample at Move entry. A parent may be something other than a zone.
-/// Retain only stable identities and the matrix, never a live engine pointer.
-pub(crate) fn ship_sample(object: Address) -> Option<(u64, u64, [f32; 16])> {
-    if object.is_null() {
-        return None;
-    }
-    let bank = published()?;
-    let parent = c_api::view(object, bank).read::<Address>()?;
-    if parent.is_null() {
-        return None;
-    }
-    let parent_id = parent.offset(engine::ID).read::<u64>()?;
-    let (id, raw) = child(object, parent, bank)?;
-    (parent_id != 0 && engine::view_index().read::<u32>()? == bank).then_some((id, parent_id, raw))
-}
-
 /// The one-picture experiment is incompatible with extra frames.
 pub(crate) fn published() -> Option<u32> {
     if c_api::picture_extra() != 0 {

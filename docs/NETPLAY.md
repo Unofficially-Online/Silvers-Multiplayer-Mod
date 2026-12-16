@@ -2157,15 +2157,25 @@ sender sends the queue when nobody plays on this PC (this flow's session, or the
 the master does not take waits 5 min, 15 min, 1 h, then 4 h between
 tries, and one older than 7 days is dropped. A file being sent is renamed `.sending`, so the helper and a lobby on the
 same PC never send one twice; a report being made is `.making` and becomes `.zip` only after its `.json` is written, so
-no sender drops one half made (a `.zip` without its `.json` is dropped only after 2 minutes). The setting "Send logs automatically" (OFF by default since 0.26.5.1, the owner's word; `.local/report-settings.json`
-key `send`, written only by the player's switch) is on the Multiplayer page; off, nothing is made or sent but by Send
-report. The file's older key `auto` is ignored and dropped at the next save: releases before 0.26.5.1 wrote their
-default (`auto: true`) back, so a stored value was no choice; an update therefore turns sending off for everyone until
-the player turns it on. Automatic reports queued before the update wait on disk while it is off (sent if the player
-turns it on, dropped 7 days after they were made). A developer's test rig sets the environment variable
-`X4MP_AUTO_REPORTS=0` (that launcher sends nothing by itself, whatever the setting). No start-up line about it any
-more (before 0.26.5.1 the first start of every release showed one; the owner: no banners at a start): the setting's own
-tooltip says what is sent (that game's logs, no saves, no personal data) and to whom (the developers). The last
+no sender drops one half made (a `.zip` without its `.json` is dropped only after 2 minutes). The setting "Send logs automatically" is ON by default from 0.27.0 (the owner's word, 15 Dec: the mod is pre-alpha
+and the reports are how problems are found; from 0.26.5.1 to 0.26.5.x it was off unless the player turned it on). It
+is on the Multiplayer page; off, nothing is made or sent but by Send report. `.local/report-settings.json` holds
+`version` (2 since 0.27.0) and `send`: a file below version 2 (0.26.5.x wrote `send: false` at every save, the default
+as well as a click; releases before 0.26.5.1 wrote `auto: true`) is read as on, for every player at the update, also
+one who had turned it off by hand, and is written back at once at version 2; from then on `send` is the player's own
+switch and an off is kept across updates. The older key `auto` is dropped. Automatic reports queued while it was off
+wait on disk (sent once it is on, dropped 7 days after they were made). Only the players' installed launcher (its
+code a release kit's `repo/`: `release.json` beside it, no git checkout; `netplay.installed_launcher`) sends by
+itself: every other one (a development checkout, a tree pushed to a test PC, a playtest kit) is a test launcher and
+sends nothing by itself, whatever the setting (the file keeps the player's value). The environment variable
+`X4MP_AUTO_REPORTS=0` does the same in any launcher (the rigs of `tools/dev` set it for every launcher they start:
+`tools/dev/rigenv.py`, so a rig that runs a release kit's own launcher is quiet too); `X4MP_AUTO_REPORTS=1` turns
+automatic reports on in a test launcher (a rig that tests reporting, against a test master). A test launcher never
+sends an automatic report to a master that a release kit's `master.json` names (the kit it plays with, or the kit
+around its code; compared by the kit's own value): it logs `test launcher: automatic report not sent` instead.
+No start-up line about it (the owner: no banners at a start): the setting's own tooltip says what is
+sent (that game's logs and report, no saves, personal data removed), to whom (the developers), that it is on by
+default and how to turn it off. The last
 automatic report's code stays on the page ("Last game's logs: R-...").
 
 **The desync report (3 Dec).** At a game's first desync every player's launcher sends a report of its own at once,
@@ -2234,7 +2244,7 @@ report now sends the whole X4 log after its zip (`report.pack_log`, `send_entry`
   waits for its log. Packed files are `<queue name>.log<k>.xz` beside the zip; a queued log that is not packed yet is
   packed only while its first 4 KB are the same (an X4 started again writes a new one). A master of an older release
   answers no `log_token`: the report goes without its log.
-- *Opt-in.* "Send logs automatically" is off unless the player turns it on (0.26.5.1); off (or `X4MP_AUTO_REPORTS=0`):
+- *On by default.* "Send logs automatically" is on unless the player turns it off (0.27.0; opt-in in 0.26.5.x); off (or `X4MP_AUTO_REPORTS=0`):
   nothing automatic is made or sent (not at a desync, a failed host or join, or a game's end); the page's desync line
   asks for Send report; the whole log of a report sent by hand still goes after it (the same queue, its entry marked
   `manual`).
@@ -2270,6 +2280,29 @@ whole X4 logs are unpacked into `whole/<name>` (`whole/runs/<game>/client<k>/eng
 log that goes on from a desync part's is joined with it (that report is fetched too), so `whole/` holds the log from its
 first byte; the summary names each log, its size, lines and mode, and a log whose parts did not all arrive. `list` shows
 `+ whole log N MiB` beside a report that has one.
+
+### What a desync report needs to be replayed (15 Dec, 0.27.0)
+
+A live report of "constant desyncs" held no world data, no X4 build of the other players and nothing to replay. So
+every report now also carries what a replay in the lab needs (design: one table per item, the lane's state file).
+
+**summary.json, in every report** (`src/lockstep/launcher/reportsummary.py`, written beside `report.json`, never cut by
+the cap): the release, game, slot, kind and part; this PC's X4 (`x4`: build name and number, `exe_size`,
+`exe_sha256` (machine.json now has it: the gate's BUILDS row's, else the file hashed in the cached collection), the
+Steam build, X4's version, `language` (the X4 log's `Language:` row, else the profile's config), the DLCs with their
+versions and the enabled extensions with theirs); the session's switches (`mod`: the gate's `DEFAULTS_STACK` digest,
+its explicit-off and skipped keys, and `config_sha256`, the SHA-256 of the overlay's config block, which goes into the
+zip as `session/config.lua.append`: every switch's value as the launcher set it, the relay token a placeholder); the
+start and the base save (`session.base_save`: the session save's name, bytes and SHA-256, the same file on every PC
+of the game); the game's hot joins and stand-ins (the relay's `RELAY JOIN` / `STAND_IN` / `RESYNC_REJOIN` rows, on the
+relay's PC) and its resyncs (the launcher's lines); the first desync step and how it was seen (digests per slot); the
+step rate before it (`timing`: the relay's last PACE rows before the step, its HITCH rows of the 1800 steps before it,
+this X4's last probe PACE row). The lobby's game tells `Sources.session` (overlay, snapshot).
+
+`fetch_reports.py game <id>` prints the **GAME SUMMARY** first: one line per slot, then what differs between them:
+`BUILDS DIFFER` (build, number, size or SHA-256), `X4 VERSIONS DIFFER`, `DLCS DIFFER`, `EXTENSIONS DIFFER`, `LANGUAGES
+DIFFER`, `RELEASES DIFFER`, `GATES DIFFER`, `SWITCHES DIFFER`, `BASE SAVES DIFFER`, or "same builds, ...". `summary
+<folders>` does the same for fetched folders, and `show` prints a report's own X4, switches, base save and timing.
 
 ### Players' logs on the host's PC (11 Dec)
 

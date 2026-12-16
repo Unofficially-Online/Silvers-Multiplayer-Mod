@@ -140,6 +140,7 @@ static int lkey_arm(int mode) {
     lkey_counts.imports = lkey_counts.unmapped = lkey_counts.outside = lkey_counts.passed =
             lkey_counts.joiner = lkey_counts.failures = lkey_counts.dropped = lkey_counts.other =
                     lkey_counts.byorder = lkey_counts.early = lkey_counts.early_drew = 0;
+    lkey_cid_before = lkey_cid_after = 0;
     lkey_counts.load_thread = 0;
     lkey_counts.set = 0;
     lkey_counts.nrows = 0;

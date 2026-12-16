@@ -106,6 +106,8 @@ class Record:
     def rows(self, pattern):
         out = []
         for path in text_files(self.root):
+            if path.name == 'summary.json':   # the report's summary repeats some rows (reportsummary.py): counted once
+                continue
             try:
                 with path.open(encoding='utf-8', errors='replace') as handle:
                     out.extend((path, line.rstrip()) for line in handle if pattern.search(line))

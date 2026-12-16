@@ -687,5 +687,37 @@ class Game(unittest.TestCase):
         self.assertTrue(any('ERROR missing ui/native_gate_probe.lua' in t for t in logs), logs)
 
 
+
+class JoinRunningBuild(unittest.TestCase):
+    """x4ls join --server-file verifies this PC's X4 BEFORE it asks the server (bug-join-12, 15 Dec): unverified, the
+    question carried no build and the server took it for 9.00 (a hotfix PC joined a 9.00 game)."""
+
+    def test_the_build_is_verified_before_the_question(self):
+        from unittest import mock
+        order = []
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay = Path(tmp)
+            (overlay / 'play-recipe.json').write_text('{"snapshot_sha": "00"}', encoding='utf-8')
+            def verify(install):
+                order.append(('verify', str(install)))
+                lobby.game.VERIFIED[str(install)] = lobby.game.BUILDS[1]
+            def ask(server, kit, what):
+                order.append(('ask', lobby.game.local_build()))
+                return None
+            saved = dict(lobby.game.VERIFIED)
+            try:
+                lobby.game.VERIFIED.clear()
+                with mock.patch.object(lobby, 'kit_id', lambda *a: 'kit'), \
+                        mock.patch.object(lobby, 'read_server_file', lambda path: ('127.0.0.1', 1, 'k')), \
+                        mock.patch.object(lobby.game, 'verify_exe', verify), \
+                        mock.patch.object(lobby, 'ask_server', ask):
+                    with self.assertRaises(SystemExit):   # no answer from the (mocked) server
+                        lobby.join_running(overlay, overlay / 'server.json', slot=2, game=str(overlay / 'X4'))
+            finally:
+                lobby.game.VERIFIED.clear()
+                lobby.game.VERIFIED.update(saved)
+        self.assertEqual(order, [('verify', str(overlay / 'X4')), ('ask', 'x4-634655')])
+
+
 if __name__ == '__main__':
     unittest.main()

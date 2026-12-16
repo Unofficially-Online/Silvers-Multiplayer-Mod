@@ -164,6 +164,10 @@ uint8_t *x4pfslot_pfslot_ship_of(uint8_t *c);
 static inline uint8_t *pfslot_ship_of(uint8_t *c) {
     return x4pfslot_pfslot_ship_of(c);
 }
+uint8_t *x4pfslot_pfslot_ship_at(unsigned k, int own);
+static inline uint8_t *pfslot_ship_at(unsigned k, int own) {
+    return x4pfslot_pfslot_ship_at(k, own);
+}
 uint8_t *x4pfslot_pfslot_ship_here(unsigned k);
 static inline uint8_t *pfslot_ship_here(unsigned k) {
     return x4pfslot_pfslot_ship_here(k);

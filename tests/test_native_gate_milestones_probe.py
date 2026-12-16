@@ -7,6 +7,8 @@ from lupa.luajit21 import LuaRuntime, LuaError
 
 SOURCE = (Path(__file__).resolve().parents[1] / 'tools/dev/native_gate_probe.lua').read_text()
 DONE = "|1234|" + 'ab' * 32 + "|2500|-"
+# The probe's hex_number (its main chunk), for the slices of the probe run alone below.
+HEX_NUMBER = SOURCE[SOURCE.index('local HEX_HALF_DIGITS'):SOURCE.index("if not pcall(ffi.typeof,'UIPosRot')")]
 
 
 class MilestoneProbeTests(unittest.TestCase):
@@ -672,6 +674,11 @@ class MilestoneProbeTests(unittest.TestCase):
         self.lua.execute('X4LAN_CONTINUE_HANDOVER(3,400)')   # a slot not open at the start (a rejoin): nothing again
         self.to(420)
         self.assertEqual(len(self.lua.globals().added), 2)
+        # Issue 9: slot 2 drops and joins again in this running session: its player kept the wares, none are added again.
+        self.lua.execute('X4LAN_CONTINUE_HANDOVER(2,500)')
+        self.to(520)
+        self.assertEqual(list(self.lua.globals().added.values()), ['weapon_y=1', 'weapon_x=2'])
+        self.assertTrue(self.rows('CONTINUE_INVENTORY name=c1-t3600 tick=512 slot=2 wares=1 applied=0 given_before=1'))
 
     def test_a_cue_without_an_id_is_counted_not_loud(self):
         # what X4 sends for a cue (live, 24 Nov): nil, or its bare name; neither can be claimed
@@ -813,7 +820,7 @@ class MilestoneProbeTests(unittest.TestCase):
                          "local ticklog={write=function(t) told[#told+1]=t end,loud=function(k,t) told[#told+1]='ERROR '..t end};"
                          "local pilot_view={ui_replay={galaxy_signal=true}};"
                          "local gate={mpp_state=function() return 'v2|2:20,2:21,8:22|' end,ui_missions_cue_ref=function(id) return id~='33' and 'ref' or nil end};"
-                         + source + " M.snapshot('a',300,270)")
+                         + HEX_NUMBER + source + " M.snapshot('a',300,270)")
         self.assertEqual(list(self.lua.globals().sent.values()), ['x4lan_owners_reset:nil', 'x4lan_owner_2:ID:32', 'x4lan_owner_8:ID:34'])
         self.assertEqual(list(self.lua.globals().told.values()), ['SAVE_OWNERS name=a tick=300 reset=signalled kept=2 failed=0 ended=1 at=270'])
 

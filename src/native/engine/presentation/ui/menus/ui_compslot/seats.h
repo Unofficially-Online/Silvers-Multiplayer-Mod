@@ -43,7 +43,8 @@ static int uics_pilot_position(int *pilot) {
  * another ship of its faction it stands in: a secondary post's (players/on_foot/pilot_foot_slots.h
  * pfslot_may_post), or the pilot's seat of a ship it may sit in (pfslot_may_sit: a ship it just claimed,
  * nobody else's). Another player's ship stays refused. NULL: a seat click; else why not. */
-static const char *uics_seat_term(unsigned k, uint32_t klass, const unsigned char *component) {
+static const char *uics_seat_term_at(unsigned k, uint32_t klass, const unsigned char *component,
+                                     int position) {
     if (klass != UICS_CLASS_CONTROL || k < 2 || k > PILOT_SLOTS) {
         return "class";
     }
@@ -64,10 +65,13 @@ static const char *uics_seat_term(unsigned k, uint32_t klass, const unsigned cha
     if (!uics_pilot_position(&pilot) || !pilot) {
         return "pilot_position";
     }
-    if (!uics_seen_position || uics_seen_position == pilot) {
+    if (!position || position == pilot) {
         return pdeath_armed ? pfslot_sit_term(k, here) : "death_off";
     }
     return pfslot_may_post(k, here) ? NULL : "post";
+}
+static const char *uics_seat_term(unsigned k, uint32_t klass, const unsigned char *component) {
+    return uics_seat_term_at(k, klass, component, uics_seen_position);
 }
 /* Tests: the same as a yes or no. */
 __attribute__((unused)) static int uics_slot_seat(unsigned k, uint32_t klass,

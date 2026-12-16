@@ -6,6 +6,10 @@
 // Every item, private ones included, has a doc comment: one line saying what it does (RESHAPE\PORT.md 2.1).
 #![deny(missing_docs, clippy::missing_docs_in_private_items)]
 
+// The #[test] binary links without C: stand-ins for the core's C imports (RESHAPE/state/rust-tests.md).
+#[cfg(test)]
+extern crate cstubs;
+
 // `core` is the gate core folder; Rust's own core library is `::core` in this file.
 pub mod core;
 pub mod determinism;

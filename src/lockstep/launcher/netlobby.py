@@ -983,8 +983,10 @@ class LobbyBackend(netplay.Backend):
                 live_from = ((f'client{game_.lane}/engine-output.log', log_start(game_)),)
         # .local is the runs folder's parent (repo/.local/runs in a release, where helper.log is; a test's own folder)
         runs = Path(self.o.runs)
+        form = getattr(game_, 'form', None)   # the session's overlay and save: its switches, the base save's SHA-256
+        played = (form.overlay, form.snapshot) if form is not None and form.overlay is not None else ()
         return report.Sources(local=runs.parent, runs=runs, current=self.run_dir, live=tuple(live), census=tuple(census),
-                              machine=machine, live_from=live_from)
+                              machine=machine, live_from=live_from, session=played)
 
     def idle_lines(self):
         own = self.kit_session()

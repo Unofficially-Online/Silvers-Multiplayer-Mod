@@ -151,6 +151,29 @@ static void lkey_leave(uint64_t *rng, uint64_t natural, int unwound) {
         lkey_thread.have_exit = 1;
     }
 }
+/* Saved construction entries are allocated sequentially. Start above the client-local prefix
+ * on the first import only, keeping any higher counter and the full construction receipt. */
+#define LKEY_CID_BASE 0x10000ull
+static uint64_t lkey_cid_before, lkey_cid_after;
+static void lkey_construction_start(void) {
+    if (lkey_mode != LKEY_ON || stats.issued || !uicons_cid_on || !uicons_ready || !uibuild_armed ||
+        !pnat_base || pnat_base != image) {
+        return;
+    }
+    CRITICAL_SECTION *lock = uicons_cid_lock();
+    if (!lock->LockCount && !lock->DebugInfo && !lock->SpinCount) {
+        return;
+    }
+    const DWORD error = GetLastError();
+    EnterCriticalSection(lock);
+    lkey_cid_before = *uicons_cid_counter();
+    if (lkey_cid_before < LKEY_CID_BASE) {
+        *uicons_cid_counter() = LKEY_CID_BASE;
+    }
+    lkey_cid_after = *uicons_cid_counter();
+    LeaveCriticalSection(lock);
+    SetLastError(error);
+}
 #include "x4/loading/import_entries.h"
 #include "x4/loading/import_sites.h"
 /* Every gated tick: a failure or a lost entry stops the gate (the probe's status check). */
@@ -184,7 +207,7 @@ static int lkey_status(char *out, size_t capacity) {
             out, capacity,
             "mode=%s installed=%d intact=%d why=%s import=%lld:%lld attention=%lld:%lld unmapped=%lld "
             "outside=%lld rows=%u dropped=%lld set=%016llx passed=%lld joiner=%lld failures=%lld "
-            "other=%lld byorder=%lld early=%lld:%lld",
+            "other=%lld byorder=%lld early=%lld:%lld cid=%llu:%llu",
             lkey_mode == LKEY_ON        ? "on"
             : lkey_mode == LKEY_OBSERVE ? "observe"
                                         : "off",
@@ -194,6 +217,7 @@ static int lkey_status(char *out, size_t capacity) {
             (long long)lkey_counts.dropped, (unsigned long long)lkey_counts.set,
             (long long)lkey_counts.passed, (long long)lkey_counts.joiner, (long long)lkey_counts.failures,
             (long long)lkey_counts.other, (long long)lkey_counts.byorder, (long long)lkey_counts.early,
-            (long long)lkey_counts.early_drew);
+            (long long)lkey_counts.early_drew, (unsigned long long)lkey_cid_before,
+            (unsigned long long)lkey_cid_after);
     return n > 0 && (size_t)n < capacity ? n : 0;
 }

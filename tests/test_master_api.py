@@ -2,6 +2,7 @@
 127.0.0.1 (tests/master_support.py). The public IPs of the players are simulated with the X-Test-Client-IP hook."""
 import contextlib
 import io
+import math
 import socket
 import threading
 import time
@@ -174,6 +175,23 @@ class JoinTests(MasterCase):
         answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {'release': 'ffffffffffff-111111111111'})
         self.assertError(answer, 409, 'incompatible')
         self.assertError(self.call('POST', f'/api/v1/games/{game["game_id"]}/join', {}), 400, 'bad_request')
+
+    def test_another_x4_build_cannot_join(self):
+        # bug-join-12, 15 Dec: release-only admission gave 9.00 (611726) and hotfix (634655) players one game
+        game = self.host_game(players_max=4, x4='x4-611726')
+        url = f'/api/v1/games/{game["game_id"]}/join'
+        answer = self.call('POST', url, {'release': RELEASE, 'x4': 'x4-634655'})
+        self.assertError(answer, 409, 'incompatible')
+        self.assertIn('same X4 build', answer.body.decode() if isinstance(answer.body, bytes) else str(answer.body))
+        self.assertEqual(self.call('POST', url, {'release': RELEASE, 'x4': 'x4-611726'}).status, 200)
+        # a joiner that says no build is refused too (the release check keeps older launchers out already)
+        self.assertError(self.call('POST', url, {'release': RELEASE}, ip=OTHER_IP), 409, 'incompatible')
+        # a host from before 15 Dec: no build to compare
+        older = self.host_game(ip=OTHER_IP)
+        self.assertEqual(self.call('POST', f'/api/v1/games/{older["game_id"]}/join',
+                                   {'release': RELEASE, 'x4': 'x4-634655'}).status, 200)
+        self.assertError(self.call('POST', '/api/v1/games', {'name': 'Bad', 'public': True, 'release': RELEASE,
+                                   'players_max': 2, 'session_sha256': '0' * 64, 'x4': '611726'}), 400, 'bad_request')
 
     def test_a_private_game_needs_its_code(self):
         game = self.host_game(public=False)
@@ -486,17 +504,22 @@ class LoadSecondTests(MasterCase):
         body = {'secret': game['secret']}
         if host_page:
             body['page'] = True
-        before = time.time()
+        before = self.before = time.time()
         answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start', body, ip=HOST_IP)
+        self.after = time.time()   # the server's now lies between before and after
         self.assertEqual(answer.status, 200, answer.body)
         load_at = self.lobby(game, second['ticket'], ip=PLAYER_IP).json['start']['load_at']
         self.assertEqual(answer.json['load_at'], load_at)   # one second for everyone
+        self.load_at = load_at
         return load_at - before
 
     def test_every_page_up_loads_a_few_seconds_after_the_start(self):
-        lead = self.started()
-        self.assertGreaterEqual(lead, MasterLimits().page_lead_s - 1)
-        self.assertLessEqual(lead, MasterLimits().page_lead_s + 2)
+        # bounded by the start call's own before / after, not a wall-clock margin: a loaded full suite took the call
+        # past 1 s (lead 5.07 against a fixed 5) while the server's answer was right
+        self.started()
+        load_at = self.load_at
+        self.assertGreaterEqual(load_at, math.ceil(self.before + MasterLimits().page_lead_s))
+        self.assertLessEqual(load_at, math.ceil(self.after + MasterLimits().page_lead_s))
 
     def test_a_joiner_of_an_older_launcher_keeps_the_long_margin(self):
         self.assertGreaterEqual(self.started(joiner_page=False), 25)   # 30 s after the last ready player

@@ -427,4 +427,6 @@ def main(argv):
 
 
 if __name__ == '__main__':
+    import rigenv   # tools/dev
+    rigenv.quiet()   # every launcher this rig starts: no automatic problem report
     main(sys.argv[1:])

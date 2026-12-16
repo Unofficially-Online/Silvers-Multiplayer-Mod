@@ -564,6 +564,8 @@ D.ON={
  {'native_gate_foot_predict','present','native_gate_render_camera native_gate_pilot_stock','the own walk answers the keys and the mouse at once: the walking camera drawn where the own pending inputs take it, eased back to the simulation as they land; never across a room change or a transporter (display only)'},
  {'native_gate_walk_smooth','on','native_gate_foot_predict','the own walking view moves evenly between the steps: the walking eye drawn at a clock of its own that follows real time (the scene clock when that one proves more even), the mouse turn since the step drawn at once (display only)'},
  {'native_gate_foot_look_sum',true,'native_gate_pilot_foot','on foot the mouse look of every frame turns the view as in X4: the look values of a step summed into its record (false: only the last frame of a step turns it)'},
+ -- The hand test of 10 Dec (two players on foot on a lift ship): a turning player's figure circled round an outside axis
+ -- instead of turning in place; the figures faced where they walked, not where their player looked.
  {'native_gate_foot_figure_pivot','on','native_gate_render_foot=carry','another player on foot is drawn where that player stands and turned where that player looks: a turn on the spot turns the figure in place, a player walking sideways or backwards is seen facing its view; drawn one step behind the newest, never past what the simulation has (display only)'},
  {'native_gate_join_start_money',true,'native_gate_ui_replay','in coop an open slot start money reaches the shared wallet when its player joins'},
  -- Live traces of 14-15 Dec (kept games, 150 ms): without it the joiner alone repaired its loaded plot references at its

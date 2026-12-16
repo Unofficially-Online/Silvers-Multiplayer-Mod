@@ -8,11 +8,14 @@ rust-version.workspace = true
 
 [lib]
 path = "lib.rs"
-test = false
 doctest = false
 
 [dependencies]
 x4 = { path = "../x4" }
+
+# Unit tests only: stand-ins for the core's C imports (cargo test -p engine --lib; RESHAPE/state/rust-tests.md).
+[dev-dependencies]
+cstubs = { path = "../cstubs" }
 
 [lints]
 workspace = true

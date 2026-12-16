@@ -1,4 +1,4 @@
-/* Leave the view events stub in place. */
+/* Patch only the refresh call. Leave the view events stub (0xfc0) in place. */
 static void pflock_install(int on) {
     if (on && !pflock_installed) {
         pflock_native = (pflock_refresh_fn)(void *)(X4P(PFLOCK_REFRESH));

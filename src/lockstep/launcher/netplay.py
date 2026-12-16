@@ -56,13 +56,30 @@ MOD_FOLDER = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.\- ]{0,79}')
 # player back in the newest save; RESTART|back=N (parse_request): /restart -N, the N-th save of the game, newest first
 # REPORT|<names 0/1>|<why>|<note>: the page's Send report (report.py; docs/NETPLAY.md "Problem reports"): names 1 keeps
 # the players' chat names in it, why is what prompted it (REPORT_KINDS), note the player's few words. COPYREPORT puts
-# the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game; off
-# unless the player turns it on, since 0.26.5.1); REPORTNOTICE: the player has read the page's line about it (no line is
+# the report's code on the clipboard. AUTOREPORT|<0/1>: the page's "Send logs automatically" (after every game; on
+# unless the player turns it off, since 0.27.0); REPORTNOTICE: the player has read the page's line about it (no line is
 # shown any more: kept for older pages). HOSTREPORT|<0/1>: the page's "Send problem data to the host" (hostreports.py: on
 # unless the player turns it off); OPENHOSTREPORTS: the host's folder of the players' records (Explorer).
 REPORT_KINDS = ('manual', 'error', 'ended', 'desync', 'session')
 REPORT_NOTE_MAX_BYTES = 150
 AUTO_REPORTS_VARIABLE = 'X4MP_AUTO_REPORTS'   # 0: no automatic reports in this launcher (test rigs), whatever the page says
+# 1: on in a test launcher too (a rig that tests reporting, against a test master); unset: installed_launcher decides
+TEST_REFUSED_LINE = 'test launcher: automatic report not sent'
+
+
+def installed_launcher(root=None):
+    """Whether this launcher is the players' installed one: its code is a release kit's repo/ folder (release.json
+    beside it, no git checkout): the installer's helper.pyw, the Linux and Mac packages. Every other one (a development
+    checkout, a tree pushed to a test PC, a playtest kit) is a test launcher: no automatic report by itself
+    (X4MP_AUTO_REPORTS=1 turns them on) and never one to a master a release kit's master.json names (auto_refused)."""
+    root = Path(root or session.ROOT)
+    return root.name == 'repo' and (root.parent / 'release.json').is_file() and not (root / '.git').exists()
+
+
+def auto_reports_override(environ=None):
+    """X4MP_AUTO_REPORTS: False ('0'), True ('1'), None (unset or anything else)."""
+    value = (os.environ if environ is None else environ).get(AUTO_REPORTS_VARIABLE, '').strip()
+    return {'0': False, '1': True}.get(value)
 # The sync view's row for the relay's first differing step in this client's X4 log (native_gate_syncview.lua M.note_out):
 # every player's launcher hears of a desync within seconds this way, a joiner's too (Flow.client_line).
 SYNCVIEW_OUT = re.compile(r'SYNCVIEW_OUT first=(\d+)(?: compared=(\S+))?(?: mismatches=(\d+))?(?: diverged=(\w+))?'
@@ -2495,21 +2512,26 @@ class Flow:
         return {'state': 'saved', 'path': outcome.path, 'name': Path(outcome.path).name, 'what': what,
                 'why': outcome.why}
 
-    # automatic reports (report.queue_report / send_queue): after every game, never during play; OFF unless the player
-    # turns "Send logs automatically" on (since 0.26.5.1, the owner's word: also for players who update from an older
-    # release, whose settings file held the old default: report.load_settings)
+    # automatic reports (report.queue_report / send_queue): after every game, never during play; ON unless the player
+    # turns "Send logs automatically" off (since 0.27.0, the owner's word: on for every player at the update, whatever
+    # an older settings file held; an off chosen from 0.27.0 on is kept: report.load_settings)
     AUTO_SEND_POLL_S = 300         # the queue is looked at this often (and at once after a game)
     AUTO_ERROR_GAP_S = 600         # at most one automatic report of a failed host or join in this long
 
     def start_auto_reports(self):
-        """The player's setting (off unless they turned it on), the last auto report's code, and the sender of the
+        """The player's setting (on unless they turned it off), the last auto report's code, and the sender of the
         queue (with sending off it sends only reports the player made by hand; an automatic one queued before waits on
         disk, is sent if the player turns sending on, and is dropped a week after it was made)."""
         from . import report
         folder = self.report_folder()
         self.report_settings = report.load_settings(folder)
-        if os.environ.get(AUTO_REPORTS_VARIABLE, '').strip() == '0':   # a developer's test rig: by hand only
-            self.report_settings['auto'] = False
+        self.installed = installed_launcher()
+        wanted = auto_reports_override()
+        if wanted is None and not self.installed:   # a test launcher: by hand only, unless X4MP_AUTO_REPORTS=1
+            wanted = False
+        if wanted is not None and wanted != self.report_settings['auto']:   # in memory only (a test rig)
+            self.report_settings['saved_auto'] = self.report_settings['auto']   # the file keeps the player's value
+            self.report_settings['auto'] = wanted
         self.auto_error_at = 0.0
         self.auto_wake = threading.Event()
         self.auto_sending = False
@@ -2520,10 +2542,30 @@ class Flow:
         if folder is not None:
             threading.Thread(target=self.auto_sender, name='netplay-auto-report', daemon=True).start()
 
+    def auto_refused(self):
+        """The guard of a test launcher (installed_launcher False): True (and one line in the log) when its master is
+        one a release kit's master.json names (the kit it plays with, the kit around this checkout): the players'
+        lobby server, compared by the kit's own value. A forgotten X4MP_AUTO_REPORTS=0, a click on the page or a
+        queue left on disk then still sends nothing automatic there."""
+        url = self.config.master_url or ''
+        installed = getattr(self, 'installed', None)
+        if (installed_launcher() if installed is None else installed) or not url:
+            return False
+        try:
+            from . import masterclient as module, netkit
+        except ImportError:   # a checkout without the master client sends nothing to a master
+            return False
+        mine = module.normalize_base_url(url)
+        for root in (getattr(self.config.kit, 'root', None), netkit.kit_root_of_checkout()):
+            if root is not None and mine is not None and module.master_url(root, env={}) == mine:
+                self.log(f'netplay: {TEST_REFUSED_LINE} (the master of {Path(root).name}/master.json)')
+                return True
+        return False
+
     def publish_report_auto(self):
         settings = self.report_settings
-        # no start-up notice about it (the owner: no banners at a start; sending is off unless the player turned it
-        # on on the page, where the setting's own text says what is sent)
+        # no start-up notice about it (the owner: no banners at a start; sending is on unless the player turned it
+        # off on the page, where the setting's own text says what is sent)
         self.state.stick(report_auto={'on': settings['auto'], 'notice': False, 'text': None})
         last = settings.get('last')
         if isinstance(last, dict) and last.get('code'):
@@ -2532,6 +2574,7 @@ class Flow:
     def set_auto_reports(self, on):
         """AUTOREPORT|0/1: the page's "Send logs automatically" (and the notice counts as seen)."""
         from . import report
+        self.report_settings.pop('saved_auto', None)   # the player's own click (also in a test rig's launcher)
         self.report_settings['auto'] = bool(on)
         self.report_settings['notice_release'] = str(self.config.release)
         report.save_settings(self.report_folder(), self.report_settings)
@@ -2561,7 +2604,7 @@ class Flow:
         from . import report
         settings = getattr(self, 'report_settings', None)
         sources = self.report_sources()
-        if not settings or not settings['auto'] or sources is None:
+        if not settings or not settings['auto'] or sources is None or self.auto_refused():
             return None
         if kind == 'error':
             if time.time() - self.auto_error_at < self.AUTO_ERROR_GAP_S:
@@ -2627,7 +2670,7 @@ class Flow:
         settings = getattr(self, 'report_settings', None)
         if not settings or not settings['auto'] or self.report_folder() is None:
             return None
-        if not self.session_started.is_set() or self.session_over.is_set():
+        if not self.session_started.is_set() or self.session_over.is_set() or self.auto_refused():
             return None
         with self.lock:
             if self.desync_job is not None:
@@ -2673,6 +2716,8 @@ class Flow:
                 job.census_sent.update(ticks)
             job.window_sent = job.window_sent or bool(info['window'])
             for attempt in range(2):
+                if self.auto_refused():
+                    return ('later', TEST_REFUSED_LINE)
                 master, _note = self.master()
                 if master is None:
                     return ('later', 'no master server answers')
@@ -2806,6 +2851,9 @@ class Flow:
             return []
         self.auto_sending = True
         try:
+            # the guard of a test launcher (auto_refused): only what was sent by hand goes to that master
+            auto = auto and not (any(entry and not entry.get('manual') for _path, entry in report.queued(folder))
+                                 and self.auto_refused())
             master, _note = self.master()
             sent = report.send_queue(folder, master, log=self.log, errors=master_error_types(self.net),
                                      may_send=lambda: not self.playing() and (self.report_settings['auto'] or not auto),

@@ -9,6 +9,9 @@ static void *lkey_import_dispatch(void *a, void *b, void *c, void *d, uint64_t e
     InterlockedIncrement64(&lkey_counts.calls[LKEY_KIND_IMPORT]);
     const int other = lkey_other_thread(1);
     const uint64_t ordinal = (uint64_t)InterlockedIncrement64(&lkey_counts.imports);
+    if (ordinal == 1) {
+        lkey_construction_start();
+    }
     const uint64_t key = lockstep_seed(LKEY_DOMAIN, 0, LKEY_KIND_IMPORT, 0, 0, ordinal);
     uint64_t natural = 0, start = 0;
     double time = 0;

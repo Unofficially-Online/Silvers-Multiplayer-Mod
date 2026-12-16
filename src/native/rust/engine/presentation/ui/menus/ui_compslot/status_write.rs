@@ -95,4 +95,8 @@ pub fn status(row: &mut Row<'_>) {
         row.append_text(" lift_module=").append_i64(c_api::lift_module_rides());
         row.append_text("/").append_i64(c_api::lift_module_missed());
     }
+    row.key("seat_pick").append_int(c_api::chair_enabled());
+    row.append_text(":").append_i64(count(&counts.seat_whys));
+    row.append_text(":").append_i64(count(&counts.seat_picks));
+    row.key("seat_why").append_ctext(c_api::chair_text());
 }

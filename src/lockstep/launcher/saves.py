@@ -55,6 +55,9 @@ PLAYER_SAVED = re.compile(r'NATIVE_GATE PLAYER_SAVE saved name=([A-Za-z0-9_-]{1,
 LOCAL_SAVED = re.compile(r'NATIVE_GATE LOCAL_SAVE written name=([A-Za-z0-9_-]{1,40}-t\d+) tick=(\d+) file=(\S+) slot=([1-8]) '
                          r'save=([A-Za-z0-9_]{1,32}) ok=true')
 LOCAL_SETTLE_S = 5   # the local save's file unchanged this long: X4 has written it (its writer compresses on a job thread)
+# ... and written at most this long before its row was read: an older file of that name (an earlier game's in an X4 kept
+# from round to round, never collected) is not this step's save: it waits for X4's own (16 Dec, an outside reading)
+LOCAL_FRESH_S = 30
 LOCAL_WAIT_S = 60    # a run's end waits at most this long for the saves announced before it (Collector.finish)
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
                        r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?(?: post=([a-z][a-z0-9_]{0,39}|-))?(?: aboard=([a-z][a-z0-9_]{0,39}:\d+|-))?')
@@ -310,7 +313,7 @@ class Collector:
                 return True
             self.milestone_pending.append({'client': client, 'name': name, 'tick': int(tick), 'source': Path(save_folder) / file,
                                            'bytes': 0, 'sha256': None, 'ms': 0, 'tries': 0, 'kind': 'player',
-                                           'asked_by': int(slot), 'save_file': save_file, 'local': True})
+                                           'asked_by': int(slot), 'save_file': save_file, 'local': True, 'announced': time.time()})
             return True
         match = MILESTONE_SAVED.search(line) or PLAYER_SAVED.search(line)
         if match:
@@ -349,6 +352,13 @@ class Collector:
                 except OSError:
                     waiting.append(item)
                     continue
+                if info.st_mtime < item.get('announced', 0) - LOCAL_FRESH_S:   # not written for this row: not its save
+                    if not item.get('stale_said'):
+                        item['stale_said'] = True
+                        self.log(f"client {item['client']}: {source.name} is older than the save {item['name']} it announced: "
+                                 "an earlier game's file, not taken; waiting for X4's")
+                    waiting.append(item)
+                    continue
                 if (info.st_size, info.st_mtime) != item.get('seen') or time.time() - info.st_mtime < LOCAL_SETTLE_S:
                     item['seen'] = (info.st_size, info.st_mtime)
                     waiting.append(item)
@@ -358,8 +368,8 @@ class Collector:
                 except OSError:
                     waiting.append(item)
                     continue
-            try:
-                ok = sha256(source) == item['sha256']
+            try:   # the file the gate hashed: its hash and its length (a row whose length differs is no proof of the file)
+                ok = sha256(source) == item['sha256'] and source.stat().st_size == item['bytes']
             except OSError:
                 waiting.append(item)
                 continue
@@ -367,14 +377,18 @@ class Collector:
                                                        'asked_by': item.get('asked_by'), 'save_file': item.get('save_file')})
             if record['tick'] != item['tick']:
                 self.log(f"client {item['client']}: milestone {item['name']} saved at tick {item['tick']}, the others at {record['tick']}")
+            kept = record['clients'].get(str(record['client'])) if record['client'] is not None else None
             record['clients'][str(item['client'])] = {'sha256': item['sha256'], 'bytes': item['bytes'], 'verified': ok,
                                                       'save_ms': item['ms'], 'tick': item['tick']}
             target = folder / (item['name'] + ('.xml.gz' if source.name.endswith('.gz') else '.xml'))
-            keep = record['client'] is None or (ok and item['client'] < record['client'])
+            # the lowest client's verified file; a verified file takes the place of one that is not (Continue refuses that)
+            keep = kept is None or (ok and (item['client'] < record['client'] or not kept['verified']))
             try:
                 folder.mkdir(parents=True, exist_ok=True)
                 if keep:
                     source.replace(target)
+                    if record.get('file') and record['file'] != target.name:   # the file it takes the place of
+                        (folder / record['file']).unlink(missing_ok=True)
                     record['client'], record['file'] = item['client'], target.name
                 else:
                     source.unlink()
@@ -474,7 +488,7 @@ class Collector:
                 else:
                     self.log(f"client {item['client']}: periodic save of tick {item['tick']} not collected ({error})")
                 continue
-            ok = sha256(target) == item['sha256']
+            ok = sha256(target) == item['sha256'] and target.stat().st_size == item['bytes']
             record = {'tick': item['tick'], 'client': item['client'], 'file': target.name, 'bytes': target.stat().st_size,
                       'sha256': item['sha256'], 'verified': ok, 'save_ms': item['ms'], 'minute': round(item['tick'] / self.tick_hz / 60, 1),
                       'collected': time.strftime('%Y-%m-%d %H:%M:%S')}

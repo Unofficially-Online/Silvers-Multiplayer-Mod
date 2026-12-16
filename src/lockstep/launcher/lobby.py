@@ -500,6 +500,9 @@ def join_running(overlay, server_file, slot=None, start=None, log=print, **optio
     overlay = Path(overlay).resolve()   # hot_join builds the joiner's overlay from the checkout's folder, not from here
     recipe = json.loads((Path(overlay) / 'play-recipe.json').read_text(encoding='utf-8'))
     kit, server = kit_id(overlay, recipe.get('snapshot_sha')), read_server_file(server_file)
+    # this PC's X4 build BEFORE the admission (bug-join-12, 15 Dec): unverified, the question said no build and the
+    # server took it for 9.00 (game.LEGACY_BUILD): a hotfix PC got into a 9.00 game, a hotfix server refused its own
+    game.verify_exe(Path(options['game']) if options.get('game') else game.find_install())
     answer = ask_server(server, kit, 'late')
     if not isinstance(answer, dict):
         raise SystemExit(f'the server at {server[0]}:{server[1] + 1} does not answer')

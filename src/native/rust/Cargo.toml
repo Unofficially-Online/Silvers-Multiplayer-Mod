@@ -2,8 +2,9 @@
 #   x4           the audited core: every unsafe line of the gate's Rust lives here
 #   engine       every ported module at its purpose path: safe Rust on top of x4 (docs/NATIVE-RUST.md)
 #   gate         the one static library build_native_gate.py links (x4mp_gate.lib)
+#   cstubs       unit tests only: stand-ins for the core's C imports, so engine's #[test] binary links
 [workspace]
-members = ["x4", "engine", "gate"]
+members = ["x4", "engine", "gate", "cstubs"]
 resolver = "3"
 
 [workspace.package]

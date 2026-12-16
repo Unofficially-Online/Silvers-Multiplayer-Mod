@@ -2221,7 +2221,9 @@ class Laptop:
                 env = dict(env or {}, X4LS_HEAD_SHAKE=a.head_shake)
                 shaken = True                 # from here on the finally restores the key (the marker is written first)
                 self.head_shake_on()
-            spec = {'kind': kind, 'tree': win(self.base, 'repo'), 'argv': argv, 'profiles': list(a.profiles), 'env': env or {},
+            from rigenv import quiet   # tools/dev here (the driver there is this file alone: the job's env carries it)
+            spec = {'kind': kind, 'tree': win(self.base, 'repo'), 'argv': argv, 'profiles': list(a.profiles),
+                    'env': quiet(dict(env or {})),
                     'memory_floor_gb': a.memory_floor_gb, 'marks': [a.lanes] + list((extra or {}).get('marks', [])),
                     'sound': bool(getattr(a, 'sound', False))}
             spec.update({k: v for k, v in (extra or {}).items() if k != 'marks'})

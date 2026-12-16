@@ -23,12 +23,31 @@ pub fn refuse(index: u32, ret: Word<u64>) -> i32 {
 /// Slot k's click on its own seat into its stock record: GET_UP marked as the seat's, the seat's control position
 /// plus one above the low byte (0: the pilot's seat) (uics_seat_record).
 pub fn seat_record() -> bool {
+    seat_record_at(STATE.call.seen_position.get(), false)
+}
+
+/// Only native input replaces a previously recorded seat. A plain get-up key is a different action.
+fn seat_intent(position: i32, fallback: bool, present: bool) -> Option<u32> {
+    if present && fallback {
+        return None;
+    }
+    let seat = if position != 0 { position.wrapping_add(1) as u32 } else { 0 };
+    Some(SEAT_CLICK | (seat << 8))
+}
+
+/// Combine the native action and the crosshair fallback into one event in either arrival order.
+pub fn seat_record_at(position: i32, fallback: bool) -> bool {
     if c_api::native_live() == 0 {
         return false;
     }
-    let seen = STATE.call.seen_position.get();
-    let position = if seen != 0 { seen.wrapping_add(1) as u32 } else { 0 };
-    c_api::seat_click_record(SEAT_CLICK | (position << 8)) != 0
+    let existing = (0..c_api::event_count()).find(|&i| c_api::is_seat(i) != 0);
+    let Some(value) = seat_intent(position, fallback, existing.is_some()) else { return false };
+    if let Some(i) = existing {
+        c_api::replace_seat(i, value);
+        true
+    } else {
+        c_api::seat_click_record(value) != 0
+    }
 }
 
 /// What a peeked action of this client's slot becomes: slot k's own seat its sit-down, an allowed class the event;
@@ -188,6 +207,21 @@ pub fn talk_take() -> u64 {
         bump(&STATE.counts.talks_taken);
     }
     person
+}
+
+#[cfg(test)]
+/// Seat event priority under crosshair and native input.
+mod seat_tests {
+    use super::*;
+
+    /// A native click updates a fallback, and the reverse order preserves the native click.
+    #[test]
+    fn native_position_survives_a_second_pick() {
+        assert_eq!(seat_intent(0, true, false), Some(SEAT_CLICK));
+        assert_eq!(seat_intent(7, true, true), None);
+        assert_eq!(seat_intent(7, false, true), Some(SEAT_CLICK | (8 << 8)));
+        assert_eq!(seat_intent(7, false, false), seat_intent(7, false, true));
+    }
 }
 
 /// Validate the slot before looking up the walking flag. Only physical consoles require it.

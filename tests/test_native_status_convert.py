@@ -174,6 +174,24 @@ class NullPassTests(unittest.TestCase):
         self.assertEqual(len(cases), 1)
         self.assertIn('g_status null g_stage', '\n'.join(cases[0]))
 
+    def test_a_c_only_helper_of_a_ported_part_is_called_only_where_its_c_is(self):
+        # gate_release_refused's case: C under #ifndef X4MP_RUST_GATE, no name in the Rust shell
+        body = ('#ifndef X4MP_RUST_G\n'
+                'static int g_refused(char *out, size_t cap, const char *why) {\n'
+                '    return snprintf(out, cap, "why=%s", why);\n'
+                '}\n'
+                '#endif\n'
+                'static int g_kept(char *out, size_t cap, const char *why) {\n'
+                '    return snprintf(out, cap, "why=%s", why);\n'
+                '}\n')
+        with tempfile.TemporaryDirectory() as tmp, patch.object(nsc, 'ENGINE', Path(tmp)):
+            (Path(tmp) / 'rust.h').write_text('/* no forwarders */\n', encoding='utf-8')
+            (Path(tmp) / 'g.h').write_text(body, encoding='utf-8')
+            self.assertEqual(nsc.rust_only_guard('g.h', 'g_refused'), 'X4MP_RUST_G')
+            self.assertIsNone(nsc.rust_only_guard('g.h', 'g_kept'))
+            wrapped = nsc.guarded({'file': 'g.h', 'function': 'g_refused'}, ['    call();'])
+        self.assertEqual(wrapped, ['#ifndef X4MP_RUST_G', '    call();', '#endif'])
+
     def test_the_dump_list_has_a_null_pass(self):
         text = nsc.DUMP_LIST.read_text(encoding='utf-8')
         self.assertRegex(text, r'__typeof__\((\w+)\) const saved = \1;\n    \1 = NULL;')

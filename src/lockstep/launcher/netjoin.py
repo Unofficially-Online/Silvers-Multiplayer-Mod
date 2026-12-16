@@ -692,6 +692,9 @@ class JoinJob(netplay.Job):
         self.flow.log('netplay: DLC check: the host\'s game %s, this PC %s' % (
             ','.join(sorted(used)) or '-', ','.join(sorted(installed)) or '-'))
         missing, extra, other = x4game.dlc_mismatch(used, installed)
+        if missing and set(missing) & x4game.NOT_IN_VIEWS:   # installed, switched off here (X4LS_DLC_OFF)
+            raise netplay.JobFailed(f'The host\'s game uses DLC this PC switches off: {x4game.dlc_names(missing)}.',
+                                    f'Every player needs the same DLCs: take them out of {x4game.DLC_OFF_ENV}, then join again.')
         if missing:
             raise netplay.JobFailed(f'The host\'s game uses DLC this PC does not have: {x4game.dlc_names(missing)}.',
                                     'Every player needs the same DLCs: install them in Steam, then join again.')

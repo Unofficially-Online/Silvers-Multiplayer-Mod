@@ -68,6 +68,7 @@ static volatile LONG64 uics_scans;
 static volatile LONG64 uics_crate_stale;
 static volatile LONG64 uics_crate_applied;
 static volatile LONG64 uics_consoles;
+static volatile LONG64 uics_seat_whys, uics_seat_picks;
 static volatile LONG64 uics_seat_clicks, uics_instant, uics_menus, uics_transports, uics_travels;
 static volatile LONG64 uics_goto_captured, uics_goto_refused, uics_goto_applied, uics_goto_stale;
 static volatile LONG64 uics_hack_menus, uics_hack_refused, uics_hack_captured, uics_hack_applied,

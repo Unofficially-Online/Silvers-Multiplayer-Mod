@@ -215,6 +215,8 @@ class Sources:
     machine: dict | None = None        # machine.report_files' context: profile (the session profile), log (its X4 log)
     attach: tuple = ()                 # (arcname, path): the players' records this host received (hostreports.py),
                                        # zips scrubbed on their own PCs: stored as they are, newest problem first
+    session: tuple = ()                # (overlay, snapshot) of the game running here: its config block (every session
+                                       # switch) goes in, the snapshot's SHA-256 names the base a replay starts from
 
 
 @dataclass
@@ -524,6 +526,8 @@ class Bundle:
         self.reserve = 64 * 1024   # report.json is written last
         self.budget = RAW_MAX
         self.out = Path(out_zip)
+        self.machine = None       # machine.json as written (add_machine): the summary's source
+        self.config_sha = ''      # the session's config block's SHA-256 (add_machine)
 
     def add_text(self, name, text, cut=False):
         self.budget -= len(text)
@@ -566,8 +570,11 @@ class Bundle:
             return False
         return self.add_text(name, text)
 
-    def finish(self, meta, extra=None):
+    def finish(self, meta, extra=None, summary=None):
         manifest = self.manifest
+        if summary is not None:   # small, never refused by the cap (written as report.json is)
+            from . import reportsummary
+            self.writer.zip.writestr('summary.json', reportsummary.text(summary))
         manifest.scrubbed = dict(self.scrubber.counts)
         report = {'kind': 'x4online-report', 'version': 1, 'made': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                   **meta, 'names_included': self.scrubber.names, 'scrubbed': manifest.scrubbed, 'files': manifest.files,
@@ -600,8 +607,38 @@ def add_machine(bundle, sources, meta):
         from . import machine
         for name, text in machine.report_files(sources, meta, bundle.scrubber):
             bundle.add_text(name, text)
+            if name == 'machine.json':
+                bundle.machine = json.loads(text)
     except (Exception, SystemExit) as error:   # noqa: BLE001 - the report goes out without them
         bundle.manifest.left_out.append({'name': 'machine.json', 'why': f'not made ({type(error).__name__})'})
+    try:   # the session's switches as the launcher set them (the overlay's config block: its token is a placeholder)
+        from . import reportsummary
+        overlay = sources.session[0] if sources.session else None
+        text, bundle.config_sha = reportsummary.session_config(overlay)
+        if text is not None:
+            bundle.add_text('session/config.lua.append', text)
+    except (Exception, SystemExit) as error:   # noqa: BLE001
+        bundle.manifest.left_out.append({'name': 'session/config.lua.append', 'why': f'not read ({type(error).__name__})'})
+
+
+def report_summary(bundle, sources, meta, tick=None, desync=None, files=None):
+    """summary.json of a report (reportsummary.make), or None when it cannot be made (the report goes without it)."""
+    try:
+        from . import reportsummary
+        run = Path(sources.current) if sources.current is not None else None
+        if run is None or not run.is_dir():
+            runs = newest_runs(sources.runs, 1)
+            run = Path(runs[0]) if runs else None
+        log = next((Path(path) for name, path in sources.live if str(name).endswith(LOG_NAME)), None)
+        snapshot = sources.session[1] if len(sources.session) > 1 else None
+        found = reportsummary.make(bundle.machine, meta, run, log, tick, bundle.config_sha,
+                                   reportsummary.base_save(snapshot), desync)
+        if files is not None:
+            found['files'] = files
+        return found
+    except (Exception, SystemExit) as error:   # noqa: BLE001
+        bundle.manifest.left_out.append({'name': 'summary.json', 'why': f'not made ({type(error).__name__})'})
+        return None
 
 
 def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEPT):
@@ -655,7 +692,7 @@ def collect(sources, out_zip, meta, scrubber, cap=REPORT_MAX, runs_kept=RUNS_KEP
             manifest.left_out.append({'name': name, 'why': f'not readable ({type(error).__name__})'})
     if not manifest.runs:
         manifest.runs = []
-    return bundle.finish(meta)
+    return bundle.finish(meta, summary=report_summary(bundle, sources, meta, tick))
 
 
 DESYNC_PART_MAX = 8 * MIB         # one part of a desync report (sent while the game runs, throttled)
@@ -697,7 +734,11 @@ def collect_desync(sources, out_zip, meta, scrubber, tick, part=1, sent=(), wind
                 info['window'][name] = found
         else:
             bundle.add_file(f'live/{name}', path, file_max=DESYNC_FILE_MAX, file_head=64 * 1024)
-    return bundle.finish({**meta, 'part': part, 'desync_tick': tick}, {'desync': info}), info
+    meta = {**meta, 'part': part, 'desync_tick': tick}
+    sync_view = meta.get('sync_view') if isinstance(meta.get('sync_view'), dict) else {}
+    seen = {'source': meta.get('source'), **{key: sync_view.get(key) for key in ('digests', 'diverged', 'mismatches')
+                                             if key in sync_view}}
+    return bundle.finish(meta, {'desync': info}, summary=report_summary(bundle, sources, meta, tick, seen)), info
 
 
 # ---- the game a report belongs to ----
@@ -833,8 +874,9 @@ def make_and_send(sources, meta, names=False, master=None, master_url='', work=N
         return Outcome('saved', path=str(zip_path), why=why, manifest=manifest)
 
 
-# ---- automatic reports (docs/NETPLAY.md, "Problem reports": sent after every game, OFF unless the player turns them on) ----
+# ---- automatic reports (docs/NETPLAY.md, "Problem reports": sent after every game, ON unless the player turns them off) ----
 SETTINGS = 'report-settings.json'
+SETTINGS_VERSION = 2   # 2 (0.27.0): 'send' is the player's own choice; a file below it is read as on once
 QUEUE = 'reports/queue'
 QUEUE_KEEP_S = 7 * 86400          # an auto report the master never took is dropped after a week
 RETRY_S = (300, 900, 3600, 4 * 3600)   # waits after a failed send (the last one repeats)
@@ -842,30 +884,42 @@ AUTO_KINDS = ('ended', 'desync', 'stop', 'crash', 'error')
 
 
 def load_settings(folder):
-    """{'auto': the player's "Send logs automatically" (off unless they turned it on: the file's 'send' is true),
-    'notice_release': the release whose notice the player has seen, 'last': the last auto report {code, kind, game, at}}.
-    Since 0.26.5.1 automatic sending is off by default. The file's older key 'auto' is IGNORED: releases before
-    0.26.5.1 wrote 'auto': true back whenever they saved the file (the old default, not a choice), so only 'send',
-    which a player's own switch writes, turns it on; save_settings drops 'auto'."""
-    data = {}
+    """{'auto': the player's "Send logs automatically" (on unless they turned it off), 'notice_release': the release
+    whose notice the player has seen, 'last': the last auto report {code, kind, game, at}, 'host': "Send problem data
+    to the host"}.
+    Since 0.27.0 automatic sending is on by default again (the owner's word, 15 Dec: the mod is pre-alpha), for every
+    player at the update: a file below SETTINGS_VERSION (0.26.5.x wrote 'send': false whenever it saved, the old
+    default as well as a click; releases before 0.26.5.1 wrote 'auto': true) is read as on and written back at once at
+    the new version. From then on the file's 'send' is the player's own switch and is kept across updates."""
+    data, found = {}, False
     if folder is not None:
         try:
             data = json.loads((Path(folder) / SETTINGS).read_text(encoding='utf-8'))
+            found = True
         except (OSError, ValueError):
             data = {}
     if not isinstance(data, dict):
         data = {}
-    return {'auto': data.get('send') is True, 'notice_release': str(data.get('notice_release') or ''),
-            'last': data.get('last') if isinstance(data.get('last'), dict) else None,
-            'host': data.get('host') is not False}   # "Send problem data to the host" (hostreports.py): on unless turned off
+    version = data.get('version')
+    current = isinstance(version, int) and not isinstance(version, bool) and version >= SETTINGS_VERSION
+    settings = {'auto': data.get('send') is True if current else True,
+                'notice_release': str(data.get('notice_release') or ''),
+                'last': data.get('last') if isinstance(data.get('last'), dict) else None,
+                'host': data.get('host') is not False}   # "Send problem data to the host" (hostreports.py): on unless turned off
+    if found and not current:
+        save_settings(folder, settings)   # the update: on, once, at the new version
+    return settings
 
 
 def save_settings(folder, settings):
-    """The settings as load_settings gives them, written as {'send', 'notice_release', 'last', 'host'} (no 'auto'
-    key)."""
+    """The settings as load_settings gives them, written as {'version', 'send', 'notice_release', 'last', 'host'} (no
+    'auto' key). 'saved_auto' (a test rig's launcher, X4MP_AUTO_REPORTS=0: its 'auto' is off in memory only) is the
+    player's value to write instead, so a rig never turns a profile's sending off."""
     if folder is None:
         return
-    data = {'send': settings.get('auto') is True, 'notice_release': str(settings.get('notice_release') or ''),
+    send = settings['saved_auto'] if 'saved_auto' in settings else settings.get('auto')
+    data = {'version': SETTINGS_VERSION, 'send': send is True,
+            'notice_release': str(settings.get('notice_release') or ''),
             'last': settings.get('last') if isinstance(settings.get('last'), dict) else None,
             'host': settings.get('host') is not False}
     try:

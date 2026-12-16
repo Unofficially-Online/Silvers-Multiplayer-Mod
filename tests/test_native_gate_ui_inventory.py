@@ -1269,7 +1269,7 @@ class KitInventoryTests(unittest.TestCase):
         block = self.PROBE[self.PROBE.index('function pilot_view.kit_inventory(tick,slot,why)'):
                            self.PROBE.index("-- A start's story for the player who took that start")]
         lua.execute('''
-          pilot_view={};logs={};loud={};PLAYER='p1';INV={p1={},p2={},p3={}};scopes={}
+          pilot_view={};logs={};loud={};PLAYER='p1';INV={p1={},p2={},p3={}};scopes={};slot_given={}
           function log(text) logs[#logs+1]=text end
           ticklog={loud=function(kind,text,notice) loud[#loud+1]=kind..' '..text..' / '..tostring(notice) end,write=function(text) logs[#logs+1]=text end}
           gate={mpp_scope=function(k) if NO_SCOPE then return 0 end;scopes[#scopes+1]='in'..k;PLAYER='p'..k;return 1 end,
@@ -1300,6 +1300,19 @@ class KitInventoryTests(unittest.TestCase):
         self.assertEqual(dict(g.INV.p2), {})
         self.assertEqual(len(values(g.loud)), 1)
         self.assertIn('KIT_INVENTORY_REFUSED KIT_INVENTORY tick=660 slot=2 why=handover wares=2 refused=no_scope', values(g.loud)[0])
+        lua.execute("NO_SCOPE=false;pilot_view.kit_inventory(700,2,'handover')")   # refused is not given: a later handover gives
+        self.assertEqual(dict(g.INV.p2), {'inv_tst': 2, 'weapon_tst_laser': 1})
+
+    def test_once_per_running_session(self):
+        # Issue 9: a slot that drops and joins again (a second handover, or a rejoin of a slot there from the start) kept
+        # its wares in the world; the session's record (slot_given, in the join package) gives them once.
+        lua, g = self.client()
+        lua.execute("pilot_view.kit_inventory(48,2,'window');pilot_view.kit_inventory(660,2,'handover');pilot_view.kit_inventory(900,2,'handover')")
+        self.assertEqual(dict(g.INV.p2), {'inv_tst': 2, 'weapon_tst_laser': 1})
+        self.assertEqual(values(g.scopes), ['in2', 'out2'])
+        self.assertEqual(values(g.logs)[1:], ['KIT_INVENTORY tick=660 slot=2 why=handover wares=2 applied=0 given_before=1',
+                                              'KIT_INVENTORY tick=900 slot=2 why=handover wares=2 applied=0 given_before=1'])
+        self.assertTrue(g.slot_given['2:kit'])
 
     def test_when_the_step_runs(self):
         self.assertIn("if type(w)=='table' and tick==w[1]+8 then", self.PROBE)                       # slots there from the start
@@ -1334,10 +1347,10 @@ class KitLibraryTests(unittest.TestCase):
         block = self.PROBE[self.PROBE.index('function pilot_view.kit_library(tick,slot,why)'):
                            self.PROBE.index("-- A start's story for the player who took that start")]
         lua.execute('''
-          given={};loud={}
+          given={};loud={};logs={};slot_given={}
           pilot_view={ui_replay={slot_library=function(tick,k,why,kit)
             given[#given+1]=tick..':'..k..':'..why..':'..#(kit.blueprints or {})..'/'..#(kit.research or {});return RESULT or 'given' end}}
-          ticklog={loud=function(kind,text,notice) loud[#loud+1]=kind..' '..text..' / '..tostring(notice) end}
+          ticklog={loud=function(kind,text,notice) loud[#loud+1]=kind..' '..text..' / '..tostring(notice) end,write=function(text) logs[#logs+1]=text end}
           cfg={native_gate_player_identity_plan={mode='%s',kits={
             {slot=2,gamestart='a',money=5,omitted={},blueprints={'module_a','module_b'},research={'research_x'}},
             {slot=3,gamestart='b',money=5,omitted={'blueprints','research'}}}}}
@@ -1348,6 +1361,9 @@ class KitLibraryTests(unittest.TestCase):
         lua, g = self.client()
         lua.execute("pilot_view.kit_library(50,2,'window')")
         self.assertEqual((values(g.given), values(g.loud)), (['50:2:window:2/1'], []))
+        lua.execute("pilot_view.kit_library(664,2,'handover')")   # a rejoin in the running session: given once (issue 9)
+        self.assertEqual(values(g.given), ['50:2:window:2/1'])
+        self.assertEqual(values(g.logs), ['KIT_LIBRARY tick=664 slot=2 why=handover given_before=1'])
 
     def test_coop_a_kit_without_wares_and_a_slot_without_a_kit_do_nothing(self):
         lua, g = self.client()

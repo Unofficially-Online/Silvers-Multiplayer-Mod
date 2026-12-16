@@ -5,6 +5,8 @@ use core::ffi::{CStr, c_char, c_void};
 use x4::c::*;
 use x4::{Address, CText};
 
+use super::chair_check;
+use super::chair_pick;
 use super::crate_open;
 use super::state::STATE;
 use super::types::{MODE_APPLY, MODE_PASS, MODE_PEEK, NAME_MAX, SHADOW_SLOTS, TYPE_MAX};
@@ -285,6 +287,8 @@ x4::c_api! {
         uics_shadow: [u64; 17] = STATE.shadow.words;
         uics_shadow_action: Address = STATE.shadow.action;
         uics_talk: u64 = STATE.talk;
+        uics_hint_slot: c_uint = STATE.hint_slot;
+        uics_hint_tick: u64 = STATE.hint_tick;
         uics_captured: Volatile<i64> = STATE.counts.captured;
         uics_refused: Volatile<i64> = STATE.counts.refused;
         uics_applied: Volatile<i64> = STATE.counts.applied;
@@ -297,6 +301,8 @@ x4::c_api! {
         uics_crate_applied: Volatile<i64> = STATE.counts.crate_applied;
         uics_consoles: Volatile<i64> = STATE.counts.consoles;
         uics_seat_clicks: Volatile<i64> = STATE.counts.seat_clicks;
+        uics_seat_whys: Volatile<i64> = STATE.counts.seat_whys;
+        uics_seat_picks: Volatile<i64> = STATE.counts.seat_picks;
         uics_instant: Volatile<i64> = STATE.counts.instant;
         uics_menus: Volatile<i64> = STATE.counts.menus;
         uics_transports: Volatile<i64> = STATE.counts.transports;
@@ -371,6 +377,8 @@ x4::c_api! {
         fn uics_container_kind(container: *mut u8) -> c_int = classes_read::container_kind(Address::new(container as usize));
         fn uics_is_zone(component: *mut u8) -> c_int = flag(classes_read::is_zone(Address::new(component as usize)));
         fn uics_name(from: *const c_char, name: *mut c_char) -> usize = classes_read::name(text_arg(from), name_buffer(name));
+        fn uics_seat_term_at(k: c_uint, klass: u32, component: *const u8, position: c_int) -> *const c_char =
+            seats_resolve::seat_term_at(k, klass, Address::new(component as usize), position).as_ptr();
         fn uics_seat_term(k: c_uint, klass: u32, component: *const u8) -> *const c_char = seats_resolve::seat_term(k, klass, Address::new(component as usize)).as_ptr();
         fn uics_seat_note(term: *const c_char, k: c_uint, component: *const u8) = seats_resolve::seat_note(CText::from_c(term), k, Address::new(component as usize));
         fn uics_slot_seat(k: c_uint, klass: u32, component: *const u8) -> c_int =
@@ -381,6 +389,18 @@ x4::c_api! {
         fn uics_slot_terminal(k: c_uint, klass: u32, component: *const u8) -> c_int = flag(clicks_encode::slot_terminal(k, klass, Address::new(component as usize)));
         fn uics_local_workbench(k: c_uint, klass: u32) -> c_int = flag(clicks_encode::local_workbench(k, klass));
         fn uics_local_scan(k: c_uint, klass: u32) -> c_int = flag(clicks_encode::local_scan(k, klass));
+        fn uics_seat_gap2(walker: *const f32, chair: *const f32, bounds: *const f32) -> f32 =
+            chair_check::gap2(refer_slice(walker, 16), refer_slice(chair, 16), refer_slice(bounds, 8));
+        fn uics_seat_why(k: c_uint, player: Address, sit: *mut *const c_char, text: *mut c_char, capacity: usize, picked: *mut c_int) -> CText = {
+            let (reason, term, position) = chair_check::why(k, player, text, capacity);
+            put(sit, term.as_ptr());
+            put(picked, position);
+            reason
+        };
+        fn uics_seat_hover(player: *mut u8) = chair_pick::hover(Address::new(player as usize));
+        fn uics_seat_hint_take() -> c_int = flag(chair_pick::take());
+        fn uics_seat_pick(player: *mut u8) = chair_pick::click(Address::new(player as usize));
+        fn uics_seat_record_at(position: c_int, fallback: c_int) -> c_int = flag(clicks_encode::seat_record_at(position, fallback != 0));
         fn uics_seat_record() -> c_int = flag(clicks_encode::seat_record());
         fn uics_hack_question(component: u64, connection: *const c_char) -> c_int = flag(clicks_encode::hack_question(component, text_arg(connection)));
         fn uics_talk_click(slot: c_uint, walking: c_int, klass: u32, action: *mut u8, person: u64) -> c_int = flag(clicks_encode::talk_click(slot, is(walking), klass, Address::new(action as usize), person));
@@ -512,6 +532,21 @@ x4::c_api! {
         fn capturing() -> c_int = "pstk_capturing";
         fn capture_slot() -> c_uint = "pstk_capture_slot";
         fn scope_slot() -> c_uint = "pstk_scope_slot";
+        fn chair_part(element: Address, position: *mut c_int) -> Address = "uics_pick_interactable(element, position)";
+        fn chair_owner(object: Address) -> Address = "uics_owner_of(object)";
+        fn chair_occupant(component: Address, ship: Address, out: *mut *mut u8) -> c_int = "uics_pilot_occupant(component, ship, out)";
+        fn chair_distance(k: c_uint, component: Address, part: Address) -> f32 = "uics_seat_distance2(k, component, part)";
+        fn chair_format(text: *mut c_char, capacity: usize, why: CText, hit: f32, pick: u64, position: c_int, pilot: c_int, occupant: u64, owned: c_int, sit: CText, gap: f32) =
+            "uics_chair_format(text, capacity, why, hit, pick, position, pilot, occupant, owned, sit, gap)";
+        fn chair_arm(pinned: c_int) = "uics_chair_arm(pinned)";
+        fn chair_enabled() -> c_int = "uics_seat_pick_on";
+        fn hover_check(k: c_uint, player: Address) -> c_int = "uics_chair_probe(k, player, NULL, 0)";
+        fn chair_ship(k: c_uint) -> Address = "pfslot_ship_at(k, 1)";
+        fn click_check(k: c_uint, player: Address) -> c_int = "uics_chair_probe(k, player, uics_seat_why_text, sizeof(uics_seat_why_text))";
+        fn chair_text() -> CText = "uics_seat_why_text";
+        fn event_count() -> c_uint = "pstk_build.count";
+        fn is_seat(i: c_uint) -> c_int = "pstk_build.events[i].kind == PSTK_ACTION && pstk_build.events[i].id == PFOOT_GET_UP && (pstk_build.events[i].value & 0xffu) == PFOOT_SEAT_CLICK";
+        fn replace_seat(i: c_uint, value: u32) = "(void)(pstk_build.events[i].value = value)";
         fn seat_click_record(value: u32) -> c_int = "pstk_record_event(PSTK_ACTION, PFOOT_GET_UP, value)";
         fn own_walking() -> c_int = "pfslot_own_walking()";
         fn walking_fpc(k: c_uint) -> Address = "pfslot_walking_fpc(k)";
@@ -590,5 +625,6 @@ x4::c_api! {
         "presentation/ui/menus/ui_compslot/c_kept_menus.h";
         "presentation/ui/menus/ui_compslot/c_kept_crate.h";
         "presentation/ui/menus/ui_compslot/group_view.h";
+        "presentation/ui/menus/ui_compslot/chair_probe.h";
     }
 }

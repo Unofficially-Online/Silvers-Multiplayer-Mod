@@ -13,6 +13,7 @@ import unicodedata
 
 NAME_MAX = 40                     # characters of a game name (the LAN announcement's 40 bytes, url-encoded there)
 RELEASE = re.compile(r'[0-9a-z][0-9a-z._-]{0,63}')   # release.json's '<12 hex>-<12 hex>', and test builds
+X4_BUILD = re.compile(r'x4-[0-9]{1,9}')   # the launcher's game.build_name: 'x4-<X4 build number>'
 SHA256 = re.compile(r'[0-9a-f]{64}')
 SECRET = re.compile(r'[0-9a-f]{32}')
 GAME_ID = re.compile(r'[0-9a-f]{16}')
@@ -104,6 +105,7 @@ class Game:
     ended_at: float = 0.0    # monotonic
     end_reason: str = ''
     gone_slots: set = field(default_factory=set)     # slots whose player left after the start (not given out again)
+    leaving_joins: set = field(default_factory=set)  # gone slots whose player left during its join: free if it fails
     gamestart: str = ''      # the session's start (a gamestart id) as the host named it, for the list; '' unknown
     adaptive: bool = False   # the host's session can run the adaptive window (relay mode: the master's relay runs it)
     slot_keys: dict = field(default_factory=dict)    # a continued game: slot -> key of its saved player's chat name
@@ -115,6 +117,7 @@ class Game:
     # whoever continues a save plays its own player); slot 1 is then given by its name key like any other.
     host_slot: int = 1
     stand_in: tuple = ()     # a continued game started without these saved players: its relay stands in for them
+    x4: str = ''               # the host's X4 build ('x4-611726'), '' from a launcher before 15 Dec: joins compare it
     host_starts: bool = False  # the host's release starts the game itself (its Start): no automatic start when full
     away: dict = field(default_factory=dict)         # slot -> (step, monotonic time): left for a restart or an error
     removed: dict = field(default_factory=dict)      # ticket -> slot: players the host removed (kick); told so at their polls
@@ -259,11 +262,13 @@ def parse_new_game(body):
     host_slot = body.get('host_slot', 1)
     require(is_int(host_slot) and 1 <= host_slot <= players_max, f'host_slot: a slot 1..{players_max}')
     require(host_slot == 1 or not open_slots, 'host_slot: a game with drop-in slots is hosted as slot 1')
+    x4 = body.get('x4', '')
+    require(isinstance(x4, str) and (x4 == '' or X4_BUILD.fullmatch(x4)), "x4: the X4 build, like 'x4-611726'")
     rejoin_slots = body.get('rejoin_slots', [])
     require(isinstance(rejoin_slots, list) and all(is_int(slot) and 1 <= slot <= players_max and slot != host_slot
                                                    for slot in rejoin_slots) and len(set(rejoin_slots)) == len(rejoin_slots),
             f'rejoin_slots: slots 1..{players_max} but the host\'s, each once')
-    return {'rejoin_slots': tuple(sorted(rejoin_slots)),'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
+    return {'x4': x4, 'rejoin_slots': tuple(sorted(rejoin_slots)),'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
             'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot),
@@ -374,6 +379,20 @@ def parse_step(value):
 def step_row(step, since, now):
     """A step as a lobby answer shows it: the step and its age in whole seconds (the host's stall hint)."""
     return dict(step, age_s=max(0, int(now - since)))
+
+
+def build_refusal(game, x4):
+    """Why a joiner of X4 build `x4` may not join `game` (None: it may). Two X4 builds do not play one game (a mixed-build
+    census has not shown their simulation equal; launcher game.build_refusal). A host from before 15 Dec says no build:
+    only the release is compared, as before. A joiner of a game that has one must say its own (the release check already
+    keeps out every launcher from before 15 Dec: one that says none has not verified its X4)."""
+    if not game.x4 or x4 == game.x4:
+        return None
+    if not isinstance(x4, str) or not X4_BUILD.fullmatch(x4):
+        return (f'this game runs X4 build {game.x4[3:]} and this PC did not say its X4 build: every player needs the same '
+                'X4 build (start the launcher again, then join again)')
+    return (f'this game runs X4 build {game.x4[3:]} and this PC X4 build {x4[3:]}: every player needs the same X4 build '
+            '(let Steam update X4 on every PC, then join again)')
 
 
 def summary(game, release, now):

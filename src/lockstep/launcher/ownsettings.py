@@ -36,6 +36,13 @@ and wins over the import at every start, per setting: the newest change of each 
   not write it (a SESSION_PARAMS line X4 adds when the player turns the option over).
 A setting the own config lacks but the multiplayer config has also stays (as before). Nothing is ever written to the
 player's own profile.
+
+Without own settings (15 Dec; a player's report: "it keeps going to a windowed screen instead of borderless, and any
+change I make to borderless reverts"): a player's start that finds no own profile (keep_without_own), or whose own
+config.xml cannot be read or parsed (apply), wrote the launcher's base until now: a test client's windowed 1280x720,
+and the multiplayer config of the last game was thrown away at every start, so the window mode (and every other option)
+the player set in the multiplayer X4 was lost at the next start. Now such a start leaves the base's test window out (X4's
+defaults, as for an import) and keeps the multiplayer profile's own settings from its last start, but the session's.
 """
 import hashlib
 import json
@@ -48,6 +55,7 @@ from xml.etree import ElementTree
 STAMP = 'x4ls-own-settings.json'
 OVERRIDES = 'x4ls-mp-settings.json'      # settings changed in multiplayer (module notes); in the multiplayer profile only
 OVERRIDE_MAP = 'x4ls-mp-%s'              # an inputmap file whose bindings changed in multiplayer, kept under this name
+NO_OWN = 'none'               # the STAMP's 'own' of a player's start that found no own profile (keep_without_own)
 STATE_KEY = '@state'          # remember()'s entry for the STAMP and OVERRIDES as they were (no settings file is named so)
 PRIVACY_KEY = '@privacy'      # remember()'s entry for the STAMP's privacy state (no settings file is named so)
 CONFIG = 'config.xml'
@@ -134,6 +142,10 @@ FORCED = {'autosave': 'false', 'uisafemode': 'false', 'stopshipinmenu': 'false',
 # display; switched to borderless in the game, the cursor no longer met what it clicked. X4 writes no res_width or
 # res_height until the player picks a resolution, so most own configs lack them.
 BASE_WINDOW = frozenset({'fullscreen', 'borderless', 'res_width', 'res_height', 'antialiasing', 'vsync', 'confinemouse'})
+# X4's display mode is one setting kept in two elements (config loader 0x121df00: neither = windowed, borderless alone =
+# borderless, fullscreen = fullscreen; its options menu writes both, 0xfa9bb0): an override of one half does not outlive
+# a newer single-player change of the other.
+WINDOW_MODE = frozenset({'fullscreen', 'borderless'})
 # The base's defaults a player's own value replaces (profile.config_xml): written from the base when the own config has
 # none, and then not carried as a setting of the multiplayer profile unless the player changed it in a game.
 BASE_DEFAULTS = frozenset({'orderqueue'})
@@ -323,6 +335,69 @@ def remember(folder, own):
             pass
     kept[STATE_KEY] = {'stamp': stamp, 'overrides': overrides, 'maps': maps}
     return kept
+
+
+def remember_player(folder):
+    """Before the multiplayer profile is wiped, for a player's start that finds no own profile: {name: bytes} of its
+    settings files when its last start was a player's (a STAMP, from any source: a test lane's start wipes it and writes
+    none). Nothing otherwise."""
+    folder = Path(folder)
+    try:
+        stamp = json.loads((folder / STAMP).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(stamp, dict) or 'own' not in stamp:
+        return {}
+    kept = {}
+    for name, path in settings_files(folder).items():
+        try:
+            kept[name] = read_limited(path)
+        except (OSError, ValueError):
+            pass
+    return kept
+
+
+def without_own_config(base_text, kept_data):
+    """config.xml for a player without a readable own config.xml: the launcher's base without its test window
+    (BASE_WINDOW: X4's defaults then, as for an import), then the last multiplayer config's settings (what the player set
+    in the multiplayer X4: its window mode, resolution, options) but SESSION_CONFIG; FORCED last.
+    Returns (text, [tags from the multiplayer config]); a kept config that does not parse counts as none."""
+    try:
+        config_elements(kept_data)
+    except (TypeError, ValueError):
+        kept_data = None
+    text, tags, _ = merge_config(base_text, kept_data or b'<root/>', player=True)
+    return text, tags
+
+
+def keep_without_own(folder, kept=None, extra=()):
+    """A player's start that found no own profile: config.xml without_own_config() from the files remember_player()
+    kept, and each kept inputmap file (SESSION_PARAMS taken out), so the options set in the last multiplayer game stay.
+    The STAMP names no source (NO_OWN): an own profile found at a later start is imported afresh. Returns the log note."""
+    from . import profile
+    global last_held
+    folder, kept = Path(folder), dict(kept or {})
+    record = {'written': None, 'own': NO_OWN, 'files': {}, 'session_params': sorted(SESSION_PARAMS),
+              'session_config': sorted(SESSION_CONFIG)}
+    text, tags = without_own_config((folder / CONFIG).read_text(encoding='utf-8'), kept.get(CONFIG))
+    (folder / CONFIG).write_text(profile.with_settings(text, extra), encoding='utf-8')
+    record['carried'] = tags
+    record['files'][CONFIG] = 'multiplayer profile' if tags else "X4's defaults"
+    notes = [f'{CONFIG} ({len(tags)} settings, {record["files"][CONFIG]})']
+    for name, data in sorted(kept.items()):
+        if name == CONFIG:
+            continue
+        try:
+            (folder / name).write_bytes(merge_inputmap(data))
+            record['files'][name] = 'multiplayer profile'
+            notes.append(f'{name} (multiplayer profile)')
+        except (OSError, ValueError) as error:
+            notes.append(f'{name} skipped: {error}')
+    record['written'] = time.time()
+    record['wrote'] = config_values((folder / CONFIG).read_bytes())
+    (folder / STAMP).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    last_held = []
+    return 'own settings: none (no own X4 profile found); kept from the last multiplayer game: ' + ', '.join(notes)
 
 
 def config_elements(data):
@@ -634,6 +709,9 @@ def apply(folder, own, kept=None, extra=(), build=None):
     # an override wins while the own profile still has the value it was made against; a newer single-player change
     # of the same setting wins over it (and ends it)
     overrides = {tag: o for tag, o in changed.items() if same_value(own_values.get(tag), o.get('own'))}
+    if WINDOW_MODE & set(changed) - set(overrides):
+        # X4's one display mode in two elements: a newer single-player mode ends the multiplayer one's both halves
+        overrides = {tag: o for tag, o in overrides.items() if tag not in WINDOW_MODE}
     dropped = sorted(set(changed) - set(overrides))
     if notice_build(build):
         record['privacy'] = privacy
@@ -648,17 +726,25 @@ def apply(folder, own, kept=None, extra=(), build=None):
         notes.append(f'privacy notice {"due (X4 shows it until OK)" if privacy == "shown" else "acknowledged before"}')
     elif previous:
         record['privacy'] = previous  # a build without the notice keeps what the player did
-    for name in sorted(set(sources) | set(kept) | set(changed_maps)):
+    for name in sorted(set(sources) | set(kept) | set(changed_maps) | {CONFIG}):
         try:
             if name == CONFIG:
-                if name in sources:
-                    text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), read_limited(sources[name]),
-                                                       kept.get(name), player=True, stamp=state.get('stamp'))
-                    record['carried'] = carried
+                base_text = (folder / CONFIG).read_text(encoding='utf-8')
+                try:
+                    if name not in sources:
+                        raise ValueError('none in the own profile')
+                    text, tags, carried = merge_config(base_text, read_limited(sources[name]), kept.get(name),
+                                                       player=True, stamp=state.get('stamp'))
                     source = 'own profile' + (f', {len(carried)} more from the multiplayer profile' if carried else '')
-                else:
-                    text, tags, carried = merge_config((folder / CONFIG).read_text(encoding='utf-8'), kept[name])
-                    source = 'multiplayer profile'
+                except (OSError, ValueError) as error:
+                    # no own config.xml, or one that cannot be read: never the launcher's test window, and what the
+                    # player set in the last multiplayer game stays (module notes, 'Without own settings')
+                    text, tags = without_own_config(base_text, kept.get(name))
+                    carried = tags
+                    why = 'unreadable' if isinstance(error, OSError) else str(error)   # an OSError names the path
+                    source = (f'own config.xml not used ({why}), '
+                              + ('multiplayer profile' if tags else "X4's defaults"))
+                record['carried'] = carried
                 text = profile.with_settings(text, [(tag, o['value']) for tag, o in sorted(overrides.items())])
                 (folder / CONFIG).write_text(profile.with_settings(text, extra), encoding='utf-8')
                 if overrides:

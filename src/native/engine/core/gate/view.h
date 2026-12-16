@@ -6,7 +6,9 @@ static void pcol_unpatch_copy(const void *source, void *copy, size_t bytes); /* 
 /* Every site the unpatchers put back is in X4's code: a read outside its executable sections needs none.
  * An image without section headers (a test's) keeps it all. */
 #define FP_VIEW_IMAGE_SPAN 0x6fa9000u
-/* The patch library's installed sites (x4/patch.h, x4_patches_installed: every module that installs through it,
+#endif /* X4MP_RUST_GATE */
+/* C in both builds: the Rust gate takes them through its imports (core/gate c_api.rs, registry_overlaps_c).
+ * The patch library's installed sites (x4/patch.h, x4_patches_installed: every module that installs through it,
  * the Rust ones included, e.g. the background stage's call at 0x9fe29d inside pilot foot's pin): a site whose bytes
  * in place are ours reads as X4's, as x4_require's x4_patch_read_original reads it; not while the library reads
  * its own sites in place (x4_patch_state; 15 Dec: every installed site read as X4's, test_x4_patch / view points). */
@@ -45,6 +47,7 @@ static void fp_registry_unpatch_copy(const void *source, void *copy, size_t byte
         memcpy(c + (lo - s), site->original + site->skip + (lo - p), (size_t)(hi - lo));
     }
 }
+#ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (originals_restore, sections_read) */
 static int fp_patch_overlaps(const void *source, size_t bytes) {
     return foreign_overlaps(source, bytes) || osolv_overlaps(source, bytes) ||
            nsolv_overlaps(source, bytes) || xrcp_overlaps(source, bytes) || pcol_overlaps(source, bytes) ||

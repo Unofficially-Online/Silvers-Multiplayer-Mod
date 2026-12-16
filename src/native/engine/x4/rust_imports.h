@@ -1969,6 +1969,91 @@ X4_API unsigned x4uics_c_scope_slot(void);
 X4_API unsigned x4uics_c_scope_slot(void) {
     return pstk_scope_slot;
 }
+X4_API unsigned char *x4uics_c_chair_part(unsigned char *element, int *position);
+X4_API unsigned char *x4uics_c_chair_part(unsigned char *element, int *position) {
+    (void)element;
+    (void)position;
+    return uics_pick_interactable(element, position);
+}
+X4_API unsigned char *x4uics_c_chair_owner(unsigned char *object);
+X4_API unsigned char *x4uics_c_chair_owner(unsigned char *object) {
+    (void)object;
+    return uics_owner_of(object);
+}
+X4_API int x4uics_c_chair_occupant(unsigned char *component, unsigned char *ship, uint8_t **out);
+X4_API int x4uics_c_chair_occupant(unsigned char *component, unsigned char *ship, uint8_t **out) {
+    (void)component;
+    (void)ship;
+    (void)out;
+    return uics_pilot_occupant(component, ship, out);
+}
+X4_API float x4uics_c_chair_distance(unsigned k, unsigned char *component, unsigned char *part);
+X4_API float x4uics_c_chair_distance(unsigned k, unsigned char *component, unsigned char *part) {
+    (void)k;
+    (void)component;
+    (void)part;
+    return uics_seat_distance2(k, component, part);
+}
+X4_API void x4uics_c_chair_format(char *text, size_t capacity, const char *why, float hit, uint64_t pick, int position, int pilot, uint64_t occupant, int owned, const char *sit, float gap);
+X4_API void x4uics_c_chair_format(char *text, size_t capacity, const char *why, float hit, uint64_t pick, int position, int pilot, uint64_t occupant, int owned, const char *sit, float gap) {
+    (void)text;
+    (void)capacity;
+    (void)why;
+    (void)hit;
+    (void)pick;
+    (void)position;
+    (void)pilot;
+    (void)occupant;
+    (void)owned;
+    (void)sit;
+    (void)gap;
+    uics_chair_format(text, capacity, why, hit, pick, position, pilot, occupant, owned, sit, gap);
+}
+X4_API void x4uics_c_chair_arm(int pinned);
+X4_API void x4uics_c_chair_arm(int pinned) {
+    (void)pinned;
+    uics_chair_arm(pinned);
+}
+X4_API int x4uics_c_chair_enabled(void);
+X4_API int x4uics_c_chair_enabled(void) {
+    return uics_seat_pick_on;
+}
+X4_API int x4uics_c_hover_check(unsigned k, unsigned char *player);
+X4_API int x4uics_c_hover_check(unsigned k, unsigned char *player) {
+    (void)k;
+    (void)player;
+    return uics_chair_probe(k, player, NULL, 0);
+}
+X4_API unsigned char *x4uics_c_chair_ship(unsigned k);
+X4_API unsigned char *x4uics_c_chair_ship(unsigned k) {
+    (void)k;
+    return pfslot_ship_at(k, 1);
+}
+X4_API int x4uics_c_click_check(unsigned k, unsigned char *player);
+X4_API int x4uics_c_click_check(unsigned k, unsigned char *player) {
+    (void)k;
+    (void)player;
+    return uics_chair_probe(k, player, uics_seat_why_text, sizeof(uics_seat_why_text));
+}
+X4_API const char *x4uics_c_chair_text(void);
+X4_API const char *x4uics_c_chair_text(void) {
+    return uics_seat_why_text;
+}
+X4_API unsigned x4uics_c_event_count(void);
+X4_API unsigned x4uics_c_event_count(void) {
+    return pstk_build.count;
+}
+X4_API int x4uics_c_is_seat(unsigned i);
+X4_API int x4uics_c_is_seat(unsigned i) {
+    (void)i;
+    return pstk_build.events[i].kind == PSTK_ACTION && pstk_build.events[i].id == PFOOT_GET_UP && (pstk_build.events[i].value & 0xffu) == PFOOT_SEAT_CLICK;
+}
+X4_API void x4uics_c_replace_seat(unsigned i, uint32_t value);
+X4_API void x4uics_c_replace_seat(unsigned i, uint32_t value) {
+    (void)i;
+    (void)value;
+    (void)(pstk_build.events[i].value = value);
+}
 X4_API int x4uics_c_seat_click_record(uint32_t value);
 X4_API int x4uics_c_seat_click_record(uint32_t value) {
     (void)value;

@@ -1,0 +1,196 @@
+"""A report's one-screen summary (summary.json in every report zip; docs/NETPLAY.md "Problem reports", "What a desync
+report needs to be replayed"): what the developers read first and what tools/dev/fetch_reports.py compares slot by slot.
+
+Made from machine.json (machine.report_files: the cached PC facts and the game's cheap files) and the game folder's
+small files, never from the X4 log's middle: the release and the gate's SHA-256, this PC's X4 (build, size, SHA-256,
+Steam build, language), its DLCs and other extensions, the session's switches (the gate's DEFAULTS digest and the
+overlay's config block, its SHA-256), the start and the session save's SHA-256 (the base a replay starts from), the
+first desync step and how it was seen, the hot joins and resyncs of the game (relay and launcher rows), the step rate
+and hitches before the split (the relay's PACE / HITCH rows, the probe's PACE row), and, for the reproduction part,
+which files it carries and which were left out.
+
+`builds_line` / `differences` compare the summaries of one game's slots (BUILDS DIFFER, DLCS DIFFER, ...)."""
+import json
+import os
+from pathlib import Path
+import re
+
+SCHEMA = 1
+SESSION_CONFIG = 'ui/config.lua.append'    # the overlay's config block: every session switch the launcher set
+CONFIG_MAX = 512 * 1024
+ROWS_READ = 2 << 20                        # bytes read of a log's start and end for its rows
+JOIN_ROW = re.compile(r'NATIVE_GATE (?:RELAY JOIN|RELAY STAND_IN|RESYNC_REJOIN|HOTJOIN\w*|JOIN_ADMIT\w*)\b[^\n]{0,240}')
+RESYNC_LINE = re.compile(r'[^\n]{0,40}\bresync\b[^\n]{0,200}', re.IGNORECASE)
+PACE_ROW = re.compile(r'NATIVE_GATE PACE ticks=(\d+) from=(\d+)[^\n]{0,400}')
+PROBE_PACE = re.compile(r'\bPACE tick=(\d+)[^\n]{0,300}')
+HITCH_ROW = re.compile(r'NATIVE_GATE HITCH tick=(\d+)[^\n]{0,300}')
+TIMING_BEFORE = 1800                       # ticks before the first desync whose hitches the summary names
+ROWS_KEPT = 12
+
+
+def read_ends(path, limit=ROWS_READ):
+    """A text file's first and last `limit` bytes (one text; the middle of a long one left out)."""
+    with open(path, 'rb') as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(0)
+        text = handle.read(limit)
+        if size > limit:
+            handle.seek(max(limit, size - limit))
+            text += b'\n' + handle.read(limit)
+    return text.decode('utf-8', 'replace')
+
+
+def safe(probe, *args, default=None):
+    try:
+        return probe(*args)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return default
+
+
+def session_config(overlay):
+    """(text, SHA-256) of the session's config block (the overlay's ui/config.lua.append: the template, its relay
+    token a placeholder), or (None, '')."""
+    from . import prepfinger
+    if overlay is None:
+        return None, ''
+    path = Path(overlay) / SESSION_CONFIG
+    if not path.is_file() or path.stat().st_size > CONFIG_MAX:
+        return None, ''
+    return path.read_text(encoding='utf-8', errors='replace'), prepfinger.file_sha(path)
+
+
+def base_save(snapshot):
+    """{name, bytes, sha256} of the session's save (what every PC of the game loaded: a replay's base), or None."""
+    from . import prepfinger
+    if snapshot is None or not Path(snapshot).is_file():
+        return None
+    path = Path(snapshot)
+    return {'name': path.name, 'bytes': path.stat().st_size, 'sha256': prepfinger.file_sha(path)}
+
+
+def joins_and_resyncs(run):
+    """The game's hot joins and stand-ins (relay rows, on the PC that ran the relay) and its resyncs (the launcher's
+    lines), at most ROWS_KEPT each."""
+    found = {'joins': [], 'resyncs': []}
+    if run is None:
+        return found
+    relay = Path(run) / 'relay.log'
+    if relay.is_file():
+        found['joins'] = [m.group(0) for m in JOIN_ROW.finditer(safe(read_ends, relay, default='') or '')][:ROWS_KEPT]
+    launcher = Path(run) / 'launcher.log'
+    if launcher.is_file():
+        lines = [m.group(0).strip() for m in RESYNC_LINE.finditer(safe(read_ends, launcher, default='') or '')]
+        found['resyncs'] = lines[:ROWS_KEPT]
+        found['resync_lines'] = len(lines)
+    return found
+
+
+def timing(run, log, tick):
+    """The step rate and the hitches before the first desync: the relay's last PACE rows and its HITCH rows within
+    TIMING_BEFORE ticks before `tick` (relay.log, the relay's PC), and this X4's last PACE row before it."""
+    found = {}
+    relay = Path(run) / 'relay.log' if run is not None else None
+    if relay is not None and relay.is_file():
+        text = safe(read_ends, relay, default='') or ''
+        paces = [m for m in PACE_ROW.finditer(text) if tick is None or int(m.group(2)) <= tick]
+        found['relay_pace'] = [m.group(0) for m in paces[-3:]]
+        found['hitches'] = [m.group(0) for m in HITCH_ROW.finditer(text)
+                            if tick is None or tick - TIMING_BEFORE <= int(m.group(1)) <= tick][-ROWS_KEPT:]
+    if log is not None and Path(log).is_file():
+        paces = [m for m in PROBE_PACE.finditer(safe(read_ends, log, default='') or '')
+                 if tick is None or int(m.group(1)) <= tick]
+        if paces:
+            found['client_pace'] = paces[-1].group(0)
+    return found
+
+
+def x4_of(machine):
+    x4 = machine.get('x4') or {}
+    build = x4.get('exe_build') or {}
+    log = x4.get('log') or {}
+    return {'build': build.get('name'), 'build_number': build.get('number') or (log.get('x4_build') or {}).get('number'),
+            'steam_build': x4.get('steam_build'), 'exe_size': x4.get('exe_size'), 'exe_sha256': x4.get('exe_sha256'),
+            'version': log.get('x4_version'), 'language': x4.get('language'),
+            'dlcs': x4.get('dlcs') or {}, 'extensions': {str(e.get('id')): e.get('version')
+                                                          for e in x4.get('extensions') or () if isinstance(e, dict)
+                                                          and str(e.get('enabled', 'true')).lower() != 'false'}}
+
+
+def make(machine, meta, run=None, log=None, tick=None, config_sha='', base=None, desync=None):
+    """The summary of one report (a dict): machine.json's essentials and the game's, see the module text."""
+    machine = machine if isinstance(machine, dict) else {}
+    mod = machine.get('mod') or {}
+    defaults = mod.get('defaults') or {}
+    session = machine.get('session') or {}
+    network = machine.get('network') or {}
+    found = {'schema': SCHEMA, 'release': meta.get('release'), 'game': meta.get('game'), 'slot': meta.get('slot'),
+             'kind': meta.get('kind'), 'part': meta.get('part'),
+             'players': session.get('players'), 'role': session.get('role'), 'path': network.get('path'),
+             'x4': x4_of(machine),
+             'mod': {'gate_sha256': mod.get('gate_sha256'), 'defaults_stack': defaults.get('stack_digest'),
+                     'defaults_off': defaults.get('off_keys'), 'defaults_skipped': defaults.get('skipped_keys'),
+                     'config_sha256': config_sha or None},
+             'session': {'start': session.get('start'), 'base_save': base},
+             'desync': {'first_step': tick, **(desync or {})} if tick is not None else None}
+    found['session'].update(safe(joins_and_resyncs, run, default={}) or {})
+    found['timing'] = safe(timing, run, log, tick, default={}) or {}
+    return found
+
+
+def text(found):
+    return json.dumps(found, indent=1, ensure_ascii=False, default=str) + '\n'
+
+
+# ---- one game's slots side by side (fetch_reports.py game) ----
+COMPARED = (('BUILDS DIFFER', lambda s: (s['x4'].get('build'), s['x4'].get('build_number'), s['x4'].get('exe_size'),
+                                         s['x4'].get('exe_sha256'))),
+            ('X4 VERSIONS DIFFER', lambda s: s['x4'].get('version')),
+            ('DLCS DIFFER', lambda s: sorted((s['x4'].get('dlcs') or {}).items())),
+            ('EXTENSIONS DIFFER', lambda s: sorted((s['x4'].get('extensions') or {}).items())),
+            ('LANGUAGES DIFFER', lambda s: s['x4'].get('language')),
+            ('RELEASES DIFFER', lambda s: s.get('release')),
+            ('GATES DIFFER', lambda s: s['mod'].get('gate_sha256')),
+            ('SWITCHES DIFFER', lambda s: (s['mod'].get('defaults_stack'), s['mod'].get('config_sha256'))),
+            ('BASE SAVES DIFFER', lambda s: ((s['session'].get('base_save') or {}).get('sha256'))))
+
+
+def differences(summaries):
+    """[(word, {slot: value})] of what differs between the summaries of one game ({slot: summary}); a value nobody
+    knows (None on one side) is not a difference."""
+    out = []
+    for word, value in COMPARED:
+        values = {}
+        for slot, found in summaries.items():
+            try:
+                got = value(found)
+            except (KeyError, TypeError, AttributeError):
+                continue
+            if got not in (None, [], {}, (None, None), (None, None, None, None)):
+                values[slot] = got
+        if len({json.dumps(v, sort_keys=True, default=str) for v in values.values()}) > 1:
+            out.append((word, values))
+    return out
+
+
+def game_lines(summaries):
+    """The game's summary for the analyst: one line per slot, then what differs (or 'same builds')."""
+    lines = []
+    for slot in sorted(summaries, key=lambda s: int(s) if str(s).isdigit() else 99):
+        s = summaries[slot]
+        x4 = s.get('x4') or {}
+        desync = s.get('desync') or {}
+        base = (s.get('session') or {}).get('base_save') or {}
+        lines.append(f"slot {slot}: release {s.get('release')}  X4 {x4.get('build') or '?'} #{x4.get('build_number')}"
+                     f" ({x4.get('exe_size')} B{', ' + str(x4.get('exe_sha256'))[:12] if x4.get('exe_sha256') else ''})"
+                     f"  DLCs {','.join(sorted(x4.get('dlcs') or {})) or '-'}  ext {len(x4.get('extensions') or {})}"
+                     f"  lang {x4.get('language') or '?'}  first desync {desync.get('first_step')}"
+                     f"  base {str(base.get('sha256') or '?')[:12]}  {s.get('role') or ''} {s.get('path') or ''}")
+    found = differences(summaries)
+    if not found:
+        lines.append('same builds, DLCs, extensions, release, gate and switches' if len(summaries) > 1
+                     else 'one slot only: nothing to compare')
+    for word, values in found:
+        lines.append(f'{word}: ' + '; '.join(f'slot {slot} {json.dumps(value, default=str)[:80]}'
+                                             for slot, value in sorted(values.items())))
+    return lines

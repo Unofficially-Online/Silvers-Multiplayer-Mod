@@ -35,6 +35,28 @@ if cfg.native_gate_nav_octree_snapshot and not cfg.native_gate_nav_octree then
 end
 local ffi=require('ffi')
 if not pcall(ffi.typeof,'UniverseID') then ffi.cdef('typedef uint64_t UniverseID;') end
+-- Hex text (a runtime ID, a cue ID) as a Lua number, exact up to 13 significant hex digits (52 bits); nil for no hex
+-- text or a longer value, which a Lua number cannot hold exactly. Never tonumber(text, 16) for more than 8 digits:
+-- LuaJIT parses base 16 through the C library's unsigned long, 32 bits on Windows, so it caps every larger value at
+-- 0xffffffff there (and not on Linux). Like the probe's 16-digit IDs elsewhere, the text is read in 32-bit halves.
+local HEX_HALF_DIGITS = 8
+local HEX_EXACT_DIGITS = 13
+local HEX_HALF_SCALE = 4294967296   -- 2^32
+local function hex_number(text)
+ if type(text) ~= 'string' or not text:match('^%x+$') then
+  return nil
+ end
+ local digits = text:gsub('^0+', '')
+ if #digits > HEX_EXACT_DIGITS then
+  return nil
+ end
+ if #digits <= HEX_HALF_DIGITS then
+  return tonumber('0' .. digits, 16)
+ end
+ local high = tonumber(digits:sub(1, -HEX_HALF_DIGITS - 1), 16)
+ local low = tonumber(digits:sub(-HEX_HALF_DIGITS), 16)
+ return high * HEX_HALF_SCALE + low
+end
 if not pcall(ffi.typeof,'UIPosRot') then ffi.cdef('typedef struct {float x,y,z,yaw,pitch,roll;} UIPosRot;') end
 ffi.cdef[[
 double GetCurrentGameTime(void);
@@ -434,6 +456,11 @@ local story_at={}         -- tick -> slot whose start story begins (pilot_view.s
 local kit_inventory_at={} -- tick -> slot whose start inventory goes to its own player (pilot_view.kit_inventory): 12 ticks after its handover
 local hud_mission_at={}   -- tick -> slot whose handover it follows by 24 ticks (pilot_view.hud_mission)
 local kit_library_at={}   -- tick -> slot whose start blueprints and research go to its own faction (pilot_view.kit_library): 14 ticks after
+-- What this running session has given each slot's player once ('<k>:kit', ':library', ':story' of its start; ':saved',
+-- ':saved_library' of a continued game), set at the grant on every client alike and in the join package ('grants'): a slot
+-- that drops and joins again finds its inventory, library and story where it left them in the world, and its second
+-- handover gives none of them again (issue 9: the rejoin doubled the start's inventory).
+local slot_given={}
 if cfg.native_gate_join then
  local j=cfg.native_gate_join==true and {} or cfg.native_gate_join
  assert(type(j)=='table' and wire3 and cfg.native_gate_lookahead~='adaptive' and not cfg.native_gate_wire_crypto and not cfg.native_gate_peer_window,
@@ -794,6 +821,24 @@ if cfg.native_gate_join then
    end)
   end
  end
+ -- What the session gave each slot so far (slot_given): a joiner decides a later handover's grants as the session does,
+ -- its own rejoin included. Text: v1|<k>:<kind>,... sorted, or v1|-.
+ core.provide('grants',function()
+  local rows={}
+  for key in pairs(slot_given) do rows[#rows+1]=key end
+  table.sort(rows)
+  return 'v1|'..(#rows>0 and table.concat(rows,',') or '-')
+ end,function(text)
+  local list=tostring(text):match('^v1|(.*)$')
+  assert(list,'grants: the package has another form ('..tostring(text)..')')
+  for key in pairs(slot_given) do slot_given[key]=nil end
+  if list~='-' then
+   for key in list:gmatch('[^,]+') do
+    assert(key:match('^%d:[a-z_]+$'),'grants: '..key..' is not a slot and a kind')
+    slot_given[key]=true
+   end
+  end
+ end)
  -- The session's traffic objects on (determinism/attention/traffic_rows.h tp_active_state): a zone's traffic members are in no save, and a
  -- joiner's objects switch on later by themselves, so its restart at T+2 also switches on what the session had on (jsn10).
  if gate.traffic_active_state and gate.traffic_active_restore then
@@ -987,7 +1032,12 @@ if cfg.native_gate_ui_relay or cfg.native_gate_ui_lua_relay then
    if type(v)=='table' then
     local runtime=v.key==zero16 and zero16 or gate.runtime_of(v.key)
     if not runtime then missing=v.key;break end
-    local id=tonumber(runtime,16)
+    local id=hex_number(runtime)
+    if not id then
+     -- an ID past 52 bits: no Lua number holds it exactly, so the call is not made with a wrong one
+     missing=v.key
+     break
+    end
     if v.form=='number' then args[i]=id
     elseif v.form=='cdata' then args[i]=ffi.cast('uint64_t',id)
     else args[i]=ConvertStringToLuaID(tostring(ffi.cast('uint64_t',id))) end
@@ -2476,9 +2526,9 @@ if cfg.native_gate_map_fresh~=nil and cfg.native_gate_map_fresh~=false and wire3
  local core=assert(X4LAN_MAP_FRESH_CORE,'map refresh core missing (ui/native_gate_map_fresh_core.lua)')
  X4LAN_MAP_FRESH=core.client{slot=tonumber(cfg.slot:sub(2)),observe=mode=='observe',rows=rows or nil,log=function(text) log(text) end,
   wants=function() return gate.map_fresh_wants() end,
-  refresh=function(ref) return gate.map_fresh_add(tonumber(ref,16)) end,
+  refresh=function(ref) return gate.map_fresh_add(hex_number(ref)) end,
   row=function(tick,ref)
-   local row=gate.map_fresh_row(tonumber(ref,16))
+   local row=gate.map_fresh_row(hex_number(ref))
    ticklog.write('MAP_FRESH_ROW tick='..tick..' '..tostring(row or 'place='..ref..' unavailable'))
   end}
  input_section('mapview','map_fresh',X4LAN_MAP_FRESH)
@@ -3372,7 +3422,7 @@ if cfg.native_gate_hash=='battle' then
    for i=1,12 do
     local row=assert(gate.snapshot_actor(i),'join: snapshot actor '..i..' not bound')
     local runtime=assert(row:match(' runtime=(%x+) '),'join: snapshot actor row '..row)
-    local value=tonumber(runtime,16)
+    local value=hex_number(runtime)
     assert(value and value>0 and value<2^53,'join: snapshot actor '..i..' runtime ID '..runtime..' outside the exact range')
     local decimal=string.format('%.0f',value)
     local object=ConvertIDTo64Bit(ConvertStringToLuaID(decimal))
@@ -3730,7 +3780,7 @@ local function drain_gravidar_watch(final)
  if cfg.native_gate_anim_watch and gate.anim_watch then
   if not row_cursors.anim_watch_armed then
    local ids={}
-   for _,k in ipairs(cfg.native_gate_anim_watch) do local r=gate.runtime_of(k);if r then ids[#ids+1]=tonumber(r,16) end end
+   for _,k in ipairs(cfg.native_gate_anim_watch) do local r=gate.runtime_of(k);if r then ids[#ids+1]=hex_number(r) end end
    if #ids==#cfg.native_gate_anim_watch then
     row_cursors.anim_watch_armed=true;row_cursors.anim_watch=0
     log('ANIM_WATCH_ARMED watched='..tostring(gate.anim_watch(unpack(ids))))
@@ -6488,10 +6538,13 @@ function pilot_view.kit_inventory(tick,slot,why)
  for _,k in ipairs(plan.kits) do if k.slot==slot then kit=k end end
  if not kit or type(kit.inventory)~='table' or #kit.inventory==0 then return end
  local head='KIT_INVENTORY tick='..tick..' slot='..slot..' why='..tostring(why)..' wares='..#kit.inventory
+ -- Once per running session (slot_given): a rejoin's handover finds the wares with the player who kept them.
+ if slot_given[slot..':kit'] then ticklog.write(head..' applied=0 given_before=1');return end
  if not (gate.mpp_scope and gate.mpp_scope(slot)==1) then
   ticklog.loud('KIT_INVENTORY_REFUSED',head..' refused=no_scope','start inventory of player '..slot..' could not be given (no scope of its own)')
   return
  end
+ slot_given[slot..':kit']=true   -- in scope: what the adding below gives (all of it, or up to an error) is the player's
  local rows={}
  local ok,err=pcall(function()
   for _,item in ipairs(kit.inventory) do AddInventory(nil,item.ware,item.amount) end
@@ -6516,9 +6569,11 @@ function pilot_view.kit_library(tick,slot,why)
  for _,k in ipairs(plan.kits) do if k.slot==slot then kit=k end end
  local n=kit and (#(type(kit.blueprints)=='table' and kit.blueprints or {})+#(type(kit.research)=='table' and kit.research or {})) or 0
  if n==0 then return end
+ if slot_given[slot..':library'] then ticklog.write('KIT_LIBRARY tick='..tick..' slot='..slot..' why='..tostring(why)..' given_before=1');return end
  local S=pilot_view.ui_replay
  local done=S and S.slot_library and S.slot_library(tick,slot,why,kit) or 'no_ui_replay'
- if done~='given' then
+ if done=='given' then slot_given[slot..':library']=true
+ else
   ticklog.loud('KIT_LIBRARY_REFUSED','KIT_LIBRARY tick='..tick..' slot='..slot..' why='..tostring(why)..' refused='..tostring(done),
    'start blueprints and research of player '..slot..' could not be given ('..tostring(done)..')')
  end
@@ -6638,7 +6693,10 @@ do
    -- a cue as text with its runtime ID in hex ('Name<inst:1a2b3c>', as X4's debug context prints one; its MD formatting
    -- gave the bare name live, 24 Nov, which stays unreadable)
    local hex=v:match('<inst:(%x+)>')
-   if hex and #hex<=13 then return string.format('%.0f',tonumber(hex,16)) end
+   local inst=hex and hex_number(hex)
+   if inst then
+    return string.format('%.0f',inst)
+   end
    local ok,n=pcall(ConvertStringTo64Bit,v)
    if ok and type(n)=='number' and n>0 then return string.format('%.0f',n) end
   end
@@ -6750,7 +6808,12 @@ do
   local out={}
   local state=gate.mpp_state and gate.mpp_state()
   local tail=type(state)=='string' and state:match('^v2|[^|]*|(.*)$') or ''
-  for k,hex in tail:gmatch('(%d+):(%x+)') do out[tonumber(k)]=string.format('%.0f',tonumber(hex,16)) end
+  for k,hex in tail:gmatch('(%d+):(%x+)') do
+   local id=hex_number(hex)
+   if id then
+    out[tonumber(k)]=string.format('%.0f',id)
+   end
+  end
   return out
  end
  -- Slot k's chat name (the name its player chose: native_gate_chat_name or /name; the chat section's, which every client
@@ -6818,7 +6881,7 @@ do
   if not claims then ticklog.loud('SAVE_OWNERS_FAILED','name='..name..' tick='..T..' why=state at='..tick,false);return end
   local reset,kept,failed,ended=M.signal('x4lan_owners_reset'),0,0,0
   for k,hex in claims:gmatch('(%d+):(%x+)') do
-   local id=tonumber(hex,16)
+   local id=hex_number(hex)
    local text=id and string.format('%.0f',id)
    -- a cue that ended stays in the gate's table until it is full: nothing to keep of it (save 001-t72920, 6 Dec: 167 of 174)
    if text and gate.ui_missions_cue_ref and not gate.ui_missions_cue_ref(text) then ended=ended+1
@@ -7224,9 +7287,11 @@ do
    if only and k~=only or not only and open[k] then items={} end
    if #items>0 then
     local head='CONTINUE_INVENTORY name='..cont.name..' tick='..tick..' slot='..k..' wares='..#items
-    if not (gate.mpp_scope and gate.mpp_scope(k)==1) then
+    if slot_given[k..':saved'] then ticklog.write(head..' applied=0 given_before=1')   -- once per running session: a rejoin kept them
+    elseif not (gate.mpp_scope and gate.mpp_scope(k)==1) then
      ticklog.loud('CONTINUE_INVENTORY_REFUSED',head..' refused=no_scope','the saved inventory of player '..k..' could not be given (no scope of its own)')
     else
+     slot_given[k..':saved']=true
      local rows={}
      local ok,err=pcall(function()
       for _,item in ipairs(items) do AddInventory(nil,item[1],item[2]) end
@@ -7246,10 +7311,13 @@ do
    local slot=(cont.slots or {})[k]
    local n=slot and (#(slot.blueprints or {})+#(slot.research or {})) or 0
    if only and k~=only or not only and open[k] then n=0 end
-   if n>0 then
+   if n>0 and slot_given[k..':saved_library'] then
+    ticklog.write('CONTINUE_LIBRARY name='..cont.name..' tick='..tick..' slot='..k..' given_before=1')
+   elseif n>0 then
     local S=pilot_view.ui_replay
     local done=S and S.slot_library and S.slot_library(tick,k,'continue',{blueprints=slot.blueprints or {},research=slot.research or {}}) or 'no_ui_replay'
-    if done~='given' then
+    if done=='given' then slot_given[k..':saved_library']=true
+    else
      ticklog.loud('CONTINUE_LIBRARY_REFUSED','CONTINUE_LIBRARY name='..cont.name..' tick='..tick..' slot='..k..' refused='..tostring(done),
       'the saved research of player '..k..' could not be given ('..tostring(done)..')')
     end
@@ -7431,7 +7499,10 @@ end
 function pilot_view.story(tick,slot,why)
  local S=pilot_view.ui_replay
  if not (S and S.slot_story) then log('MPP_STORY tick='..tick..' slot='..slot..' why='..tostring(why)..' refused=no_ui_replay');return end
- S.slot_story(tick,slot,why)
+ -- Once per running session (slot_given): a rejoin's story goes on where it was, it does not begin again.
+ if slot_given[slot..':story'] then log('MPP_STORY tick='..tick..' slot='..slot..' why='..tostring(why)..' given_before=1');return end
+ local done=tostring(S.slot_story(tick,slot,why))
+ if not (done:match('^no_') or done=='gate_without_story') then slot_given[slot..':story']=true end   -- its cue was signalled
 end
 -- X4's HUD (the mission panel, the yellow mark) looks at the active mission when it is set up, at a load before this client
 -- presents its own player, and then only when X4 says it changed (presentation/ui/hud_events.h). So it is told once more, every
@@ -7469,20 +7540,31 @@ end
 -- then those of settings_menu above.
 -- More options the menu changes, kept by X4's own functions: Emergency Eject (X4 asks each PC's own when player 1's ship
 -- dies: suit or game over), Speak Target Name (speech timing) and the Autosave interval (the MD's AutoSave cues time
--- themselves by player.autosave.factor at every load and save: one PC's factor would fire them on that PC alone). Their
--- values at the first step stay.
+-- themselves by player.autosave.factor at every load and save: one PC's factor would fire them on that PC alone), the
+-- Reduced speed mode factor (config gamespeed: the game-time step while the mode is on, docs/SETA.md) and the Character and
+-- Traffic density (config chardensity, trafficdensity: how many NPCs and traffic objects X4 creates). The launcher gives
+-- every client the session's value of each (ownsettings.SESSION_CONFIG); their values at the first step stay.
 function ticklog.settings_options()
  local list={}
  -- the interval's getter answers the stock AutosaveIntervalInfo {mintime, maxtime, factor}: the type gameoptions.lua declares
  -- (never declared here: a second declaration would break the menu's own); its setter takes the factor
  for _,o in ipairs({{'EmergencyEject','Emergency eject','bool'},{'SpeakTargetName','Speak target name','bool'},
-   {'AutosaveInterval','Autosave interval','float','AutosaveIntervalInfo','factor'}}) do
+   {'AutosaveInterval','Autosave interval','float','AutosaveIntervalInfo','factor'},
+   {'ReducedSpeedMode','Reduced speed mode','double'}}) do
   local get,set='Get'..o[1]..'Option','Set'..o[1]..'Option'
   pcall(ffi.cdef,(o[4] or o[3])..' '..get..'(void);void '..set..'('..o[3]..');')
   local field=o[5]
   local read=function() local v=ffi.C[get]();if field then return tonumber(v[field]) end;return v end
   local ok,value=pcall(read)
   if ok then list[#list+1]={name=o[2],value=value,get=get,set=set,read=read} end
+ end
+ -- the densities are X4's Lua functions (its UI registrar's, no FFI exports), as the options menu calls them
+ for _,o in ipairs({{'Character density',GetCharacterDensityOption,SetCharacterDensityOption},
+   {'Traffic density',GetTrafficDensityOption,SetTrafficDensityOption}}) do
+  if type(o[2])=='function' and type(o[3])=='function' then
+   local ok,value=pcall(o[2])
+   if ok and type(value)=='number' then list[#list+1]={name=o[1],value=value,read=o[2],write=o[3]} end
+  end
  end
  return list
 end
@@ -7498,7 +7580,7 @@ function ticklog.settings_held(tick)
  end
  local count,name=gate.pilot_settings_held()
  for _,o in ipairs(ticklog.held_options) do
-  if (o.read and o.read() or ffi.C[o.get]())~=o.value then ffi.C[o.set](o.value);ticklog.held_more,name=(ticklog.held_more or 0)+1,o.name end
+  if (o.read and o.read() or ffi.C[o.get]())~=o.value then (o.write or ffi.C[o.set])(o.value);ticklog.held_more,name=(ticklog.held_more or 0)+1,o.name end
  end
  count=count+(ticklog.held_more or 0)
  if count==(ticklog.held_count or 0) then return end
@@ -12778,10 +12860,10 @@ stages.step_rows=function(tick)
    local joints={}
    for _,e in ipairs(cfg.native_gate_object_watch) do
     local runtime=gate.runtime_of(e[1])
-    local words=runtime and gate.object_words(tonumber(runtime,16),e[2],e[3],e[4] or '')
+    local words=runtime and gate.object_words(hex_number(runtime),e[2],e[3],e[4] or '')
     log('OBJECT_WATCH tick='..tick..' key='..e[1]..' off='..string.format('%x',e[2])..' via='..(e[4] or '-')..' words='..tostring(words))
     if runtime and not joints[e[1]] and gate.ik_joints then
-     joints[e[1]]=true;log('OBJECT_WATCH_IK tick='..tick..' key='..e[1]..' '..tostring(gate.ik_joints(tonumber(runtime,16))))
+     joints[e[1]]=true;log('OBJECT_WATCH_IK tick='..tick..' key='..e[1]..' '..tostring(gate.ik_joints(hex_number(runtime))))
     end
    end
   end
@@ -12793,7 +12875,7 @@ stages.step_rows=function(tick)
   if w and w[1]<=tick and tick<=w[2] then
    for _,e in ipairs(cfg.native_gate_weapon_check) do
     local weapon,target=gate.runtime_of(e[1]),gate.runtime_of(e[2])
-    local text=weapon and target and gate.weapon_check(tonumber(weapon,16),tonumber(target,16))
+    local text=weapon and target and gate.weapon_check(hex_number(weapon),hex_number(target))
     log('WEAPON_CHECK tick='..tick..' weapon='..e[1]..' target='..e[2]..' '..tostring(text))
    end
   end

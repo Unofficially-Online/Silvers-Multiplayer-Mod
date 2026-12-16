@@ -546,7 +546,7 @@ static int32_t animld_rel(unsigned from_rva, const void *target) {
 static int animld_site_state(unsigned call, unsigned target, unsigned stub) {
     unsigned char now[5];
     int32_t d;
-    memcpy(now, (const void *)(X4P(call)), 5);
+    memcpy(now, X4P(call), 5);
     if (now[0] != 0xe8) {
         return -1;
     }
@@ -725,7 +725,7 @@ static int animld_check(void) {
         return 0;
     }
     unsigned char now[5]; /* raw, as in animld_site_state: the view shows X4's bytes here */
-    memcpy(now, (const void *)(X4P(ANIMLD_READER)), 5);
+    memcpy(now, X4P(ANIMLD_READER), 5);
     if (memcmp(now, animld_patched, 5)) {
         return animld_fail("entry_lost");
     }

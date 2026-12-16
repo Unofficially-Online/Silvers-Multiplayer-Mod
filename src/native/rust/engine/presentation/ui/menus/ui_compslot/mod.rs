@@ -5,6 +5,8 @@
 //! Limits: classes without a verdict row stay refused; a joiner forgets which panels a player hacked.
 //! History: docs/native/history/ui_compslot.md
 mod c_api;
+mod chair_check;
+mod chair_pick;
 mod classes_read;
 mod clicks_encode;
 mod clicks_resolve;

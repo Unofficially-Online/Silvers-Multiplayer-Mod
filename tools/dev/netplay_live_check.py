@@ -554,4 +554,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    import rigenv   # tools/dev, this script's folder
+    rigenv.quiet()   # every launcher this rig starts: no automatic problem report (tools/dev/rigenv.py)
     sys.exit(main())

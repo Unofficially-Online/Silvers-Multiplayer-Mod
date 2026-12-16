@@ -92,7 +92,7 @@ class Lobby:
 
 
 class HostRecordsCase(FlowCase):
-    send_on = False   # the developers' automatic reports stay off: only the host gets records
+    send_on = False   # the players turned the developers' automatic reports off: only the host gets records
 
     def setUp(self):
         super().setUp()

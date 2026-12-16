@@ -201,6 +201,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rigenv  # noqa: E402
 import station_walk_test as rig  # noqa: E402  (lua values, log readers, window pictures, priorities)
 
 ACCELERATE = 13                      # input state: throttle up
@@ -332,7 +333,7 @@ def parse(log):
             xyz = [float(v.strip().rstrip('m') or 0) for v in m.group(3).split(',')] if m.group(3) else [0.0, 0.0, 0.0]
             out.setdefault('figures', []).append((int(m.group(1)), m.group(2), xyz[0], xyz[1], xyz[2], float(m.group(7))))
             continue
-        if 'UI_REPLAY_WALLET' in line or 'UI_REPLAY_DOCK_KIT' in line:
+        if 'UI_REPLAY_WALLET' in line or 'UI_REPLAY_DOCK_KIT' in line or 'UI_REPLAY_ELEV_SHIP' in line:
             out['rows'].append(line.split('[X4LAN] ')[-1].strip())
             continue
         if 'UI_REPLAY_SCRIPT tick=' in line:
@@ -14014,6 +14015,7 @@ def report(scenario, logs, run_dir, args):
 
 
 def run(scenario, args):
+    rigenv.quiet()   # also when another rig calls run(): its launchers send no automatic report
     env = dict(os.environ)
     for key, value in getattr(scenario, 'env', {}).items():   # a scenario's own test switches; the caller's environment wins
         env.setdefault(key, value)
@@ -16885,4 +16887,5 @@ SCENARIOS[VelMark.name] = VelMark
 
 
 if __name__ == '__main__':
+    rigenv.quiet()   # every launcher this rig starts: no automatic problem report (tools/dev/rigenv.py)
     sys.exit(main())

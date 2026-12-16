@@ -759,13 +759,14 @@ def slot_state(k, sidecar, removed, mode, slots=()):
     player object sat in) and what the session gives it back (inventory; in factions mode its research and blueprints)."""
     row = (sidecar.get('slots') or {}).get(str(k)) or {}
     saved = removed.get(player_of(k, sidecar, removed, slots or [k]) or '') or {}
+    before = waiting(sidecar).get(k) or {}   # a returning player who did not come back: what the session that saved gave it
     ship = row.get('ship') or saved.get('ship')
-    inventory = row.get('inventory') if row.get('inventory') is not None else saved.get('inventory') or []
+    inventory = row.get('inventory') if row.get('inventory') is not None else saved.get('inventory') or before.get('inventory') or []
     state = {'inventory': sorted(inventory, key=lambda i: i['ware']), 'walking': bool(row.get('walking')),
-             'player_saved': bool(saved), 'active': row.get('active'), 'post': row.get('post')}
+             'player_saved': bool(saved), 'active': row.get('active') or before.get('active'), 'post': row.get('post') or before.get('post')}
     if mode == 'factions':   # coop: the one shared library is X4's player's, kept in the save
-        state['research'] = saved.get('research') or [w for w in row.get('research') or []]
-        state['blueprints'] = saved.get('blueprints') or []
+        state['research'] = saved.get('research') or [w for w in row.get('research') or []] or list(before.get('research') or [])
+        state['blueprints'] = saved.get('blueprints') or list(before.get('blueprints') or [])
     return ship, state
 
 
@@ -838,11 +839,28 @@ def suit_home(k, saved, first, components, taken):
     return None
 
 
+def waiting(sidecar):
+    """{slot: its state as the session that saved was given it} of the returning players that session was continued with
+    who did not come back in it (a drop-in place of a returning player, 11 Dec, never taken): no player object at the
+    save (their SAVE_SLOT row names their ship only), so what they had is the saving session's continue block's, and
+    they played this game before. An outside reading (issue #9, 16 Dec): such a slot was taken for one that never
+    joined: left out at the top of the next continue, else begun again as a new player, its things lost."""
+    block = (sidecar.get('session') or {}).get('continue')
+    if not isinstance(block, dict) or not isinstance(block.get('slots'), dict):
+        return {}
+    rows = sidecar.get('slots') or {}
+    new = {int(k) for k in (block.get('fresh') or []) + (block.get('late') or [])}
+    return {int(k): v for k, v in block['slots'].items() if str(k).isdigit() and int(k) not in new and isinstance(v, dict)
+            and not (rows.get(str(k)) or {}).get('player')}
+
+
 def never_joined(sidecar, opened):
     """The slots of the session that saved that were open for a hot join (`opened`, its recipe's) and never joined: their
-    SAVE_SLOT row names their ship (the session's, or a new player's made at its tick 12) and no player object of their own."""
-    rows = sidecar.get('slots') or {}
-    return sorted(k for k in opened if (rows.get(str(k)) or {}).get('ship') and not (rows.get(str(k)) or {}).get('player'))
+    SAVE_SLOT row names their ship (the session's, or a new player's made at its tick 12) and no player object of their own;
+    not a returning player who did not come back in it (waiting): one who played the game before."""
+    rows, back = sidecar.get('slots') or {}, waiting(sidecar)
+    return sorted(k for k in opened if (rows.get(str(k)) or {}).get('ship') and not (rows.get(str(k)) or {}).get('player')
+                  and k not in back)
 
 
 def left_out_slots(sidecar, recipe=None):
@@ -925,6 +943,13 @@ def continue_session(sidecar, first, save, header, removed, components, places=N
             raise ContinueError(f"slot {k}: ship {ship} belongs to {got['owner']}, not to the players")
         if ship == header['player']['ship'] or ship in hulls.values():
             raise ContinueError(f'slot {k}: ship {ship} is another slot\'s too (two players in one ship cannot continue)')
+        # The row's ship and the ship its saved player object sits in are one, for a slot seated in its own ship (not on
+        # foot, at a post aboard another ship or in its suit): two that differ (rows of two slots swapped) would give each
+        # pilot another's ship and cargo (an outside reading, issue #10, 16 Dec)
+        sits = (removed.get(player_of(k, sidecar, removed, [int(j) for j in keys]) or '') or {}).get('ship')
+        if sits and sits != ship and not state['walking'] and not aboard_of(sidecar, k) and got['class'] != SUIT:
+            raise ContinueError(f'slot {k}: its row names ship {ship}, its saved player sits in {sits}: the save and its '
+                                'record disagree about who flies what; not continued')
         hulls[key] = ship
         slot = out['slots'][key]
         slot.update({'sector': got['sector'], 'ship': (components[home] if home else got)['macro'], 'kit': None})
@@ -1311,6 +1336,12 @@ def prepare(o, log=print):
         raise ContinueError(f'{save} has its own sidecar: --session is for a save without one')
     if sha256(save) != sidecar.get('sha256'):
         raise ContinueError(f'{save} is not the save its sidecar names (SHA-256 differs)')
+    if type(sidecar.get('bytes')) is int and save.stat().st_size != sidecar['bytes']:
+        raise ContinueError(f"{save} is not the save its sidecar names ({save.stat().st_size} bytes, the sidecar says {sidecar['bytes']})")
+    if sidecar.get('verified') is False:   # its file is not the one the game hashed when it saved (saves.Collector): its
+        # content may not be the world the players had (an outside reading, issue #10, 16 Dec: one went on to 'ready')
+        raise ContinueError(f"{save.name}: this save's file is not the one the game reported when it saved (its SHA-256 or "
+                            'length differs from the save report); it is not continued: continue an earlier save of this game')
     first = sidecar['session']
     missing = [key for key in ('base_start', 'mode', 'players', 'slots') if key not in first]
     if missing:

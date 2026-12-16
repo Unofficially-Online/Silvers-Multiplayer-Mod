@@ -386,8 +386,9 @@ function UI.report_words(report)
   return nil
 end
 
-UI.AUTO_TIP = 'On: after every game X4 Online sends that game\'s logs (no saves, no personal data) to the developers '
-  .. 'by itself (as Send report, without the chat; never while you play). Off (the default): only when you press Send report.'
+UI.AUTO_TIP = 'On (the default; the mod is pre-alpha and these reports are how problems are found): after every game, '
+  .. 'and at a desync, X4 Online sends that game\'s logs and report to the developers by itself (no saves, personal data '
+  .. 'removed). Off: only when you press Send report.'
 
 UI.HOST_TIP = 'On (the default): when something goes wrong, and at each game\'s end, your game\'s logs for that moment go '
   .. 'to this game\'s host (names and paths taken out; never a save). Off: nothing goes to the host.'
@@ -507,7 +508,7 @@ function UI.report_section(ftable, cols, col, info)
     end
   end, info.active ~= false and not busy, UI.REPORT_TIP)
   local auto = type(state.report_auto) == 'table' and state.report_auto or nil
-  if auto then   -- automatic reports (after every game; off unless the player turns them on, 0.26.5.1)
+  if auto then   -- automatic reports (after every game; on unless the player turns them off, 0.27.0)
     row = ftable:addRow({id = 'x4lan_report_auto'}, {})
     UI.text(row, col, left, 'Send logs automatically', 'label', nil, UI.AUTO_TIP)
     UI.button(row, col + left, span - left, auto.on and 'On' or 'Off', function()

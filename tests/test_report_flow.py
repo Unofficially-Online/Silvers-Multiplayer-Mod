@@ -4,6 +4,7 @@ report_last), the game a report links to, automatic reports after a game (on by 
 offline retry). A fake master and a fake backend; the logs are made up in a temporary folder."""
 import json
 import lzma
+import os
 import sys
 import tempfile
 import threading
@@ -145,19 +146,24 @@ class FlowCase(unittest.TestCase):
         mock.patch.object(netplay.Flow, 'DESYNC_POLL_S', 0.05).start()
         mock.patch.object(netplay.Flow, 'DESYNC_AFTER_WAIT_S', 1.0).start()
         mock.patch.object(netplay.Flow, 'DESYNC_RETRY_S', 0.05).start()
+        # these flows are the players' installed launcher (a release kit's code), whatever the caller's environment;
+        # a test launcher's (a development checkout's): test_rig_noreports.py
+        mock.patch.object(netplay, 'installed_launcher', lambda root=None: True).start()
+        mock.patch.dict('os.environ').start()
+        os.environ.pop(netplay.AUTO_REPORTS_VARIABLE, None)
         self.addCleanup(mock.patch.stopall)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    # Automatic sending is off unless the player turns it on (0.26.5.1): these tests are about what it does when on, so
-    # each player's settings file says so unless a test sets send_on = False (the default-off tests).
+    # Automatic sending is on unless the player turns it off (0.27.0). Each player's settings file is written before the
+    # launcher starts (when there is none): send_on True: on; False: the player's off; None: no file (the default).
     send_on = True
 
     def flow(self, backend=None):
         self.backend = backend or Backend(self.local)
-        if self.send_on and not (self.backend.local / report.SETTINGS).exists():
-            report.save_settings(self.backend.local, {'auto': True})
+        if self.send_on is not None and not (self.backend.local / report.SETTINGS).exists():
+            report.save_settings(self.backend.local, {'auto': self.send_on})
         net = netplay.Network(masterclient=self.master.module(), nat=None, netifs=None, landisco=None)
         config = netplay.FlowConfig(kit=None, release=RELEASE, master_url='http://master.example.org:47100')
         with mock.patch.object(netplay.hoststarts, 'Starts') as starts:
@@ -252,8 +258,15 @@ class FlowReports(FlowCase):
         flow.request('AUTOREPORT|1')
         self.assertTrue(self.fields(self.flow())['report_auto']['on'])
 
-    def test_off_by_default_nothing_is_made_or_sent(self):
-        self.send_on = False
+    def test_on_by_default(self):
+        self.send_on = None   # no settings file: a new install
+        flow = self.flow()
+        self.assertEqual(self.fields(flow)['report_auto'], {'on': True, 'notice': False})   # and no start-up line
+        flow.game_over({'outcome': 'played'})
+        self.assertTrue(wait_for(lambda: self.master.sent, timeout=15))
+
+    def test_turned_off_nothing_is_made_or_sent(self):
+        self.send_on = False   # the player's off, from 0.27.0 on
         flow = self.flow()
         self.assertEqual(self.fields(flow)['report_auto'], {'on': False, 'notice': False})
         flow.game_over({'outcome': 'played', 'first_desync': 229}, self.local / 'runs' / '20261202-120000-lobby1')
@@ -261,21 +274,32 @@ class FlowReports(FlowCase):
         time.sleep(0.3)
         self.assertEqual((self.master.sent, report.queued(self.local)), ([], []))
 
-    def test_an_updated_players_old_auto_true_is_off_until_turned_on(self):
-        # before 0.26.5.1 the launcher wrote the old default back: 'auto': true is not the player's choice
-        self.send_on = False
-        (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'notice_release': 'old', 'last': None}),
-                                                  encoding='utf-8')
+    def test_an_updated_players_off_is_on_once_then_an_off_is_kept(self):
+        # 0.26.5.x's file (send false: its default or the player's click, the file cannot tell): on at the update
+        self.send_on = None
+        (self.local / report.SETTINGS).write_text(
+            json.dumps({'send': False, 'notice_release': 'old', 'last': None, 'host': True}), encoding='utf-8')
         flow = self.flow()
-        self.assertFalse(self.fields(flow)['report_auto']['on'])
-        flow.game_over({'outcome': 'played'})
-        time.sleep(0.3)
-        self.assertEqual((self.master.sent, report.queued(self.local)), ([], []))
-        flow.request('AUTOREPORT|1')   # the player's own choice: kept, and the old key is gone from the file
+        self.assertTrue(self.fields(flow)['report_auto']['on'])
         stored = json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8'))
-        self.assertNotIn('auto', stored)
-        self.assertIs(stored['send'], True)
-        self.assertTrue(self.fields(self.flow())['report_auto']['on'])
+        self.assertEqual((stored['version'], stored['send']), (report.SETTINGS_VERSION, True))   # written back at once
+        flow.request('AUTOREPORT|0')   # the player's own off from now on: kept at every later start
+        stored = json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8'))
+        self.assertEqual((stored['version'], stored['send']), (report.SETTINGS_VERSION, False))
+        self.assertFalse(self.fields(self.flow())['report_auto']['on'])
+        self.assertFalse(self.fields(self.flow())['report_auto']['on'])
+
+    def test_the_rig_variable_wins_and_leaves_the_file_alone(self):
+        # X4MP_AUTO_REPORTS=0 (every test rig): nothing automatic, whatever the setting; the file keeps the player's on
+        with mock.patch.dict('os.environ', {netplay.AUTO_REPORTS_VARIABLE: '0'}):
+            flow = self.flow()
+            self.assertFalse(self.fields(flow)['report_auto']['on'])
+            flow.game_over({'outcome': 'played', 'first_desync': 229}, self.local / 'runs' / '20261202-120000-lobby1')
+            flow.request('REPORTNOTICE')   # a save of the settings in this launcher
+            time.sleep(0.3)
+            self.assertEqual((self.master.sent, report.queued(self.local)), ([], []))
+            self.assertTrue(report.load_settings(self.local)['auto'])
+        self.assertTrue(self.fields(self.flow())['report_auto']['on'])   # the same player without the rig
 
     def test_a_queue_from_before_waits_while_off(self):
         self.master.up = False
@@ -283,7 +307,7 @@ class FlowReports(FlowCase):
         old.game_over({'outcome': 'played'})   # on, the master away: queued
         self.assertEqual(len(report.queued(self.local)), 1)
         old.report_settings['auto'] = False   # that launcher is gone (its sender thread stays in this test)
-        report.save_settings(self.local, {'auto': False})   # the update: off
+        report.save_settings(self.local, {'auto': False})   # the player turned it off
         self.master.up = True
         flow = self.flow()
         flow.auto_wake.set()
@@ -303,7 +327,7 @@ class FlowReports(FlowCase):
         self.assertTrue(wait_for(lambda: report.queued(self.local) == []))   # its whole X4 log went after it
         self.assertEqual(self.fields(self.flow())['report_last']['code'], 'R-AB01')   # after X4 started again
 
-    def test_turned_off_nothing_is_made_or_sent(self):
+    def test_turned_off_by_its_request_nothing_is_made_or_sent(self):
         flow = self.flow()
         flow.request('AUTOREPORT|0')
         flow.game_over({'outcome': 'played'})
@@ -473,7 +497,7 @@ class DesyncReports(FlowCase):
         self.assertEqual(self.master.sent, [])
         self.assertIsNone(flow.desync_job)
 
-    def test_off_by_default_a_desync_sends_nothing_and_the_page_asks(self):
+    def test_turned_off_a_desync_sends_nothing_and_the_page_asks(self):
         self.send_on = False
         flow, backend = self.player(2)
         flow.client_line(2, SYNC_OUT)

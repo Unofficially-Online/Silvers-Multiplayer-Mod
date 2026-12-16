@@ -344,7 +344,12 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     if root is None:
         refuse_in_use(profile)   # the real profiles only: a test's own folder has no X4 on it
     source = own_source(own, root)
-    kept = ownsettings.remember(path, source) if source and path.is_dir() else {}
+    # a player's start without an own profile keeps what the last multiplayer game set (ownsettings.keep_without_own)
+    player = own is not None and ownsettings.enabled()
+    if source and path.is_dir():
+        kept = ownsettings.remember(path, source)
+    else:
+        kept = ownsettings.remember_player(path) if player and path.is_dir() else {}
     ui_memory = kept_ui_memory(path, source) if own is not None else {}
     libraries, library_notes = kept_libraries(path, source) if own is not None else ({}, [])
     # X4's station editor saves reusable layouts in this multiplayer profile, outside the game save.
@@ -361,8 +366,13 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     ownsettings.last_held = []
     if source:
         last_note = ownsettings.apply(path, source, kept, settings)
+    elif player:
+        last_note = ownsettings.keep_without_own(path, kept, settings)
     elif own is not None:
-        last_note = 'own settings: none (no own X4 profile found, or X4LS_OWN_SETTINGS=0)'
+        last_note = 'own settings: none (X4LS_OWN_SETTINGS=0)'
+    if player and any(part.lower().startswith('onedrive') for part in path.parts):   # 'OneDrive', 'OneDrive - ...'
+        # a cloud-synced Documents folder: two PCs of one account share this profile folder, and each start rewrites it
+        last_note += '; the multiplayer profile is in a OneDrive folder'
     (path / 'content.xml').write_text(content_xml(extension_ids), encoding='utf-8')
     for name, data in ui_memory.items():
         (path / name).write_bytes(data)

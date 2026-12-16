@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 from . import armclock
+from . import game as x4game
 from .nat import normalize_code
 
 API_PREFIX = '/api/v1'
@@ -143,6 +144,15 @@ def master_url(kit_dir=None, env=os.environ):
     except (OSError, ValueError):
         return None
     return _from_master_file(data)
+
+
+def _add_x4_build(body):
+    """This PC's X4 build ('x4-<number>', game.local_build) into a create / join body: the master refuses a joiner whose
+    build differs from the host's (bug-join-12, 15 Dec: release-only admission let 9.00 and the hotfix into one game).
+    Nothing when no installation was verified in this process; an older master ignores the field."""
+    build = x4game.local_build()
+    if build:
+        body['x4'] = build
 
 
 def _segment(value):
@@ -319,6 +329,7 @@ class MasterClient:
             body['new_slots'] = sorted(int(slot) for slot in new_slots)
         if rejoin_slots:   # a join game (sync-4): joined again while it runs; a master that answers rejoin_slots: 1 takes it
             body['rejoin_slots'] = sorted(int(slot) for slot in rejoin_slots)
+        _add_x4_build(body)
         return self._call('POST', '/games', body=body)
 
     def upload(self, game_id, secret, name, path):
@@ -442,6 +453,7 @@ class MasterClient:
             body['name_key'] = name_key
         if name:
             body['name'] = name
+        _add_x4_build(body)
         return self._call('POST', f'/games/{_segment(game_id)}/join', body=body)
 
     def take_slot(self, game_id, ticket, slot):

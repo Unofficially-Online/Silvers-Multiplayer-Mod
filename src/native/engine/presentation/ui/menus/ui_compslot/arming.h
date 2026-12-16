@@ -103,6 +103,9 @@ static int uics_arm(void) {
                                UICS_CONTROL_POSSIBLE_SHA) &&
                        hash_ok(X4B(pnat_base, UICS_CONTROL_EXECUTE), UICS_CONTROL_EXECUTE_SIZE,
                                UICS_CONTROL_EXECUTE_SHA);
+    uics_chair_arm(uics_seat_pinned);
+    uics_hint_slot = 0;
+    uics_seat_whys = uics_seat_picks = 0;
     uics_seat_forced = uics_seat_plain = 0;
     uics_shadow_action = NULL;
     uics_parts_arm();
@@ -283,5 +286,13 @@ static int uics_status(char *out, size_t capacity) {
         status_append_text(&row, "/");
         status_append_i64(&row, pflift_module_missed);
     }
+    status_key(&row, "seat_pick");
+    status_append_int(&row, uics_seat_pick_on);
+    status_append_text(&row, ":");
+    status_append_i64(&row, uics_seat_whys);
+    status_append_text(&row, ":");
+    status_append_i64(&row, uics_seat_picks);
+    status_key(&row, "seat_why");
+    status_append_text(&row, uics_seat_why_text);
     return status_end(&row);
 }

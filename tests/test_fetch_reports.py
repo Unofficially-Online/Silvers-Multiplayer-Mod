@@ -165,6 +165,24 @@ class FetchReports(unittest.TestCase):
         fetch.main(['machine', str(Path(self.tmp.name))], out=self.out.append)
         self.assertIn('no machine.json', self.out[0])
 
+    def test_held_settings_and_fov_are_starred_rows(self):
+        """Character and traffic density, reduced speed and FOV: rows of their own, starred when players differ."""
+        root = Path(self.tmp.name)
+        configs = ({'chardensity': '1.0', 'trafficdensity': '0.5', 'gamespeed': '0.3', 'fov': '0.8'},
+                   {'chardensity': '0.2', 'trafficdensity': '0.5', 'gamespeed': '0.8', 'fov': '1.25'})
+        folders = []
+        for slot, config in enumerate(configs, 1):
+            folder = root / f'held-s{slot}'
+            (folder / 'files').mkdir(parents=True)
+            (folder / 'files' / 'machine.json').write_text(json.dumps({'settings': {'config': config}}), encoding='utf-8')
+            (folder / 'meta.json').write_text(json.dumps({'slot': slot}), encoding='utf-8')
+            folders.append(str(folder))
+        differ = fetch.machine_table(folders, out=self.out.append)
+        self.assertEqual(differ, ['config chardensity', 'config gamespeed', 'config fov'])
+        rows = {line[2:32].strip(): line for line in self.out if line[:1] in ('*', ' ') and len(line) > 32}
+        self.assertTrue(rows['config trafficdensity'].startswith('  '))
+        self.assertIn('1.25', rows['config fov'])
+
     def test_the_gpu_is_the_displays(self):
         """A PC whose first display adapter is the CPU's integrated one shows the card that drives its display."""
         data = {'hardware': {'gpus': [{'name': 'iGPU', 'driver': '1', 'vram_mb': 512},

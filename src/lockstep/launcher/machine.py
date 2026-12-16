@@ -421,7 +421,9 @@ def x4_facts(install):
     build = safe(game.exe_build, exe)
     found = {'found': True, 'steam_library': 'steamapps' in {part.lower() for part in install.parts},
              'exe_build': {'name': build['name'], 'number': build['number'], 'steam': build['steam']} if build else None,
-             'exe_size': safe(lambda: exe.stat().st_size), 'steam_build': safe(steam_build, install),
+             'exe_size': safe(lambda: exe.stat().st_size),
+             'exe_sha256': build.get('sha256') if build and build.get('sha256') else safe(sha256_file, exe),
+             'steam_build': safe(steam_build, install),
              'dlcs': safe(game.installed_dlcs, install, default={}), 'extensions': []}
     extensions = install / 'extensions'
     for folder in sorted(extensions.iterdir()) if extensions.is_dir() else []:
@@ -516,6 +518,7 @@ ROW_DEFAULT_KEYS = re.compile(r'NATIVE_GATE (DEFAULTS_APPLIED|DEFAULTS_EXPLICIT|
 ROW_DEFAULT_SKIPPED = re.compile(r'NATIVE_GATE ERROR DEFAULT_SKIPPED key=(\S+)')
 ROW_STACK = re.compile(r'NATIVE_GATE DEFAULTS_STACK digest=([0-9a-f]+)')
 ROW_PLAN = re.compile(r'NATIVE_GATE (ADAPTIVE_PLAN|ADAPTIVE_SCHEDULE) (.*)')
+ROW_LANGUAGE = re.compile(r'(?i)\blanguage\b(?: ?id)?\s*[:=]\s*\'?(\w{1,16})')
 ROW_GAMESTART = re.compile(r"gamestart '([^']+)' started in ([0-9.]+) \((\d+)\)")
 # The rendering at the desync (log-1, 12 Dec: the two open splits of 0.26.5.5 came between two different PCs): the gate's
 # last RENDER_FRAMES and RENDER_DISPLAY status rows (frames per step, refresh, the window's mode), and the rows the probe
@@ -566,6 +569,9 @@ def log_facts(path, head=LOG_HEAD, tail=LOG_TAIL):
     builds = ROW_X4_BUILD.findall(head)
     if builds:
         found['x4_build'] = {'number': int(builds[-1][0]), 'name': builds[-1][1]}
+    language = ROW_LANGUAGE.findall(head)
+    if language:
+        found['language'] = language[0]
     started = ROW_GAMESTART.findall(head)
     if started:
         found['gamestart'], found['x4_version'] = started[-1][0], f'{started[-1][1]} ({started[-1][2]})'
@@ -797,6 +803,7 @@ def report_files(sources, meta, scrubber=None, now=None):
     log_found = safe(log_facts, path, default={}) if path is not None else {}
     x4 = machine['x4'] = dict(machine.get('x4') or {})
     x4['log'] = {name: log_found.get(name) for name in ('x4_build', 'x4_version', 'gamestart', 'worker_layout', 'render')}
+    x4['language'] = log_found.get('language')
     if isinstance(hardware.get('cpu'), dict) and log_found.get('worker_layout'):
         hardware['cpu'] = {**hardware['cpu'], 'x4_native_workers': log_found['worker_layout']['native_workers']}
     mod = machine['mod'] = dict(machine.get('mod') or {})
@@ -812,6 +819,8 @@ def report_files(sources, meta, scrubber=None, now=None):
         folder = None
     settings, files = safe(settings_facts, folder, default=({}, [])) if folder is not None else ({}, [])
     machine['settings'] = {**settings, 'files': [name for name, _text in files]}
+    if not x4.get('language') and isinstance(settings.get('config'), dict):
+        x4['language'] = settings['config'].get('language') or settings['config'].get('lang')
     machine['network'] = safe(network_facts, run, log_found, default={})
     machine['session'] = safe(session_facts, meta, run, log_found, local, default={})
     machine = scrub(machine, scrubber)

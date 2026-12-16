@@ -366,6 +366,11 @@ class GameHost:
         if not self.game_id or hello.get('checkin') != self.game_id or slot not in self.checkin_slots:
             self.refuse(lines, ip, 'not a player of this game')
             return
+        if hello.get('x4'):   # a joiner's X4 build (15 Dec; an older joiner sends none: its master compared the release)
+            why = game.build_refusal(game.local_build(), hello.get('x4'))
+            if why:
+                self.refuse(lines, ip, why)
+                return
         first = slot not in self.checked_in
         self.checked_in[slot] = ip
         if self.allow.add(ip):
@@ -647,6 +652,8 @@ def check_in(addresses, game_id, slot, timeout=CONNECT_TIMEOUT_S, log=print, ans
     address that worked is the one this PC's game sends to. None when none did. prepared: this PC's prepared game's
     fingerprint (prepfinger), for the host's log and record."""
     hello = {'checkin': game_id, 'slot': slot}
+    if game.local_build():   # the host refuses another X4 build (bug-join-12, 15 Dec)
+        hello['x4'] = game.local_build()
     if prepared:
         hello['prepared'] = prepared
     for host, port in addresses:

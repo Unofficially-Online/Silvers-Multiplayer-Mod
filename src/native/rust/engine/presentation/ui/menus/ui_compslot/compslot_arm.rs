@@ -145,7 +145,11 @@ pub fn arm() -> i32 {
         clear(counter);
     }
     STATE.call.last.set(0);
+    c_api::chair_arm(STATE.arming.seat_pinned.raw());
+    STATE.hint_slot.set(0);
     clear(&STATE.counts.seat_clicks);
+    clear(&STATE.counts.seat_whys);
+    clear(&STATE.counts.seat_picks);
     clear(&STATE.counts.instant);
     STATE.talk.set(0);
     clear(&STATE.counts.talks);

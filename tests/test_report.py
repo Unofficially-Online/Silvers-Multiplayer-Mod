@@ -367,29 +367,50 @@ class Queue(unittest.TestCase):
         self.assertEqual(report.queued(self.local), [])
         self.assertEqual(len(report.queued(self.local, now=time.time() + report.CLAIM_STALE_S + 5)), 1)   # it died
 
-    def test_settings_default_off(self):
-        # developer sending off by default; problem data to the host (hostreports.py) on unless turned off
-        self.assertEqual(report.load_settings(self.local), {'auto': False, 'notice_release': '', 'last': None,
+    def test_settings_default_on(self):
+        # developer sending on by default again (0.27.0); problem data to the host (hostreports.py) on unless turned off
+        self.assertEqual(report.load_settings(self.local), {'auto': True, 'notice_release': '', 'last': None,
                                                             'host': True})
+        self.assertFalse((self.local / report.SETTINGS).exists())   # nothing written without a file
         report.save_settings(self.local, {'auto': True, 'notice_release': 'r1', 'last': None})
         self.assertTrue(report.load_settings(self.local)['auto'])
         self.assertEqual(json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')),
-                         {'send': True, 'notice_release': 'r1', 'last': None, 'host': True})
+                         {'version': report.SETTINGS_VERSION, 'send': True, 'notice_release': 'r1', 'last': None,
+                          'host': True})
         report.save_settings(self.local, {'auto': True, 'notice_release': 'r1', 'last': None, 'host': False})
         self.assertFalse(report.load_settings(self.local)['host'])
         report.save_settings(self.local, {'auto': False, 'notice_release': 'r1', 'last': None})
-        self.assertFalse(report.load_settings(self.local)['auto'])
+        self.assertFalse(report.load_settings(self.local)['auto'])   # an off at the new version is kept
+        self.assertFalse(report.load_settings(self.local)['auto'])   # and stays so at every later start
 
-    def test_settings_an_older_release_auto_true_is_not_a_choice(self):
-        # releases before 0.26.5.1 wrote 'auto': true back (their default): ignored; only 'send' turns sending on
+    def test_settings_an_older_file_is_on_once_and_written_at_the_new_version(self):
+        # 0.26.5.x wrote 'send': false at every save (its default as well as a click): on for everyone at the update
+        old = {'send': False, 'notice_release': 'x', 'last': {'code': 'R-AB01'}, 'host': False}
+        (self.local / report.SETTINGS).write_text(json.dumps(old), encoding='utf-8')
+        settings = report.load_settings(self.local)
+        self.assertTrue(settings['auto'])
+        self.assertEqual((settings['notice_release'], settings['last'], settings['host']), ('x', {'code': 'R-AB01'}, False))
+        self.assertEqual(json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')),
+                         {'version': report.SETTINGS_VERSION, 'send': True, 'notice_release': 'x',
+                          'last': {'code': 'R-AB01'}, 'host': False})
+        # releases before 0.26.5.1 wrote 'auto': true: on, and the old key is dropped
         (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'notice_release': 'x', 'last': None}),
                                                   encoding='utf-8')
-        settings = report.load_settings(self.local)
-        self.assertFalse(settings['auto'])
-        report.save_settings(self.local, settings)
+        self.assertTrue(report.load_settings(self.local)['auto'])
         self.assertNotIn('auto', json.loads((self.local / report.SETTINGS).read_text(encoding='utf-8')))
-        (self.local / report.SETTINGS).write_text(json.dumps({'auto': True, 'send': 'yes'}), encoding='utf-8')
-        self.assertFalse(report.load_settings(self.local)['auto'])   # only true itself
+        for version in (1, True, '2', None):   # below the new version, or no number: an older file
+            (self.local / report.SETTINGS).write_text(json.dumps({'version': version, 'send': False}), encoding='utf-8')
+            self.assertTrue(report.load_settings(self.local)['auto'], version)
+        (self.local / report.SETTINGS).write_text(json.dumps({'version': report.SETTINGS_VERSION, 'send': 'yes'}),
+                                                  encoding='utf-8')
+        self.assertFalse(report.load_settings(self.local)['auto'])   # at the new version only true itself is on
+
+    def test_settings_a_rig_launcher_writes_the_players_value(self):
+        # X4MP_AUTO_REPORTS=0 turns 'auto' off in memory only (netplay start_auto_reports): saved_auto goes to the file
+        report.save_settings(self.local, {'auto': False, 'saved_auto': True, 'notice_release': 'r1', 'last': None})
+        self.assertTrue(report.load_settings(self.local)['auto'])
+        report.save_settings(self.local, {'auto': False, 'saved_auto': False})
+        self.assertFalse(report.load_settings(self.local)['auto'])
 
     def test_what_a_game_end_was(self):
         run = self.local / 'runs' / '20261201-120000-lobby1'
@@ -467,6 +488,21 @@ class Queue(unittest.TestCase):
         self.assertTrue(report.crash_noted({'outcome': 'played', 'exited': {}}, run))
         # its session ended, but X4 then ended with an exception: a crash
         self.assertTrue(report.crash_noted(dict(ended, exited={'client2': 3221225477}), run))
+
+    def test_teardown_samples_keep_the_actual_game_end(self):
+        run = self.local / 'runs' / '20261201-120000-lobby1'
+        note = run / 'client1' / 'x4lan-crash.txt'
+        rows = ('[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=27 ms=6750 flag=0 active=0 main=x4 frame=x4\r\n'
+                '[X4LAN] NATIVE_GATE EXIT_NOTE what=process_exit exit_code=0 teardown=1 filter=none\r\n')
+        note.write_text(rows, encoding='utf-8')
+        result = {'outcome': 'played', 'exited': {'client1': 0}}
+        self.assertEqual(report.game_end_kind(result, run), 'ended')
+        self.assertEqual(report.game_end_kind(dict(result, first_desync=1), run), 'desync')
+        self.assertEqual(report.game_end_kind(dict(result, stopped={'client1': 164}), run), 'stop')
+        self.assertEqual(report.game_end_kind({'exited': {'client1': 574}}, run), 'crash')
+        self.assertEqual(report.game_end_kind({}, run), 'crash')
+        note.write_text(rows + '[X4LAN] NATIVE_GATE CRASH code=c0000005\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind(result, run), 'crash')
 
     def test_the_game_of_a_report_is_remembered(self):
         report.remember_game(self.local, 'abcdef0123456789', 2, 3, 'join')

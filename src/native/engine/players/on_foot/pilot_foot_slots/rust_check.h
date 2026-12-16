@@ -102,6 +102,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_ship_inside), int 
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_ship_docked), int (uint8_t *ship)), "c_api.rs function pfslot_ship_docked: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_seat_docked), int (uint8_t *ship)), "c_api.rs function pfslot_seat_docked: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_ship_of), uint8_t *(uint8_t *c)), "c_api.rs function pfslot_ship_of: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_ship_at), uint8_t *(unsigned k, int own)), "c_api.rs function pfslot_ship_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_ship_here), uint8_t *(unsigned k)), "c_api.rs function pfslot_ship_here: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_at_controls), int (unsigned j, uint8_t *ship)), "c_api.rs function pfslot_at_controls: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pfslot_p1_place), uint8_t *(void)), "c_api.rs function pfslot_p1_place: not the C prototype");

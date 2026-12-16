@@ -1,0 +1,16 @@
+[package]
+name = "cstubs"
+description = "Unit tests only: a stand-in for every C function the core crate imports, so a #[test] binary links without C"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[lints]
+workspace = true

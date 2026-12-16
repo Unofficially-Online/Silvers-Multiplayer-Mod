@@ -25,7 +25,7 @@ class SnapshotProbeTests(unittest.TestCase):
           gate.join_arm=true;gate.join_result=true;gate.join_load=true;gate.join_handover=true;gate.join_lua=true
           gate.join_avdc=function(value) avdc=value;return 1 end
           gate.join_avdc_at=function(t) avdc_at=t;return t end
-          X4LAN_JOIN_CORE={client=function(j)
+          X4LAN_JOIN_CORE={provide=function() end,client=function(j)
             save_at=j.save_at
             return {sample=function() return '' end,apply=function() end}
           end}

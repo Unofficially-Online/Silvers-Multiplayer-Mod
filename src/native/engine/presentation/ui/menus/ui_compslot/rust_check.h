@@ -47,6 +47,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uics_shadow_action), unsi
 _Static_assert(_Generic(&(uics_shadow_action), volatile unsigned char **: 1, default: 0) == 0, "c_api.rs state uics_shadow_action: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_talk), uint64_t), "c_api.rs state uics_talk: not the C type");
 _Static_assert(_Generic(&(uics_talk), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state uics_talk: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_hint_slot), unsigned), "c_api.rs state uics_hint_slot: not the C type");
+_Static_assert(_Generic(&(uics_hint_slot), volatile unsigned *: 1, default: 0) == 0, "c_api.rs state uics_hint_slot: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_hint_tick), uint64_t), "c_api.rs state uics_hint_tick: not the C type");
+_Static_assert(_Generic(&(uics_hint_tick), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state uics_hint_tick: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_captured), volatile int64_t), "c_api.rs state uics_captured: not the C type");
 _Static_assert(_Generic(&(uics_captured), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_captured: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_refused), volatile int64_t), "c_api.rs state uics_refused: not the C type");
@@ -71,6 +75,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uics_consoles), volatile 
 _Static_assert(_Generic(&(uics_consoles), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_consoles: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_clicks), volatile int64_t), "c_api.rs state uics_seat_clicks: not the C type");
 _Static_assert(_Generic(&(uics_seat_clicks), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_seat_clicks: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_whys), volatile int64_t), "c_api.rs state uics_seat_whys: not the C type");
+_Static_assert(_Generic(&(uics_seat_whys), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_seat_whys: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_picks), volatile int64_t), "c_api.rs state uics_seat_picks: not the C type");
+_Static_assert(_Generic(&(uics_seat_picks), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_seat_picks: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_instant), volatile int64_t), "c_api.rs state uics_instant: not the C type");
 _Static_assert(_Generic(&(uics_instant), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uics_instant: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_menus), volatile int64_t), "c_api.rs state uics_menus: not the C type");
@@ -167,6 +175,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uics_class), uint32_t (ui
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_container_kind), int (uint8_t *container)), "c_api.rs function uics_container_kind: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_is_zone), int (uint8_t *component)), "c_api.rs function uics_is_zone: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_name), size_t (const char *from, char *name)), "c_api.rs function uics_name: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_term_at), const char *(unsigned k, uint32_t klass, const uint8_t *component, int position)), "c_api.rs function uics_seat_term_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_term), const char *(unsigned k, uint32_t klass, const uint8_t *component)), "c_api.rs function uics_seat_term: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_note), void (const char *term, unsigned k, const uint8_t *component)), "c_api.rs function uics_seat_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_slot_seat), int (unsigned k, uint32_t klass, const uint8_t *component)), "c_api.rs function uics_slot_seat: not the C prototype");
@@ -176,6 +185,12 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uics_slot_airlock), int (
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_slot_terminal), int (unsigned k, uint32_t klass, const uint8_t *component)), "c_api.rs function uics_slot_terminal: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_local_workbench), int (unsigned k, uint32_t klass)), "c_api.rs function uics_local_workbench: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_local_scan), int (unsigned k, uint32_t klass)), "c_api.rs function uics_local_scan: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_gap2), float (const float *walker, const float *chair, const float *bounds)), "c_api.rs function uics_seat_gap2: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_why), const char *(unsigned k, unsigned char *player, const char **sit, char *text, size_t capacity, int *picked)), "c_api.rs function uics_seat_why: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_hover), void (uint8_t *player)), "c_api.rs function uics_seat_hover: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_hint_take), int (void)), "c_api.rs function uics_seat_hint_take: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_pick), void (uint8_t *player)), "c_api.rs function uics_seat_pick: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_record_at), int (int position, int fallback)), "c_api.rs function uics_seat_record_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_seat_record), int (void)), "c_api.rs function uics_seat_record: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_hack_question), int (uint64_t component, const char *connection)), "c_api.rs function uics_hack_question: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uics_talk_click), int (unsigned slot, int walking, uint32_t klass, uint8_t *action, uint64_t person)), "c_api.rs function uics_talk_click: not the C prototype");

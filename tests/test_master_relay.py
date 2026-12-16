@@ -365,6 +365,45 @@ class RelayGameTests(MasterCase):
         self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': second['ticket']}, ip='192.0.2.50')
         self.assertError(self.join(game, ip='192.0.2.51'), 409, 'full')   # the relay took slot 3: it is gone
 
+    def test_a_cancelled_drop_in_join_gives_its_slot_back_once_the_relay_says_failed(self):
+        # bug-join-12, 15 Dec (issue #10's loopback finding): a joiner that cancels and leaves while the relay holds its
+        # join lost the seat for good (gone_slots), or, leaving before the master read the relay's row, its slot went
+        # to the next joiner while the relay still said busy. Now: held while the relay holds it, free once it failed.
+        game, tickets, start = self.start_game(players=3, open_slots=(3,), present_ips=(PLAYER_IP,))
+        running = self.master.games[game['game_id']].relay
+        stand_in = running.run_dir / 'stand-in-relay.log'
+        stand_in.write_text('')
+        running.dropin.relay_log = serve.RelayLog(stand_in)
+        first = self.join(game, ip=OTHER_IP).json
+        self.assertEqual(first['slot'], 3)
+        with stand_in.open('a') as f:
+            f.write('NATIVE_GATE JOIN slot=3 queued\n')
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': first['ticket']}, ip=OTHER_IP)
+        self.assertError(self.join(game, ip='192.0.2.50'), 409, 'full')   # the relay holds slot 3: not given out
+        with stand_in.open('a') as f:
+            f.write('NATIVE_GATE JOIN slot=3 failed\n')
+        deadline, answer = time.monotonic() + 10, None
+        while time.monotonic() < deadline:
+            answer = self.join(game, ip='192.0.2.51')
+            if answer.status == 200:
+                break
+            time.sleep(0.3)
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(answer.json['slot'], 3)                          # the failed attempt's seat is back
+
+    def test_a_drop_in_player_who_joined_and_left_keeps_the_seat_gone(self):
+        game, tickets, start = self.start_game(players=3, open_slots=(3,), present_ips=(PLAYER_IP,))
+        running = self.master.games[game['game_id']].relay
+        stand_in = running.run_dir / 'stand-in-relay.log'
+        stand_in.write_text('')
+        running.dropin.relay_log = serve.RelayLog(stand_in)
+        first = self.join(game, ip=OTHER_IP).json
+        with stand_in.open('a') as f:
+            f.write('NATIVE_GATE JOIN slot=3 queued\nNATIVE_GATE JOIN slot=3 joined\n')
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/leave', {'ticket': first['ticket']}, ip=OTHER_IP)
+        time.sleep(1.5)   # a few sweeps
+        self.assertError(self.join(game, ip='192.0.2.50'), 409, 'full')   # a played slot is never given out again
+
     def test_the_hosts_resync_reaches_the_relay_of_a_game_with_drop_in_slots(self):
         """10 Dec: a game with drop-in slots runs the join relay (protocol 4, JoinBarrier), which refused the host's
         'resync W' ('CONTROL refused'): the host's Resync did nothing for anyone. The relay now takes the word as protocol

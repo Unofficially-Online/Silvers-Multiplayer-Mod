@@ -1417,6 +1417,19 @@ class RestartNowAndBackTests(unittest.TestCase):
         self.assertIn('saves={{label="Autosave",tick=600,hhmm="18:58"', state)
         self.assertIn('count=6}', state)
 
+    def test_a_later_games_save_of_that_name_is_not_the_continued_one(self):
+        """continued-from.json names the continued save by its place and its hash. Steps count from 0 in every game, so
+        the continued game may write a save of that very name where the continued one was before the archive moved it:
+        the marker's hash tells them apart (an outside reading, 16 Dec: a marker taken without its own hash)."""
+        archived = self.run / 'saves' / 'earlier-1' / 'player' / 'desync-t900.xml.gz'
+        real_save(self.run / 'saves' / 'player', 'desync-t900', 900, kind='player', collected='2026-12-10 18:59:00',
+                  snapshot=self.second, data=b'g2-900')   # the continued game's own split at step 900
+        self.assertEqual(rejoin.origin_entry(self.second)['save'], archived)
+        w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.second)
+        listed = [e['save'] for e in w.saves()]
+        self.assertIn(archived, listed)
+        self.assertEqual(listed[-1], self.kept)   # the save the game was first continued from: still the last
+
     def test_back_two_and_beyond_the_list(self):
         w = rejoin.play_watch(self.run, self.control, 0, self.said.append, clock=self.clock, origin=self.second)
         hook = rejoin.play_hook(w)

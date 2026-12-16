@@ -452,6 +452,7 @@ x4::c_api! {
         fn pfslot_ship_docked(ship: *mut u8) -> c_int = docks_resolve::ship_docked(at(ship));
         fn pfslot_seat_docked(ship: *mut u8) -> c_int = docks_resolve::seat_docked(at(ship));
         fn pfslot_ship_of(c: *mut u8) -> *mut u8 = ships_resolve::ship_of(at(c)).as_c();
+        fn pfslot_ship_at(k: c_uint, own: c_int) -> *mut u8 = ships_resolve::ship_at(k, own != 0).as_c();
         fn pfslot_ship_here(k: c_uint) -> *mut u8 = ships_resolve::ship_here(k).as_c();
         fn pfslot_at_controls(j: c_uint, ship: *mut u8) -> c_int = flag(ships_resolve::at_controls(j, at(ship)));
         fn pfslot_p1_place() -> *mut u8 = ships_resolve::p1_place().as_c();

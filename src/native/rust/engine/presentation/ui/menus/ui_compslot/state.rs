@@ -102,6 +102,10 @@ pub struct Counts {
     pub consoles: AtomicI64,
     /// Slot k's seat clicks recorded (uics_seat_clicks).
     pub seat_clicks: AtomicI64,
+    /// Chair probes triggered by a click.
+    pub seat_whys: AtomicI64,
+    /// Validated fallback events posted.
+    pub seat_picks: AtomicI64,
     /// The target system's instant actions (uics_instant).
     pub instant: AtomicI64,
     /// Transporter menus opened (uics_menus).
@@ -188,6 +192,10 @@ pub struct State {
     pub shadow: Shadow,
     /// A person clicked on foot, kept for the Lua core's frame (UI thread) (uics_talk).
     pub talk: Cell<u64>,
+    /// Capture slot of a validated camera pick.
+    pub hint_slot: Cell<u32>,
+    /// Session tick of the pick.
+    pub hint_tick: Cell<u64>,
     /// The status row's counters.
     pub counts: Counts,
     /// Test seams.
@@ -229,6 +237,8 @@ pub static STATE: State = State {
     },
     shadow: Shadow { words: Cell::new([0; 1 + SHADOW_SLOTS]), action: Cell::new(Address::NULL) },
     talk: Cell::new(0),
+    hint_slot: Cell::new(0),
+    hint_tick: Cell::new(0),
     counts: Counts {
         captured: ZERO,
         refused: ZERO,
@@ -242,6 +252,8 @@ pub static STATE: State = State {
         crate_applied: ZERO,
         consoles: ZERO,
         seat_clicks: ZERO,
+        seat_whys: ZERO,
+        seat_picks: ZERO,
         instant: ZERO,
         menus: ZERO,
         transports: ZERO,

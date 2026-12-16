@@ -3,9 +3,14 @@
 version = 4
 
 [[package]]
+name = "cstubs"
+version = "0.1.0"
+
+[[package]]
 name = "engine"
 version = "0.1.0"
 dependencies = [
+ "cstubs",
  "x4",
 ]
 

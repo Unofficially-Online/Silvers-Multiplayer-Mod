@@ -341,8 +341,9 @@ def dlc_ids(view):
 # player who has the Hyperion and Envoy packs plays with a friend who has not (3 Dec 2026). Every player whose PC has a
 # DLC the others lack sets it before the helper or x4ls starts; the host's session is then made without them.
 DLC_OFF_ENV = 'X4LS_DLC_OFF'
-NOT_IN_VIEWS = frozenset({'ego_dlc_ventures'} | {name.strip() for name in os.environ.get(DLC_OFF_ENV, '').split(',')
-                                                 if name.strip().startswith('ego_dlc_')})
+NEVER_RUN = frozenset({'ego_dlc_ventures'})   # off on every PC: no part of any session's world
+NOT_IN_VIEWS = frozenset(NEVER_RUN | {name.strip() for name in os.environ.get(DLC_OFF_ENV, '').split(',')
+                                      if name.strip().startswith('ego_dlc_')})
 
 
 # The official DLCs a session's world was made with, and the ones this PC would run. A client's view links every
@@ -395,7 +396,9 @@ def save_head(save):
 def save_dlcs(save):
     """{DLC id: version} of the official DLCs a save was made with: the <patch> rows of its <patches> header before the
     <history> X4 keeps there (a DLC once used and later disabled is only in the history). None when the file is not an
-    X4 save (gzip or plain XML) or has no <patches> header in its first MB."""
+    X4 save (gzip or plain XML) or has no <patches> header in its first MB. A DLC this PC leaves out by X4LS_DLC_OFF is
+    still the save's (16 Dec, an outside reading, issue #10: dropped here too, a joiner with Kingdom End off joined a save
+    made with it and loaded another world); only Ventures (NEVER_RUN) is no DLC of a session's world."""
     head = save_head(save)
     start = head.find('<patches') if head else -1
     if start < 0:
@@ -405,7 +408,7 @@ def save_dlcs(save):
     for tag in re.findall(r'<patch\b[^>]*>', head[start:end]):
         values = _attributes(tag)
         name = values.get('extension', '')
-        if name.startswith(DLC_PREFIX) and name not in NOT_IN_VIEWS:
+        if name.startswith(DLC_PREFIX) and name not in NEVER_RUN:
             rows[name] = values.get('version', '')
     return rows
 

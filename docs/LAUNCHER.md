@@ -251,6 +251,16 @@ capture X4.
   cursor reader, `players/input/pilot_device.h`, is off by default and asks `GetClientRect` at every sample); whether X4
   itself mismaps the cursor after a fullscreen to borderless switch at a resolution below the display's in single
   player has not been checked.
+- **Without own settings (15 Dec).** A player's start that finds no own profile, or whose own `config.xml` cannot be
+  read or parsed, got the test window (windowed 1280x720) and lost every option set in the last multiplayer game at
+  the next start (a player's report: "keeps going to a windowed screen; any change to borderless reverts"). Now it
+  leaves the test window out (X4's defaults) and keeps the multiplayer profile's own settings from its last start
+  (`ownsettings.keep_without_own`, `without_own_config`; never the session's), so a window mode picked in the game
+  stays. Log: `own settings: none (no own X4 profile found); kept from the last multiplayer game: ...` or
+  `config.xml (..., own config.xml not used (<why>), multiplayer profile)`. X4 keeps its display mode in two elements
+  (`fullscreen`, `borderless`; neither = windowed): a newer single-player mode ends both halves of a multiplayer
+  override (`ownsettings.WINDOW_MODE`). A multiplayer profile inside a OneDrive folder is said in the same log line
+  (two PCs of one account share the folder, and each start rewrites it).
 - **What stays the session's** (dropped from the import, so X4's default holds on every PC as before; `autosave` and
   `uisafemode` are then forced false): autosave and its interval, protected UI mode; `effectdistance`,
   `chardensity`, `trafficdensity`, `gamespeed` (what the simulation does); `nosound`, `speaktargetname` (speech
@@ -259,6 +269,10 @@ capture X4.
   `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`; `configversion`.
   The launcher removes `yaw_into_roll`, `invert_mouse_roll` and `invert_mouse_yaw` from the multiplayer copy of
   `inputmap*.xml`. These are the steering settings held by `ownsettings.SESSION_PARAMS`.
+  In a running game the session script puts Character density, Traffic density and the Reduced speed mode factor
+  back at the next tick when a player changes them in X4's options menu (as Emergency eject and the Autosave interval;
+  `ticklog.settings_held`, row `SETTINGS_HELD`, one notice line). FOV stays each player's own; the report's
+  side-by-side shows it (`fetch_reports.py machine`, row `config fov`).
 - **Throttle levers (9 Dec).** Each player keeps their own `bidirectionalthrottle` setting. A one-way lever at rest
   previously requested full reverse. The capturing client now converts its one-way range with `(v+1)/2`. Every client
   replays the recorded value in two-way mode and restores its local setting after the handlers return. This also covers
@@ -1043,6 +1057,10 @@ pilots). Switches: `--window`, `--play-mode`, `--no-pace`, `--long`, `--world-sc
     changes the interval at one tick from its game time (`AUTOSAVE asked / reached`, `PERIODIC_SAVE every=<ticks>|off`),
     and every player reads "Autosave every N minutes (who)". Milestone saves stay as above. Test ops `mp_save NAME`,
     `mp_autosave off|m<N>`, `mp_save_look`. Saving stays off with a Linux PC or drop-in slots (the section says so).
+  - **On foot at a station.** If the crosshair misses someone, stand within four metres and type `/talk` in chat.
+    This starts a conversation with the nearest available person in your room. On a station transporter pad,
+    type `/transporter` to open the usual destination menu. Wait for the pad to finish moving before using it again.
+    These commands use your own position and take no arguments.
   - **Names.** A chosen chat name (`native_gate_chat_name`, `--chat-name`, `/name`) is told to the others at the session's
     start (`CHAT_NAME_TOLD`; the others read "Ana is player 2."), so every client knows it; every save's `SAVE_SLOT` rows
     carry each slot's name (`chat=<percent-encoded>`, `-` for none or "Player K") and its sidecar `names` and `game`

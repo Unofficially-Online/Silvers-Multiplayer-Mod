@@ -604,10 +604,21 @@ macro_rules! c_api {
 
         // What this module asks of C code: each a C expression in tools/dev/rust_shell.py's x4/rust_imports.h.
         $( $(
+            #[cfg(not(test))]
             unsafe extern "C" {
                 #[doc = concat!("C: `", $import_c, "`.")]
                 #[link_name = concat!(stringify!($prefix), "_c_", stringify!($import))]
                 pub safe fn $import( $( $import_arg : $import_type ),* ) $( -> $import_result )?;
+            }
+            // A #[test] binary links without C: the import is a stand-in that panics with its C name; it is
+            // extern "C" since modules keep imports as extern "C" fn pointers (the panic ends the test binary).
+            #[cfg(test)]
+            #[doc = concat!("C: `", $import_c, "` (unit tests: a stand-in that panics with the C name).")]
+            #[allow(clippy::too_many_arguments)]
+            pub extern "C" fn $import( $( _ : $import_type ),* ) $( -> $import_result )? {
+                ::core::panic!(concat!(
+                    "C import ", stringify!($prefix), "_c_", stringify!($import), " called in a unit test"
+                ))
             }
         )* )?
 
@@ -696,9 +707,17 @@ macro_rules! c_var {
         #[allow(non_upper_case_globals)]
         #[doc = concat!("C's `", $c_var_c, "` (a thread-local), read and written in place on the calling thread.")]
         pub static $c_var: $crate::c::CThreadVar<$c_var_type> = {
+            #[cfg(not(test))]
             unsafe extern "C" {
                 #[link_name = concat!(stringify!($prefix), "_c_", stringify!($c_var), "_at")]
                 safe fn locate() -> usize;
+            }
+            /// Unit tests link without C: a C variable read in a test ends it with the C name.
+            #[cfg(test)]
+            extern "C" fn locate() -> usize {
+                ::core::panic!(concat!(
+                    "C variable ", stringify!($prefix), "_c_", stringify!($c_var), " read in a unit test"
+                ))
             }
             $crate::c::CThreadVar::new(locate)
         };
@@ -707,9 +726,17 @@ macro_rules! c_var {
         #[allow(non_upper_case_globals)]
         #[doc = concat!("C's `", $c_var_c, "`, read and written in place.")]
         pub static $c_var: $crate::c::CVar<$c_var_type> = {
+            #[cfg(not(test))]
             unsafe extern "C" {
                 #[link_name = concat!(stringify!($prefix), "_c_", stringify!($c_var), "_at")]
                 safe fn locate() -> *mut $c_var_type;
+            }
+            /// Unit tests link without C: a C variable read in a test ends it with the C name.
+            #[cfg(test)]
+            extern "C" fn locate() -> *mut $c_var_type {
+                ::core::panic!(concat!(
+                    "C variable ", stringify!($prefix), "_c_", stringify!($c_var), " read in a unit test"
+                ))
             }
             $crate::c::CVar::new(locate)
         };

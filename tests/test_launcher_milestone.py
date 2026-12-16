@@ -73,7 +73,7 @@ class CollectorTests(unittest.TestCase):
         folder = Path(self.dir.name) / 'run/saves/player'
         self.keeper.poll()
         self.assertFalse(folder.exists())          # just written: X4 may still be writing it
-        old = time.time() - 60
+        old = time.time() - 10
         os.utime(path, (old, old))
         self.keeper.poll()                         # unchanged since the last look and old enough: collected
         self.assertFalse(folder.exists())
@@ -84,6 +84,31 @@ class CollectorTests(unittest.TestCase):
                          ('player', 2, 'save_010', 4000, hashlib.sha256(body).hexdigest()))
         self.assertTrue(data['clients']['1']['verified'])
         self.assertIn('2', data['slots'])
+
+    def test_an_earlier_games_file_of_that_name_is_not_this_local_save(self):
+        """The row names the file only (no hash): an X4 kept from round to round may still hold an earlier game's
+        save_010 that was never collected. That older file is not this step's save (it would be taken as 'verified' and
+        Continue would start from the earlier world); the collector waits for X4's own (an outside reading, 16 Dec)."""
+        path = self.profiles[1] / 'save_010.xml.gz'
+        path.write_bytes(b'world of an earlier game')
+        old = time.time() - 600
+        os.utime(path, (old, old))
+        self.keeper.line(1, '[X4LAN] NATIVE_GATE LOCAL_SAVE written name=connection-lost-t4000 tick=4000 '
+                            'file=save_010.xml.gz slot=2 save=save_010 ok=true at=4000', self.profiles[1])
+        folder = Path(self.dir.name) / 'run/saves/player'
+        for _ in range(3):
+            self.keeper.poll()
+        self.assertFalse(folder.exists())
+        self.assertTrue(path.is_file())
+        self.assertEqual(sum('an earlier game' in line for line in self.log), 1)
+        body = b'world of client 2 when the host was gone'
+        path.write_bytes(body)                     # X4's own save of this step
+        recent = time.time() - 10
+        os.utime(path, (recent, recent))
+        self.keeper.poll()
+        self.keeper.poll()
+        data = json.loads((folder / 'connection-lost-t4000.json').read_text())
+        self.assertEqual(data['sha256'], hashlib.sha256(body).hexdigest())
 
     def test_the_runs_end_waits_for_a_local_save_just_announced(self):
         """hl10b (7 Dec): the session ended with the connection and the run's result came at once; the save the ended page
@@ -173,6 +198,33 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(data['xml_sha256'], hashlib.sha256(body).hexdigest())
         self.assertEqual({c['sha256'] for c in data['clients'].values()}, {hashlib.sha256(body).hexdigest()})
         self.assertEqual(milestone.sha256(gz), data['sha256'])   # x4ls continue's check of the file against its sidecar
+
+    def test_a_file_other_than_the_one_the_gate_hashed_is_not_verified_and_a_verified_copy_wins(self):
+        # issue #10 (16 Dec): a raw save whose bytes differ from the gate's hash was gzipped and its sidecar named the gz's
+        # hash, so x4ls continue's own check of the file passed; 'verified' false says it (milestone.prepare refuses it)
+        body = b'<savegame>world at the milestone</savegame>'
+        (self.profiles[1] / 'mpsave/s541.xml').write_bytes(body.replace(b'world', b'w0rld'))
+        self.keeper.line(1, saved_row(1, 541, body).replace('file=mpsave/s541.xml.gz', 'file=mpsave/s541.xml'), self.profiles[1])
+        self.keeper.poll()
+        self.keeper.finish(30)
+        folder = Path(self.dir.name) / 'run/saves/milestones'
+        data = json.loads((folder / f'{NAME}.json').read_text())
+        self.assertEqual((data['verified'], data['sha256']), (False, milestone.sha256(folder / f'{NAME}.xml.gz')))
+        # client 2's file, the one its gate hashed: it takes the unverified one's place (before: deleted, the lower client's kept)
+        (self.profiles[2] / 'mpsave/s541.xml.gz').write_bytes(body)
+        self.keeper.line(2, saved_row(2, 541, body), self.profiles[2])
+        self.keeper.poll()
+        data = json.loads((folder / f'{NAME}.json').read_text())
+        self.assertEqual((data['verified'], data['client'], (folder / f'{NAME}.xml.gz').read_bytes()), (True, 2, body))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), [NAME + '.json', NAME + '.xml.gz'])
+
+    def test_a_save_row_whose_length_is_not_the_files_is_not_verified(self):
+        body = b'world as client 1 saved it'
+        (self.profiles[1] / 'mpsave/s541.xml.gz').write_bytes(body)
+        self.keeper.line(1, saved_row(1, 541, body).replace(f'bytes={len(body)}', f'bytes={len(body) + 1}'), self.profiles[1])
+        self.keeper.poll()
+        data = json.loads((Path(self.dir.name) / f'run/saves/milestones/{NAME}.json').read_text())
+        self.assertFalse(data['verified'])
 
     def test_a_file_the_gate_did_not_announce_is_said(self):
         (self.profiles[1] / 'mpsave/s541.xml.gz').write_bytes(b'other bytes')
@@ -858,6 +910,73 @@ class ContinueTests(unittest.TestCase):
         self.setUp()
         with self.assertRaisesRegex(SystemExit, 'another slot'):
             self.prepare(self.milestone(slots={'2': {'player': None, 'ship': '0000000000069534', 'walking': False, 'inventory': [], 'research': []}}))
+
+    def test_a_save_not_the_one_the_game_reported_is_refused(self):
+        path = self.milestone(verified=True)
+        size = path.stat().st_size
+        self.setUp()
+        result, _ = self.prepare(self.milestone(verified=True, bytes=size))
+        self.assertEqual(result['outcome'], 'ready')
+        self.setUp()   # issue #10 (16 Dec): the collector found the file other than the gate's hash and still it went on to 'ready'
+        with self.assertRaisesRegex(SystemExit, 'not the one the game reported when it saved'):
+            self.prepare(self.milestone(verified=False, bytes=size))
+        self.assertFalse((self.root / 'new').exists())
+        self.setUp()   # ...or the sidecar's length is not the file's
+        with self.assertRaisesRegex(SystemExit, f'{size} bytes, the sidecar says {size + 1}'):
+            self.prepare(self.milestone(verified=True, bytes=size + 1))
+
+    def round_two(self, fresh=False):
+        """A save of a continued game whose returning player 2 was a drop-in place and did not come back (issue #9, 16 Dec):
+        no player object of slot 2 in the save, its row names its ship only; the session's continue block gave it its things
+        (fresh: slot 2 had never joined in the game before either)."""
+        from lockstep.launcher import savedgames
+        first = json.loads(json.dumps(FIRST))
+        first['continue'] = {'format': 'X4LAN_CONTINUE_1', 'name': NAME, 'kind': 'milestone', 'tick': 300,
+                             'slots': {'2': {'inventory': [{'ware': 'weapon_x', 'amount': 4}], 'active': [2, 'plot']}},
+                             **({'fresh': [2]} if fresh else {})}
+        rows = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
+                '2': {'player': None, 'ship': '000000000003ce11', 'walking': False, 'inventory': None, 'research': []}}
+        path = self.milestone(save_text(1), slots=rows, session=first, recipe=dict(RECIPE, open=[2]), kind='milestone')
+        listed = savedgames.entry(self.root / f'milestones/{NAME}.json')
+        self.assertEqual(listed['players'], netkit.milestone_players(path))   # the list and Continue count alike
+        return path, listed
+
+    def test_a_returning_player_who_did_not_come_back_keeps_its_slot_and_things(self):
+        path, listed = self.round_two()
+        self.assertEqual((listed['players'], listed['left_out']), (2, []))   # before: 1 and [2], its seat gone
+        result, _ = self.prepare(path)
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((result['outcome'], session['players'], session['hulls']), ('ready', 2, {'2': '000000000003ce11'}))
+        self.assertNotIn('fresh', session['continue'])                       # before: begun again as a new player
+        self.assertEqual(session['continue']['slots']['2'], {'inventory': [{'ware': 'weapon_x', 'amount': 4}], 'active': [2, 'plot']})
+        self.setUp()   # a slot that never joined in the game at all: left out at the top as before
+        path, listed = self.round_two(fresh=True)
+        self.assertEqual((listed['players'], listed['left_out']), (1, [2]))
+
+    def three(self, ship2, ship3):
+        """A save of three players (slot 3's fighter [0x3ce50] with its player [0x170455]) whose rows name ship2 and ship3."""
+        third = ['<component class="ship_s" macro="ship_ter_s_fighter_01_a_macro" owner="player" id="[0x3ce50]">', '<offset>', '</offset>',
+                 '<connections>', '<connection connection="con_cockpit">',
+                 '<component class="cockpit" macro="cockpit_gen_virtual_01_macro" id="[0x3ce58]">', '<connections>', '<connection connection="player">',
+                 '<component class="player" macro="character_player_discover_macro" connection="room" code="ABC-123" owner="player" id="[0x170455]">',
+                 '</component>', '</connection>', '</connections>', '</component>', '</connection>', '</connections>', '</component>']
+        text = save_text(2).replace('<connection connection="ships">\n', '<connection connection="ships">\n' + '\n'.join(third) + '\n', 1)
+        first = json.loads(json.dumps(FIRST))
+        first['players'], first['hulls']['3'] = 3, '000000000016fbe2'
+        first['slots']['3'] = dict(json.loads(json.dumps(first['slots']['2'])), kit=dict(first['slots']['2']['kit'], slot=3), plots=[])
+        rows = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []},
+                '2': {'player': '0000000000160455', 'ship': ship2, 'walking': False, 'inventory': [], 'research': []},
+                '3': {'player': '0000000000170455', 'ship': ship3, 'walking': False, 'inventory': [], 'research': []}}
+        return self.milestone(text, slots=rows, session=first, recipe=dict(RECIPE, players=3))
+
+    def test_each_slot_continues_in_the_ship_its_saved_player_sits_in(self):
+        result, _ = self.prepare(self.three('000000000003ce11', '000000000003ce50'))
+        session = json.loads((self.root / 'new/session.json').read_text())
+        self.assertEqual((result['outcome'], session['hulls']), ('ready', {'2': '000000000003ce11', '3': '000000000003ce50'}))
+        self.setUp()   # the rows' ships swapped (slot 2 named slot 3's and back): two pilots would get each other's ship and cargo
+        with self.assertRaisesRegex(SystemExit, "slot 2: its row names ship 000000000003ce50, its saved player sits in 000000000003ce11"):
+            self.prepare(self.three('000000000003ce50', '000000000003ce11'))
+        self.assertFalse((self.root / 'new/session.json').exists())
 
 
 class HostTests(unittest.TestCase):

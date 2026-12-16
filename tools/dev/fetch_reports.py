@@ -6,6 +6,7 @@
     py -3.12 tools/dev/fetch_reports.py show .local/reports/R-7KQ2
     py -3.12 tools/dev/fetch_reports.py census .local/reports/R-7KQ2 .local/reports/R-9XWZ [--x4 X4.exe]
     py -3.12 tools/dev/fetch_reports.py machine .local/reports/R-7KQ2 .local/reports/R-9XWZ
+    py -3.12 tools/dev/fetch_reports.py summary .local/reports/R-7KQ2 .local/reports/R-9XWZ
 
 The master keeps every report under <data>/reports/<date>/<code>/ (report.zip, meta.json, relay/ when it relayed the
 game) and one row per report in <data>/reports/index.jsonl; a relay-mode game's own relay files are kept there as
@@ -24,7 +25,12 @@ first capture the players' census differs at, its roots, and the objects that di
 
 Every report has machine.json (src/lockstep/launcher/machine.py: the PC, its OS, X4 and the mod, the session profile's
 settings, the game's network and session). game (and machine, for fetched folders) prints every slot's side by side
-on one screen, '*' at what differs (CPU vendor, threads, X4's workers, effect distance, ...)."""
+on one screen, '*' at what differs (CPU vendor, threads, X4's workers, effect distance, ...).
+
+Every report of 0.27.0 on has summary.json (src/lockstep/launcher/reportsummary.py): game prints the GAME SUMMARY
+first, one line per slot (release, X4 build and size and SHA-256, DLCs, language, first desync, base save) and what
+differs: BUILDS DIFFER, DLCS DIFFER, EXTENSIONS DIFFER, SWITCHES DIFFER, BASE SAVES DIFFER, ... (summary does the same
+for fetched folders)."""
 import argparse
 import importlib.util
 import io
@@ -364,6 +370,18 @@ def summary(folder, out=print):
             out(f'exit: {len(notes)} EXIT_NOTE line(s), first: {notes[0].split("NATIVE_GATE ", 1)[-1][:200]}')
     if inside.get('left_out'):
         out(f'left out: {", ".join(entry["name"] for entry in inside["left_out"][:6])}')
+    own = read_json(files / 'summary.json')
+    if isinstance(own, dict):
+        x4 = own.get('x4') or {}
+        timing = own.get('timing') or {}
+        out(f'X4 {x4.get("build")} #{x4.get("build_number")} ({x4.get("exe_size")} B), DLCs '
+            f'{",".join(sorted(x4.get("dlcs") or {})) or "-"}, language {x4.get("language")}, switches '
+            f'{(own.get("mod") or {}).get("defaults_stack")} / {str((own.get("mod") or {}).get("config_sha256"))[:12]}, '
+            f'base save {str(((own.get("session") or {}).get("base_save") or {}).get("sha256"))[:12]}')
+        for row in (timing.get('relay_pace') or [])[-1:] + (timing.get('hitches') or [])[-3:]:
+            out(f'  timing: {row[:160]}')
+        for row in ((own.get('session') or {}).get('joins') or [])[:4]:
+            out(f'  join: {row[:160]}')
     logs_summary(folder, out)
 
 
@@ -384,6 +402,42 @@ def census_in(folder):
         if match:
             found.setdefault(int(match.group(1)), path)
     return found
+
+
+def report_summaries(folders):
+    """{slot: summary.json} of fetched report folders (one per slot: the desync report's highest part, else the newest
+    report with one; files/summary.json, src/lockstep/launcher/reportsummary.py)."""
+    found = {}
+    for folder in folders:
+        data = read_json(Path(folder) / 'files' / 'summary.json')
+        if not isinstance(data, dict) or not isinstance(data.get('x4'), dict):
+            continue
+        slot = folder_slot(folder)
+        rank = (1 if data.get('kind') == 'desync' else 0, int(data.get('part') or 0))
+        if slot not in found or rank >= found[slot][0]:
+            found[slot] = (rank, data)
+    return {slot: data for slot, (_rank, data) in found.items()}
+
+
+def game_summary(folders, out=print):
+    """The game's one screen first: every slot's release, X4 build, DLCs, language, first desync and base save, and
+    what differs between them (BUILDS DIFFER, ...: reportsummary.differences)."""
+    summaries = report_summaries(folders)
+    if not summaries:
+        out('game summary: no report of this game has a summary.json (a release before 0.27.0)')
+        return summaries
+    out('== GAME SUMMARY')
+    for line in reportsummary().game_lines(summaries):
+        out(line)
+    return summaries
+
+
+def reportsummary():
+    """src/lockstep/launcher/reportsummary.py (no package import: the launcher's imports stay out of this tool)."""
+    spec = importlib.util.spec_from_file_location('reportsummary', ROOT / 'src/lockstep/launcher/reportsummary.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def folder_slot(folder):
@@ -530,8 +584,8 @@ MACHINE_ROWS = (
     ('defaults digest', lambda d: (pick(d, 'mod', 'defaults', 'stack_digest') or '')[:16] or None),
     ('resolution', lambda d: joined(pick(d, 'settings', 'config', 'res_width'), pick(d, 'settings', 'config', 'res_height'), sep='x')),
     *((f'config {tag}', (lambda tag: lambda d: pick(d, 'settings', 'config', tag))(tag))
-      for tag in ('effectdistance', 'lodfactor', 'chardensity', 'trafficdensity', 'gfxquality', 'shadows', 'ssao',
-                  'texturequality', 'antialiasing', 'presentmode', 'frameratelimit', 'frameratetarget', 'nosound')),
+      for tag in ('effectdistance', 'lodfactor', 'chardensity', 'trafficdensity', 'gamespeed', 'fov', 'gfxquality',
+                  'shadows', 'ssao', 'texturequality', 'antialiasing', 'presentmode', 'frameratelimit', 'frameratetarget', 'nosound')),
     ('path', lambda d: pick(d, 'network', 'path')),
     ('delay k / pilot', lambda d: joined(pick(d, 'network', 'client', 'last', 'k') or pick(d, 'network', 'relay_status', 'k'),
                                          pick(d, 'network', 'client', 'last', 'pilot_delay'))),
@@ -620,11 +674,16 @@ def main(argv=None, run=subprocess.run, out=print):
     census.add_argument('folders', nargs='+')
     machine = sub.add_parser('machine', help="every slot's machine.json of fetched report folders, side by side")
     machine.add_argument('folders', nargs='+')
+    summing = sub.add_parser('summary', help="the game summary of fetched report folders (what differs between slots)")
+    summing.add_argument('folders', nargs='+')
     for command in (game, census):
         command.add_argument('--x4', default=None, help='X4.exe: name the object types (census_record_diff --x4)')
     args = parser.parse_args(argv)
     if args.command == 'show':
         summary(args.folder, out)
+        return 0
+    if args.command == 'summary':
+        game_summary([Path(folder) for folder in args.folders], out)
         return 0
     if args.command == 'machine':
         machine_table([Path(folder) for folder in args.folders], out)
@@ -667,6 +726,9 @@ def main(argv=None, run=subprocess.run, out=print):
         return fetched[code]
     for row in found:
         fetched[row['code']] = download(args.ssh, row, args.out, args.data, run)
+    if args.command == 'game':   # the game's one screen first (builds per slot: BUILDS DIFFER, ...)
+        game_summary([fetched[row['code']] for row in found if not row['code'].startswith('G-')], out)
+        out('')
     for row in found:
         folder = fetched[row['code']]
         join_logs(folder, fetch, out)

@@ -2948,6 +2948,30 @@ class SeatWatchTests(unittest.TestCase):
         self.assertEqual(self.opens(g), [])
         self.assertEqual(values(g.pushed), [])
 
+    def test_the_hint_method_is_in_the_native_gate(self):
+        """The test above stubs gate.ui_compslot_seat_hint; the Lua side asks for it first, so without these native
+        pieces the hint never shows and the stub would still pass."""
+        engine = ROOT / 'src' / 'native' / 'engine'
+        rust = ROOT / 'src' / 'native' / 'rust' / 'engine'
+
+        def text(path):
+            return code(path.read_text(encoding='utf-8'), braces=True)
+
+        self.assertIn('c"ui_compslot_seat_hint"', (rust / 'core' / 'gate' / 'luaopen' / 'methods.rs').read_text(encoding='utf-8'))
+        self.assertIn('METHOD(ui_compslot_seat_hint)', text(engine / 'core' / 'gate' / 'methods.h'))
+        # code() drops comments and the spaces between tokens
+        binding = text(engine / 'presentation' / 'ui' / 'replay' / 'lua' / 'ui_guard_neighbours_lua.h')
+        self.assertRegex(binding, r'lua_ui_compslot_seat_hint\(lua_State\*L\)\{[^}]*uics_seat_hint_take\(\)')
+        self.assertIn('static void pres_pick_call(void*player){',
+                      text(engine / 'players' / 'slots' / 'pilot_present' / 'entries.h'))
+        self.assertIn('pres_fn.pick(player);uics_seat_hover(player);pres_click_take(player);',
+                      text(engine / 'players' / 'slots' / 'pilot_present' / 'entries.h'))
+        hover = text(engine / 'presentation' / 'ui' / 'menus' / 'ui_compslot' / 'chair_hover.h')
+        shell = text(engine / 'presentation' / 'ui' / 'menus' / 'ui_compslot' / 'rust.h')
+        for name in ('uics_seat_hover(', 'uics_seat_hint_take('):
+            self.assertRegex(hover, r'static (void|int) ' + re.escape(name))
+            self.assertRegex(shell, r'static inline (void|int) ' + re.escape(name))
+
     def test_opened_once_after_a_suit_exit_and_again_back_in_the_seat(self):
         for slot in (2, 3, 8):
             lua, g = self.session(slot)

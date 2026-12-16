@@ -241,6 +241,29 @@ class DlcSets(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Cradle of Humanity'):
             game.leave_out_for(terran, self.root / 'game', said.append)
 
+    def test_a_dlc_switched_off_here_is_still_the_saves(self):
+        """Issue #10 (16 Dec): with X4LS_DLC_OFF=ego_dlc_boron, a save made with Kingdom End lost it from its own set too
+        (save_dlcs left NOT_IN_VIEWS out), so a joiner of that save, a late joiner's join save included, went on and
+        loaded another world. The save keeps it; this PC does not run it: refused."""
+        patch = mock.patch.object(game, 'NOT_IN_VIEWS', frozenset({'ego_dlc_ventures', 'ego_dlc_boron'}))
+        patch.start()
+        self.addCleanup(patch.stop)
+        extensions = self.root / 'game/extensions'
+        for name in ('ego_dlc_split', 'ego_dlc_boron'):
+            (extensions / name).mkdir(parents=True)
+            (extensions / name / 'content.xml').write_text(f'<content id="{name}" version="900">', encoding='utf-8')
+        self.assertEqual(game.installed_dlcs(self.root / 'game'), {'ego_dlc_split': '900'})   # what this PC runs
+        save = self.root / 'join-save.xml'
+        save.write_text(SAVE_HEAD, encoding='utf-8')
+        self.assertEqual(game.save_dlcs(save), {'ego_dlc_split': '900', 'ego_dlc_boron': '900'})
+        with self.assertRaisesRegex(SystemExit, 'Kingdom End'):
+            game.leave_out_for(save, self.root / 'game')                         # a joiner's or late joiner's save
+        with self.assertRaisesRegex(SystemExit, 'Kingdom End'):
+            game.leave_out_used(game.save_dlcs(save), self.root / 'game', 'the session')   # an early joiner's recipe set
+        without = self.root / 'without.xml'   # a save made without it (its host had it off too): the same world, joined
+        without.write_text(save_text('<patch extension="ego_dlc_split" version="900" name="Split Vendetta"/>\n'), encoding='utf-8')
+        self.assertEqual(game.leave_out_for(without, self.root / 'game'), ())
+
     def test_an_early_joiner_takes_the_sessions_dlcs_from_the_host_recipe(self):
         """Run d7, 5 Dec 2026: an early hot joiner starts X4 before the join save exists (a stand-in file), so its view
         linked every installed DLC; the session's save had no ego_dlc_mini_01/_02 and the joiner's load made their two

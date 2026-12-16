@@ -93,6 +93,8 @@ static void pres_refill_call(void *camera) {
         pres_fault_stop();
     }
 }
+static void uics_seat_pick(unsigned char *player);
+static void uics_seat_hover(unsigned char *player);
 /* The click's pick was asked for: taken over from X4's own call, in the scope that is open. */
 static void pres_click_take(void *player) {
     uint32_t asked = 0;
@@ -102,6 +104,7 @@ static void pres_click_take(void *player) {
     *(volatile uint32_t *)(X4B(pnat_base, PRES_CLICK_ASKED)) = 0; /* as 9fe5e3 does before its call */
     InterlockedIncrement64(&pres_clicks);
     pres_fn.click(player);
+    uics_seat_pick(player);
 }
 /* foot_figure.h: the own figure the picks pass, right before they run */
 static void ffig_pick_refresh(void);
@@ -114,6 +117,7 @@ static void pres_pick_call(void *player) {
     InterlockedIncrement64(&pres_picks);
     __try {
         pres_fn.pick(player);
+        uics_seat_hover(player);
         pres_click_take(player);
         pres_leave();
     } __except (pres_fault_filter(GetExceptionInformation(), "pick")) {

@@ -14,6 +14,11 @@ fn pilot_position(base: Address) -> Option<i32> {
 /// Slot k's click on a seat: NULL text (a seat click) when it may sit there, else why not (uics_seat_term).
 /// Its own ship's seat while it walks; a secondary post or a pilot seat it may take on another ship of its faction.
 pub fn seat_term(k: u32, class: u32, component: Address) -> CText {
+    seat_term_at(k, class, component, STATE.call.seen_position.get())
+}
+
+/// Validate a picked chair without changing the position reported by the native action.
+pub fn seat_term_at(k: u32, class: u32, component: Address, seen: i32) -> CText {
     if class != CLASS_CONTROL || !(2..=SLOTS).contains(&k) {
         return CText::of(c"class");
     }
@@ -34,7 +39,6 @@ pub fn seat_term(k: u32, class: u32, component: Address) -> CText {
         Some(pilot) if pilot != 0 => pilot,
         _ => return CText::of(c"pilot_position"),
     };
-    let seen = STATE.call.seen_position.get();
     if seen == 0 || seen == pilot {
         return if c_api::death_armed() != 0 { c_api::sit_term(k, here) } else { CText::of(c"death_off") };
     }

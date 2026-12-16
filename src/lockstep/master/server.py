@@ -436,6 +436,9 @@ class Master:
                     raise ApiError(403, 'forbidden', 'a private game is joined with its code')
             if release != game.release:
                 raise ApiError(409, 'incompatible', f'the game runs release {game.release}, you have {release}')
+            why = games.build_refusal(game, body.get('x4'))
+            if why:
+                raise ApiError(409, 'incompatible', why)
             name_key = body.get('name_key')
             name_key = name_key if isinstance(name_key, str) and games.SECRET.fullmatch(name_key) else None
             launcher = body.get('launcher')
@@ -966,6 +969,7 @@ class Master:
 
     def api_leave(self, handler, route, query):
         body = handler.read_json()
+        self.read_relay(route['game'])   # the relay's newest join rows first: a leave right after a cancel (bug-join-12)
         with self.lock:
             game = self.game_or_404(route['game'])
             player = self.find_player(game, self.credentials(handler, body))
@@ -984,6 +988,8 @@ class Master:
                 del game.players[player.slot]
                 if game.state == 'started' and not self.unplayed(game, player.slot):
                     game.gone_slots.add(player.slot)
+                    if self.mid_join(game, player.slot):   # a cancelled drop-in: its seat comes back if the join fails
+                        game.leaving_joins.add(player.slot)
                 game.touch()
         if host_left_lobby:
             self.finish(game, 'the host left')
@@ -1281,14 +1287,50 @@ class Master:
                 continue
             changed = relay.poll()
             reason = relay.over(time.time())
-            if changed:
-                with self.lock:
+            with self.lock:
+                if changed:
                     game.touch()
+                self.free_failed_joins(game)
             if reason:
                 ending.append((game, reason))
         for game, reason in ending:
             self.finish(game, reason)
         self.empty_trash()
+
+    def read_relay(self, game_id):
+        """Read a game's relay rows now (outside the master's lock, as the sweep does)."""
+        with self.lock:
+            game = self.games.get(game_id)
+            relay = game.relay if game is not None else None
+        if relay is not None:
+            changed = relay.poll()
+            if changed:
+                with self.lock:
+                    game.touch()
+
+    @staticmethod
+    def mid_join(game, slot):
+        """A drop-in slot whose join the relay holds but has not finished (no 'joined' row yet)."""
+        relay = game.relay
+        return (slot in game.open_slots and relay is not None and relay.dropin is not None
+                and relay.dropin.join_state(slot) not in (None, 'joined'))
+
+    def free_failed_joins(self, game):
+        """Under the lock: the seats of players who left during their join come back once the relay says the join
+        failed (bug-join-12, 15 Dec: the seat stayed gone for good); a join that reached 'joined' keeps it gone."""
+        relay = game.relay
+        if not game.leaving_joins or relay is None or relay.dropin is None:
+            return
+        for slot in sorted(game.leaving_joins):
+            state = relay.dropin.join_state(slot)
+            if state is None:
+                game.leaving_joins.discard(slot)
+                if slot not in game.players:
+                    game.gone_slots.discard(slot)
+                    game.touch()
+                    self.log(f'master: game {game.game_id}: slot {slot} free again (its join failed after its player left)')
+            elif state == 'joined':
+                game.leaving_joins.discard(slot)
 
     @staticmethod
     def unplayed(game, slot):

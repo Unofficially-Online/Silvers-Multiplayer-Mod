@@ -141,10 +141,12 @@ class JoinProbeState(unittest.TestCase):
         lua.execute(MUX);lua.execute(JOIN);lua.execute(SOURCE)
         return lua
 
-    def session(self, extra='', last=T+1, inputs=None, slot='p1'):
+    def session(self, extra='', last=T+1, inputs=None, slot='p1', loaded=''):
         """Slot 1 of a running session: ticks 1..last (the fixture enrolled at tick 1); returns it and its providers' text at T.
-        inputs: {tick: (slot, blob)} admitted at that tick (a relay record in an absent slot's stand-in blob)."""
+        inputs: {tick: (slot, blob)} admitted at that tick (a relay record in an absent slot's stand-in blob).
+        loaded: Lua run once the probe is loaded, before its first tick."""
         lua = self.runtime(slot, "{save='report',absent={3}}", 100, extra)
+        lua.execute(loaded)
         lua.execute('update()')
         lua.execute('''for i=1,12 do events['X4LAN_NativeGate.Actor'..i](nil,ConvertStringToLuaID(tostring(100+i))) end
                        events['X4LAN_NativeGate.Ready'](nil,12)''')
@@ -578,6 +580,58 @@ X4LAN_CONFIG.native_gate_world_hash_spread=%d
             self.refused(self.joiner(text, extra=self.PILOT % window), f'session tick T={T} is past the pilot window take-2')
         _, text = self.session(extra=self.PILOT % (T+6, 600))
         self.refused(self.joiner(text, extra=self.PILOT % (T+7, 600)), f'session pilot window v1\\|{T+6},600 is not this client window')
+
+    # Slot 3 (absent at the start) with a start kit: the gate's handover and abort, slot 3's scope and X4's inventory.
+    GRANTS = '''
+      gate.pilot_handover=function(k,h) return 1 end
+      gate.pilot_abort=function(k) return 1 end
+      gate.mpp_scope=function(k) scoped=k;return 1 end
+      gate.mpp_unscope=function(k) scoped=nil;return 1 end
+      added={};held={}
+      AddInventory=function(_,ware,amount) added[#added+1]=scoped..':'..ware..'='..amount;held[ware]=(held[ware] or 0)+amount end
+      GetPlayerInventory=function() local out={};for w,n in pairs(held) do out[w]={amount=n} end;return out end
+      X4LAN_CONFIG.native_gate_player_identity_plan={mode='coop',kits={{slot=3,inventory={{ware='inv_tst',amount=2}}}}}
+    '''
+
+    @staticmethod
+    def record(op, tick, **kw):
+        return (3, join.record_blob(join.encode_record(op=op, slot=3, tick=tick, **kw)))
+
+    def test_a_rejoin_in_the_running_session_is_not_given_its_start_inventory_again(self):
+        # Issue 9: slot 3 hands over (its kit at H+12), drops (ABORT), joins again: its player kept the wares in the
+        # world, so the second handover adds nothing. Every client decides it from the session's record (slot_given).
+        dropped = join.REASON_CODES['dropped']
+        inputs = {20: self.record(join.OP_HANDOVER, 40), 60: self.record(join.OP_ABORT, 59, reason=dropped),
+                  70: self.record(join.OP_HANDOVER, 90)}
+        extra = self.PILOT % (T+6, 600) + self.GRANTS
+        session, _ = self.session(extra=extra, last=103, inputs=inputs)
+        self.assertEqual(list(session.globals().added.values()), ['3:inv_tst=2'])            # once, not twice
+        lines = self.lines(session)
+        self.assertTrue([l for l in lines if 'KIT_INVENTORY tick=52 slot=3 why=handover wares=1 applied=1' in l], lines[-40:])
+        self.assertTrue([l for l in lines if 'KIT_INVENTORY tick=102 slot=3 why=handover wares=1 applied=0 given_before=1' in l])
+        self.assertIn('\ngrants=v1|3:kit\n', '\n' + session.eval('X4LAN_JOIN_CORE.state_text()') + '\n')
+
+    def test_a_first_handover_still_gives_and_a_joiner_takes_the_record_from_the_package(self):
+        # A fresh session's first handover gives the kit (and the package says so); a client that joined between the two
+        # handovers holds the record from the package and decides the second one as the session does (no add): without it,
+        # it would add the kit alone = a desync.
+        extra = self.PILOT % (T+6, 600) + self.GRANTS
+        before, text = self.session(extra=extra, last=T+1)
+        self.assertIn('\ngrants=v1|-\n', '\n' + text + '\n')                                 # nothing given yet at T
+        first, _ = self.session(extra=extra, last=53, inputs={20: self.record(join.OP_HANDOVER, 40)})
+        self.assertEqual(list(first.globals().added.values()), ['3:inv_tst=2'])
+        package = first.eval('X4LAN_JOIN_CORE.state_text()')
+        grants = [l for l in package.split('\n') if l.startswith('grants=')]
+        self.assertEqual(grants, ['grants=v1|3:kit'])
+        again = {70: self.record(join.OP_HANDOVER, 90)}
+        restore = "X4LAN_JOIN_CORE.providers.grants.restore('%s')" % grants[0][len('grants='):]
+        joined, _ = self.session(extra=extra, last=103, inputs=again, slot='p2', loaded=restore)
+        self.assertEqual(list(joined.globals().added.values()), [])                           # as the session: nothing again
+        self.assertTrue([l for l in self.lines(joined) if 'KIT_INVENTORY tick=102 slot=3 why=handover wares=1 applied=0 given_before=1' in l])
+        unaware, _ = self.session(extra=extra, last=103, inputs=again, slot='p2')               # without the record: it would add
+        self.assertEqual(list(unaware.globals().added.values()), ['3:inv_tst=2'])
+        with self.assertRaises(LuaError):
+            before.execute("X4LAN_JOIN_CORE.providers.grants.restore('3:kit')")              # another form
 
     def test_adapters_without_a_provider_are_refused(self):
         stub = 'X4LAN_NATIVE_PLAYER_ORDERS={bind=function() end,apply=function() end,proposal=function() end};'

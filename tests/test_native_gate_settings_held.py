@@ -49,6 +49,25 @@ class SettingsHeld(unittest.TestCase):
         self.assertEqual(lua.eval('factor'), 1.0)
         self.assertIn('SETTINGS_HELD tick=11 count=1 name=Autosave interval', self.out('rows'))
 
+    def test_density_and_reduced_speed_go_back_too(self):
+        # config chardensity, trafficdensity, gamespeed: the session's at the start; a change on one PC goes back at its next tick
+        lua = self.lua()
+        lua.execute("chars,traffic,speed=1.0,0.5,0.3\n"
+                    "function GetCharacterDensityOption() return chars end;function SetCharacterDensityOption(v) chars=v end\n"
+                    "function GetTrafficDensityOption() return traffic end;function SetTrafficDensityOption(v) traffic=v end\n"
+                    "ffi.C.GetReducedSpeedModeOption=function() return speed end;ffi.C.SetReducedSpeedModeOption=function(v) speed=v end")
+        lua.execute('ticklog.held_options=nil;ticklog.settings_held(10)')
+        self.assertEqual([o.name for o in lua.eval('ticklog.held_options').values()],
+                         ['Emergency eject', 'Reduced speed mode', 'Character density', 'Traffic density'])
+        for tick, change, name in ((11, 'chars=0.2', 'Character density'), (12, 'traffic=1.0', 'Traffic density'),
+                                   (13, 'speed=0.8', 'Reduced speed mode')):
+            lua.execute(f'{change};ticklog.settings_held({tick})')
+            self.assertEqual(self.out('rows')[-1], f'SETTINGS_HELD tick={tick} count={tick - 10} name={name}')
+        lua.execute('ticklog.settings_held(14)')                 # put back: nothing more
+        self.assertEqual(len(self.out('rows')), 3)
+        self.assertEqual((lua.eval('chars'), lua.eval('traffic'), lua.eval('speed')), (1.0, 0.5, 0.3))
+        self.assertEqual(self.out('told'), ['Multiplayer keeps "Character density" the same for every player: not changed.'])
+
     def test_the_held_settings_of_the_gate(self):
         """Match the probe and gate counts and keep local input options out of the held settings."""
         import re

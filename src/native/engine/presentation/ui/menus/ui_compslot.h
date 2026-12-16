@@ -52,6 +52,8 @@
 #include "presentation/ui/menus/ui_compslot/capture.h"
 #include "presentation/ui/menus/ui_compslot/decide.h"
 #include "presentation/ui/menus/ui_compslot/apply.h"
+#include "presentation/ui/menus/ui_compslot/chair_probe.h"
+#include "presentation/ui/menus/ui_compslot/chair_hover.h"
 #include "presentation/ui/menus/ui_compslot/arming.h"
 #ifdef X4MP_RUST_SHELL_CHECK
 #include "presentation/ui/menus/ui_compslot/rust_check.h"

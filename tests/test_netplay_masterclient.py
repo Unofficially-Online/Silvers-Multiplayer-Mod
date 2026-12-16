@@ -63,6 +63,28 @@ class Flows(Fixture):
         game = self.client.create_game('Cadets', True, RELEASE, 2, SESSION_SHA, gamestart='x4ep1_gamestart_terran1')
         self.assertRegex(game['game_id'], r'.')   # a master that does not know the field takes the game all the same
 
+    def test_create_and_join_carry_this_pcs_x4_build(self):
+        # bug-join-12, 15 Dec: the master compares the joiner's X4 build with the host's (release-only before)
+        from lockstep.launcher import game as x4game
+        sent = []
+        client = MasterClient(self.master.base_url, timeout=5)
+        client._call = lambda method, path, body=None, **kwargs: sent.append(body) or {}
+        saved = dict(x4game.VERIFIED)
+        try:
+            x4game.VERIFIED.clear()
+            client.create_game('Plain', True, RELEASE, 2, SESSION_SHA)
+            client.join('g1', RELEASE)
+            x4game.VERIFIED['C:/X4'] = x4game.BUILDS[1]
+            client.create_game('Plain', True, RELEASE, 2, SESSION_SHA)
+            client.join('g1', RELEASE)
+        finally:
+            x4game.VERIFIED.clear()
+            x4game.VERIFIED.update(saved)
+        self.assertNotIn('x4', sent[0])   # no verified installation: no field (the master compares the release only)
+        self.assertNotIn('x4', sent[1])
+        self.assertEqual(sent[2]['x4'], x4game.build_name(x4game.BUILDS[1]))
+        self.assertEqual(sent[3]['x4'], x4game.build_name(x4game.BUILDS[1]))
+
     def test_host_starts_steps_and_a_leave_with_its_reason(self):
         sent = []
         client = MasterClient(self.master.base_url, timeout=5)

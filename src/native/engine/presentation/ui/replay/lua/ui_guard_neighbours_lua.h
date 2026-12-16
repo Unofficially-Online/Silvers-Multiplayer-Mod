@@ -32,6 +32,11 @@ static int lua_pilot_suited(lua_State *L) {
     p_lua_pushnumber(L, suited);
     return 1;
 }
+/* The local camera pick passed the pilot seat checks. */
+static int lua_ui_compslot_seat_hint(lua_State *L) {
+    p_lua_pushnumber(L, accept_ui() && uics_seat_hint_take());
+    return 1;
+}
 /* A walking guest could not go straight to the slot ship. */
 static int lua_ui_compslot_picker(lua_State *L) {
     p_lua_pushnumber(L, accept_ui() && ptele_picker_take());

@@ -38,9 +38,11 @@ software with a noncommercial restriction, not an OSI open-source project.
 The earlier "replica" design (host-authoritative NPC copies, packages 7.0 to 7.5)
 was retired in November 2026. It is preserved at the Git tag `legacy/replica-7.5`.
 
-**Sending logs is optional.** Automatic reports are off by default, including after an update. To send text logs
-after each game, enable **Send logs automatically** on the Multiplayer page. **Send report** sends a report now
-and gives you a code to quote. Reports exclude saves and remove personal data. See [problem reports](docs/NETPLAY.md#problem-reports-1-dec).
+**Problem reports are sent automatically.** From 0.27.0 the launcher sends each game's text logs and report to the
+developers after the game, on by default and also after an update: the mod is pre-alpha and these reports are how
+problems are found. To opt out, turn **Send logs automatically** off on the Multiplayer page (it stays off across
+updates); a test rig sets `X4MP_AUTO_REPORTS=0`. **Send report** sends a report now and gives you a code to quote.
+Reports exclude saves and remove personal data. See [problem reports](docs/NETPLAY.md#problem-reports-1-dec).
 
 ## Quick start (developers, Windows)
 

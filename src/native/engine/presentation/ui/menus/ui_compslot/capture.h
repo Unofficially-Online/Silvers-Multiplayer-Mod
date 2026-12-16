@@ -13,11 +13,28 @@ static int uics_refuse(unsigned index, uint64_t *ret) {
 /* Slot k's click on its own seat into its stock record (header, seat): GET_UP marked as the seat's, never the
  * key. The value carries the seat's control position, plus one, above the low byte (0: the pilot's seat), so
  * a secondary post's seat sits the slot at that post (players/on_foot/pilot_foot_slots.h pfslot_sit_down). */
+static int uics_seat_record_at(int position, int fallback) {
+    if (!pnat_is_live()) {
+        return 0;
+    }
+    const uint32_t value = PFOOT_SEAT_CLICK | ((uint32_t)(position ? position + 1 : 0) << 8);
+    /* The target action and the pick can arrive in either order in this record.
+     * A real action takes priority over a fallback. A plain GET_UP is a key. */
+    for (unsigned i = 0; i < pstk_build.count; i++) {
+        pstk_event *e = &pstk_build.events[i];
+        if (e->kind != PSTK_ACTION || e->id != PFOOT_GET_UP || (e->value & 0xffu) != PFOOT_SEAT_CLICK) {
+            continue;
+        }
+        if (fallback) {
+            return 0;
+        }
+        e->value = value;
+        return 1;
+    }
+    return pstk_record_event(PSTK_ACTION, PFOOT_GET_UP, value);
+}
 static int uics_seat_record(void) {
-    return pnat_is_live() &&
-           pstk_record_event(PSTK_ACTION, PFOOT_GET_UP,
-                             PFOOT_SEAT_CLICK |
-                                     ((uint32_t)(uics_seen_position ? uics_seen_position + 1 : 0) << 8));
+    return uics_seat_record_at(uics_seen_position, 0);
 }
 /* What a peeked action of this client's slot becomes: slot k's own seat its sit-down, an allowed class the
  * event. ok is the caller's answer for "done": the export's true, the Lua function's no results. */

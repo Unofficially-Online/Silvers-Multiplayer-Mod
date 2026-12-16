@@ -665,11 +665,16 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertTrue(session.JoinOptions(relay='1.2.3.4:5', token='0' * 32, slot=2, clients=2, arm_at=None,
                                             overlay=Path('o'), snapshot=None, own_settings=profile.FIND_OWN).own_settings)
 
-    def test_broken_own_config_keeps_the_launchers(self):
+    def test_broken_own_config_gives_no_test_window(self):
+        """15 Dec: an own config.xml that does not parse gave the player the launcher's test window (windowed 1280x720)
+        at every start; now X4's defaults, the session's settings forced, the inputmaps imported as before."""
         (self.own / 'config.xml').write_text('<root><res_width>1', encoding='utf-8')
         path = self.prepare()
-        self.assertEqual(values(path / 'config.xml')['res_width'], '1280')
-        self.assertIn('config.xml skipped', profile.last_note)
+        got = values(path / 'config.xml')
+        for key in ownsettings.BASE_WINDOW:
+            self.assertNotIn(key, got, key)
+        self.assertEqual((got['autosave'], got['stopshipinmenu']), ('false', 'false'))
+        self.assertIn('own config.xml not used', profile.last_note)
         self.assertTrue((path / 'inputmap.xml').is_file())
 
     def test_switched_off(self):
@@ -969,3 +974,168 @@ class StationPlans(unittest.TestCase):
         (path / self.name).write_bytes(self.plans)
         profile.prepare(profile.PROFILES[0], ['x'], root=self.root)
         self.assertFalse((path / self.name).exists())
+
+
+class WindowModeTests(unittest.TestCase):
+    """15 Dec (a player's report: "it keeps going to a windowed screen instead of borderless, and any change I make to
+    borderless reverts"): the window mode of a player's multiplayer X4, for each kind of own config.xml and for a player
+    without one: the own choice comes over, a choice made in the multiplayer X4's options survives the next starts, and
+    a player's X4 never gets the launcher's test window (windowed 1280x720). Synthetic profiles only."""
+
+    WINDOW = ('fullscreen', 'borderless', 'res_width', 'res_height')
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.own = self.tmp / 'own' / '987654321'
+        self.own.mkdir(parents=True)
+        self.root = self.tmp / 'profiles'
+        self.root.mkdir()
+        env = mock.patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        for key in ('X4LS_OWN_SETTINGS', 'X4LS_OWN_PROFILE'):
+            os.environ.pop(key, None)
+
+    def tearDown(self):
+        profile.remove_tree(self.tmp)
+
+    def own_config(self, body):
+        (self.own / 'config.xml').write_text(f'<?xml version="1.0"?>\n<root>{body}<gamma>1.2</gamma></root>\n',
+                                             encoding='utf-8')
+
+    def prepare(self, own=None):
+        return profile.prepare(profile.PROFILES[0], ['x'], 1280, 720, root=self.root, own=own or self.own)
+
+    def window(self, path):
+        got = values(path / 'config.xml')
+        return tuple(got.get(key) for key in self.WINDOW)
+
+    @staticmethod
+    def pick_in_game(path, fullscreen, borderless, size=None):
+        """What X4's options menu leaves when the player picks a window mode in the multiplayer X4: SaveFullscreenOption
+        writes both elements (X4 9.00 0xfa9bb0), the resolution when one is picked."""
+        items = [('fullscreen', fullscreen), ('borderless', borderless)]
+        if size:
+            items += [('res_width', str(size[0])), ('res_height', str(size[1]))]
+        config = (path / 'config.xml').read_text(encoding='utf-8')
+        (path / 'config.xml').write_text(profile.with_settings(config, items), encoding='utf-8')
+
+    def test_each_own_window_comes_over(self):
+        cases = (('<borderless>true</borderless>', (None, 'true', None, None)),
+                 ('<fullscreen>false</fullscreen><borderless>true</borderless>', ('false', 'true', None, None)),
+                 ('<fullscreen>true</fullscreen>', ('true', None, None, None)),
+                 ('<fullscreen>true</fullscreen><borderless>false</borderless><res_width>2560</res_width>'
+                  '<res_height>1440</res_height>', ('true', 'false', '2560', '1440')),
+                 ('<fullscreen>false</fullscreen><borderless>false</borderless><res_width>1600</res_width>'
+                  '<res_height>900</res_height>', ('false', 'false', '1600', '900')),
+                 ('', (None, None, None, None)))                     # neither: X4's own default, never 1280x720
+        for body, want in cases:
+            with self.subTest(body=body):
+                self.own_config(body)
+                self.assertEqual(self.window(self.prepare()), want)
+
+    def test_borderless_picked_in_game_survives_every_own_config(self):
+        for body in ('', '<fullscreen>true</fullscreen>', '<fullscreen>true</fullscreen><borderless>false</borderless>',
+                     '<fullscreen>false</fullscreen><borderless>false</borderless><res_width>1600</res_width>'
+                     '<res_height>900</res_height>'):
+            with self.subTest(body=body):
+                profile.remove_tree(self.root)
+                self.root.mkdir()
+                self.own_config(body)
+                path = self.prepare()
+                self.pick_in_game(path, 'false', 'true')
+                for _ in range(3):                                   # the next start, and the starts after it
+                    path = self.prepare()
+                    got = values(path / 'config.xml')
+                    self.assertEqual((got['fullscreen'], got['borderless']), ('false', 'true'))
+                    self.assertEqual(got['gamma'], '1.2')
+
+    def test_a_single_player_change_of_the_window_wins_later(self):
+        self.own_config('<fullscreen>true</fullscreen><borderless>false</borderless>')
+        self.pick_in_game(self.prepare(), 'false', 'true')
+        self.assertEqual(self.window(self.prepare())[:2], ('false', 'true'))
+        self.own_config('<fullscreen>false</fullscreen><borderless>false</borderless>')   # windowed in single player
+        self.assertEqual(self.window(self.prepare())[:2], ('false', 'false'))
+
+    def test_no_own_profile_keeps_what_the_last_game_set(self):
+        """No own profile found (a folder that is not there): until 15 Dec the test window at every start, and every
+        option set in the game lost at the next."""
+        missing = self.tmp / 'nowhere'
+        path = self.prepare(missing)
+        self.assertEqual(self.window(path), (None, None, None, None))
+        self.assertIn('no own X4 profile found', profile.last_note)
+        got = values(path / 'config.xml')
+        self.assertEqual((got['autosave'], got['uisafemode'], got['stopshipinmenu'], got['orderqueue']),
+                         ('false', 'false', 'false', 'keep'))
+        self.pick_in_game(path, 'false', 'true', (1920, 1080))
+        config = (path / 'config.xml').read_text(encoding='utf-8').replace(
+            '</root>', '<gamma>1.3</gamma><autosave>true</autosave><effectdistance>0.3</effectdistance></root>')
+        (path / 'config.xml').write_text(config, encoding='utf-8')
+        (path / 'inputmap.xml').write_text(OWN_INPUTMAP.replace('</config>', '<param name="yaw_into_roll" value="1"/></config>'),
+                                           encoding='utf-8')
+        for _ in range(2):
+            path = self.prepare(missing)
+            got = values(path / 'config.xml')
+            self.assertEqual(self.window(path), ('false', 'true', '1920', '1080'))
+            self.assertEqual(got['gamma'], '1.3')
+            self.assertEqual(got['autosave'], 'false')                  # the session's: forced
+            self.assertNotIn('effectdistance', got)                     # the session's: never carried
+            inputmap = (path / 'inputmap.xml').read_text(encoding='utf-8')
+            self.assertIn('INPUT_KEYCODE_F9', inputmap)
+            self.assertNotIn('yaw_into_roll', inputmap)                 # SESSION_PARAMS taken out
+            self.assertIn('config.xml (', profile.last_note)
+            self.assertNotIn(str(self.tmp), profile.last_note)
+        self.own_config('<fullscreen>true</fullscreen>')                # an own profile found later: imported afresh
+        self.assertEqual(self.window(self.prepare())[:2], ('true', None))
+
+    def test_a_test_lanes_profile_is_not_carried_to_a_player(self):
+        lane = profile.prepare(profile.PROFILES[0], ['x'], 960, 540, root=self.root)   # a test lane: own None
+        self.assertEqual(self.window(lane), ('false', 'false', '960', '540'))          # the launcher's window, as before
+        path = self.prepare(self.tmp / 'nowhere')
+        self.assertEqual(self.window(path), (None, None, None, None))
+        self.assertNotIn('kept from the last multiplayer game: config.xml (7', profile.last_note)
+
+    def test_switched_off_keeps_the_launchers_window(self):
+        with mock.patch.dict(os.environ, {'X4LS_OWN_SETTINGS': '0'}):
+            path = self.prepare(self.tmp / 'nowhere')
+        self.assertEqual(self.window(path), ('false', 'false', '1280', '720'))
+
+    def test_an_unreadable_own_config_keeps_what_the_last_game_set(self):
+        self.own_config('<fullscreen>true</fullscreen>')
+        path = self.prepare()
+        self.pick_in_game(path, 'false', 'true', (2560, 1440))
+        (self.own / 'config.xml').write_text('<root><fullscreen>tr', encoding='utf-8')       # broken
+        for _ in range(2):
+            path = self.prepare()
+            self.assertEqual(self.window(path), ('false', 'true', '2560', '1440'))
+            self.assertIn('own config.xml not used', profile.last_note)
+        real = ownsettings.read_limited
+
+        def locked(p):
+            if p.name == 'config.xml' and p.parent == self.own:
+                raise PermissionError(13, 'Permission denied', str(p))
+            return real(p)
+        with mock.patch.object(ownsettings, 'read_limited', side_effect=locked):
+            path = self.prepare()
+        self.assertEqual(self.window(path), ('false', 'true', '2560', '1440'))
+        self.assertIn('own config.xml not used (unreadable)', profile.last_note)
+        self.assertNotIn(str(self.own), profile.last_note)                                 # no path in the log
+        self.own_config('<fullscreen>false</fullscreen><borderless>false</borderless>')    # readable again: own wins
+        self.assertEqual(self.window(self.prepare())[:2], ('false', 'false'))
+
+    def test_a_players_window_is_never_moved_or_resized(self):
+        from lockstep.launcher import session
+        player = session.Options(clients=2, overlay=Path('o'), own_window=True)
+        self.assertEqual({session.window_move(player, age, tiled) for age in (0, 21, 46, 3600) for tiled in (False, True)},
+                         {None})
+        self.assertIsNone(lobby.own_settings(mock.Mock(display=3, page_preview=None)))      # test windows: no import
+        self.assertEqual(lobby.own_settings(mock.Mock(display=None, page_preview=None)), profile.FIND_OWN)
+
+    def test_onedrive_profile_folder_is_said(self):
+        root = self.tmp / 'OneDrive' / 'Documents' / 'Egosoft' / 'X4'
+        root.mkdir(parents=True)
+        self.own_config('')
+        profile.prepare(profile.PROFILES[0], ['x'], root=root, own=self.own)
+        self.assertIn('in a OneDrive folder', profile.last_note)
+        profile.prepare(profile.PROFILES[0], ['x'], root=root)                             # a test lane: not said
+        self.assertNotIn('OneDrive', profile.last_note)

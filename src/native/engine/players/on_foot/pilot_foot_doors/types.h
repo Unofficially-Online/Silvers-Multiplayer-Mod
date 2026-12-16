@@ -27,9 +27,9 @@ typedef struct {
 } pfdoor_kept;
 
 /* Private update call and the last near-page slot, after the view event stub. */
-#define PFLOCK_SITE 0x7130a4u
+#define PFLOCK_SITE 0x7130a4u /* the refresh call (inside one 16-byte block) */
 #define PFLOCK_REFRESH X4_RVA_PLAYER_REFRESH_INTERACTABLES
-#define PFLOCK_STUB 0xfe0u
+#define PFLOCK_STUB 0xfe0u /* the slots' near page, the last 0x20 (0xfc0 is the view events' stub) */
 #define PFLOCK_MEMORY X4_OFF_PLAYER_INTERACTABLES
 #define PFLOCK_ENTRY_BYTES 32u
 #define PFLOCK_RECORD_BYTES 104u
