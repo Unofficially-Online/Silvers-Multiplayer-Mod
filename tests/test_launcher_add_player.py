@@ -857,6 +857,13 @@ class ContinuePlanTests(unittest.TestCase):
 
 class ContinueOpenHostTests(tn.FlowCase):
     """The host continues a two-player save with two new players, one joining while the game runs (add-player 3)."""
+
+    def setUp(self):   # drop-in places: off in 0.27.0 (netplay.DROP_IN_JOINS), tested switched on
+        super().setUp()
+        drop_in = tm.mock.patch.object(tn.netplay, 'DROP_IN_JOINS', True)
+        drop_in.start()
+        self.addCleanup(drop_in.stop)
+
     continuing = tn.ContinuedByAnyPlayer.continuing
 
     def test_player_1_hosts_new_players_who_join_while_it_runs(self):
@@ -902,6 +909,13 @@ class ContinueOpenHostTests(tn.FlowCase):
 class ReturningDropInTests(tn.FlowCase):
     """11 Dec (flexible player count): a returning player who is not there can be a drop-in place of the continued game:
     absent at the start, it hot-joins later (here on the host's own relay: no server)."""
+
+    def setUp(self):   # drop-in places: off in 0.27.0 (netplay.DROP_IN_JOINS), tested switched on
+        super().setUp()
+        drop_in = tm.mock.patch.object(tn.netplay, 'DROP_IN_JOINS', True)
+        drop_in.start()
+        self.addCleanup(drop_in.stop)
+
     continuing = tn.ContinuedByAnyPlayer.continuing
 
     def test_player_1_continues_without_player_2_who_joins_later(self):
@@ -950,7 +964,10 @@ class JoinerSideTests(unittest.TestCase):
         from lockstep.launcher import netjoin
         started = tm.mock.Mock(code='started', status=409)
         started.__str__ = lambda self: 'the game has started and takes no more players'
-        line, hint = netjoin.joined_full_line(started)
+        # 0.27.0, lobby joins only (netplay.DROP_IN_JOINS off): one line, no hint at places that join while it runs
+        self.assertEqual(netjoin.joined_full_line(started), (tn.netplay.STARTED_LINE,))
+        with tm.mock.patch.object(tn.netplay, 'DROP_IN_JOINS', True):
+            line, hint = netjoin.joined_full_line(started)
         self.assertEqual(line, 'This game is running and takes no new players.')
         full = tm.mock.Mock(code='full', status=409)
         self.assertIn('Every place in this game is taken', netjoin.joined_full_line(full)[0])

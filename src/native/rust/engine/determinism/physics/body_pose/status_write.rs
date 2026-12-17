@@ -131,5 +131,6 @@ pub fn status_write(row: &mut Row<'_>) -> i32 {
     row.append_i64(forced);
     row.append_text("/");
     row.append_i64(changed);
+    row.int("refs", STATE.refs_done.raw());
     row.end()
 }

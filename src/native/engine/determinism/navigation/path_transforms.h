@@ -38,7 +38,10 @@
  * The gate.* methods are in determinism/navigation/path_transforms/path_transforms_lua.h. */
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
- *   native_gate_path_transforms             on: 'sim' (default); 'observe' compares; 'all' an experiment
+ *   native_gate_path_transforms             on: 'all+outside' (the default since 0.27.0): as 'all', and
+ *                                           the pathing sites' calls outside a pass composed at the thread's
+ *                                           game time (outside_composed=); 'sim' pass jobs only (the default
+ *                                           before); 'observe' compares; 'all' spaces and siblings too
  *   native_gate_path_transforms_rows        diagnostic: {from, to}, the row window (at most 600 ticks)
  *   native_gate_path_transforms_dock_rows   diagnostic: dock rows, dock gate rows, the ship in every row
  *   native_gate_path_transforms_rows_all    diagnostic: the window also rows every call left to X4's caches

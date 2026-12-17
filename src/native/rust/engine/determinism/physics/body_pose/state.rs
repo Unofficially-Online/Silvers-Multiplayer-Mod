@@ -4,7 +4,10 @@ use x4::patch::CodePage;
 use x4::{Address, AtomicI32, AtomicI64, CText, Cell, Flag, OwnCells};
 
 use super::c_api::{GtrNative, HierNative};
-use super::types::{ACTIVE_BYTES, ACTIVE_ORIGINAL, ACTIVE_PATCHED, Mode, PAGE_BYTES, RING, RowCells, SITES};
+use super::types::{
+    ACTIVE_BYTES, ACTIVE_ORIGINAL, ACTIVE_PATCHED, Mode, PAGE_BYTES, REFS_ORIGINAL, REFS_PATCHED, RING,
+    RowCells, SITES,
+};
 
 /// The module's state.
 #[repr(C, align(16))]
@@ -25,6 +28,13 @@ pub struct State {
     pub active_done: Flag,
     /// The sites divert only while this is 1; the restore clears it first (C's volatile LONG).
     pub active: AtomicI32,
+    /// Pathing's two view word tests' two forms (C's const tables; the tests read them).
+    pub refs_bytes: ActiveBytes,
+    /// native_gate_body_pose_refs: 'sim' swaps pathing's two view word tests too (gate.body_pose_refs, before
+    /// the arm).
+    pub refs: Flag,
+    /// Both pathing tests are ours, so the original-byte view covers them (UI thread; any thread reads it).
+    pub refs_done: Flag,
     /// The stubs' page near the image, allocated once at the first arming, never freed by the module.
     pub page: Cell<Option<CodePage<PAGE_BYTES>>>,
     /// Where arming or the last failure stopped, for the status row (also written by the calling threads).
@@ -48,7 +58,7 @@ pub struct TestHooks {
     pub tls: Cell<Address>,
 }
 
-/// The view word test's bytes after its opcode: X4's and ours (constant).
+/// A view word test's bytes after its opcode: X4's and ours (constant).
 #[repr(C)]
 pub struct ActiveBytes {
     /// X4's: the published bank's flags word.
@@ -102,6 +112,9 @@ pub static STATE: State = State {
     done: Flag::new(false),
     active_done: Flag::new(false),
     active: AtomicI32::new(0),
+    refs_bytes: ActiveBytes { original: Cell::new(REFS_ORIGINAL), patched: Cell::new(REFS_PATCHED) },
+    refs: Flag::new(false),
+    refs_done: Flag::new(false),
     page: Cell::new(None),
     stage: Cell::new(CText::of(c"idle")),
     counts: Counts {

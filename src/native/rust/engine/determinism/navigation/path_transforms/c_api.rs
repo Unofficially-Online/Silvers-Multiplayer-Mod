@@ -415,6 +415,7 @@ x4::c_api! {
         PTF_SIM = Mode::SIM.0;
         PTF_OBSERVE = Mode::OBSERVE.0;
         PTF_ALL = Mode::ALL.0;
+        PTF_ALL_OUTSIDE = Mode::ALL_OUTSIDE.0;
         PTF_OUT_OUTSIDE = Outcome::OUTSIDE.0;
         PTF_OUT_TRIVIAL = Outcome::TRIVIAL.0;
         PTF_OUT_NAV = Outcome::NAV.0;

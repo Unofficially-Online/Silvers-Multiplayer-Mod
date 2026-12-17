@@ -10,7 +10,9 @@ One JSON line comes in on each connection (lobby.send / lobby.Lines, as x4ls lob
   every player's chat name (the hello's name) and slot_info (whose player each slot was) with slot_choice true.
 - a check-in of a master game's player in direct mode: {'checkin': GAME_ID, 'slot': K}, once, before the load. The
   address the host sees it from (public, LAN, VLAN or VPN) is what the relay allows (docs/NETPLAY.md "VLANs": who may
-  send to a relay is learned, never claimed).
+  send to a relay is learned, never claimed). Before the start (16 Dec, docs/NETPLAY.md "The connection path") a joiner
+  checks in at the host's virtual-LAN addresses with 'reach': its reach key (the first 32 hex of its ticket's SHA-256):
+  the host reports the keys to the master's start, which runs the game on this PC's relay when every joiner did.
 - a player's load while the game loads (loadview): {'loads': TOKEN or GAME_ID, 'slot': K, 'step': ...}, answered with
   every player's phase ({'loads': [...]}) and closed.
 - an older launcher's join (x4ls lobby before netplay): {'token': T, 'kit': K}: a LAN game of the same playtest kit;
@@ -20,12 +22,15 @@ A join of a game the master holds is refused with the game's code, so the joiner
 from dataclasses import dataclass
 import hmac
 from pathlib import Path
+import re
 import select
 import socket
+import threading
 import time
 
 from . import game, lobby, session
 
+REACH_KEY = re.compile(r'[0-9a-f]{32}')   # a joiner's reach key (master/games.reach_key)
 HELLO_WAIT_S = 10          # a connection that says nothing for this long is closed
 CONNECT_TIMEOUT_S = 1.5    # each LAN candidate gets this long (NETPLAY.md "Same site, other VLAN")
 BACKLOG = 16
@@ -86,6 +91,8 @@ class GameHost:
         self.code = ''
         self.checkin_slots = set() # the master's joined slots that may check in
         self.checked_in = {}       # slot -> the address it checked in from
+        self.reach_keys = {}       # slot -> the reach key its check-in carried (The connection path; reached())
+        self.noted = set()         # slots whose prepared game the log compared (note_prepared)
         self.files = {}            # the session files a LAN joiner downloads: name -> {size, sha256}
         self.file_port = 0
         self.players = {}          # slot -> Player
@@ -371,17 +378,29 @@ class GameHost:
             if why:
                 self.refuse(lines, ip, why)
                 return
-        first = slot not in self.checked_in
         self.checked_in[slot] = ip
+        reach = hello.get('reach')
+        early = isinstance(reach, str) and REACH_KEY.fullmatch(reach) is not None
+        if early:   # before the start, at a virtual-LAN address: the master's start learns who reached this PC
+            if self.reach_keys.get(slot) != reach:
+                self.log(f'netplay: player {slot} reaches this PC before the start (virtual LAN)')
+            self.reach_keys[slot] = reach
         if self.allow.add(ip):
             self.log(f'netplay: player {slot} checked in from {ip}')
-        if first:
+        if slot not in self.noted and (not early or isinstance(hello.get('prepared'), dict)):
+            self.noted.add(slot)   # an early check-in without the fingerprint leaves the compare to the one at the start
             self.note_prepared(slot, hello)
         answer = {'ok': True, 'checked_in': slot}
         if self.prepared:   # a master game's joiner compares its prepared game before its load (prepfinger)
             answer['prepared'] = self.prepared
         self.answer(lines, answer)
         lines.sock.close()
+
+    def reached(self):
+        """The reach keys of the joiners that checked in before the start (for the master's start; at most one per slot of
+        the game, the ones of slots no longer joined left out)."""
+        slots = set(getattr(self, 'checkin_slots', ()) or ())
+        return sorted({key for slot, key in getattr(self, 'reach_keys', {}).items() if slot in slots})
 
     def load_query(self, lines, ip, hello):
         """A player's load (loadview, docs/NETPLAY.md "Every player's load"): its phase in, every player's phase out, on
@@ -647,11 +666,14 @@ def ask(sock, message, timeout):
     return lines, lines.wait(timeout)
 
 
-def check_in(addresses, game_id, slot, timeout=CONNECT_TIMEOUT_S, log=print, answers=None, prepared=None):
+def check_in(addresses, game_id, slot, timeout=CONNECT_TIMEOUT_S, log=print, answers=None, prepared=None, reach=None):
     """A master game's joiner in direct mode: check in at the host's lobby, at the first address that takes it. The
     address that worked is the one this PC's game sends to. None when none did. prepared: this PC's prepared game's
-    fingerprint (prepfinger), for the host's log and record."""
+    fingerprint (prepfinger), for the host's log and record. reach: this player's reach key, for a check-in before the
+    start (The connection path: the host tells the master's start who reached it)."""
     hello = {'checkin': game_id, 'slot': slot}
+    if reach:
+        hello['reach'] = reach
     if game.local_build():   # the host refuses another X4 build (bug-join-12, 15 Dec)
         hello['x4'] = game.local_build()
     if prepared:
@@ -675,3 +697,77 @@ def check_in(addresses, game_id, slot, timeout=CONNECT_TIMEOUT_S, log=print, ans
         why = answer.get('why') if isinstance(answer, dict) else 'no answer'
         log(f'netplay: the host at {address}:{port} refused the check-in: {why}')
     return None
+
+
+def reach_key(ticket):
+    """A joiner's reach key: the first 32 hex of its ticket's SHA-256 (the master's games.reach_key: the same). The host
+    passes it on to the master's start; it never learns the ticket."""
+    import hashlib
+    return hashlib.sha256(str(ticket).encode('ascii', 'replace')).hexdigest()[:32]
+
+
+REACH_EVERY_S = 3.0   # a joiner's check-in at the host's virtual-LAN addresses is tried again this often until it worked
+
+
+class Reacher:
+    """A master game's joiner before the start (docs/NETPLAY.md "The connection path"): checks in at the host's
+    virtual-LAN addresses with its reach key on a thread of its own, again every REACH_EVERY_S until one took it, and
+    again when its slot changes (a Take, the host's Move). address: the host's address that took it (None so far): the
+    first one tried at the start. Nothing here decides the game's path: the host reports the keys, the master decides."""
+
+    def __init__(self, addresses, game_id, slot, key, log=print, every=REACH_EVERY_S, check=None):
+        self.addresses = list(addresses)
+        self.game_id = game_id
+        self.slot = slot if callable(slot) else (lambda: slot)
+        self.key = key
+        self.log = log
+        self.every = every
+        self.check = check or check_in
+        self.address = None
+        self.reached_slot = None
+        self.tries = 0
+        self.stopped = threading.Event()
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self.run, name='x4mp-vlan-reach', daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def stop(self):
+        self.stopped.set()
+
+    def reached(self):
+        """True once the host took a check-in of this player's present slot."""
+        return self.address is not None and self.reached_slot == self.slot()
+
+    def try_now(self):
+        """One check-in now unless the present slot has one (the joiner's ready waits for it: the host's start then
+        knows). True when reached."""
+        quiet = lambda text: None   # noqa: E731 (every try names the addresses; the log says the first and the outcome)
+        with self.lock:
+            slot = self.slot()
+            if self.address is not None and slot == self.reached_slot:
+                return True
+            self.tries += 1
+            try:
+                found = self.check(self.addresses, self.game_id, slot, log=self.log if self.tries == 1 else quiet,
+                                   reach=self.key)
+            except Exception as error:   # never stops the join: the start then takes the server's relay
+                found = None
+                if self.tries == 1:
+                    self.log(f'netplay: the virtual-LAN check-in failed: {type(error).__name__}: {error}')
+            if found is not None:
+                if self.address is None:
+                    self.log(f'netplay: the host is reachable over a virtual LAN (after {self.tries} tries)')
+                self.address, self.reached_slot = found, slot
+                return True
+            if self.tries == 1:
+                self.log('netplay: the host is not reachable over a virtual LAN yet: tried again every '
+                         f'{self.every:g} s until the start (else the game runs on the server\'s relay)')
+            return False
+
+    def run(self):
+        while not self.stopped.is_set():
+            self.try_now()
+            self.stopped.wait(self.every)

@@ -19,6 +19,69 @@ import netplay_fakes as fakes  # noqa: E402
 from test_launcher_hotjoin import TOKEN, package_for  # noqa: E402
 from test_launcher_netlobby import fake_overlay  # noqa: E402
 from test_launcher_netplay import FlowCase  # noqa: E402
+from lockstep.launcher import nethost, netjoin  # noqa: E402
+
+
+def setUpModule():
+    # Drop-in joins are off in 0.27.0 (netplay.DROP_IN_JOINS: lobby joins only); their paths stay and are tested on
+    drop_in = mock.patch.object(netplay, 'DROP_IN_JOINS', True)
+    drop_in.start()
+    unittest.addModuleCleanup(drop_in.stop)
+
+
+class LobbyJoinsOnly(FlowCase):
+    """0.27.0 (owner, 17 Dec): every player joins in the lobby before the host starts. A HOST with drop-in slots fails
+    at once; a join at a running game gets one line; a resync's next round is never refused."""
+
+    def setUp(self):
+        super().setUp()
+        off = mock.patch.object(netplay, 'DROP_IN_JOINS', False)
+        off.start()
+        self.addCleanup(off.stop)
+
+    def test_a_host_with_drop_in_slots_fails_at_once(self):
+        master = fakes.FakeMaster()
+        files = fakes.make_session(self.root / 'host-session', 2, open_slots=(2,))
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=True)), host_files=files)
+        host.request('HOST|1|1+1|')
+        deadline = time.monotonic() + 10
+        while host.state.phase != 'error' and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(host.state.phase, 'error', host.logs[-4:])
+        self.assertEqual(host.state.lines[0], netplay.DROP_IN_OFF_LINE)
+        self.assertEqual(master.games, {})                       # nothing registered, nothing to join
+
+    def test_a_continue_with_late_players_fails_and_a_resync_round_is_not_refused(self):
+        late = netplay.parse_request('CONTINUE|0|' + 'a' * 16 + '|Friday|players=3|open=3')
+        with self.assertRaises(netplay.JobFailed) as caught:
+            nethost.lobby_only_check(late, mock.Mock(rejoin=None))
+        self.assertEqual(caught.exception.lines[0], netplay.DROP_IN_OFF_LINE)
+        nethost.lobby_only_check(late, mock.Mock(rejoin={'names': {}}))   # a resync's next round: the same game
+        nethost.lobby_only_check(netplay.parse_request('HOST|1|3|'), mock.Mock(rejoin=None))   # a lobby game
+
+    def test_a_join_at_a_running_game_gets_one_line(self):
+        refused = mock.Mock(code='started', why='the game has started and takes no more players')   # the master's 409
+        self.assertEqual(netjoin.joined_full_line(refused), (netplay.STARTED_LINE,))
+        self.assertEqual(netplay.STARTED_LINE,
+                         'This game has already started. In this version players join in the lobby before the host starts.')
+        job = netjoin.JoinJob.__new__(netjoin.JoinJob)
+        job.flow = mock.Mock(net={})
+        for why in ('the game runs and takes no more players', 'the game runs and has no drop-in slot free'):
+            with self.assertRaises(netplay.JobFailed) as caught:   # a LAN host's refusal (netlan.GameHost.refusal)
+                job.refused({'why': why}, mock.Mock(), '127.0.0.1', 1)
+            self.assertEqual(caught.exception.lines, (netplay.STARTED_LINE,))
+        with self.assertRaises(netplay.JobFailed) as caught:   # any other refusal says the host's words as before
+            job.refused({'why': 'the game is full'}, mock.Mock(), '127.0.0.1', 1)
+        self.assertEqual(caught.exception.lines, ('The host refused:', 'the game is full'))
+
+    def test_the_lan_host_refuses_a_join_once_its_game_runs(self):
+        host = netlan.GameHost.__new__(netlan.GameHost)
+        host.game_id, host.public, host.token, host.release, host.kit = '', True, '', 'r1', 'k'
+        host.clients, host.host_slot, host.players, host.played, host.late_given = 2, 1, {2: object()}, set(), {}
+        host.late_start = object()
+        with mock.patch.object(netlan.game, 'build_refusal', return_value=None), \
+                mock.patch.object(netlan.game, 'local_build', return_value=None):
+            self.assertEqual(host.refusal({'release': 'r1'}), 'the game runs and takes no more players')
 
 
 class LanDropIn(FlowCase):

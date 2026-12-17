@@ -51,6 +51,36 @@ class FollowSwitchTests(unittest.TestCase):
         self.assertIn('end)(cfg.native_gate_foot_avatar_follow),', probe)
         self.assertIn("if v==true then return 6 end", probe)
 
+    def test_a_joiner_does_not_tell_again(self):
+        """The lift, follow and room tell happens at one tick on every client, so a hot joiner or a rejoin's reloaded X4
+        (which starts after it) makes no cue instances the session never made (late joins on 0.26.5.9 and the port line:
+        AvatarLift / AvatarFollow / AvatarRoom shared runtime IDs at T+1, the runtime IDs part apart at T+2). A process
+        that starts after the tell takes the walk states as they are; the switch false is the old per-process tell."""
+        core = (DEV / 'native_gate_ui_replay_core.lua').read_text(encoding='utf-8')
+        gate = 'if not a.lift_told and (a.tell_any or tick==a.first+p.slots*a.stagger+1) then'
+        self.assertEqual(core.count(gate), 1)
+        told = core[core.index(gate):core.index('if not a.walks then')]
+        for signal in ("'x4lan_avatar_lift'", "'x4lan_avatar_follow'", "'x4lan_avatar_room'"):
+            self.assertIn(signal, told)                      # every tell of the figures sits behind the one tick
+        self.assertNotIn('if not a.lift_told then', core)
+        walks = core[core.index('if not a.walks then'):core.index("'x4lan_avatar_walk'")]
+        self.assertIn('if not a.tell_any and tick>a.first+p.slots*a.stagger+1 then', walks)
+        self.assertIn('a.walks[k]=gate.pilot_foot_walking(k)==1', walks)
+        probe = (DEV / 'native_gate_probe.lua').read_text(encoding='utf-8')
+        self.assertIn('tell_any=cfg.native_gate_join_avatar_tell==false,', probe)
+        # a model of the tell over a session's ticks and a joiner's: exactly one tell, at the same tick, or none for the joiner
+        first, slots, stagger = 91, 2, 1
+        def tells(ticks, tell_any=False):
+            done, out = False, []
+            for tick in ticks:
+                if tick > first + slots * stagger and not done and (tell_any or tick == first + slots * stagger + 1):
+                    done = True
+                    out.append(tick)
+            return out
+        self.assertEqual(tells(range(1, 400)), [first + slots * stagger + 1])
+        self.assertEqual(tells(range(2805, 3000)), [])                     # a late joiner (R7r59l: T=2804)
+        self.assertEqual(tells(range(2805, 3000), tell_any=True), [2805])  # the old way: the joiner's own extra tell
+
     def test_a_session_default_after_the_lift(self):
         entry = [e for e in defaults.TABLE['on'] if e[0] == 'native_gate_foot_avatar_follow']
         self.assertEqual(len(entry), 1)

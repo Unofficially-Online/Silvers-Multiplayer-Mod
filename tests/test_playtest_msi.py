@@ -185,8 +185,10 @@ class Installer(unittest.TestCase):
                      self.rows(db, 'SELECT `Action`, `Condition`, `Sequence` FROM `InstallExecuteSequence`')}
             self.assertEqual(order['StopHelper'], ('REMOVE="ALL"', 1600))
             self.assertEqual(order['StartHelper'], ('NOT REMOVE', 6650))
-            self.assertEqual(order['StopRunning'][0], '')                 # install, upgrade and uninstall
+            self.assertEqual(order['StopRunning'][0], 'KITPYTHON')        # install, upgrade and uninstall: when a kit Python is there
+            self.assertLess(order['AppSearch'][1], order['StopRunning'][1])
             self.assertLess(order['StopRunning'][1], order['InstallValidate'][1])
+            self.assert_no_script_host(db)
             # an older kit is removed inside the new install's transaction: a failed install puts it back
             self.assertLess(order['InstallInitialize'][1], order['RemoveExistingProducts'][1])
             self.assertLess(order['RemoveExistingProducts'][1], order['RemoveFiles'][1])
@@ -208,20 +210,81 @@ class Installer(unittest.TestCase):
             self.assertFalse(any(d.startswith('repo') and d.endswith('local') for _, d, _ in removed))
             del db
 
+    def assert_no_script_host(self, db):
+        """No custom action starts PowerShell, a script host or an encoded / hidden / policy-bypassing command (an
+        antivirus heuristic flagged exactly that shape in StopRunning before 0.27.0)."""
+        for action, target in self.rows(db, 'SELECT `Action`, `Target` FROM `CustomAction`'):
+            lowered = target.lower()
+            for bad in ('powershell', 'pwsh', '-encodedcommand', '-enc ', '-windowstyle', 'hidden', '-executionpolicy',
+                        'bypass', 'cmd.exe', 'cmd /c', 'wscript', 'cscript', 'mshta', 'base64', 'exec(', 'eval('):
+                self.assertNotIn(bad, lowered, action)
+        search = (self.rows(db, 'SELECT `Property`, `Signature_` FROM `AppSearch`'),
+                  self.rows(db, 'SELECT `Signature`, `FileName` FROM `Signature`'),
+                  self.rows(db, 'SELECT `Signature_`, `Parent`, `Path`, `Depth` FROM `DrLocator`'))
+        name = dict(self.rows(db, 'SELECT `Property`, `Value` FROM `Property`'))['ProductName']
+        self.assertEqual(search, ([('KITPYTHON', 'KitPython')], [('KitPython', 'pythonw.exe')],
+                                  [('KitPython', '', '[LocalAppDataFolder]' + name + '\\python', '0')]))
+        self.assertIn('KITPYTHON', dict(self.rows(db, 'SELECT `Property`, `Value` FROM `Property`'))['SecureCustomProperties'].split(';'))
+
     def test_the_stop_before_validation(self):
-        """StopRunning's command: Windows PowerShell with the script base64-encoded (no brackets or braces for MSI's
-        formatted text to read), the kit folder's name in it, the helper's own --stop first, then a hard stop."""
-        import base64
+        """StopRunning's command: the installed kit's own pythonw (AppSearch, KITPYTHON) with readable Python (an MSI
+        formatted string: no brackets, braces or double quotes), the helper's own --stop first, then a hard stop of
+        the programs whose executable lies in the kit folder (never by name or command line)."""
         command = msi.stop_command('X4 Online')
-        prefix = '"[SystemFolder]WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand '
-        self.assertTrue(command.startswith(prefix))
-        encoded = command[len(prefix):]
-        self.assertNotRegex(encoded, r'[\[\]{}\s]')
-        script = base64.b64decode(encoded).decode('utf-16-le')
-        self.assertIn("Join-Path (Get-Location).Path 'X4 Online'", script)
-        self.assertLess(script.index("'--stop'"), script.index('Stop-Process'))
-        self.assertIn("Contains($k+'helper.pyw')", script)
-        self.assertTrue(script.endswith('exit 0'))
+        prefix = '"[KITPYTHON]" -c "'
+        self.assertTrue(command.startswith(prefix) and command.endswith('"'))
+        code = command[len(prefix):-1]
+        self.assertNotRegex(code, r'[\[\]{}"\\]')
+        compile(code.replace(';', '\n'), 'stop', 'exec')           # valid Python, statement by statement
+        compile(code, 'stop', 'exec')
+        self.assertIn("=='x4 online' and os.path.join(d,'helper.pyw')", code)
+        self.assertLess(code.index("'--stop'"), code.index('TerminateProcess(p,1)'))
+        self.assertIn('QueryFullProcessImageNameW', code)          # the executable's path ...
+        self.assertNotIn('CommandLine', code)                      # ... never the command line
+        self.assertIn('i!=os.getpid()', code)
+        self.assertIn('range(90)', code)                           # --stop waited for 90 x 0.5 s at most
+        self.assertTrue(code.endswith('time.sleep(0.5)'))
+        self.assertIn("'x4 multiplayer playtest'", msi.stop_command('X4 Multiplayer Playtest'))
+        for bad in ("X4 'Online", 'X4 [Online]', 'X4 "Online"', 'X4\\Online'):
+            with self.assertRaises(ValueError):
+                msi.stop_code(bad)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows processes')
+    def test_the_stop_ends_only_programs_of_its_own_folder(self):
+        """stop_code run for real, by a Python whose executable lies in <folder>\\python, as a kit's does: a copy of this
+        Python's python.exe and DLL there, its standard library named by a ._pth file (one process, no launcher). Only
+        programs started from that folder's executable end; one outside it that names the folder in its command line
+        lives."""
+        import time
+        base = Path(sys.base_prefix)
+        dll = f'python{sys.version_info.major}{sys.version_info.minor}'
+        if not (base / 'python.exe').is_file() or not (base / (dll + '.dll')).is_file():
+            self.skipTest('needs a regular Windows Python install')
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp) / 'X4 Test Kit'
+            (kit / 'python').mkdir(parents=True)
+            for name in ('python.exe', dll + '.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'):
+                if (base / name).is_file():
+                    shutil.copy2(base / name, kit / 'python' / name)
+            (kit / 'python' / (dll + '._pth')).write_text(f'{base / "Lib"}\n{base / "DLLs"}\n')
+            python = kit / 'python' / 'python.exe'
+            (kit / 'helper.pyw').write_text("import sys, pathlib\nif '--stop' in sys.argv:\n"
+                                            "    pathlib.Path(__file__).with_name('stopped').write_text('1')\n")
+            sleep = 'import time; time.sleep(120)'
+            inside = subprocess.Popen([str(python), '-c', sleep])
+            outside = subprocess.Popen([sys.executable, '-c', sleep, str(kit / 'helper.pyw')])
+            try:
+                time.sleep(1)
+                done = subprocess.run([str(python), '-c', msi.stop_code('X4 Test Kit')], cwd=tmp, timeout=90)
+                self.assertEqual(done.returncode, 0)
+                self.assertTrue((kit / 'stopped').is_file())       # the helper's own --stop ran first
+                self.assertIsNotNone(inside.wait(10))
+                self.assertIsNone(outside.poll())
+            finally:
+                for process in (inside, outside):
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait(10)
 
     def test_a_release_kit_becomes_x4_online(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -271,6 +334,13 @@ class Installer(unittest.TestCase):
             self.assertLess(int(numbers['FindRelatedProducts']), int(numbers['KeepSessions']))
             self.assertLess(int(numbers['KeepSessions']), int(numbers['RemoveExistingProducts']))
             self.assertFalse(set('[]{}') & set(msi.KEEP_SESSIONS_CODE.replace('[INSTALLDIR]', '')))   # one property, nothing else
+            # the stop before Windows looks for files in use, in an install, an upgrade and an uninstall; no script host
+            self.assertEqual(sequence['StopRunning'], 'KITPYTHON')
+            self.assertLess(int(numbers['AppSearch']), int(numbers['StopRunning']))
+            self.assertLess(int(numbers['StopRunning']), int(numbers['InstallValidate']))
+            self.assertEqual(self.rows(db, "SELECT `Type`, `Source`, `Target` FROM `CustomAction` WHERE `Action` = 'StopRunning'"),
+                             [('98', 'LocalAppDataFolder', msi.stop_command('X4 Online'))])   # 98: waits, result ignored
+            self.assert_no_script_host(db)
             names = sorted(name.split('|')[-1] for (name,) in self.rows(db, 'SELECT `FileName` FROM `File`'))
             self.assertIn('release.json', names)
             self.assertIn('master.json', names)
@@ -345,20 +415,22 @@ class Installer(unittest.TestCase):
 
 
 class RepairScript(unittest.TestCase):
-    """tools/X4-Online-repair.cmd, the release asset for a broken install: one file that cmd starts and PowerShell runs
-    (no Python, no kit file needed). Run live on the Windows laptop (docs/NETPLAY.md); here its shape only."""
+    """tools/X4-Online-repair.ps1, the release asset for a broken install: a plain PowerShell script the player runs
+    knowingly ("Run with PowerShell"; no Python, no kit file needed). Run live on the Windows laptop (docs/NETPLAY.md,
+    as the .cmd it was until 0.26.5.9); here its shape only."""
 
     def test_the_repair_script(self):
-        text = (ROOT / 'tools' / 'X4-Online-repair.cmd').read_text(encoding='utf-8')
-        self.assertTrue(text.startswith('<# :'))                         # cmd: a label; PowerShell: a comment
-        batch, _, script = text.partition('\n#>')
-        self.assertIn('powershell -NoProfile -ExecutionPolicy Bypass', batch)
-        self.assertIn('exit /b', batch)
+        self.assertFalse((ROOT / 'tools' / 'X4-Online-repair.cmd').exists())
+        script = (ROOT / 'tools' / 'X4-Online-repair.ps1').read_bytes().decode('ascii')   # ASCII: no BOM question
+        for bad in ('iex ', 'iex(', 'Invoke-Expression', 'ExecutionPolicy', 'Bypass', 'EncodedCommand', 'FromBase64',
+                    'ScriptBlock]::Create', 'WindowStyle', 'DownloadString', 'Net.WebClient', 'Invoke-WebRequest'):
+            self.assertNotIn(bad.lower(), script.lower())
+        self.assertIn("Read-Host 'Press Enter to close this window'", script.rpartition('finally {')[2])   # window stays
         self.assertIn('--steam-play', script)                            # only X4 Online's launch options
         self.assertIn("'{8D3B6E2A-41C7-4F95-A0E8-6B19C2D74F31}'", script)   # the release's upgrade code
         self.assertIn(msi.RELEASE_UPGRADE_CODE, script)
         self.assertIn('x4online_menu', script)
-        self.assertIn('Copy-Item tools\\X4-Online-repair.cmd', (ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf-8'))
+        self.assertIn('Copy-Item tools\\X4-Online-repair.ps1', (ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf-8'))
 
 
 class ReleaseVersions(unittest.TestCase):

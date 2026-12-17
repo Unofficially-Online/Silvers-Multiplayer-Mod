@@ -30,6 +30,14 @@ static void bpose_restore(void) {
     if (!bpose_dock_restore()) {
         all = 0;
     }
+    if (bpose_refs_done) {
+        const int s = bpose_refs_state();
+        if (s == 0 || (s == 1 && bpose_refs_swap(0))) {
+            bpose_refs_done = 0;
+        } else {
+            all = 0;
+        }
+    }
     if (all) {
         bpose_done = 0;
         bpose_installed = 0;
@@ -49,7 +57,8 @@ static int bpose_arm(int mode) {
         bpose_stage = "state";
         return 0;
     }
-    if (bpose_site_state() != 0 || bpose_active_state() != 0 || bpose_dock_state() != 0) {
+    if (bpose_site_state() != 0 || bpose_active_state() != 0 || bpose_dock_state() != 0 ||
+        (bpose_refs && bpose_refs_state() != 0)) {
         bpose_stage = "site";
         return 0;
     }
@@ -110,6 +119,17 @@ static int bpose_arm(int mode) {
             bpose_stage = "dock_cas";
             return 0;
         }
+        if (bpose_refs) {
+            bpose_refs_done = 1; /* first, as above */
+            if (!bpose_refs_swap(1)) {
+                if (bpose_refs_state() == 0) {
+                    bpose_refs_done = 0;
+                }
+                bpose_restore();
+                bpose_stage = "refs_cas";
+                return 0;
+            }
+        }
     }
     bpose_stage = "armed";
     return 1;
@@ -120,6 +140,9 @@ static int bpose_owned(void) {
     }
     if (bpose_site_state() != 1 ||
         (bpose_mode == BPOSE_SIM && (bpose_active_state() != 1 || bpose_dock_state() != 1))) {
+        return 0;
+    }
+    if (bpose_refs_done && bpose_refs_state() != 1) {
         return 0;
     }
     unsigned char want[BPOSE_CODE_SIZE];

@@ -819,6 +819,9 @@ function M.mode_text(network)
     return 'relay'
   end
   local text = M.MODES[network.mode] or 'relay'
+  if network.mode == 'direct' and network.path == 'vlan' then
+    text = 'virtual LAN'   -- the host's relay over a virtual LAN (docs/NETPLAY.md "The connection path")
+  end
   local region = type(network.region) == 'string' and network.region or nil
   -- a region is a short name ('eu', 'us-east'); anything with a digit run, a dot or a colon could be an address
   if region and #region <= 24 and region:match('^%a[%w _%-]*$') and not region:find('%d%d') then

@@ -13,6 +13,41 @@ sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT / 'tools' / 'dev'))
 from lockstep.launcher import netlobby, progress, progresswin, rejoin  # noqa: E402
 
+# A feed's begin() starts its real ticker thread, which writes '<file>.new' and replaces the file once a second. Left
+# running, it raced the temp folder's removal (Windows: WinError 145, the folder not empty: a flake under the full
+# suite's load, 17 Dec). Every ticker a test starts is stopped and joined before its temp folder goes.
+STARTED = []
+_START_TICKER = progress.Feed.start_ticker
+
+
+def _recorded_start_ticker(self):
+    STARTED.append(self)
+    return _START_TICKER(self)
+
+
+def setUpModule():
+    patcher = mock.patch.object(progress.Feed, 'start_ticker', _recorded_start_ticker)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(stop_tickers)
+
+
+def stop_tickers():
+    while STARTED:
+        feed = STARTED.pop()
+        feed.stopped.set()
+        thread = feed.thread
+        if thread is not None:
+            thread.join(10)
+
+
+class TempFolder(tempfile.TemporaryDirectory):
+    """A temporary folder whose removal first stops the feeds' tickers that write into it."""
+
+    def cleanup(self):
+        stop_tickers()
+        super().cleanup()   # the with-statement's exit comes here too
+
 
 class Clock:
     def __init__(self, now=1000.0):
@@ -120,7 +155,7 @@ class TrackerTests(unittest.TestCase):
 
 class FeedTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = TempFolder()
         self.clock = Clock()
         self.feed = feed_in(self.tmp.name, self.clock)
 
@@ -301,7 +336,7 @@ class LoadWaitTests(unittest.TestCase):
     wait is still ahead, must say whom it waits for with a counter, and the next load must expect what this one took."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = TempFolder()
         self.clock = Clock()
         self.feed = feed_in(self.tmp.name, self.clock)
 
@@ -450,7 +485,7 @@ class LogFormatTests(unittest.TestCase):
 class SimulationTests(unittest.TestCase):
     def test_every_scenario_of_the_simulated_restart(self):
         import restart_progress_sim as sim
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sim.progresswin, 'render', return_value=(1, 1, b'\0\0\0\0')), \
+        with TempFolder() as tmp, mock.patch.object(sim.progresswin, 'render', return_value=(1, 1, b'\0\0\0\0')), \
                 mock.patch.object(sim.progresswin, 'write_png'):
             results = {}
             for name, (script, info) in sim.SCENARIOS.items():
@@ -463,7 +498,7 @@ class SimulationTests(unittest.TestCase):
                                    'launch-no-steam': 'failed', 'launch-x4-exits': 'failed', 'launch-own-x4': 'failed',
                                    'back-to-page': 'done', 'host-handover': 'active', 'host-stuck': 'active'})
         # the window that never waits without a word: the stuck scenarios end saying so
-        with tempfile.TemporaryDirectory() as tmp:
+        with TempFolder() as tmp:
             for name in ('launch-stuck', 'host-stuck'):
                 stages, feed = sim.play(name, *sim.SCENARIOS[name], Path(tmp), pictures=False)
                 self.assertTrue(feed.snapshot().get('stuck'), name)
@@ -540,7 +575,7 @@ class DrawingTests(unittest.TestCase):
             progresswin.render(t.snapshot(), 1.0, False)
 
     def test_png(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with TempFolder() as tmp:
             path = Path(tmp) / 'a.png'
             progresswin.write_png(path, 2, 1, bytes([0, 0, 255, 0, 255, 0, 0, 0]))
             data = path.read_bytes()
@@ -559,7 +594,7 @@ class LauncherHookTests(unittest.TestCase):
         stub.rejoin.side_effect = lambda *args: calls.append(args)
         flow = mock.Mock()
         start = mock.Mock(slot=1, host_slot=1, arm_at=0)
-        with mock.patch.object(progress, 'FEED', stub), tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.object(progress, 'FEED', stub), TempFolder() as tmp:
             watch = netlobby.rejoin_watch(flow, start, None, Path(tmp), lambda text: None, {'players': 2})
             watch.show('saving', rejoin.TEXT['saving'], True)
         self.assertEqual(calls[0][0], 'host')

@@ -289,7 +289,7 @@ class MasterClient:
 
     def create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto',
                     direct=None, lan=None, gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=True,
-                    host_slot=1, continues=None, host_name='', slot_names=None, new_slots=(), rejoin_slots=()):
+                    host_slot=1, continues=None, host_name='', slot_names=None, new_slots=(), rejoin_slots=(), vlan=None):
         """{game_id, code, secret, host_ticket, slot} (and host_slot from a master since 7 Dec). gamestart: the session's start, for the public list (a master
         before 26 Nov leaves it out). adaptive: the session can run the adaptive window, so the master's relay may run it
         (a master before 1 Dec ignores it and runs the fixed window; its start then does not say adaptive).
@@ -303,7 +303,10 @@ class MasterClient:
         ignores it and gives a new code.
         host_name, slot_names, new_slots (9 Dec, slot select): the host's chat name, a continued game's {slot: name of the
         player who last played it} and its slots that are new players, for every player's lobby (an older master
-        ignores them: the joiners then see no names)."""
+        ignores them: the joiners then see no names).
+        vlan: this PC's virtual-LAN addresses and ports ({candidates, udp_port, tcp_port, kinds}; docs/NETPLAY.md "The
+        connection path", 16 Dec): a master since then gives them to every joiner with its ticket; an older one ignores
+        them (the game runs direct or on its relay, as before)."""
         body = {'name': name, 'public': bool(public), 'release': release, 'players_max': players_max,
                 'session_sha256': session_sha256, 'open_slots': list(open_slots), 'want': want, 'direct': direct,
                 'lan': lan}
@@ -329,6 +332,8 @@ class MasterClient:
             body['new_slots'] = sorted(int(slot) for slot in new_slots)
         if rejoin_slots:   # a join game (sync-4): joined again while it runs; a master that answers rejoin_slots: 1 takes it
             body['rejoin_slots'] = sorted(int(slot) for slot in rejoin_slots)
+        if vlan:
+            body['vlan'] = dict(vlan)
         _add_x4_build(body)
         return self._call('POST', '/games', body=body)
 
@@ -485,12 +490,17 @@ class MasterClient:
             body['page'] = True
         return self._call('POST', f'/games/{_segment(game_id)}/ready', body=body, auth=ticket)
 
-    def start(self, game_id, secret, stand_in=(), page=False):
+    def start(self, game_id, secret, stand_in=(), page=False, reached=()):
         """stand_in: a continued game's slots nobody joined (the host's relay stands in for them; a direct game only).
-        page: the host's X4 shows the Multiplayer page (as ready's page; an older master ignores it)."""
+        page: the host's X4 shows the Multiplayer page (as ready's page; an older master ignores it).
+        reached: the reach keys of the joiners that checked in at this PC's lobby before the start (16 Dec, "The
+        connection path": a master since then runs the game on this PC's relay when every joiner did; an older one
+        ignores them)."""
         body = {'secret': secret}
         if page:
             body['page'] = True
+        if reached:
+            body['reached'] = sorted(str(key) for key in reached)
         if stand_in:
             body['stand_in'] = sorted(int(slot) for slot in stand_in)
         return self._call('POST', f'/games/{_segment(game_id)}/start', body=body, auth=secret)

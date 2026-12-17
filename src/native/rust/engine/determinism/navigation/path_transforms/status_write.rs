@@ -212,6 +212,8 @@ pub fn status_write(row: &mut Row<'_>) -> i32 {
             "observe"
         } else if mode == Mode::ALL {
             "all"
+        } else if mode == Mode::ALL_OUTSIDE {
+            "all+outside"
         } else {
             "off"
         },
@@ -220,6 +222,10 @@ pub fn status_write(row: &mut Row<'_>) -> i32 {
     row.int("restored", STATE.restored.raw());
     row.ctext("stage", STATE.stage.get());
     row.i64("outside", counts.outside.load(Ordering::SeqCst));
+    // 'all+outside': calls outside a pass that went on to the composition (no view / with a view).
+    let (composed, composed_view) = super::transforms_compose::outside_composed();
+    row.i64("outside_composed", composed);
+    row.i64("outside_composed_view", composed_view);
     row.i64("trivial", counts.trivial.load(Ordering::SeqCst));
     row.i64("spaces", counts.spaces.load(Ordering::SeqCst));
     row.i64("diverted", counts.diverted.load(Ordering::SeqCst));

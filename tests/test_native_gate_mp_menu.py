@@ -444,10 +444,17 @@ class SessionEnd(unittest.TestCase):
         g = lua.globals()
         install()
         self.assertEqual(tuple(g.X4LAN_RESYNC_UI.start('restart'))[:2], (False, 'no_save'))
-        self.assertTrue(g.X4LAN_RESYNC_UI.start())   # /resync: as before, whatever the save ask says
+        # /resync (the page's Resync too) with no save of now possible: refused at once, nothing sent to the launcher, which
+        # would wait 180 s for a desync save nobody makes (soak 17 Dec); the host is told why and the way out
+        self.assertEqual(tuple(g.X4LAN_RESYNC_UI.start())[:2], (False, 'no_save'))
         requests = [g.requests[i] for i in range(1, len(g.requests) + 1)]
-        self.assertEqual(requests, ['[X4LAN] LOBBY REQUEST RESYNC'])
+        self.assertEqual(requests, [])
         self.assertIn('RESTART_NO_SAVE slot=1 at=1830', self.logs(g))
+        self.assertIn('RESYNC_REFUSED slot=1 why=no_save insync=true at=1830', self.logs(g))
+        self.assertFalse(any(t.startswith('RESYNC_PRESSED') for t in self.logs(g)))
+        notices = [g.notices[i] for i in range(1, len(g.notices) + 1)]
+        self.assertTrue(any('makes no saves' in t and '/restart -1' in t for t in notices), notices)
+        self.assertFalse(g.X4LAN_RESYNC_UI.state().running)   # a press refused does not count as one under way
 
     def test_a_player_and_a_launch_that_cannot_restart(self):
         lua, install, mp, end_tick = self.run_block("; cfg.native_gate_play_resync = true; cfg.native_gate_play_restart = 'R'")

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -78,22 +79,45 @@ class TableTests(unittest.TestCase):
             self.assertEqual([row['id'] for row in rows], ['alpha_start', 'beta_start', 'war_start', 'gamma_start'])
             self.assertEqual(sorted(refused), ['lesson_start', 'station_start', 'suit_start'])
 
+    def test_a_start_a_hosted_run_has_shown_is_offered_whatever_its_form(self):
+        class Forms:   # native_gate_gamestarts' two form readers, on the records below
+            @staticmethod
+            def base_form(rec):
+                return rec['form']
+
+            @staticmethod
+            def sector_centre(loc):
+                return not loc.get('zone')
+
+        def rec(sid, form='space', zone='zone_a', **ship):
+            return {'id': sid, 'form': form, 'player': {'location': {'kind': form, 'zone': zone, 'sector': 'sector_a'}, 'ship': ship}}
+        starts = {'docked': rec('docked_start', 'docked'), 'sector centre': rec('centre_start', zone=None),
+                  'library loadout': rec('loadout_start', loadout_ref='loadout_a'), 'cutscene': rec('x4ep1_gamestart_pirate1')}
+        for why, one in starts.items():
+            self.assertIn(why, hoststarts.unproven(Forms, one), one['id'])
+        self.assertIsNone(hoststarts.unproven(Forms, rec('plain_start')))
+        with mock.patch.object(hoststarts, 'HOST_PROVEN_STARTS', frozenset(one['id'] for one in starts.values())):
+            for one in starts.values():
+                self.assertIsNone(hoststarts.unproven(Forms, one), one['id'])
+
     @unittest.skipUnless(GAMEDATA, 'needs X4LAN_GAMEDATA (the unpacked game data of X4 9.00, read only)')
     def test_the_stock_starts_that_can_be_hosted(self):
         cat = gamestarts.Catalog(GAMEDATA, GAMEDATA)
         rows, refused = hoststarts.table(cat, {(1021, 400): 'The Untested Explorer', (1021, 900): 'Terran Cadet'})
         self.assertEqual([(row['id'], row['story']) for row in rows],
                          [('x4ep1_gamestart_discover', False), ('x4ep1_gamestart_terran1', True),
-                          ('x4ep1_gamestart_split2', True), ('x4ep1_gamestart_fight', False)])
+                          ('x4ep1_gamestart_split2', True), ('x4ep1_gamestart_fight', False),
+                          ('custom_budgeted', False), ('custom_creative', False)])   # hosted proofs 16 Dec: HOST_PROVEN_STARTS
         self.assertEqual((rows[0]['label'], rows[0]['page'], rows[0]['line']), ('The Untested Explorer', 1021, 400))
         self.assertEqual((rows[1]['label'], rows[3]['label']), ('Terran Cadet', 'fight'))
         # the others, and why: the session's capture needs the player in a ship in open space, and so do the slots
         for start, why in (('x4ep1_gamestart_trade', 'on_foot'), ('x4ep1_gamestart_intro', 'docked'),
                            ('x4ep1_gamestart_terran2', 'on_foot'), ('x4ep1_gamestart_split1', 'spacesuit'),
                            ('x4ep1_gamestart_boron2', 'on_foot'), ('x4ep1_gamestart_hyperion', 'does not know'),
-                           ('custom_creative', 'location without a zone')):
+                           ):   # custom_creative (location without a zone) is offered since its hosted proof
             self.assertIn(why, refused[start], start)
-        self.assertNotIn('x4ep1_gamestart_tutorial1', refused)   # tutorials are not starts at all here
+        # tutorials are refused with the reason (listed greyed, table's docstring), not left out (since c75d14125)
+        self.assertIn('not a start for a multiplayer game', refused['x4ep1_gamestart_tutorial1'])
 
 
 class StartsTests(unittest.TestCase):

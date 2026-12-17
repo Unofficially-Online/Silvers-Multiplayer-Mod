@@ -57,6 +57,8 @@ x4::c_enum! {
         OBSERVE = 2,
         /// As 'sim', and spans of spaces and siblings composed too (an experiment).
         ALL = 3,
+        /// As 'all', and calls outside a joined pass composed too, at the thread's game time (an experiment).
+        ALL_OUTSIDE = 4,
     }
 }
 

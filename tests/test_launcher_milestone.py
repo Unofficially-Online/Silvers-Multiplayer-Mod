@@ -59,6 +59,31 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(data['slots']['2']['inventory'], [{'ware': 'weapon_x', 'amount': 3}])
         self.assertEqual(self.keeper.summary()['player_saves'], ['quicksave-t361'])
 
+    def test_an_inventory_the_probe_could_not_read_is_unknown_not_empty(self):
+        # an outside reading, 16 Dec: 'inventory=error' was kept as [] and Continue gave the slot an empty inventory back
+        body = b'world after player 2 pressed quick save'
+        (self.profiles[1] / 'mpsave/s361.xml.gz').write_bytes(body)
+        self.keeper.line(1, slot_row(361, 2, 502, 1002, 'error').replace(NAME, 'quicksave-t361'), self.profiles[1])
+        self.keeper.line(1, f'[X4LAN] NATIVE_GATE PLAYER_SAVE saved name=quicksave-t361 tick=361 file=mpsave/s361.xml.gz '
+                            f'bytes={len(body)} sha256={hashlib.sha256(body).hexdigest()} ms=2500 slot=2 save=quicksave at=362', self.profiles[1])
+        self.keeper.poll()
+        data = json.loads((Path(self.dir.name) / 'run/saves/player/quicksave-t361.json').read_text())
+        self.assertIsNone(data['slots']['2']['inventory'])
+        self.assertTrue(data['slots']['2']['inventory_failed'])
+
+    def test_the_inventory_read_right_after_the_save_wins_over_the_earlier_row(self):
+        # an outside reading, 16 Dec: the row is read 25 steps before the save; a ware spent in between came back at Continue
+        body = b'world after player 2 pressed quick save'
+        (self.profiles[1] / 'mpsave/s361.xml.gz').write_bytes(body)
+        self.keeper.line(1, slot_row(361, 2, 502, 1002, 'weapon_x:3').replace(NAME, 'quicksave-t361'), self.profiles[1])
+        self.keeper.line(1, '[X4LAN] NATIVE_GATE SAVE_SLOT_AFTER name=quicksave-t361 tick=361 slot=2 inventory=weapon_x:1 at=362', self.profiles[1])
+        self.keeper.line(1, f'[X4LAN] NATIVE_GATE PLAYER_SAVE saved name=quicksave-t361 tick=361 file=mpsave/s361.xml.gz '
+                            f'bytes={len(body)} sha256={hashlib.sha256(body).hexdigest()} ms=2500 slot=2 save=quicksave at=362', self.profiles[1])
+        self.keeper.poll()
+        data = json.loads((Path(self.dir.name) / 'run/saves/player/quicksave-t361.json').read_text())
+        self.assertEqual(data['slots']['2']['inventory'], [{'ware': 'weapon_x', 'amount': 1}])
+        self.assertEqual(data['slots']['2']['inventory_at'], 362)
+
     def test_a_save_of_its_own_world_after_the_connection_was_lost_is_collected_once_written(self):
         """The relay went silent (the host's PC gone): the probe saved this client's world with X4's own SaveGame after the
         gate stopped (LOCAL_SAVE, no hash in the row). It is collected as a person's save once X4 has finished writing."""
@@ -432,6 +457,19 @@ class ContinueTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--snapshot') + 1], str(self.root / 'new/session-save.xml.gz'))
         state = json.loads((self.root / 'new/continued-from.json').read_text())
         self.assertEqual((state['kept_player'], state['removed_players']), ('0000000000069539', ['0000000000160455']))
+
+    def test_an_inventory_not_read_at_the_save_is_the_saved_player_objects_or_refused(self):
+        # an outside reading, 16 Dec: a failed read must not become an empty inventory at Continue
+        row1 = {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': []}
+        failed = {'player': '0000000000160455', 'ship': '000000000003ce11', 'walking': False, 'inventory': None,
+                  'inventory_failed': True, 'research': []}
+        self.prepare(self.milestone(slots={'1': row1, '2': failed}))
+        block = json.loads((self.root / 'new/session.json').read_text())['continue']
+        self.assertEqual(block['slots']['2']['inventory'], [{'ware': 'software_scannerobjectmk3', 'amount': 1}, {'ware': 'weapon_x', 'amount': 3}])
+        shutil.rmtree(self.root / 'new')
+        # the row names a player object the save does not hold: nothing true to give back, so no Continue
+        with self.assertRaisesRegex(SystemExit, 'slot 2: its inventory could not be read'):
+            self.prepare(self.milestone(slots={'1': row1, '2': dict(failed, player='00000000000abcde')}))
 
     def test_a_slot_saved_at_a_post_takes_its_first_seat_there(self):
         slots = {'1': {'player': '0000000000069539', 'ship': '0000000000069534', 'walking': False, 'inventory': None, 'research': [],

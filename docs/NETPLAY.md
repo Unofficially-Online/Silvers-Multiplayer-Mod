@@ -147,15 +147,15 @@ JSON body or in the header `X-X4MP-Auth`.
 | Method, path | Body | Answer |
 |---|---|---|
 | `GET /api/v1/health` | | `{version, games, relays, uptime_s, echo_port}` (the echo's host is the base URL's hostname); `file_caps` (11 Dec: `{name: bytes}` of the session files) and `game_bytes_max` (one game's files together) |
-| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name); `continues?` (0.26.3: `{game_id, secret}` of the game this one restarts after a desync, "Restart after a desync (master)") | `{game_id, code, secret, host_ticket, slot: 1}`; `rejoin: 1` from a master with `continues` and `resync` (0.26.3); `file_caps` and `game_bytes_max` as in the health answer (11 Dec; a launcher packs a session save over its cap for the upload, or names the exact limit) |
+| `POST /api/v1/games` | `{name, public, release, players_max (2..8), session_sha256, open_slots: [k...], want: "auto"\|"direct"\|"relay", direct: {udp_port, tcp_port} \| null, lan: {candidates: [ip...], udp_port, tcp_port} \| null, gamestart?}` (`gamestart`, 26 Nov: the session's start, a gamestart id `[a-z0-9_]{1,64}`, for the list; a master before it ignores the field); `slot_keys?` (1 Dec: a continued game's `{"2": "<32 hex>", ...}`, the key of each saved slot's chat name, never the name); `continues?` (0.26.3: `{game_id, secret}` of the game this one restarts after a desync, "Restart after a desync (master)"); `vlan?` (16 Dec: `{candidates: [ip...], udp_port, tcp_port, kinds}`, the host's virtual-LAN addresses, "The connection path"; `kinds` one per candidate (16 Dec); an address in 10/8, 172.16/12, 192.168/16 is kept only beside a named adapter kind (never `other`), else a master drops it, and drops a malformed `vlan` without refusing the game) | `{game_id, code, secret, host_ticket, slot: 1}`; `rejoin: 1` from a master with `continues` and `resync` (0.26.3); `file_caps` and `game_bytes_max` as in the health answer (11 Dec; a launcher packs a session save over its cap for the upload, or names the exact limit) |
 | `PUT /api/v1/games/{id}/files/{name}` | raw bytes; headers `X-X4MP-Auth: <secret>`, `X-X4MP-Sha256` | `{name, size, sha256}`; names and caps: `session-save.xml.gz` 512 MiB (64 MiB before 11 Dec), `session.json` 1 MiB, `play-recipe.json` 1 MiB; a game's files together at most `game_bytes_max` (4 GiB: 413 `game_full`), every game's 8 GiB (503 `server_full`) |
 | `GET /api/v1/games?release=R` | | `{games: [{game_id, name, release, compatible, players, players_max, state, mode, open_slots_free, age_s, gamestart?}]}`: public games only, newest first, at most 100 (`gamestart` only for a game registered with one) |
 | `GET /api/v1/codes/{CODE}` | | the same fields for one game (public or private), plus `lan` (candidates and ports) only when the asker's public IP is the host's |
-| `POST /api/v1/games/{id}/join` | `{release, code?, name_key?, launcher?, beat_s?}` | `{ticket, slot, files: {name: {size, sha256}}}`; 409 `incompatible`/`full`/`started`. `name_key` (1 Dec, 32 hex): the key of the joiner's chat name; a continued game registered with `slot_keys` gives the slot of that key when it is free, else the first free one (LAUNCHER.md "Saved games"). `launcher` (12 Dec, 32 hex, kept per kit and lane): a join from a launcher whose earlier join still holds a slot (before the start, or a drop-in slot the relay never took) drops that earlier join and gives its slot again (a first attempt that died half-way never locks its player out); `beat_s` (1-60): the joiner's heartbeat period before its ready: such a joiner that sends nothing for 3 periods (at least 15 s) leaves, others after `player_idle_s` |
+| `POST /api/v1/games/{id}/join` | `{release, code?, name_key?, launcher?, beat_s?}` | `{ticket, slot, files: {name: {size, sha256}}, vlan?}` (`vlan`, 16 Dec: the host's virtual-LAN addresses and ports, to a ticket holder only, never in the code lookup or the list); 409 `incompatible`/`full`/`started`. `name_key` (1 Dec, 32 hex): the key of the joiner's chat name; a continued game registered with `slot_keys` gives the slot of that key when it is free, else the first free one (LAUNCHER.md "Saved games"). `launcher` (12 Dec, 32 hex, kept per kit and lane): a join from a launcher whose earlier join still holds a slot (before the start, or a drop-in slot the relay never took) drops that earlier join and gives its slot again (a first attempt that died half-way never locks its player out); `beat_s` (1-60): the joiner's heartbeat period before its ready: such a joiner that sends nothing for 3 periods (at least 15 s) leaves, others after `player_idle_s` |
 | `GET /api/v1/games/{id}/files/{name}` | header `X-X4MP-Auth: <ticket>` | raw bytes (Range supported) |
 | `GET /api/v1/games/{id}/lobby?ticket=T&since=N` | | long poll (at most 25 s): `{stamp, state, players: [{slot, ready, host}], start: {load_at, relay: {host, port, token}, mode} \| null}` |
 | `POST /api/v1/games/{id}/ready` | `{ticket, ready: true, page?}` | `{}`: the player has the session files and its overlay is built; `page: true` (9 Dec): its X4 shows the Multiplayer page already (see the load second) |
-| `POST /api/v1/games/{id}/start` | `{secret, stand_in?, page?}` | `{}`: the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
+| `POST /api/v1/games/{id}/start` | `{secret, stand_in?, page?, reached?}` | `{mode, load_at}`; `reached` (16 Dec): the reach keys the host's lobby took check-ins with before the start ("The connection path"): the host starts now with the ready players (the open slots stay joinable if the session has them). `stand_in` (1 Dec): slots of the common load nobody joined, which the host's relay stands in for (a continued game without some saved players; direct mode only, else 409 `stand_in`); they are not given out afterwards |
 | `POST /api/v1/games/{id}/heartbeat` | `{secret or ticket, tick, state}` | `{}`; a game without a heartbeat for 90 s is gone |
 | `POST /api/v1/games/{id}/leave` | `{ticket}` | `{}` |
 | `POST /api/v1/games/{id}/slot` | `{ticket, slot}` (9 Dec, slot select) | `{slot}`: before the start a joiner moves to a free slot of the common load; 409 `taken` (first come), `started`, `host` (the host's slot is fixed at create); 400 for a drop-in or unknown slot. An older master answers 404 |
@@ -171,15 +171,53 @@ unique among live games, gone with their game.
 
 ### Starting a game: where the relay runs
 
-On start the master decides `mode`:
+On start the master decides `mode`, in this order (the connection path, below):
 - `direct`: the host registered `direct` ports and the master's probe reached both (UPnP, NAT-PMP/PCP, or a forwarded
   port). The host's launcher runs the relay on its PC (as `x4ls lobby` does today, `--allow-file` filled with the
   players' public addresses from the lobby answers); the others get `relay: {host: <host's public IP>, port, token}`.
+- `direct` with `path: "vlan"` (16 Dec): the probe did not reach the host, but every joined player reached the host's
+  lobby port over one of its virtual-LAN addresses before the start (below). The host's relay, as in `direct`.
 - `relay`: the master starts `native_gate_relay.py` itself on a port of its pool, with the arguments
   `session.relay_command` makes from the uploaded `play-recipe.json` (data only: tick count, join arguments; values
   checked against ranges), a fresh token, and `--allow-from` the players' public IPs (`--allow-file` for late
   joiners). The master runs the newest release; a game of another release cannot use `relay` (the page says why).
-- `want: "auto"`: `direct` if the probe passed, else `relay`.
+- `want: "auto"`: `direct` if the probe passed, else `direct` over the virtual LAN when every joiner proved it, else
+  `relay`. `want: "relay"` (the host's relay-only switch, a drop-in game on the server) and `want: "direct"` (a join
+  game) never take the virtual-LAN path.
+
+#### The connection path (16 Dec, on by default)
+
+The owner's order for a game hosted with a join code, automatic, with no setting to find: (1) direct (port forward,
+UPnP, NAT-PMP, PCP); (2) else a virtual LAN the players share (Hamachi, Radmin VPN, ZeroTier, Tailscale, WireGuard): the
+host runs its own relay and the joiners reach it at its virtual-LAN address; (3) else the server's relay. One relay per
+game: the path is chosen once, at the start, for every player.
+- **The host's virtual-LAN addresses** (`netifs.virtual_addresses`, at most 4): every address of an adapter whose name
+  or driver description says ZeroTier, Hamachi, Radmin, Tailscale, WireGuard or Wintun (Linux: `zt...`, `wg0`, `ham0`,
+  `tailscale0`), WHATEVER its range, so ZeroTier on its usual 10.147.x.x is offered; else, by range alone, 25.0.0.0/8
+  (Hamachi), 26.0.0.0/8 (Radmin VPN) and 100.64.0.0/10 (Tailscale, also carrier-grade NAT). An ordinary adapter's
+  address in a site's own range (10/8, 172.16/12, 192.168/16: Ethernet, Wi-Fi, Hyper-V / WSL / VirtualBox / VMware /
+  Docker host adapters) is never offered; the host sends one kind per address and the master keeps a site-range
+  address only beside a named adapter kind (16 Dec). An offered address a joiner cannot reach only means the server's
+  relay (the check-in below is the proof). A host whose probe passed offers none (the direct path needs no other address).
+- **Proved, never claimed:** each joiner, right after its join, checks in at the host's virtual-LAN addresses
+  (`{'checkin': GAME_ID, 'slot': K, 'reach': KEY}` on the host's TCP lobby port, `netlan.Reacher`, again every 3 s and
+  once more before its ready) with its reach key (the first 32 hex of its ticket's SHA-256). The host keeps the keys and
+  sends them with its start (`reached`), waiting at most 8 s for a joiner whose check-in is still missing; the master
+  takes the path only when the key of every joined player's own ticket is among them. The check-in's source address
+  goes into the host relay's allow list as every check-in's does.
+- **Older peers:** an older master ignores `vlan` and `reached` (direct or its relay, as before); an older host offers
+  no `vlan`; an older joiner never checks in early, so a game with one runs on the server's relay for everyone.
+- **A drop-in player** who arrives later and cannot reach the host there is told so ("This game runs on the host's PC
+  over a virtual LAN ... join the host's virtual network and try again"); the running game is never moved.
+- **What the players see:** the host's page before the start "Not reachable from outside: on the server's relay, or on
+  this PC's own when every player reaches it over a virtual LAN (Hamachi, Radmin, ZeroTier, Tailscale)."; then
+  "Virtual LAN: the relay runs on this PC." on the host, "Over a virtual LAN to the host." on a joiner, and in X4's
+  Multiplayer pages "Connection: virtual LAN". No line shows an address. A Hamachi user whose friends are all in the
+  same Hamachi network now plays on the host's relay over Hamachi, as with a LAN game, without the server's relay.
+- **Switches:** `X4MP_VLAN_PATH=0` (launcher: no addresses offered, no early check-in) and `x4ls master --no-vlan-path`
+  (the master gives no addresses and never takes the path). Test-only: `X4MP_NO_DIRECT=1` (the host maps no ports and
+  is not probed: as a PC nobody reaches, still `want: auto`) and `X4MP_VLAN_ADDRESSES=a,b` (the host offers exactly
+  these addresses).
 Players behind one NAT share a public IP; the relay tells them apart by port as it does today.
 
 The load second (`server.load_second`): when every player's ready said `page: true` (the host in its start; a
@@ -309,6 +347,9 @@ ranges).
 - **Join by address:** the page's text box takes a join code, a long LAN invite code, or an address (`10.20.0.5`,
   `10.20.0.5:47001`, a host name, a Tailscale/ZeroTier address). That covers routed VLANs without multicast
   forwarding and VPNs without broadcast.
+- **Virtual LANs with the master:** a game hosted with a join code runs on the host's relay over a virtual LAN when
+  every joiner reaches the host there ("The connection path" above); site LAN addresses still go only to a joiner of
+  the host's own public IP.
 - **Who may send to a relay is learned, never claimed:** in direct and LAN modes every joiner connects once to the
   host's TCP lobby port before the relay starts; the source address the host sees there (public, LAN, VLAN or VPN
   address) goes into the relay's allow list (`--allow-file`). An address a joiner merely reports is never allowed.
@@ -561,7 +602,7 @@ and stops when it differs; makes the kit with the master URL of the repository v
 `master.json`, LAN and codes through `--master` only) and python.org's pinned embeddable Python, verifies it, and makes
 `X4-Online-<version>.msi` with `--version` (Python 3.12 on Windows: `msilib`). The run's summary gives the installer's
 SHA-256, the release id, the DLL's SHA-256 and its digest without the build stamp, and whether the code was checked.
-The installer (with `SHA256SUMS.txt` and `X4-Online-repair.cmd`) and the kit are the run's artifacts. With
+The installer (with `SHA256SUMS.txt` and `X4-Online-repair.ps1`) and the kit are the run's artifacts. With
 `draft_release` a second job, the only one with write access (the run's own token, repository contents), makes a
 DRAFT release `v<version>` on the built commit with the installer, and as its notes `docs/release-notes/<version>.md`
 of that commit (a stub when there is none); `-preN` is marked a pre-release. It refuses a version whose release or tag
@@ -875,6 +916,16 @@ Decisions where the contract left room:
   files (a joiner right after the host registered) is left and joined again, up to five times.
 
 ### Drop-in games
+
+**Off in 0.27.0: lobby joins only** (owner, 17 Dec). Every player joins in the lobby before the host starts. One default,
+`netplay.DROP_IN_JOINS = False` (or `X4MP_DROP_IN=1` on one PC for test rigs), turns every path below off without
+removing it: the page offers no drop-in slots (the launcher's state field `drop_in` is absent, the page's
+`lobby.drop_in` false) and lists a running game as "already started"; a `HOST|p|N+M|` with M > 0 or a `CONTINUE` with
+`open=` fails at once ("Drop-in slots are off in this version: every player joins in the lobby before the host
+starts."); a join at a running game (the master's 409 `started`, a LAN host's "the game runs and ...") shows the joiner
+one line: "This game has already started. In this version players join in the lobby before the host starts." Nothing
+happens on the host. The host's Resync is no drop-in: its next round (`config.rejoin`) is never refused, and a player who
+dropped comes back through it. `DROP_IN_JOINS = True` turns it all on again.
 
 A game hosted with drop-in slots (`HOST|p|N+M|name`, `x4ls host --players N --drop-in M`) is a session of N + M players
 whose last M slots are open (`x4ls new-session --open N+1,...`; the session is kept under its own key,
@@ -1511,6 +1562,8 @@ launcher and joined again by every other launcher; a few minutes later every pla
 where they were (the continue gives every player its ship, place, seat or walk, inventory and mission back). In every
 mode (the master's relay, direct, LAN). `src/lockstep/launcher/rejoin.py`; the full design (reloading only the odd
 player, or a pause inside the running session) is "Full resync" on the resync branch.
+The host's prepare (the continue's reference scan and one-player copy) runs by spans: `X4MP_SCAN_SPANS` and
+`X4MP_COPY_RUNS` are on by default (17 Dec, after the live OFF / ON pair; the same bytes as line by line); `=0` turns each off.
 
 - **Manual by default (9 Dec, the owner's choice: restarts only when the host presses a button).** A split restarts
   nothing: no save-and-restart, no fall-back to an earlier save, no session end; the game goes on. Every player is told
@@ -1999,10 +2052,16 @@ file (the 26 Nov kit did not ship it), and Windows Installer, overwriting a file
 onto the new one; that owner (Administrators, from an elevated program) cannot be set by the user's installer (seen in
 the rollback: system error 1307, ERROR_INVALID_OWNER), after which the cabinet stream was broken for the next file too.
 Since then (`tools/make_playtest_msi.py`):
-- `StopRunning` (before InstallValidate, in install, upgrade and uninstall): Windows PowerShell, the script
-  base64-encoded in the command line (no file of any kit needed), runs the installed helper's own `--stop` when there
-  is one, then ends whatever still runs a program of `%LOCALAPPDATA%\X4 Online` or its helper.pyw. Windows then finds
-  nothing in use; `MSIRESTARTMANAGERCONTROL=Disable` as well.
+- `StopRunning` (before InstallValidate, in install, upgrade and uninstall): the installed kit's own
+  `python\pythonw.exe` (found by AppSearch, property `KITPYTHON`; no kit Python on disk: the action does not run) with a
+  short, readable `-c` program in the command line (`make_playtest_msi.stop_code`): it runs the installed helper's own
+  `--stop` (waited for up to 45 s), then ends every process whose executable lies in `%LOCALAPPDATA%\X4 Online`
+  (never by name or command line). Windows then finds nothing in use; `MSIRESTARTMANAGERCONTROL=Disable` as well.
+  Until 0.26.5.9 it was Windows PowerShell with a hidden window, a policy bypass and a base64-encoded script: an
+  antivirus heuristic (16 Dec, a player's report) blocked that shape, so since 0.27.0 no custom action starts
+  PowerShell or any other script host. An upgrade from 0.25.x..0.26.5.9 still runs the OLD package's PowerShell
+  `StopRunning` once, inside its own removal (Windows runs the installed package's uninstall as it was built); its
+  result is ignored and the new `StopRunning` has ended the kit's programs before.
 - The old kit is removed inside the new install's transaction (RemoveExistingProducts after InstallInitialize): a failed
   install puts the old kit back.
 - RemoveFile rows: every installed folder (ready-made sessions and repo\.local apart) is emptied before the install writes
@@ -2016,8 +2075,10 @@ Since then (`tools/make_playtest_msi.py`):
   `%TEMP%\x4online-removal.log`.
 - Start menu: "Remove X4 Online" (`msiexec /x [ProductCode]`) and "X4 Online (repair Steam Play)" (`helper.pyw
   --fix-steam`: the same Steam cleanup without uninstalling).
-- `tools/X4-Online-repair.cmd` (a release asset, double-click; cmd and PowerShell in one file, no Python): for a broken
-  install or removal. It ends the helper, removes a registered X4 Online with its own uninstaller, closes Steam, removes
+- `tools/X4-Online-repair.ps1` (a release asset, no Python; the player right-clicks it, "Run with PowerShell": a plain
+  script, no wrapper, no `iex`, no policy switch in our text; until 0.26.5.9 it was `X4-Online-repair.cmd`, a cmd +
+  PowerShell file that fed itself to `iex` with `-ExecutionPolicy Bypass`, the shape antivirus heuristics flag): for a
+  broken install or removal. It ends the helper, removes a registered X4 Online with its own uninstaller, closes Steam, removes
   the launch options that start `helper.pyw --steam-play` and the "X4 Online" library entries (a copy of each changed
   file as `*.x4online-repair`), starts Steam again, and, when no X4 Online is installed, removes its leftover shortcuts,
   its start-with-Windows entry, the menu extension in X4 and repo\.local\steam.json.
@@ -2082,11 +2143,40 @@ never anything of the player's own X4 profile. A text file over 6 MB keeps its f
 are last). `report.json` in the zip names the release, the game id and slot, what prompted it, the note, every file
 with its size and what was cut or left out, and what was taken out.
 
-**What is taken out first** (`Scrubber`): the Windows user name (the profile path, any `Users\<name>` path, the name
-alone), the PC's name, Steam ids, e-mail addresses, relay tokens, and every public IP address but the master's (each
-becomes `ip-1`, `ip-2`, ... so that one address stays one name; LAN and loopback addresses stay). The players' chat
-(`chat.log`, and the names and lines of the chat rows in the X4 logs) goes in only when the player sets "Chat names:
-included"; an automatic report never has it.
+**What is taken out first** (`Scrubber`): the Windows user name (the profile path, any `Users\<name>`, `/home/<name>`,
+`/Users/<name>`, `Documents and Settings\<name>` path in any spelling, %-encoded too, and the name alone), the PC's name,
+Steam ids, e-mail addresses, tokens, secrets and tickets, join codes (`<code>`) and LAN invites (`<invite>`), every
+public IP address but the master's (each becomes `ip-1`, `ip-2`, ... so that one address stays one name) and since
+16 Dec the home network's addresses too (10.x, 172.16-31.x, 192.168.x, 169.254.x, 100.64-127.x, IPv6 fc00::/7 and
+fe80::/10 become `lan-1`, `lan6-1`, ...; loopback and the master stay). The pseudonyms of one game's reports are kept
+on this PC (the queue entry), so a relay row and a probe row of one report, and the parts of one desync report, still
+match. Players' names (16 Dec): the lobby's slot list, this PC's own name (the page's, the Steam display name) and the
+names the gate's rows give by slot (`CHAT_NAME_TOLD`, `CHAT_ARMED`) become `slot-K` (a name without a known slot:
+`name-1`) wherever they show; a company's name in `COMPANY_NAME` rows becomes `company-K`; the host's typed game name
+`<game name>`; `native_gate_chat_name` in a config block `'<player>'`. summary.json and report.json go through it too.
+The players' chat (`chat.log`, and the names and lines of the chat rows in the X4 logs) goes in only when the player
+sets "Chat names: included" (then the names stay too); an automatic report never has it.
+
+What a report sends, and whether it is scrubbed:
+
+| file | scrubbed |
+|---|---|
+| report.json (meta, the note, the file list), summary.json, machine.json, the session profile's settings files | yes |
+| helper.log, helper-lobby.log, a game folder's launcher.log, relay.log, desyncs.log, errors.log, desync-status.json, native-barrier.json, x4lan-crash.txt, other .log/.txt/.json/.tsv | yes |
+| the X4 logs (engine-output.log, its window around the desync, the whole log `.log<k>.xz` after the zip) | yes |
+| census records (x4lan-census-*.txt), the desync rings (x4lan-*-ring.txt, x4lan-hits.tsv) | yes |
+| session/config.lua.append, session/play-recipe.json, session/session.json (part 3) | yes |
+| chat.log | not sent unless "Chat names: included" |
+| the other players' records a host forwards (hostreports) | stored as they are: scrubbed on their own PCs |
+| part 3: `save/desync-t<T>.xml.xz`, `base/session-save.xml.xz` | no: the player's game |
+| part 3: `journal/native-inputs.jsonl.xz` | no: the inputs as applied (with the chat section) |
+
+**What a save holds** (sent as it is in a desync report's part 3): the player's world. Its header names the save, its
+date, the play time, the in-game character's name, the money, the DLCs and a game id X4 made for this game; the world
+holds every name players typed in the game (the company and faction names of a factions game, ships, stations, trade
+rules, the logbook). A scan of test saves found no account id, no path and no address in one. The input journal holds
+every slot's inputs as applied, the chat lines and the names players chose among them (the chat travels as an input
+section).
 
 **What a report says about the PC** (3 Dec, `src/lockstep/launcher/machine.py`). Every report, by hand, at a game's end
 and each desync part, starts with `machine.json` and the session profile's settings, so that two players' PCs can be
@@ -2316,7 +2406,8 @@ the game's host by itself (`hostreports.py`); the host keeps everyone's side of 
     <the host's game folder>/reports/<time>-end/slot<K>-<name>.zip                (each player's game-end record)
 
 **What a record is:** the zip a problem report holds, made and scrubbed on the player's PC (the same Scrubber: user
-name, PC name, public addresses, Steam ids, e-mail addresses, tokens and the chat are taken out before it leaves): at a
+name, PC name, public and LAN addresses, Steam ids, e-mail addresses, tokens, codes, players' names and the chat are
+taken out before it leaves): at a
 desync part 1 of the desync report (`collect_desync`: the census records around the step, the X4 log's rows around it,
 the relay's and the launcher's small files; 1-3.5 MB, at most 8 MB), sent at once at 128 KB/s while the game runs; at
 a player's own stop or crash, a failed start and the game's end the game-end report's zip (`collect`, at most 20 MB)

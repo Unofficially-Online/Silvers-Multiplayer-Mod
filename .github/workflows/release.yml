@@ -158,7 +158,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path $linuxTar)) { throw "no $linuxTar" }
           # for a player whose install or removal broke: X4's own Steam Play back, no X4 Online leftovers
-          Copy-Item tools\X4-Online-repair.cmd dist\X4-Online-repair.cmd
+          Copy-Item tools\X4-Online-repair.ps1 dist\X4-Online-repair.ps1
           $sums = Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
           $sums | Out-File dist\SHA256SUMS.txt -Encoding ascii
           $sums

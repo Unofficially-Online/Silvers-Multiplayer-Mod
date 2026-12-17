@@ -288,7 +288,10 @@ function UI.connection(network)
     return nil
   end
   local text, tip
-  if network.mode == 'direct' then
+  if network.mode == 'direct' and network.path == 'vlan' then
+    text = 'Virtual LAN'
+    tip = 'The players reach the host over a virtual LAN (Hamachi, Radmin, ZeroTier, Tailscale); the game runs on the host\'s PC, not through the server.'
+  elseif network.mode == 'direct' then
     text, tip = 'Direct connection', MAPPING_WORDS[network.mapping] or 'The other players reach this PC directly.'
   elseif network.mode == 'relay' and network.relay_only and not tonumber(network.drop_in) then
     text = 'Through the X4 Online server (relay only)'
@@ -1111,9 +1114,13 @@ lobby.SETA_TIP = 'Each player presses SETA to vote; the game runs at SETA speed 
   .. 'Anyone pressing SETA again, danger to any player, a player joining or leaving, or a stall stops it and clears every vote.'
 X4LAN_LOBBY = lobby   -- tests reach it
 local DROP_IN_OFF = 'Drop-in joins are turned off in this version while we fix them'
+-- Lobby joins only (0.27.0): the launcher's one default (netplay.DROP_IN_JOINS) turns them on through the state field
+-- drop_in; without it every player joins in the lobby before the host starts and a running game is listed as started.
 local function drop_in_on()
-  return lobby.drop_in == true
+  return lobby.drop_in == true or (type(lobby.state) == 'table' and lobby.state.drop_in == true)
 end
+lobby.drop_in_on = drop_in_on   -- tests reach it
+lobby.STARTED_LINE = 'This game has already started. In this version players join in the lobby before the host starts.'
 
 -- Requests --------------------------------------------------------------------------------------------------------------
 
@@ -1484,7 +1491,9 @@ local function network_line(network)
     return nil
   end
   local how
-  if network.mode == 'direct' then
+  if network.mode == 'direct' and network.path == 'vlan' then
+    how = 'virtual LAN'
+  elseif network.mode == 'direct' then
     local mapping = MAPPING_NAMES[network.mapping]
     how = mapping and ('direct (' .. mapping .. ')') or 'direct'
   elseif network.mode == 'relay' then
@@ -1646,12 +1655,14 @@ local function game_line(game)
   -- a running game of the master takes players only in its drop-in slots (game.open: the free ones)
   local running = game.state == 'started' or game.state == 'running'
   local free_slots = tonumber(game.open)
-  if running and free_slots and free_slots > 0 then
+  if running and free_slots and free_slots > 0 and drop_in_on() then
     parts[#parts + 1] = whole(free_slots) .. ' drop-in'
   end
   local why
   if game.compatible == false then
     why = 'another release'
+  elseif running and not drop_in_on() then   -- lobby joins only (0.27.0): a running game takes nobody
+    why = 'already started'
   elseif running and free_slots ~= nil then
     if free_slots < 1 then
       why = 'no drop-in slot free'
@@ -3434,7 +3445,10 @@ local function game_facts(game, kind, index)
   local free_slots = tonumber(game.open)
   -- who is here and the slots left, not a fixed count (11 Dec, flexible player count): before the start every slot
   -- nobody holds, once it runs the free drop-in slots (game.open); the host's cap (max) is in the tip
-  local left = running and free_slots or ((players and max) and math.max(0, max - players) or nil)
+  local left = (players and max) and math.max(0, max - players) or nil
+  if running then   -- lobby joins only (0.27.0): a running game has no slots left to join
+    left = drop_in_on() and free_slots or nil
+  end
   facts.players = players and (whole(players) .. ' here') or ''
   if running then
     facts.players = facts.players .. ' · running'
@@ -3455,6 +3469,8 @@ local function game_facts(game, kind, index)
   end
   if game.compatible == false then
     facts.why, facts.tip, facts.warn = 'Other version', OTHER_RELEASE_TIP, true
+  elseif running and not drop_in_on() then   -- lobby joins only (0.27.0): the launcher's STARTED_LINE
+    facts.why, facts.tip = 'Started', lobby.STARTED_LINE
   elseif running and free_slots ~= nil and free_slots < 1 then
     facts.why, facts.tip = 'No free slot', 'The game runs and every drop-in slot is taken.'
   elseif not running and players and max and players >= max then

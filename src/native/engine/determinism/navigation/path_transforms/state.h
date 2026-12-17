@@ -20,6 +20,8 @@ static volatile LONG64 ptf_site_calls[PTF_SITES], ptf_outside, ptf_trivial, ptf_
         ptf_objects, ptf_nav, ptf_not_ancestor, ptf_differs, ptf_failures, ptf_rows, ptf_dropped,
         ptf_tick_rows;
 static volatile LONG64 ptf_dock_agents, ptf_siblings, ptf_parent_calls, ptf_parent_differs;
+/* 'all+outside': calls outside a pass that went on to the composition, without and with a view */
+static volatile LONG64 ptf_outside_composed, ptf_outside_composed_view;
 /* The pass time of the last composed call (pathing threads). */
 static double ptf_last_time;
 #include "determinism/navigation/path_transforms/c_shared.h"

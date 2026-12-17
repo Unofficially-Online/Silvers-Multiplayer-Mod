@@ -10,6 +10,7 @@ import unittest
 import unittest.mock
 
 from master_support import (HOST_IP, OTHER_IP, PLAYER_IP, RELEASE, MasterCase, MasterLimits)
+from lockstep.master import games
 
 
 class HealthAndListTests(MasterCase):
@@ -1103,3 +1104,97 @@ class JoinGameRejoinSlotTests(MasterCase):
                                                          'session_sha256': 'c' * 64, 'open_slots': [], 'want': 'relay',
                                                          'direct': None, 'lan': None, 'rejoin_slots': slots}, ip=HOST_IP)
             self.assertError(answer, 400, 'bad_request')
+
+
+class VirtualLanPathTests(MasterCase):
+    """docs/NETPLAY.md "The connection path": direct, else the host's relay over a virtual LAN when every joiner proved
+    it reaches the host there before the start, else this server's relay."""
+    VLAN = {'candidates': ['25.10.20.30', '100.101.102.103'], 'udp_port': 47000, 'tcp_port': 47001, 'kinds': ['hamachi']}
+
+    def started(self, game, reached, players=2, ips=(PLAYER_IP, OTHER_IP)):
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe(players=players))
+        tickets = []
+        for ip in ips[:players - 1]:
+            joined = self.join(game, ip=ip).json
+            tickets.append(joined)
+            self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': joined['ticket']}, ip=ip)
+        keys = [games.reach_key(joined['ticket']) for joined in tickets[:reached]]
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start', {'secret': game['secret'], 'reached': keys},
+                           ip=HOST_IP)
+        self.assertEqual(answer.status, 200, answer.body)
+        return answer.json, self.lobby(game, tickets[0]['ticket'], ip=PLAYER_IP).json['start'], tickets
+
+    def test_the_join_answer_carries_the_hosts_virtual_lan_never_the_lookup(self):
+        game = self.host_game(want='auto', vlan=dict(self.VLAN, candidates=['25.10.20.30', '10.147.17.5']))
+        joined = self.join(game).json
+        self.assertEqual(joined['vlan']['candidates'], ['25.10.20.30'])   # a site range never leaves the site
+        self.assertEqual((joined['vlan']['udp_port'], joined['vlan']['tcp_port']), (47000, 47001))
+        looked = self.call('GET', f'/api/v1/codes/{game["code"]}', ip=PLAYER_IP).json
+        self.assertNotIn('25.10.20.30', str(looked))
+        self.assertNotIn('25.10.20.30', str(self.call('GET', '/api/v1/games', ip=PLAYER_IP).json))
+
+    def test_a_site_range_address_of_a_virtual_lan_adapter_is_kept(self):
+        # one kind per candidate (a host since 16 Dec): a site-range address beside a named adapter kind is a virtual
+        # LAN's (ZeroTier on 10.147/16); beside 'other' (the test switch) or without paired kinds it is never kept
+        vlan = dict(self.VLAN, candidates=['25.10.20.30', '10.147.17.5', '192.168.1.20'],
+                    kinds=['hamachi', 'zerotier', 'other'])
+        self.assertEqual(self.join(self.host_game(want='auto', vlan=vlan)).json['vlan']['candidates'],
+                         ['25.10.20.30', '10.147.17.5'])
+        self.assertEqual(games.parse_vlan(dict(vlan, kinds=['zerotier', 'zerotier']))['candidates'], ['25.10.20.30'])
+        self.assertEqual(games.parse_vlan(dict(vlan, kinds=['hamachi', 'bogus', 'zerotier']))['candidates'],
+                         ['25.10.20.30', '192.168.1.20'])
+        self.assertIsNone(games.parse_vlan(dict(vlan, candidates=['10.147.17.5'], kinds=['other'])))
+        self.assertIsNone(games.parse_vlan(dict(vlan, candidates=['127.0.0.1'], kinds=['zerotier'])))
+
+    def test_every_joiner_proved_runs_on_the_hosts_relay(self):
+        game = self.host_game(want='auto', players_max=3, vlan=self.VLAN)
+        answer, start, _ = self.started(game, reached=2, players=3)
+        self.assertEqual((answer['mode'], start['mode'], start['path']), ('direct', 'direct', 'vlan'))
+        self.assertEqual(start['relay']['port'], 47000)
+        self.assertTrue(any('started: direct (vlan)' in line for line in self.logs))
+
+    def test_one_joiner_without_proof_runs_everyone_on_the_servers_relay(self):
+        game = self.host_game(want='auto', players_max=3, vlan=self.VLAN)
+        answer, start, _ = self.started(game, reached=1, players=3)
+        self.assertEqual((answer['mode'], start['mode']), ('relay', 'relay'))
+        self.assertNotIn('path', start)
+
+    def test_a_key_of_nobody_or_bad_fields_change_nothing(self):
+        game = self.host_game(want='auto', vlan=self.VLAN)
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        joined = self.join(game).json
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': joined['ticket']}, ip=PLAYER_IP)
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start',
+                           {'secret': game['secret'], 'reached': ['0' * 32, 'not hex', 7]}, ip=HOST_IP)
+        self.assertEqual(answer.json['mode'], 'relay')
+
+    def test_want_relay_and_a_host_without_vlan_keep_the_servers_relay(self):
+        for fields in ({'want': 'relay', 'vlan': self.VLAN}, {'want': 'auto'}, {'want': 'auto', 'vlan': {'candidates': 'x'}}):
+            with self.subTest(fields=fields):
+                game = self.host_game(**fields)
+                answer, start, _ = self.started(game, reached=1)
+                self.assertEqual(answer['mode'], 'relay')
+
+    def test_the_probe_passed_stays_plain_direct(self):
+        game = self.host_game(want='auto', vlan=self.VLAN, direct={'udp_port': 47000, 'tcp_port': 47001})
+        with unittest.mock.patch.object(self.master, 'probe_passed', return_value=True):
+            answer, start, _ = self.started(game, reached=1)
+        self.assertEqual(answer['mode'], 'direct')
+        self.assertNotIn('path', start)
+
+
+class VirtualLanPathOffTests(MasterCase):
+    options = {'vlan_path': False}
+
+    def test_off_switch_gives_no_addresses_and_keeps_the_relay(self):
+        game = self.host_game(want='auto', vlan=VirtualLanPathTests.VLAN)
+        from master_support import recipe
+        self.upload(game, 'play-recipe.json', recipe())
+        joined = self.join(game).json
+        self.assertNotIn('vlan', joined)
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': joined['ticket']}, ip=PLAYER_IP)
+        answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start',
+                           {'secret': game['secret'], 'reached': [games.reach_key(joined['ticket'])]}, ip=HOST_IP)
+        self.assertEqual(answer.json['mode'], 'relay')

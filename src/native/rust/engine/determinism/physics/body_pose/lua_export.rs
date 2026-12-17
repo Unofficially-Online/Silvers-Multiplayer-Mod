@@ -1,10 +1,12 @@
-//! gate.body_pose, gate.body_pose_status and gate.body_pose_row (the probe calls them on the UI thread).
+//! gate.body_pose, gate.body_pose_refs, gate.body_pose_status and gate.body_pose_row (the probe calls them on
+//! the UI thread).
 use x4::Row;
 use x4::float::{floor, to_u64_c};
 use x4::lua::Lua;
 
 use super::c_api;
 use super::sites_arm::arm;
+use super::state::STATE;
 use super::status_write::{row_text_write, rows_count, status_write};
 use super::types::Mode;
 
@@ -22,6 +24,20 @@ fn mode_named(text: Option<&[u8]>) -> Mode {
 pub fn body_pose(lua: &mut Lua) -> i32 {
     let mode = mode_named(lua.text(1));
     lua.push_flag(mode != Mode::OFF && arm(mode));
+    1
+}
+
+/// gate.body_pose_refs(1|0): native_gate_body_pose_refs, before gate.body_pose('sim'); 1 set, 0 refused. Once
+/// armed only an identical rerun (after a loading-UI reload) is accepted.
+pub fn body_pose_refs(lua: &mut Lua) -> i32 {
+    let on = lua.number(1);
+    let ok = (on == 0.0 || on == 1.0)
+        && c_api::accept_ui()
+        && (!STATE.installed.is_set() || STATE.refs.is_set() == (on == 1.0));
+    if ok {
+        STATE.refs.set(on == 1.0);
+    }
+    lua.push_flag(ok);
     1
 }
 

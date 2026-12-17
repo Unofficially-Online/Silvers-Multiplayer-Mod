@@ -14813,6 +14813,15 @@ pub mod navigation_agent {
                 SiteKind::Call,
                 0x00,
             );
+            /// unverified: the 10 bytes after the test opcode (0xf7 at 0xe8d92e): a target's published connected bit (view word 0x10000) -> live byte (body_pose refs)
+            pub const CHECK_PATH_TARGETS_VIEW_WORD_TEST: Site = Site::new(
+                0xe8d92f,
+                &[],
+                Some(&crate::generated::navigation_agent::function::CHECK_PATH_TARGETS),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
             /// unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched)
             pub const UPDATE_TEMP_ZONE_REQUEST: Site = Site::new(
                 0xe91051,
@@ -14836,6 +14845,15 @@ pub mod navigation_agent {
                 0xe918d0,
                 &[],
                 Some(&crate::generated::navigation_agent::function::UPDATE),
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: 0xe93fd0, the path reference setter: the 10 bytes after the test opcode (0xf7 at 0xe943a6): published connected bit -> live byte (body_pose refs)
+            pub const SET_REFERENCE_VIEW_WORD_TEST: Site = Site::new(
+                0xe943a7,
+                &[],
+                None,
                 0x0,
                 SiteKind::Other,
                 0x00,

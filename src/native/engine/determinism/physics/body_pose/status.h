@@ -88,5 +88,6 @@ static int bpose_status(char *out, size_t cap) {
     status_append_i64(&row, bpose_undocks);
     status_append_text(&row, "/");
     status_append_i64(&row, bpose_undock_changes);
+    status_int(&row, "refs", bpose_refs_done);
     return status_end(&row);
 }

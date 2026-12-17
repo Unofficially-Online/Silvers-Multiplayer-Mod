@@ -3442,7 +3442,7 @@ class MapTeleportTests(unittest.TestCase):
           C.CanPlayerStandUp=function() return CAN end
           C.GetUp=function() assert(in_scope);stands=stands+1;return true end
           C.TeleportPlayerTo=function(id,allow,instant,force)
-            assert(in_scope and WALK==1 and not allow and instant and not force)
+            assert(in_scope and (WALK==1 or SUIT==1) and not allow and instant and not force)
             sent[#sent+1]=tostring(id);return SENT end
           IM.buttonTeleport=function() stock=stock+1 end
           IM.onCloseElement=function(reason) assert(reason=='close');closed=closed+1;IM.componentSlot.component=0 end
@@ -3492,6 +3492,28 @@ class MapTeleportTests(unittest.TestCase):
         self.assertEqual((g.opens, g.requests, g.stands, values(g.sent)), (1, 0, 0, []))
         self.assertIn('UI_FAST_TRAVEL tick=40 slot=2 result=opened', values(g.logs))
         self.assertIn('UI_FAST_TRAVEL tick=44 slot=2 result=no_player_scope', values(g.logs))
+
+    def test_spacesuit_sends_at_once_without_standing_up(self):
+        lua, g = self.arm()
+        lua.execute('SUIT=0;gate.pilot_suited=function(slot) assert(slot==OWN);return SUIT end')
+        lua.execute('WALK=0;SUIT=1;ask(5001);step(41)')
+        self.assertEqual((g.stands, values(g.sent), values(g.checks)), (0, ['5001'], ['5001']))
+        self.assertIn('result=sent_suit', values(g.logs)[-1])
+        self.assertFalse(values(g.notices))
+        lua.execute("SENT=false;ask(5002);step(43)")
+        self.assertIn('result=refused_suit', values(g.logs)[-1])
+        lua.execute("SENT=true;GRANT='range';ask(5001);step(45)")
+        self.assertEqual(values(g.sent), ['5001', '5002'])
+        self.assertIn('result=denied_range', values(g.logs)[-1])
+        lua.execute("GRANT='granted';SUIT=0;CAN=false;ask(5001);step(47)")
+        self.assertEqual(values(g.sent), ['5001', '5002'])
+        self.assertIn('result=seated', values(g.logs)[-1])
+
+    def test_spacesuit_without_the_gates_answer_stays_seated(self):
+        lua, g = self.arm()
+        lua.execute('WALK=0;SUIT=1;CAN=false;ask(5001);step(41)')
+        self.assertEqual((g.stands, values(g.sent)), (0, []))
+        self.assertIn('result=seated', values(g.logs)[-1])
 
     def test_pending_stand_has_one_destination_and_rechecks_grant(self):
         lua, g = self.arm()

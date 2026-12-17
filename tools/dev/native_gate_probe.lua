@@ -2691,7 +2691,18 @@ do
  local every,keep=cfg.native_gate_save_every,cfg.native_gate_save_keep or 3
  assert(every==nil or (type(every)=='number' and every%1==0 and every>=300),'native_gate_save_every must be a whole number of ticks >= 300')
  assert(type(keep)=='number' and keep%1==0 and keep>=1,'native_gate_save_keep must be a whole number >= 1')
- local armed,said,again,tries,made,skipped,prepared,foot_told=nil,nil,nil,0,{},nil,nil,nil
+ local armed,said,again,tries,made,skipped,prepared,foot_told,suit_told=nil,nil,nil,0,{},nil,nil,nil,nil
+ -- Player 1 (X4's own player in every save the session makes) out in its spacesuit. A save of it cannot be continued: the
+ -- continued game loads X4's player in the suit on every PC and the take of flight control fails there (soak B, 17 Dec: the
+ -- host's Resync with player 1 in its suit, the continued game stopped at tick 37 on both clients, reason 155
+ -- authority_lost). Simulation state alone (the slot's hull and its class), so every client decides alike.
+ function ticklog.p1_in_suit()
+  local ship=gate.pilot_ship and tonumber((gate.pilot_ship(1))) or 0   -- (its first value: the runtime ID)
+  if not ship or ship==0 then return false end
+  if not ticklog.suit_cdef then ticklog.suit_cdef=true;pcall(ffi.cdef,'bool IsComponentClass(UniverseID,const char*);') end
+  local ok,yes=pcall(function() return ffi.C.IsComponentClass(ffi.new('UniverseID',ship),'spacesuit') end)
+  return ok and yes==true
+ end
  -- The notice of a timed save (native_gate_save_notice, ON BY DEFAULT): every client says 'Autosaving in N s.' in its chat
  -- box NOTICE_S seconds before the save's tick and 'Autosaved in X s.' after it (the save holds every PC 2.6-2.9 s at the
  -- Mars wharf, docs/WHARF-PERFORMANCE.md "Saves"). Two short lines: the box is a widget frame (4.7-5 ms of X4's UI a step
@@ -2837,6 +2848,7 @@ do
    local state,t,bytes,sha,ms,why=tostring(gate.save_result()):match('^(%a+)|(%d+)|(%d+)|([^|]*)|(%d+)|(.*)$')
    if (state=='done' or state=='saved') and tonumber(t)==armed then
     made[#made+1]=armed;again,tries=nil,0
+    if ticklog.save_after then ticklog.save_after(armed,'periodic-t'..armed,tick) end   -- the inventories again, right after it
     adapt_report(armed,ms,tick)
     save_notice(string.format('Autosaved in %.1f s.',(tonumber(ms) or 0)/1000),4)
     if state=='done' then periodic_row(t,bytes,sha,ms,tick)   -- a gate that hashes on the step
@@ -2893,6 +2905,15 @@ do
    end
    return
   end
+  -- Player 1 out in its spacesuit (ticklog.p1_in_suit): no save, as for player 1 on foot above (a save of it cannot be continued).
+  if ticklog.p1_in_suit() then
+   if skipped~=T then
+    skipped=T;ticklog.write('PERIODIC_SAVE waits tick='..T..' for=player1_in_suit at='..tick)
+    if not suit_told then suit_told=true;ticklog.notice('the autosave waits until player 1 is back in a ship from the spacesuit') end
+   end
+   return
+  end
+  suit_told=nil
   -- As before a milestone's save: the slots' rows and the mission owners into the MD, so this save can be continued with
   -- every player kept (x4ls continue --save); once per tick, the same tick on every client (the first one T-30 or later).
   if ticklog.save_prepare and prepared~=T then prepared=T;ticklog.save_prepare(T,'periodic-t'..T,tick) end
@@ -4991,7 +5012,7 @@ function pilot_view.arm_ui_replay(slot,window)
   for _,line in ipairs({'void SetPlayerShipsWaitForPlayer(bool);','void SetPlayerTaxiWaitsForPlayer(bool);','void SetPlayerTradeLoopCargoReservationSetting(bool);',
     'void SetPlayerGlobalLoadoutLevel(float);','void SetPlayerFactionName(const char*);','void SetFactionDefaultWeaponMode(const char*,const char*);',
     'void SetFactionBuildMethod(const char*,const char*);','void SetPlayerIllegalWare(const char*,bool);','void SetDefensibleLoadoutLevel(UniverseID,float);',
-    'void RemoveBlacklist(int32_t);','void RemoveFightRule(int32_t);','void RemoveTradeRule(int32_t);',
+    'void SetNotificationTypeEnabled(const char*,bool);','void RemoveBlacklist(int32_t);','void RemoveFightRule(int32_t);','void RemoveTradeRule(int32_t);',
     'void SetControllableBlacklist(UniverseID,int32_t,const char*,bool);','void SetControllableFightRule(UniverseID,int32_t,const char*,bool);',
     'void SetPlayerBlacklistDefault(int32_t,const char*,const char*,bool);','void SetPlayerFightRuleDefault(int32_t,const char*,bool);',
     'void SetPlayerTradeRuleDefault(int32_t,const char*,bool);','bool SetDefaultResponseToSignalForFaction2(const char*,bool,const char*,const char*,const char*);',
@@ -5296,7 +5317,9 @@ function pilot_view.arm_ui_replay(slot,window)
   for _,line in ipairs({'bool ShouldPlayerShipsWaitForPlayer(void);','float GetPlayerGlobalLoadoutLevel(void);',
     'const char* GetFactionDefaultWeaponMode(const char* factionid);','const char* GetPlayerFactionName(bool userawname);',
     'const char* GetPlayerPaintTheme(void);','const char* GetPlayerClothingTheme(void);',
-    'const char* GetDefaultResponseToSignalForFaction2(const char* signalid, const char* factionid, const char* purposeid);'}) do pcall(ffi.cdef,line) end
+    'const char* GetDefaultResponseToSignalForFaction2(const char* signalid, const char* factionid, const char* purposeid);',
+    'typedef struct { const char* id; const char* name; const char* desc; const char* category; bool enabled; bool enabledByDefault; } UINotificationType2;',
+    'uint32_t GetNumNotificationTypes(void);','uint32_t GetNotificationTypes2(UINotificationType2* result, uint32_t resultlen);'}) do pcall(ffi.cdef,line) end
   local C=ffi.C
   local parts={}
   local function add(key,read)
@@ -5319,6 +5342,15 @@ function pilot_view.arm_ui_replay(slot,window)
     out[#out+1]=signal..':'..ffi.string(C.GetDefaultResponseToSignalForFaction2(signal,'player',''))
    end
    return #out>0 and table.concat(out,',') or 'none'
+  end)
+  -- the notification types that are off (Player Info > Global Orders > Notifications): game state the order scripts read
+  add('notify_off',function()
+   local n=C.GetNumNotificationTypes()
+   local buf=ffi.new('UINotificationType2[?]',math.max(n,1));n=C.GetNotificationTypes2(buf,n)
+   local off={}
+   for i=0,n-1 do if not buf[i].enabled then off[#off+1]=ffi.string(buf[i].id) end end
+   table.sort(off)
+   return n..':'..(#off>0 and table.concat(off,',') or '-')
   end)
   return table.concat(parts,' ')..' '
  end
@@ -6752,10 +6784,13 @@ do
    if desync then
     local what=why=='is_saving_possible_10' and 'the conversation' or k==M.own and 'your cutscene' or who~='-' and (who.."'s cutscene") or 'the call or cutscene playing'
     -- (a restart under way: the relay's word '1', mp_menu.resync_watch; else the save of the split, nothing restarts yet)
+    -- what the player who holds it can do (the host's resync waits for it: main 17 Dec, 'say what the host must do')
+    local act=why=='is_saving_possible_10' and ' Leave the conversation to go on.' or k==M.own and ' End or skip your call to go on.'
+     or who~='-' and (' '..who..' can end or skip it.') or ''
     if X4LAN_RESYNC_WORD=='1' then
-     ticklog.notice('Resync: the restart save waits for '..what..' to end (X4 cannot save during one); tried again every second. Play from now on is not kept.')
+     ticklog.notice('Resync: the restart save waits for '..what..' to end (X4 cannot save during one); tried again every second.'..act..' Play from now on is not kept.')
     else
-     ticklog.notice('Out of sync: the save of the game waits for '..what..' to end (X4 cannot save during one); tried again every second.')
+     ticklog.notice('Out of sync: the save of the game waits for '..what..' to end (X4 cannot save during one); tried again every second.'..act)
     end
    else
     ticklog.notice(k==M.own and 'the save waits for your cutscene' or who~='-' and ('the save waits for '..who.."'s cutscene") or 'the save waits for a cutscene to end')
@@ -6840,25 +6875,44 @@ do
   local post,room=gate.pilot_slot_aboard(k)
   return type(post)=='string' and type(room)=='number' and post..':'..string.format('%.0f',room) or '-'
  end
+ -- Slot k's (2..N) inventory as a row says it: 'ware:n,...', 'none', 'error' (the read failed) or '-' (no scope).
+ function M.inventory_text(k)
+  local inventory='-'
+  if k>=2 and gate.mpp_scope and gate.mpp_scope(k)==1 then
+   local rows={}
+   -- a read that fails (an error, or no table: nil) is 'error', never 'none': the launcher then keeps the saved player
+   -- object's own inventory, or refuses the slot, and does not give an empty one back (an outside reading, 16 Dec)
+   local ok=pcall(function()
+    local all=GetPlayerInventory()
+    assert(type(all)=='table','no inventory')
+    for ware,item in pairs(all) do
+     local n=tonumber(type(item)=='table' and item.amount or item) or 0
+     if type(ware)=='string' and n>0 then rows[#rows+1]=ware..':'..string.format('%.0f',n) end
+    end
+   end)
+   assert(gate.mpp_unscope(k)==1,'save: the scope of slot '..k..' did not close')
+   table.sort(rows)
+   inventory=not ok and 'error' or #rows==0 and 'none' or table.concat(rows,',')
+  end
+  return inventory
+ end
+ -- The rows are read up to 30 steps before the save's step T (the arming needs them first); the gate's save runs at the
+ -- boundary after step T. Once the save is reported (the first frame after it) each slot 2..N's inventory is read again:
+ -- the launcher takes this later read when it differs, so an item spent or gained between the rows and the save is as the
+ -- save has it (an outside reading, 16 Dec: the row said one thing, the world another).
+ function M.slot_after(name,T,tick)
+  for k=2,M.slots_n() do
+   ticklog.write('SAVE_SLOT_AFTER name='..name..' tick='..T..' slot='..k..' inventory='..M.inventory_text(k)..' at='..tick)
+  end
+ end
+ ticklog.save_after=function(T,name,tick) if M.spec then M.slot_after(name,T,tick) end end
  function M.slot_rows(name,T,tick)
   local actives,missions=M.actives(),nil
   for k=1,M.slots_n() do
    local player=gate.ui_inventory_player and gate.ui_inventory_player(k) or nil
    local runtime=gate.pilot_ship and gate.pilot_ship(k) or nil
    local walks=gate.pilot_foot_walking and gate.pilot_foot_walking(k)==1
-   local inventory,research='-','-'
-   if k>=2 and gate.mpp_scope and gate.mpp_scope(k)==1 then
-    local rows={}
-    local ok=pcall(function()
-     for ware,item in pairs(GetPlayerInventory() or {}) do
-      local n=tonumber(type(item)=='table' and item.amount or item) or 0
-      if type(ware)=='string' and n>0 then rows[#rows+1]=ware..':'..string.format('%.0f',n) end
-     end
-    end)
-    assert(gate.mpp_unscope(k)==1,'save: the scope of slot '..k..' did not close')
-    table.sort(rows)
-    inventory=not ok and 'error' or #rows==0 and 'none' or table.concat(rows,',')
-   end
+   local inventory,research=M.inventory_text(k),'-'
    if k>=2 and gate.research_list then local has=gate.research_list(k);if type(has)=='string' and has~='' then research=has end end
    local active='-'
    if k>=2 and actives[k] then
@@ -6997,6 +7051,7 @@ do
    local possible=type(IsSavingPossible)~='function' or IsSavingPossible(false)
    local ok,why=false,'not_possible'
    if possible then
+    M.slot_after(name,tick,tick)   -- the inventories at the save itself (the rows above were read when the gate stopped)
     UI_LUA_RELAYING=true
     ok,why=pcall(SaveGame,K.LOCAL_FILE,'X4 Online: '..(what or 'the connection was lost'))
     UI_LUA_RELAYING=false
@@ -7149,6 +7204,7 @@ do
    if tick<=q.T then return end
    local state,t,bytes,sha,ms,why=tostring(gate.save_result()):match('^(%a+)|(%d+)|(%d+)|([^|]*)|(%d+)|(.*)$')
    if (state=='done' or state=='saved') and tonumber(t)==q.T then
+    M.slot_after(M.name_of(q),q.T,tick)   -- the inventories again, right after the save (before its row: the sidecar has them)
     table.remove(M.queue,1);M.made[#M.made+1]=q.T
     if state=='done' then M.saved(q,t,bytes,sha,ms,tick)   -- a gate that hashes on the step
     else   -- the row once the hash on the gate's job thread is done (ticklog.save_made)
@@ -7161,6 +7217,31 @@ do
   end
   if not q.ready then
    if tick>q.T-2 then M.retry(q,'arm',tick,'late');return end
+   -- Player 1 out in its spacesuit: no save of any kind until it is back in a ship (ticklog.p1_in_suit: a save of it
+   -- cannot be continued). Looked at again every AGAIN steps (a resync's save: AGAIN_DESYNC); no try is used up.
+   if ticklog.p1_in_suit() then
+    local desync=q.kind=='player' and q.file=='desync'
+    local T,name=q.T,M.name_of(q);q.T=tick+K.PREPARE+(desync and K.AGAIN_DESYNC or K.AGAIN);M.order()
+    q.suits=(q.suits or 0)+1
+    if q.suits==1 then
+     ticklog.write((q.kind=='player' and 'PLAYER_SAVE' or 'MILESTONE_SAVE')..' postponed name='..name..' tick='..T..
+      ' why=player1_in_suit retry='..q.T..' at='..tick)
+     local who=M.chat_name(1)
+     if who=='-' or who==nil then who='player 1' end
+     if desync then
+      local what=M.own==1 and 'You are in your spacesuit' or (who..' is in a spacesuit')
+      local back=M.own==1 and 'you are' or 'they are'
+      ticklog.notice((X4LAN_RESYNC_WORD=='1' and 'Resync: ' or 'Out of sync: ')..what..': the '..
+       (X4LAN_RESYNC_WORD=='1' and 'resync' or 'save of the game')..' starts when '..back..' back in a ship.')
+     elseif q.kind=='player' and q.slot==M.own then
+      ticklog.notice('the save waits until player 1 is back in a ship from the spacesuit')
+     end
+    elseif q.suits%(desync and 150 or 10)==0 then
+     ticklog.write('WARN '..(q.kind=='player' and 'PLAYER_SAVE' or 'MILESTONE_SAVE')..' postponed name='..name..
+      ' why=player1_in_suit retry='..q.T..' waits='..q.suits..' at='..tick)
+    end
+    return
+   end
    local walking,first={},false
    for k=1,M.slots_n() do
     if gate.pilot_foot_walking and gate.pilot_foot_walking(k)==1 and not M.gone(k,tick) then
@@ -9725,7 +9806,7 @@ stages.arm_engine=function()
     assert(cfg.native_gate_path_transforms_rows_all==true and window and gate.path_transforms_rows_all and gate.path_transforms_rows_all()==1,
      'path transforms rows_all refused (it needs native_gate_path_transforms_rows)')
    end
-   assert((mode=='sim' or mode=='observe' or mode=='all') and snapshot and cfg.native_gate_serial_pathing and gate.path_transforms and
+   assert((mode=='sim' or mode=='observe' or mode=='all' or mode=='all+outside') and snapshot and cfg.native_gate_serial_pathing and gate.path_transforms and
     gate.path_transforms_status and gate.path_transforms_row and
     (window and gate.path_transforms(mode,window[1],window[2]) or not window and gate.path_transforms(mode))==1,
     'path transforms refused '..tostring(gate.path_transforms_status and gate.path_transforms_status()))
@@ -9737,9 +9818,16 @@ stages.arm_engine=function()
   -- time instead; 'observe' computes both and keeps the native result. Rows: BODY_POSE_ROW. Default off.
   if cfg.native_gate_body_pose then
    local mode=cfg.native_gate_body_pose
+   -- native_gate_body_pose_refs (with 'sim'): pathing's two view word tests (X4's reference setter refuses a reference to a
+   -- component whose published view word lacks 'connected'; the target check) read the live byte instead (a joiner's load
+   -- leaves that published bit clear in about half of all view words). Set before the arm.
+   if cfg.native_gate_body_pose_refs~=nil then
+    local on=cfg.native_gate_body_pose_refs
+    assert(type(on)=='boolean' and gate.body_pose_refs and gate.body_pose_refs(on and 1 or 0)==1,'body pose refs refused')
+   end
    assert((mode=='sim' or mode=='observe') and snapshot and gate.body_pose and gate.body_pose_status and gate.body_pose_row and
     gate.body_pose(mode)==1,'body pose refused '..tostring(gate.body_pose_status and gate.body_pose_status()))
-   log('BODY_POSE_ARMED mode='..mode)
+   log('BODY_POSE_ARMED mode='..mode..(cfg.native_gate_body_pose_refs and ' refs=1' or ''))
   end
   -- Virtual players, step 1 (reports/LOCKSTEP-VIRTUAL-PLAYERS-RE-20261029.txt):
   -- 'observe' reads the canonical player's block of X4's own control path (input
@@ -13585,7 +13673,8 @@ local function mp_menu_line(index)
   local sv=X4LAN_SYNCVIEW
   local network=type(mp_menu.network)=='function' and mp_menu.network() or nil
   local kind=type(sv)=='table' and type(sv.mode_text)=='function' and sv.mode_text(network)
-   or type(network)=='table' and ({direct='direct',relay='relay',lan='LAN'})[network.mode] or 'relay'
+   or type(network)=='table' and (network.mode=='direct' and network.path=='vlan' and 'virtual LAN'
+   or ({direct='direct',relay='relay',lan='LAN'})[network.mode]) or 'relay'
   return 'Connection: '..kind
  end
  -- this page's text form (a game without the installed app's page file: x4ls play): the sync and how the host resyncs
@@ -14401,6 +14490,8 @@ if X4LAN_RESYNC_UI==nil then
    end
    local w=mp_menu.watch
    local tick=tonumber(mp_menu_state().issued) or 0
+   local prior=w and w.desync_asked
+   local write=ticklog.write or log   -- (rows written at once: a held tick row, log(), is dropped on a tick not written)
    if w then w.desync_asked=w.desync_asked or tick end   -- (the split's own save is not asked after a press)
    local kind,st=mp_menu.split_now()
    local first=kind=='apart' and type(st.apart)=='table' and tonumber(st.apart.start) or nil   -- a healed split: in sync
@@ -14410,12 +14501,23 @@ if X4LAN_RESYNC_UI==nil then
     local oka,done=pcall(ticklog.desync_save,first or tick,tick,not first and 'resync' or nil)
     asked=oka and done==true
    end
-   if restart and not asked then
-    log('RESTART_NO_SAVE slot='..tostring(mp_menu_slot())..' at='..tostring(tick))
+   if not asked then
+    if w then w.desync_asked=prior end
+    if restart then
+     log('RESTART_NO_SAVE slot='..tostring(mp_menu_slot())..' at='..tostring(tick))
+     return false,'no_save'
+    end
+    -- No save of now can be asked (saves are off: a session with a Linux client, or a game without session data): the
+    -- launcher would wait for a desync save nobody makes (rejoin.SAVE_WAIT_S, 180 s; soak 17 Dec). Refused at once,
+    -- with the way out that works without a save of now: the restart from the newest save there is.
+    write('RESYNC_REFUSED slot='..tostring(mp_menu_slot())..' why=no_save insync='..tostring(not first)..' at='..tostring(tick))
+    mp_menu.resync_notice('The resync cannot start: it needs a save of the game now, and this game makes no saves (a Linux '..
+     'player in it, or no session). To bring everyone back in the newest save there is: Restart from the last save on the '..
+     'session page, or /restart -1 in the chat.')
     return false,'no_save'
    end
    r.pressed=type(getElapsedTime)=='function' and tonumber((getElapsedTime())) or 0
-   log('RESYNC_PRESSED slot='..tostring(mp_menu_slot())..' insync='..tostring(not first)..' at='..tostring(tick)..(restart and ' restart=1' or ''))
+   write('RESYNC_PRESSED slot='..tostring(mp_menu_slot())..' insync='..tostring(not first)..' at='..tostring(tick)..(restart and ' restart=1' or ''))
    mp_menu_request(restart and 'RESYNC|restart' or 'RESYNC')
    return true,restart and 'restart' or nil,tick
   end,
@@ -14738,7 +14840,9 @@ local function mp_menu_network_line(network)
   return nil
  end
  local how
- if network.mode=='direct' then
+ if network.mode=='direct' and network.path=='vlan' then
+  how='virtual LAN'
+ elseif network.mode=='direct' then
   local mapping=MP_MENU_MAPPINGS[network.mapping]
   how=mapping and ('direct ('..mapping..')') or 'direct'
  elseif network.mode=='relay' then

@@ -61,6 +61,8 @@ LOCAL_FRESH_S = 30
 LOCAL_WAIT_S = 60    # a run's end waits at most this long for the saves announced before it (Collector.finish)
 SAVE_SLOT = re.compile(r'NATIVE_GATE SAVE_SLOT name=(\S+) tick=(\d+) slot=([1-8]) player=(\S+) ship=(\S+) walking=([01]) '
                        r'inventory=(\S+) research=(\S+)(?: active=(\S+))?(?: chat=(\S+))?(?: post=([a-z][a-z0-9_]{0,39}|-))?(?: aboard=([a-z][a-z0-9_]{0,39}:\d+|-))?')
+# slot k's inventory read again right after the save was made (the SAVE_SLOT rows are read up to 30 steps before it)
+SAVE_SLOT_AFTER = re.compile(r'NATIVE_GATE SAVE_SLOT_AFTER name=(\S+) tick=(\d+) slot=([1-8]) inventory=(\S+) at=(\d+)')
 ACTIVE = re.compile(r'([1-9]\d{0,4}):([A-Za-z0-9_]{1,40}|-)')   # slot k's active mission: its place in the list and its type
 MILESTONE_REACHED = re.compile(r'NATIVE_GATE MILESTONE reached name=(\S+) age=(\S+) due=(\d+) save=(\S+)')
 MILESTONE_NAME = re.compile(r'([a-z][a-z0-9_]{0,31})-M(\d{1,3})-slot([1-8])')
@@ -295,11 +297,23 @@ class Collector:
             place = ACTIVE.fullmatch(active or '')
             self.slot_rows.setdefault((client, name, int(tick)), {})[int(slot)] = {
                 'player': hex_id(player), 'ship': hex_id(ship), 'walking': walking == '1',
-                'inventory': None if inventory == '-' else wares(inventory), 'research': wares(research, amounts=False),
+                'inventory': None if inventory in ('-', 'error') else wares(inventory), 'research': wares(research, amounts=False),
                 'active': [int(place.group(1)), place.group(2)] if place else None, 'chat': chat_name(chat),
                 'post': post if post and post != '-' else None}   # at a secondary control post (gunner, ...): its name
+            if inventory == 'error':   # the probe could not read it: unknown, not empty (milestone.slot_state)
+                self.slot_rows[(client, name, int(tick))][int(slot)]['inventory_failed'] = True
             if aboard and aboard != '-':   # ...of another ship than its own: the post and the room there
                 self.slot_rows[(client, name, int(tick))][int(slot)]['aboard'] = {'post': aboard.split(':')[0], 'room': hex_id(aboard.split(':')[1])}
+            return True
+        match = SAVE_SLOT_AFTER.search(line)
+        if match:   # the read nearest the save wins: an item spent or gained between the row and the save is as saved
+            name, tick, slot, inventory, at = match.groups()
+            row = (self.slot_rows.get((client, name, int(tick))) or {}).get(int(slot))
+            if row is not None and inventory not in ('-', 'error'):
+                after = wares(inventory)
+                if row.get('inventory_failed') or after != row.get('inventory'):
+                    row.pop('inventory_failed', None)
+                    row.update(inventory=after, inventory_at=int(at))
             return True
         match = MILESTONE_REACHED.search(line)
         if match:

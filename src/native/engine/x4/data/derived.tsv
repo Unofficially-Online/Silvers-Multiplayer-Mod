@@ -1612,9 +1612,11 @@ navigation_agent.switch_zone_temp_zone_request	0xe8905c	0x0	-	0xe8917c	-
 navigation_agent.pathing_hierarchy_walk_call_next	0xe8a221	0x0	-	0xe8a341	-
 navigation_agent.pathing_hierarchy_walk_call_end	0xe8a416	0x0	-	0xe8a536	-
 navigation_agent.point_space_transform_call	0xe8d5ea	0x0	-	0xe8d70a	-
+navigation_agent.check_path_targets_view_word_test	0xe8d92f	0x0	-	0xe8da4f	-
 navigation_agent.update_temp_zone_request	0xe91051	0x0	-	0xe91171	-
 navigation_agent.update_formation_reads	0xe9189d	0x0	-	0xe919bd	-
 navigation_agent.update_leader_travel_read_word	0xe918d0	0x0	-	0xe919f0	-
+navigation_agent.set_reference_view_word_test	0xe943a7	0x0	-	0xe944c7	-
 navigation_agent.fn_e93fd0_call_agent_space	0xe94842	0x0	-	0xe94962	-
 navigation_agent.wingman_target_call	0xe9a713	0x0	-	0xe9a833	-
 navigation_agent.update_flight_call_solve	0xec92c0	0x0	-	0xec93e0	-

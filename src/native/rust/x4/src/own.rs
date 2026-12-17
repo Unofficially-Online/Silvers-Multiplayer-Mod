@@ -235,6 +235,22 @@ impl<T: Plain> RunTable<T> {
         body(unsafe { core::slice::from_raw_parts_mut(self.0.as_ptr(), room) })
     }
 
+    /// The first `count` records (the count the module keeps, as C's `T *` + count) as a slice for `body`, checked
+    /// against the noted room: no call into Windows. For a hot path: `with` asks VirtualQuery, whose kernel cost
+    /// grows with the table's pages (one per gone key froze a joiner's first census, world_hash init).
+    pub fn with_rows<R>(self, count: usize, body: impl FnOnce(&[T]) -> R) -> R {
+        assert!(count <= self.room_known(), "RunTable: {count} records past the table's room");
+        // SAFETY: our own live allocation holds at least `count` records (checked above), zeroed or plain data.
+        body(unsafe { core::slice::from_raw_parts(self.0.as_ptr(), count) })
+    }
+
+    /// The first `count` records as a mutable slice for `body` (as with_rows).
+    pub fn with_rows_mut<R>(self, count: usize, body: impl FnOnce(&mut [T]) -> R) -> R {
+        assert!(count <= self.room_known(), "RunTable: {count} records past the table's room");
+        // SAFETY: as with_rows; the module's thread rule makes this the only reference for the call.
+        body(unsafe { core::slice::from_raw_parts_mut(self.0.as_ptr(), count) })
+    }
+
     /// The address C sees (`T *`).
     pub fn as_ptr(self) -> *mut T {
         self.0.as_ptr()

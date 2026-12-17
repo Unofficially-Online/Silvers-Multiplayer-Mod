@@ -183,6 +183,26 @@ class JoinerThroughTheEndedLobby(flows.FlowCase):
         knocked = self.inbox.knocked({rejoin.slot_key(2), savedgames.name_key('Cy')}, rejoin.START_HOLD_MAX_S)
         self.assertEqual(knocked, {rejoin.slot_key(2), savedgames.name_key('Cy')})   # both on their way back
 
+    def test_the_rejoin_asks_the_ended_lobby_every_second(self):
+        """resync-time-2 (17 Dec): the joiner of a resync in place asks for the continued game every RESYNC_EVERY_S (1 s)
+        in the first RESYNC_FAST_S, as the master's look_up does, not every HOST_OPEN_EVERY_S (5 s): at 5 s it sat up to
+        5 s past the host's open (RTON: prepared 01:53:48, asked :50, then :55)."""
+        job, request = self.joiner('b', 2)
+        self.ended_lobby(job.config.kit.kit_id)
+        waits = []
+
+        def next_round(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:   # refused twice by the ended lobby, then the host's next round opens its lobby
+                self.inbox.stop_linger()
+                self.lobbies.append(Lobby(self.port, self.RELEASE, job.config.kit.kit_id, self.root / 'new', NEW_ID,
+                                          NEW_CODE, self.host_logs.append))
+        job.sleep = next_round
+        job.join_lan(netplay.join_target(request.text, fakes.normalize_code))
+        self.assertEqual(job.codes, [NEW_CODE])
+        self.assertEqual(waits, [netjoin.RESYNC_EVERY_S] * 2)
+        self.assertLess(netjoin.RESYNC_EVERY_S, netjoin.HOST_OPEN_EVERY_S)
+
     def test_a_joiner_that_is_not_rejoining_is_told_the_game_is_over(self):
         job, request = self.joiner('b', 2)
         job.flow.config.rejoin = None

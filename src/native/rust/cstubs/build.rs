@@ -107,6 +107,12 @@ fn main() {
             names.remove(&format!("{}_{f}", prefix.trim()));
         }
     }
+    // mem_count's counting wrappers are plain VirtualAlloc / VirtualFree in a test: lib.rs defines them on Windows
+    // (a RunTable a test allocates, world_hash's gone_rows_tests).
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        names.remove("x4c_virtual_alloc");
+        names.remove("x4c_virtual_free");
+    }
     let mut out = String::new();
     for name in &names {
         // A C flag without arguments answers 0, as a C flag never set (x4c_row_widest: rows not widened).

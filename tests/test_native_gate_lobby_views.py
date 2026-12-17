@@ -20,6 +20,9 @@ LOBBY = (ROOT / 'tools/dev/native_gate_lobby.lua').read_text(encoding='utf-8')
 STATES = json.loads((ROOT / 'tools/dev/page_preview_states.json').read_text(encoding='utf-8'))
 sys.path.insert(0, str(ROOT / 'src'))
 from lockstep.launcher import lobby as launcher_lobby  # noqa: E402
+from lockstep.launcher import netplay as launcher_netplay  # noqa: E402
+
+STARTED_LINE = launcher_netplay.STARTED_LINE   # the page's lobby.STARTED_LINE says the same (lobby joins only, 0.27.0)
 
 BASE = r"""
 logs, scripts, pipes, helper_requests, dead = {}, {}, {}, {}, {}
@@ -105,7 +108,8 @@ class Views(unittest.TestCase):
         expected = {   # texts each view must have
             'idle': ['Games', 'Public', 'On your network', 'Join with a code', 'Host a game', 'Steam', "Steam's Play starts X4 Online"],
             # who is here and the slots left (11 Dec, flexible player count), the cap in the tip
-            'browsing-games': ['Friday coop', '1 here · 1 left', 'Other version', 'Full', '2 here · running · 1 left',
+            # 0.27.0, lobby joins only: a running game is listed as started
+            'browsing-games': ['Friday coop', '1 here · 1 left', 'Other version', 'Full', '2 here · running', 'Started',
                                'Living room', '41 ms'],
             'idle-host-starts': ['Start', 'Visibility', 'Players', 'Drop-in slots'],
             'idle-saved-games': ['Continue a game', 'X4 game', 'Today 12:08', 'Friday coop', 'Yesterday 22:40', '1 Dec 19:33'],
@@ -161,10 +165,24 @@ class Views(unittest.TestCase):
         self.assertEqual((games.numcolumns, forms.numcolumns), (6, 4))
         self.assertEqual((head.properties.nextTable, games.properties.nextHorizontalTable), (games.index, forms.index))
         joins = [c for c in drawn.cells(2) if c.type == 'button' and c.label == 'Join']
+        # 0.27.0, lobby joins only: Friday coop and Living room; not the old, the full or the running (started) one
+        self.assertEqual(len(joins), 2)
+        for button in joins:
+            button.handlers.onClick()
+        self.assertEqual(self.requests(g), ['JOINGAME|g1', 'JOINLAN|1'])
+        self.assertIn('Started', drawn.texts(2))
+        # drop-in joins switched on by the launcher's one default (netplay.DROP_IN_JOINS -> state field drop_in): the
+        # running drop-in game is joinable again
+        lua, g = self.start(extra=MODULES)
+        drawn = self.show(lua, g, state_of(dict(preview('browsing-games'), drop_in=True)))
+        joins = [c for c in drawn.cells(2) if c.type == 'button' and c.label == 'Join']
         self.assertEqual(len(joins), 3)   # Friday coop, the running drop-in game, Living room; not the old or the full one
         for button in joins:
             button.handlers.onClick()
         self.assertEqual(self.requests(g), ['JOINGAME|g1', 'JOINGAME|g4', 'JOINLAN|1'])
+        self.assertIn('2 here · running · 1 left', drawn.texts(2))
+        lua, g = self.start(extra=MODULES)
+        drawn = self.show(lua, g, state_of(preview('browsing-games')))
         self.assertIn('Other version', drawn.texts(2))
         # the start by X4's own name (GetRegisteredModules) when the launcher did not list it; the counts in the labels
         texts = drawn.texts(2)
@@ -497,9 +515,14 @@ class Views(unittest.TestCase):
                          'Your player last time (PlayerTwo) · joins while the game runs')
         facts = native.game_facts(lua.table_from({'id': 'g1', 'name': 'F', 'players': 2, 'max': 5, 'state': 'lobby'}), 'public', 1)
         self.assertEqual((facts.players, facts.tip), ('2 here · 3 left', 'Up to 5 players: 2 here, 3 slots left.'))
-        facts = native.game_facts(lua.table_from({'id': 'g1', 'name': 'F', 'players': 3, 'max': 4, 'state': 'started',
-                                                  'open': 0}), 'public', 1)
+        running = lua.table_from({'id': 'g1', 'name': 'F', 'players': 3, 'max': 4, 'state': 'started', 'open': 0})
+        # 0.27.0, lobby joins only (netplay.DROP_IN_JOINS off): a running game is listed as started, nobody joins it
+        facts = native.game_facts(running, 'public', 1)
+        self.assertEqual((facts.players, facts.why, facts.tip), ('3 here · running', 'Started', STARTED_LINE))
+        g.X4LAN_LOBBY.drop_in = True                           # drop-in joins switched on, as a re-enable would
+        facts = native.game_facts(running, 'public', 1)
         self.assertEqual((facts.players, facts.why), ('3 here · running · 0 left', 'No free slot'))
+        g.X4LAN_LOBBY.drop_in = False
         self.assertIsNone(native.was_line(lua.table_from({'last': 'PlayerOne', 'new': False, 'yours': True}), 'PlayerTwo'))
 
     def test_factions_another_players_company_asks_first_and_the_host_allows(self):

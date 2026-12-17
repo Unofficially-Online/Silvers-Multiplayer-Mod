@@ -62,6 +62,35 @@ static int bpose_active_state(void) {
     }
     return -1;
 }
+/* Both pathing tests (native_gate_body_pose_refs): 0 original, 1 the live byte's, -1 anything else (a mix
+ * included; raw). */
+static int bpose_refs_state(void) {
+    int all = -2;
+    for (unsigned i = 0; i < BPOSE_REFS; i++) {
+        unsigned char now[BPOSE_REFS_SIZE + 1];
+        memcpy(now, (const void *)(X4P(bpose_refs_at[i]) - 1), sizeof(now));
+        const int s = now[0] != 0xf7                                           ? -1
+                      : !memcmp(now + 1, bpose_refs_original, BPOSE_REFS_SIZE) ? 0
+                      : !memcmp(now + 1, bpose_refs_patched, BPOSE_REFS_SIZE)  ? 1
+                                                                               : -1;
+        if (s < 0 || (all != -2 && s != all)) {
+            return -1;
+        }
+        all = s;
+    }
+    return all;
+}
+/* 1 every test swapped (on) or restored (off), 0 a CAS failed. */
+static int bpose_refs_swap(int on) {
+    int ok = 1;
+    for (unsigned i = 0; i < BPOSE_REFS; i++) {
+        if (!view_cas_bytes(bpose_refs_at[i], on ? bpose_refs_original : bpose_refs_patched,
+                            on ? bpose_refs_patched : bpose_refs_original, BPOSE_REFS_SIZE)) {
+            ok = 0;
+        }
+    }
+    return ok;
+}
 /* A page within rel32 of every site. */
 static unsigned char *bpose_alloc_page(void) {
     uintptr_t at = (uintptr_t)(X4P(BPOSE_SITE)) & ~(uintptr_t)65535;
@@ -116,6 +145,14 @@ static int bpose_overlaps(const void *source, size_t bytes) {
             return 1;
         }
     }
+    if (*(volatile int *)&bpose_refs_done) {
+        for (unsigned i = 0; i < BPOSE_REFS; i++) {
+            const uintptr_t s = (uintptr_t)X4P(bpose_refs_at[i]);
+            if (s < b && s + BPOSE_REFS_SIZE > a) {
+                return 1;
+            }
+        }
+    }
     return 0;
 }
 static void bpose_unpatch_copy(const void *source, void *copy, size_t bytes) {
@@ -139,6 +176,16 @@ static void bpose_unpatch_copy(const void *source, void *copy, size_t bytes) {
         for (unsigned k = 0; k < BPOSE_ACTIVE_SIZE; k++) {
             if (s + k >= a && s + k < a + bytes) {
                 ((unsigned char *)copy)[s + k - a] = bpose_active_original[k];
+            }
+        }
+    }
+    if (*(volatile int *)&bpose_refs_done) {
+        for (unsigned i = 0; i < BPOSE_REFS; i++) {
+            const uintptr_t s = (uintptr_t)X4P(bpose_refs_at[i]);
+            for (unsigned k = 0; k < BPOSE_REFS_SIZE; k++) {
+                if (s + k >= a && s + k < a + bytes) {
+                    ((unsigned char *)copy)[s + k - a] = bpose_refs_original[k];
+                }
             }
         }
     }

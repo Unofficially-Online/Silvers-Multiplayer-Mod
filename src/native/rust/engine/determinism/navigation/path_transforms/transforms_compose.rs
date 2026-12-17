@@ -1,9 +1,9 @@
 //! The decision for one call of a site and the composition: on a pathing job inside a joined pass, the
 //! transform is composed up the live parent chain at the pass's game time ('sim'), by X4's own pathing walk for the
 //! dock sites, or compared with X4's view-cache result ('observe'); every other call keeps X4's.
-use x4::data::pathing_manager;
+use x4::data::{pathing_manager, thread_state};
 use x4::guard::{self, Filter};
-use x4::{Address, Ordering, gate};
+use x4::{Address, AtomicI64, Ordering, gate};
 
 use super::c_api::{self, GtrFn, HierFn};
 use super::chains_read::{Chain, ChainObject, chain_read, is_ancestor, published_differs};
@@ -66,6 +66,37 @@ fn pass_time(manager: Address) -> Option<f64> {
         return None;
     }
     manager.offset(pathing_manager::PASS_TIME).read::<f64>().filter(|time| time.is_finite())
+}
+
+/// 'all+outside': calls outside a joined pass that went on to the composition, on a thread without a view.
+static OUTSIDE_COMPOSED: AtomicI64 = AtomicI64::new(0);
+/// 'all+outside': calls outside a joined pass that went on to the composition, on a thread with a view.
+static OUTSIDE_COMPOSED_VIEW: AtomicI64 = AtomicI64::new(0);
+
+/// The status row's counts of 'all+outside': (calls without a view, calls with a view).
+pub fn outside_composed() -> (i64, i64) {
+    (OUTSIDE_COMPOSED.load(Ordering::SeqCst), OUTSIDE_COMPOSED_VIEW.load(Ordering::SeqCst))
+}
+
+// (the answer of a client that does not view the object: so it is every client's answer)
+/// 'all+outside': the thread's game time (TLS) for a pathing site's call outside a joined pass in admitted
+/// frames, None when it stays X4's; a client that does not view the object composes it at this time.
+fn outside_time(context: &Context, call: &Call) -> Option<f64> {
+    if STATE.mode.get() != Mode::ALL_OUTSIDE
+        || call.site >= SITE_DOCK
+        || !is_on()
+        || !gate::active()
+        || gate::boot_phase() != ADMITTED_PHASE
+        || context.tls.is_null()
+    {
+        return None;
+    }
+    context.tls.offset(thread_state::GAME_TIME).read::<f64>().filter(|time| time.is_finite())
+}
+
+/// The time a call is composed at: the pass's, or outside a pass the thread's ('all+outside').
+fn call_time(context: &Context, call: &Call) -> Option<f64> {
+    if in_joined_pass(context) { pass_time(context.manager) } else { outside_time(context, call) }
 }
 
 /// The matrix X4 passed in `out` (C's plain memcpy).
@@ -237,7 +268,7 @@ fn sibling_compose(context: &Context, call: &Call, outcome: &mut Outcome) -> Add
     if chain_a == Chain::NotAncestor || chain_b == Chain::NotAncestor {
         return keep_native(context, call, outcome, Outcome::NOT_ANCESTOR, &STATE.counts.not_ancestor);
     }
-    let Some(time) = pass_time(context.manager) else {
+    let Some(time) = call_time(context, call) else {
         return fail(context, call, outcome, c"pass_time");
     };
     let mut ta = matrix_load(call.out);
@@ -308,7 +339,12 @@ fn in_joined_pass(context: &Context) -> bool {
 /// One call of a site (C's ptf_call_core): the result X4's caller gets, and what was done in `outcome`.
 pub fn call_compose(context: &Context, call: &Call, outcome: &mut Outcome) -> Address {
     if !in_joined_pass(context) {
-        return keep_native(context, call, outcome, Outcome::OUTSIDE, &STATE.counts.outside);
+        if outside_time(context, call).is_none() {
+            return keep_native(context, call, outcome, Outcome::OUTSIDE, &STATE.counts.outside);
+        }
+        let view = context.tls.offset(thread_state::VIEW_SELECTOR).read::<u32>();
+        let counter = if view == Some(0) { &OUTSIDE_COMPOSED } else { &OUTSIDE_COMPOSED_VIEW };
+        counter.fetch_add(1, Ordering::SeqCst);
     }
     if call.flag & 0xff != 0 || call.a.is_null() || call.b.is_null() || call.a == call.b || call.out.is_null()
     {
@@ -346,7 +382,7 @@ pub fn call_compose(context: &Context, call: &Call, outcome: &mut Outcome) -> Ad
     if found.object.is_null() && mode == Mode::SIM && !nested {
         return keep_native(context, call, outcome, Outcome::SPACES, &STATE.counts.spaces);
     }
-    let Some(time) = pass_time(context.manager) else {
+    let Some(time) = call_time(context, call) else {
         return fail(context, call, outcome, c"pass_time");
     };
     let mut sim = matrix_load(call.out);

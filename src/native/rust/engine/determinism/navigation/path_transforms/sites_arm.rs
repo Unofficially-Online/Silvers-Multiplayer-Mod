@@ -199,7 +199,7 @@ pub fn restore() {
 /// The gate's state allows arming: a session's boot, before the frames, on the UI thread, with the serial
 /// pathing join.
 fn arming_allowed(mode: Mode) -> bool {
-    (mode == Mode::SIM || mode == Mode::OBSERVE || mode == Mode::ALL)
+    (mode == Mode::SIM || mode == Mode::OBSERVE || mode == Mode::ALL || mode == Mode::ALL_OUTSIDE)
         && gate::active()
         && gate::boot_mode() != 0
         && gate::boot_phase() == 0

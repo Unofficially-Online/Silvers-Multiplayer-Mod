@@ -1,11 +1,11 @@
-//! The original-byte view (core/gate.c fp_patch_view): other modules' pins see X4's rel32 at our sites and X4's
-//! view word test (C's bpose_overlaps and bpose_unpatch_copy).
+//! The original-byte view (core/gate.c fp_patch_view): other modules' pins see X4's rel32 at our sites, X4's
+//! view word test and pathing's two (C's bpose_overlaps and bpose_unpatch_copy).
 use x4::Address;
 use x4::data::npc;
 
 use super::sites_arm::{hierarchy_transform, rel_to};
 use super::state::STATE;
-use super::types::{ACTIVE_BYTES, ACTIVE_ORIGINAL, SITE_CALLS, SITES};
+use super::types::{ACTIVE_BYTES, ACTIVE_ORIGINAL, REFS_AT, REFS_BYTES, REFS_ORIGINAL, SITE_CALLS, SITES};
 
 /// Bytes of a site's rel32.
 const REL_BYTES: usize = 4;
@@ -39,6 +39,14 @@ pub fn overlaps(source: Address, bytes: usize) -> bool {
             return true;
         }
     }
+    if STATE.refs_done.is_set()
+        && REFS_AT.iter().any(|&rva| {
+            let s = x4::image::address(rva).value();
+            s < b && s + REFS_BYTES > a
+        })
+    {
+        return true;
+    }
     super::c_api::dock_overlaps(a, b)
 }
 
@@ -65,6 +73,16 @@ pub fn original_write(source: Address, bytes: usize, copy: &mut [u8]) {
         for (k, byte) in ACTIVE_ORIGINAL.iter().enumerate() {
             if s + k >= a && s + k < end {
                 copy[s + k - a] = *byte;
+            }
+        }
+    }
+    if STATE.refs_done.is_set() {
+        for rva in REFS_AT {
+            let s = x4::image::address(rva).value();
+            for (k, byte) in REFS_ORIGINAL.iter().enumerate() {
+                if s + k >= a && s + k < end {
+                    copy[s + k - a] = *byte;
+                }
             }
         }
     }

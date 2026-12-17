@@ -16,6 +16,7 @@ usable_rows() filters, so the filter and the parsers are tested without the oper
 """
 import ipaddress
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -94,7 +95,9 @@ def usable_rows(rows):
     "subnet" and best_for() would then prefer anything."""
     entries = []
     seen = set()
-    for name, ip, prefix, broadcast_capable in rows:
+    for row in rows:
+        name, ip, prefix, broadcast_capable = row[:4]
+        description = row[4] if len(row) > 4 and isinstance(row[4], str) else ''   # Windows: the adapter's driver
         address = parse_ipv4(ip)
         if address is None or ip in seen:
             continue
@@ -109,9 +112,84 @@ def usable_rows(rows):
         if broadcast_capable and prefix <= BROADCAST_PREFIX_MAX:
             broadcast = str(network.broadcast_address)
         seen.add(ip)
-        entries.append({'ip': ip, 'netmask': str(network.netmask), 'broadcast': broadcast, 'name': name,
-                        'prefix': prefix})
+        entry = {'ip': ip, 'netmask': str(network.netmask), 'broadcast': broadcast, 'name': name, 'prefix': prefix}
+        if description:
+            entry['description'] = description
+        entries.append(entry)
     return entries
+
+
+# ---- virtual LANs (docs/NETPLAY.md "The connection path") ------------------------------------------------------------
+# A game hosted through the master whose host the server's probe does not reach runs on the host's own relay when every
+# joiner reaches the host over a virtual LAN both are on. These are the addresses such a joiner may be given although its
+# public IP is not the host's. An address is a virtual LAN's when its ADAPTER is one (name or driver description:
+# ZeroTier, WireGuard, Tailscale, Hamachi, Radmin, ...), whatever its range: ZeroTier's usual 10.147/16, a WireGuard
+# network on 10.x or 192.168.x; or, second, by its range alone (25/8, 26/8, 100.64/10). An ordinary adapter's address in
+# a site's own LAN ranges (Ethernet, Wi-Fi, Hyper-V / WSL / VirtualBox / VMware / Docker host adapters, Bluetooth) never
+# leaves the site. The joiner's check-in before the start is the proof: an offered address it cannot reach only means
+# the game takes the server's relay.
+VIRTUAL_RANGES = (('hamachi', ipaddress.IPv4Network('25.0.0.0/8')),     # LogMeIn Hamachi
+                  ('radmin', ipaddress.IPv4Network('26.0.0.0/8')),      # Radmin VPN
+                  ('tailscale', ipaddress.IPv4Network('100.64.0.0/10')))   # Tailscale, Headscale, NetBird; carrier NAT
+SITE_RANGES = (ipaddress.IPv4Network('10.0.0.0/8'), ipaddress.IPv4Network('172.16.0.0/12'),
+               ipaddress.IPv4Network('192.168.0.0/16'))
+# An adapter's name (Linux: ztabcdef12, wg0, tailscale0, ham0; Windows: its connection name) or driver description
+# (Windows: 'ZeroTier Virtual Port', 'LogMeIn Hamachi Virtual Ethernet Adapter', 'Famatech Radmin VPN Ethernet Adapter',
+# 'Tailscale Tunnel', 'WireGuard Tunnel', 'Wintun Userspace Tunnel'), lower case.
+VIRTUAL_WORDS = (('zerotier', 'zerotier'), ('hamachi', 'hamachi'), ('radmin', 'radmin'), ('tailscale', 'tailscale'),
+                 ('wireguard', 'wireguard'), ('wintun', 'wireguard'), ('netbird', 'netbird'), ('nebula', 'nebula'))
+VIRTUAL_NAME_PATTERN = re.compile(r'(?:(zt)[0-9a-z]{8,13}|(wg)[0-9]{1,3}|(ham)[0-9]{1,3})')
+VIRTUAL_NAME_KINDS = {'zt': 'zerotier', 'wg': 'wireguard', 'ham': 'hamachi'}
+VIRTUAL_OFFER_MAX = 4   # at most this many virtual-LAN addresses go to the joiners (each one is checked in every 3 s)
+
+
+def site_address(ip):
+    """True for an address of a site's own LAN ranges (10/8, 172.16/12, 192.168/16)."""
+    address = parse_ipv4(ip)
+    return address is not None and any(address in network for network in SITE_RANGES)
+
+
+def adapter_kind(entry):
+    """Which virtual LAN an addresses() entry's ADAPTER is ('zerotier', 'wireguard', 'tailscale', 'hamachi', ...) by its
+    name or driver description, or None for any other adapter."""
+    if not isinstance(entry, dict):
+        return None
+    words = ' '.join(str(entry.get(key) or '') for key in ('name', 'description')).lower()
+    for word, kind in VIRTUAL_WORDS:
+        if word in words:
+            return kind
+    matched = VIRTUAL_NAME_PATTERN.fullmatch(str(entry.get('name') or '').lower())
+    if matched:
+        return VIRTUAL_NAME_KINDS[next(group for group in matched.groups() if group)]
+    return None
+
+
+def virtual_kind(entry):
+    """Which virtual LAN an addresses() entry is on ('hamachi', 'radmin', 'tailscale', 'zerotier', 'wireguard', ...), or
+    None: by its adapter (any range), else by its range (25/8, 26/8, 100.64/10)."""
+    address = parse_ipv4(entry.get('ip') if isinstance(entry, dict) else None)
+    if address is None:
+        return None
+    kind = adapter_kind(entry)
+    if kind:
+        return kind
+    for kind, network in VIRTUAL_RANGES:
+        if address in network:
+            return kind
+    return None
+
+
+def virtual_addresses(entries):
+    """[(ip, kind)] of the addresses a host may give to joiners at other public IPs, at most VIRTUAL_OFFER_MAX: every
+    address of a virtual-LAN adapter (any range) and every address in a virtual LAN's own range; never an ordinary
+    adapter's address in a site's LAN ranges, loopback or link-local (usable_rows left those out already)."""
+    found = []
+    for entry in entries or ():
+        kind = virtual_kind(entry)
+        ip = str(entry.get('ip')) if isinstance(entry, dict) else ''
+        if kind and all(ip != seen for seen, _ in found):
+            found.append((ip, kind))
+    return found[:VIRTUAL_OFFER_MAX]
 
 
 def addresses():
@@ -198,6 +276,7 @@ def adapter_rows(first_adapter):
         adapter = adapter_pointer.contents
         usable = adapter.OperStatus == IF_OPER_STATUS_UP and adapter.IfType != IF_TYPE_SOFTWARE_LOOPBACK
         name = adapter.FriendlyName or (adapter.AdapterName or b'').decode('ascii', 'replace')
+        description = adapter.Description or ''   # the driver's name: what kind of adapter (virtual_kind)
         unicast_pointer = adapter.FirstUnicastAddress if usable else None
         while unicast_pointer:
             unicast = unicast_pointer.contents
@@ -208,7 +287,7 @@ def adapter_rows(first_adapter):
                 family = struct.unpack_from('<H', sockaddr)[0]
                 if family == AF_INET:
                     ip = socket.inet_ntoa(sockaddr[4:8])
-                    rows.append((name, ip, int(unicast.OnLinkPrefixLength), True))
+                    rows.append((name, ip, int(unicast.OnLinkPrefixLength), True, description))
             unicast_pointer = unicast.Next
         adapter_pointer = adapter.Next
     return rows

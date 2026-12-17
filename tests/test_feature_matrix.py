@@ -54,3 +54,21 @@ class MatrixResults(unittest.TestCase):
             for bad in ('FAIL', 'ERROR'):
                 cells['A1']['1'] = {'result': bad}
                 self.assertEqual(verdict(), 1)
+
+
+class TalkInputPlan(unittest.TestCase):
+    def test_the_plan_holds_the_input_requests_and_the_plain_talk_keeps_its_chain(self):
+        # OnFootTalk.plan names OnFootTalk.chain: talkinput's plan must carry its own chain (the window click, the key)
+        import argparse
+        import action_tests as at
+        import feature_matrix_scenarios as fs
+        fs.register(at)
+        scenario = at.SCENARIOS['talkinput']
+        p = argparse.ArgumentParser()
+        scenario.options(p)
+        plan = repr(scenario.plan(p.parse_args([])))
+        self.assertIn('fmrq_wclick_talk', plan)
+        self.assertIn('fmrq_key1_choice', plan)
+        p = argparse.ArgumentParser()
+        at.OnFootTalk.options(p)
+        self.assertNotIn('fmrq_', repr(at.OnFootTalk.plan(p.parse_args([]))))

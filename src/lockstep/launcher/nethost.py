@@ -20,6 +20,8 @@ from pathlib import Path
 from . import hoststarts, loadview, lobby, mods, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 MAPPING_LEASE_S = 3600
+VLAN_HOLD_S = 8                # the start waits at most this long for joiners' virtual-LAN check-ins (vlan_hold)
+VLAN_OFFER_MAX = 4             # at most this many virtual-LAN addresses go to the master (netifs.VIRTUAL_OFFER_MAX)
 START_ANSWER_WAIT_S = 60       # after START, the master's start reaches the lobby answer within this
 LOOP_S = 0.2
 SESSION_LOOP_S = 0.5     # during the session: late check-ins, the players for the in-session page
@@ -42,6 +44,7 @@ class HostJob(netplay.Job):
 
     def run(self):
         legacy = self.request.kind == 'HOST' and self.request.players == 0
+        lobby_only_check(self.request, self.config)
         self.saved = None   # CONTINUE: the save the game goes on from (savedgames.entry)
         # This PC's slot: 1, or in a continued game the player it was in that game (hostslot, 7 Dec: whoever continues a
         # save plays its own player, where it was; savedgames.own_slot). Slot 1 is then a joiner's like any other.
@@ -65,6 +68,9 @@ class HostJob(netplay.Job):
         name = (self.request.name or (self.saved and self.saved['game_name'])
                 or (f'{start_players}+{len(opened)}-player game' if opened else f'{players}-player game'))
         self.flow.session_info['game_name'] = name   # the saves of this game carry it (savedgames.py lists them by it)
+        if self.request.name or (self.saved and self.saved['game_name']):   # typed by a player: never in a report
+            from . import report
+            report.note_game_name(name)
         public = self.request.public and not legacy
         self.wanted()   # cancelled while the session was made: X4 stays as it is (the session stays kept for reuse)
         self.say_restart(files)
@@ -512,9 +518,13 @@ class HostJob(netplay.Job):
                 network['relay_only'] = True
                 self.flow.log('netplay: relay only (the host\'s switch): no port mapping, the game runs through the server\'s relay')
         else:
-            self.show('preparing', 'Opening the game\'s ports on the router...')
-            mapping = self.map_ports(port, tcp_port)
-            reach = self.reachable(master, port, tcp_port)
+            if netplay.no_direct():   # a test: as a PC nobody reaches from outside (the master may still pick a virtual LAN)
+                self.flow.log('netplay: no port mapping and no probe (the no-direct test switch)')
+                mapping, reach = None, {}
+            else:
+                self.show('preparing', 'Opening the game\'s ports on the router...')
+                mapping = self.map_ports(port, tcp_port)
+                reach = self.reachable(master, port, tcp_port)
             direct = bool(reach.get('tcp') and reach.get('udp'))
             if joinable and not direct:   # the master would fall back to its relay, which does not run rejoin slots
                 self.flow.log('netplay: a join game (every slot joinable while it runs) needs direct mode; the server did '
@@ -533,6 +543,12 @@ class HostJob(netplay.Job):
         if ping is not None:
             network['ping_ms'] = ping
         lan = {'candidates': self.lan_candidates(), 'udp_port': port, 'tcp_port': tcp_port}
+        # The connection path (16 Dec): not reached from outside, the master may still run the game on this PC's relay
+        # when every joiner reaches it over a virtual LAN (never for want relay or a join game's want direct)
+        auto = not joinable and not ((opened and not own_relay) or only)
+        vlan = self.vlan_offer(port, tcp_port) if auto and not direct else None
+        if vlan:
+            network['vlan'] = True
         self.check()
         self.show('preparing', 'Registering the game at the master server...', network=network)
         pings = netplay.site_pings(master, self.net, self.flow.log)
@@ -556,6 +572,7 @@ class HostJob(netplay.Job):
                                       **({'slot_keys': self.slot_keys()} if self.slot_keys() else {}),
                                       **({'host_slot': own} if own != 1 else {}), **self.continues(master),
                                       **({'rejoin_slots': rejoin_of(files)} if joinable else {}),
+                                      **({'vlan': vlan} if vlan else {}),
                                       **self.slot_fields(files.players))
         try:
             try:
@@ -646,6 +663,35 @@ class HostJob(netplay.Job):
             self.flow.log(f'netplay: the reachability probe failed: {netplay.error_why(error)}')
             return {}
         return answer if isinstance(answer, dict) else {}
+
+    def vlan_offer(self, port, tcp_port):
+        """This PC's virtual-LAN addresses for the master (docs/NETPLAY.md "The connection path"): {candidates, udp_port,
+        tcp_port, kinds}, or None (switched off, none found). kinds is one per candidate (the master keeps a site-range
+        candidate only beside a named adapter kind). A site-range address only of a virtual-LAN adapter
+        (netifs.virtual_addresses); never one of the test switch's; at most VLAN_OFFER_MAX."""
+        if not netplay.vlan_path(self.config):
+            return None
+        netifs = self.net.get('netifs')
+        override = netplay.vlan_override()
+        if override is not None:
+            site = getattr(netifs, 'site_address', None) if netifs is not None else None
+            found = [(ip, 'other') for ip in override if not (callable(site) and site(ip))]
+        elif netifs is None or not callable(getattr(netifs, 'virtual_addresses', None)):
+            return None
+        else:
+            try:
+                found = netifs.virtual_addresses(netifs.addresses())
+            except OSError as error:
+                self.flow.log(f'netplay: the interfaces could not be listed: {error}')
+                return None
+        found = found[:VLAN_OFFER_MAX]
+        if not found:
+            return None
+        kinds = list(dict.fromkeys(kind for _, kind in found))
+        self.flow.log(f'netplay: virtual LAN offered to the joiners ({", ".join(kinds)}; {len(found)} address(es)): '
+                      'the game runs on this PC\'s relay when every joiner reaches it there')
+        return {'candidates': [ip for ip, _ in found], 'udp_port': port, 'tcp_port': tcp_port,
+                'kinds': [kind for _, kind in found]}
 
     def lan_candidates(self):
         """Every usable IPv4 address of every up interface (netifs.addresses): the LAN candidates of this host."""
@@ -805,9 +851,10 @@ class HostJob(netplay.Job):
             # ready (START before that only says so). The master's start then reaches the lobby answer.
             go = game.get('start_asked') or (full and getattr(self.config, 'auto_start', False))
             go = go and not pending
-            if (full or short) and go and time.time() - asked_start > START_ANSWER_WAIT_S:
+            if ((full or short) and go and time.time() - asked_start > START_ANSWER_WAIT_S
+                    and not self.vlan_hold(game, lobby_host)):
                 asked_start = time.time()
-                self.ask_start(master, game)
+                self.ask_start(master, game, lobby_host)
             can = not pending and (full or bool(game.get('continued') and not game['open']
                                                 and all(row['ready'] for row in players if not row['host'])))
             self.show('hosting', *hosting_lines(game, players, full), *takeover_lines(pending), code=game['code'],
@@ -876,10 +923,32 @@ class HostJob(netplay.Job):
         keys = {key: int(slot) for slot, key in self.slot_keys().items() if str(slot).isdigit() and key}
         return {keys[key] for key in inbox.knocked(set(keys), rejoin.START_HOLD_MAX_S)}
 
-    def ask_start(self, master, game):
+    def vlan_hold(self, game, lobby_host):
+        """The connection path: a game that offers its virtual LAN waits up to VLAN_HOLD_S after the start was asked for
+        while a joined player has not reached this PC there yet (its check-in may be under way), so the master's start
+        knows; then it starts all the same (the server's relay for everyone)."""
+        if not game['network'].get('vlan') or not callable(getattr(lobby_host, 'reached', None)):
+            return False
+        keys = getattr(lobby_host, 'reach_keys', {}) or {}
+        joined = set(getattr(lobby_host, 'checkin_slots', ()) or ())
+        if joined <= set(keys):
+            return False
+        since = game.setdefault('vlan_hold_since', time.monotonic())
+        if time.monotonic() - since < VLAN_HOLD_S:
+            return True
+        if not game.get('vlan_hold_said'):
+            game['vlan_hold_said'] = True
+            self.flow.log(f'netplay: player(s) {", ".join(map(str, sorted(joined - set(keys))))} did not reach this PC '
+                          'over the virtual LAN: the game runs on the server\'s relay')
+        return False
+
+    def ask_start(self, master, game, lobby_host=None):
         # page: this PC's X4 shows the page (a master since 9 Dec loads a few seconds after the start once every player
         # said so; an older one ignores it). Not waited for: the host's Start came from its page.
         extra = {'page': True} if self.page_up(0) else {}
+        reached = lobby_host.reached() if game['network'].get('vlan') and callable(getattr(lobby_host, 'reached', None)) else []
+        if reached:   # the joiners that reached this PC over a virtual LAN before the start (The connection path)
+            extra['reached'] = reached
         try:
             if game.get('stand_in'):   # a continued game without some saved players: their ships stay parked
                 master.start(game['game_id'], game['secret'], stand_in=game['stand_in'], **extra)
@@ -899,6 +968,9 @@ class HostJob(netplay.Job):
         if files.recipe.get('rejoin') and start['mode'] != 'direct':   # a join game: never on the server's relay (S3)
             raise netplay.JobFailed(netplay.SLOTS_RELAY_REFUSAL, netplay.SLOTS_RELAY_HELP)
         game['network'] = dict(game['network'], mode=start['mode'])
+        path = start.get('path') or ''
+        if path:   # 'vlan': the others reach this PC over a virtual LAN (The connection path)
+            game['network']['path'] = path
         stand_in = tuple(game.get('stand_in') or ())
         # (relay mode: a master since 7 Dec runs its relay with the stand-ins; an older one refused the start with 409
         # stand_in, which ask_start says on the page)
@@ -911,8 +983,8 @@ class HostJob(netplay.Job):
         else:
             plan = None
             relay_host = netplay.resolve_ipv4(start['host'])
-        self.flow.log(f'netplay: the game starts in {start["mode"]} mode, relay {relay_host}:{start["port"]}, '
-                      f'load at {start["load_at"]}')
+        self.flow.log(f'netplay: the game starts in {start["mode"]} mode' + (' (virtual LAN)' if path == 'vlan' else '')
+                      + f', relay {relay_host}:{start["port"]}, load at {start["load_at"]}')
         # the master picked the second by its clock, not this PC's: the host's gate arms by the master's too (armclock)
         shift = netplay.master_arm_shift(game, self.config.master_url, start['load_at'], self.flow.log)
         return netplay.SessionStart(slot=self.own_slot(), clients=files.players, relay_host=relay_host, port=start['port'],
@@ -920,7 +992,7 @@ class HostJob(netplay.Job):
                                     snapshot=files.snapshot, mode=start['mode'], relay=plan,
                                     adaptive=netplay.start_adaptive(start, files.overlay), window=start.get('window'),
                                     stand_in=stand_in, host_slot=self.own_slot(), open_slots=tuple(game['open']),
-                                    arm_shift=shift)
+                                    arm_shift=shift, path=path)
 
     def alone_start(self, game, lobby_host, files):
         """A continued game started by its host alone: the master's game ends (nobody can join a continued game once it
@@ -1450,6 +1522,16 @@ def game_start_field(files):
     return {'gamestart': start} if start else {}
 
 
+def lobby_only_check(request, config):
+    """Lobby joins only (netplay.DROP_IN_JOINS off, 0.27.0): a HOST with drop-in slots or a CONTINUE whose players join
+    while it runs (open=) fails at once, before anything is made. A resync's next round (config.rejoin) is the same
+    game's players and is never refused here."""
+    if netplay.drop_in_on() or getattr(config, 'rejoin', None):
+        return
+    if int(getattr(request, 'open', 0) or 0) > 0 or getattr(request, 'open_slots', ()):
+        raise netplay.JobFailed(netplay.DROP_IN_OFF_LINE, 'Host the game with every player in the lobby.')
+
+
 def drop_in(files):
     """The session's drop-in slots (the recipe's open slots), sorted."""
     return tuple(sorted(int(slot) for slot in files.recipe.get('open') or ()))
@@ -1539,9 +1621,14 @@ def mapping_name(mapping, direct):
     return 'manual' if direct else 'none'
 
 
+VLAN_HOST_LINE = 'Virtual LAN: the other players reach this PC over their virtual LAN; the relay runs on this PC.'
+
+
 def network_line(network):
     mode = network.get('mode')
-    if mode == 'direct':
+    if mode == 'direct' and network.get('path') == 'vlan':
+        line = VLAN_HOST_LINE
+    elif mode == 'direct':
         how = {'upnp': 'UPnP', 'natpmp': 'NAT-PMP', 'pcp': 'PCP', 'manual': 'a forwarded port'}.get(network.get('mapping'), 'its ports')
         line = f'Direct: the other players reach this PC ({how}).'
     elif mode == 'relay' and network.get('mapping') not in (None, 'none', 'manual'):
@@ -1552,6 +1639,9 @@ def network_line(network):
         line = 'Through the master server\'s relay (relay only: no port mapping on the router).'
     elif mode == 'relay' and network.get('drop_in'):
         line = 'Through the master server\'s relay (drop-in players join there).'
+    elif mode == 'relay' and network.get('vlan'):
+        line = ('Not reachable from outside: on the server\'s relay, or on this PC\'s own when every player reaches it '
+                'over a virtual LAN (Hamachi, Radmin, ZeroTier, Tailscale).')
     elif mode == 'relay':
         line = 'Through the master server\'s relay (this PC is not reachable from outside).'
     else:
@@ -1662,6 +1752,8 @@ def session_network_line(start, game):
         return f'Alone: the relay runs on this PC (UDP {start.port}).'
     if start.mode == 'lan':
         return f'On the local network; the relay runs on this PC (UDP {start.port}).'
+    if start.mode == 'direct' and getattr(start, 'path', '') == 'vlan':
+        return f'Virtual LAN: the relay runs on this PC (UDP {start.port}).'
     if start.mode == 'direct':
         return f'Direct: the relay runs on this PC (UDP {start.port}).'
     return 'Through the master server\'s relay.'

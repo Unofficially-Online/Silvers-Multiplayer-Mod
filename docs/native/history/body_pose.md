@@ -63,3 +63,15 @@ the steps. 'sim' swaps the test for the live byte: the ten bytes after its opcod
 compare-and-swap) become test dword [rdi + 0xd0], 0xff00; nop (the byte `+0xd1`, the same flags for the jump after it).
 'observe' leaves the test alone. Status active= (swapped) and active_differs= (NPC calls whose other's published bit and
 live byte disagree; the published one read as X4 does: TLS `+0x314` picks `0x38f4ee0` or `0x38f4eb4`).
+
+## Pathing's reference tests read the live connected byte (native_gate_body_pose_refs, 15 Dec; C 84271483c)
+
+X4's path reference setter (`0xe93fd0`) refuses a new reference whose published view word lacks `0x10000` (connected)
+at `0xe943a6` and stores none; the target check (`0xe8d850`) builds a TargetInvalidEvent on the same test at `0xe8d92e`.
+That word is the publish's copy of the live byte `+0xd1`, rotated once per frame and only for what a frame republishes.
+A joiner's load leaves the bit clear in about half of all view words (hot join R7r: 425,873 words), so its docking ships
+lost their carrier reference every other step on the joiner alone and stood about 14 km off. With 'sim' and the switch
+(default on) both tests read the live byte as the greeting test does: the ten bytes after each opcode become
+test dword [rax + riz + 0xd0], 0xff00 (a SIB byte, so every changed byte lies in one aligned 16-byte block: one
+compare-and-swap each). A changed test stops the gate (181); restore leaves a foreign one and takes it back once it is
+ours again. Status refs= (both swapped). gate.body_pose_refs(1|0) is set before gate.body_pose.

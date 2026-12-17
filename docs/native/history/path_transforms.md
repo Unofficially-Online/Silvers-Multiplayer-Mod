@@ -103,3 +103,10 @@ with every physics step digest equal before it and one ship's published banks ap
 read of a client's bank, its caller and what it returned.
 
 ## 2026-12-02: both X4 builds.
+
+## 2026-12-17: 'all+outside', the default in 0.27.0
+After a player's ship was destroyed and attackers re-targeted the wreck, the pathing sites' calls outside a joined
+pass read X4's per-PC view cache: one PC composed the wreck from the render's pose, the other from its transform,
+and the game split 7 ticks after the death (every replay within four deaths; 'all' alone split too). 'all+outside'
+composes those calls from live transforms at the thread's game time: replay dd11a4 stayed in sync to its cap through
+8 deaths, 5 with a re-target, counters equal on both PCs (outside_composed_view=112116, failures=0).

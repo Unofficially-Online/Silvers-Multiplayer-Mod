@@ -44,7 +44,8 @@ enum {
     PTF_OFF,
     PTF_SIM,
     PTF_OBSERVE,
-    PTF_ALL
+    PTF_ALL,
+    PTF_ALL_OUTSIDE /* 'all+outside': as 'all', and calls outside a pass at the thread's game time */
 };
 /* The seven calls of the hierarchy transform: five in the pathing code, two in the Steering step. */
 static const struct {

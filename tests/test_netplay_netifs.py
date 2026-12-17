@@ -142,8 +142,71 @@ class WindowsAdapterWalk(unittest.TestCase):
     def test_walk(self):
         first, keep = self.build()
         rows = netifs.adapter_rows(first)
-        self.assertEqual(rows, [('Ethernet', '192.168.1.20', 24, True), ('ZeroTier One', '10.147.17.5', 24, True)])
+        self.assertEqual(rows, [('Ethernet', '192.168.1.20', 24, True, ''), ('ZeroTier One', '10.147.17.5', 24, True, '')])
         self.assertTrue(keep)
+
+
+class VirtualLans(unittest.TestCase):
+    """docs/NETPLAY.md "The connection path": which of a host's addresses a joiner at another public IP may be given."""
+
+    def test_by_adapter_any_range_and_by_range(self):
+        rows = netifs.usable_rows([
+            ('Hamachi', '25.10.20.30', 8, True),
+            ('Radmin VPN', '26.1.2.3', 8, True),
+            ('Tailscale', '100.101.102.103', 32, False, 'Tailscale Tunnel'),
+            ('Ethernet 3', '10.147.17.5', 24, True, 'ZeroTier Virtual Port'),   # ZeroTier on its usual 10.147/16
+            ('Ethernet', '192.168.1.20', 24, True, 'Realtek PCIe GbE Family Controller'),
+            ('hamburg', '5.6.7.8', 24, True),                                    # a name, not an adapter kind
+        ])
+        self.assertEqual(netifs.virtual_addresses(rows), [('25.10.20.30', 'hamachi'), ('26.1.2.3', 'radmin'),
+                                                          ('100.101.102.103', 'tailscale'), ('10.147.17.5', 'zerotier')])
+        self.assertEqual(rows[2]['description'], 'Tailscale Tunnel')
+        self.assertNotIn('description', rows[0])
+
+    def test_a_zerotier_adapter_in_a_site_range_is_offered(self):
+        for row in (('Ethernet 3', '10.147.17.5', 24, True, 'ZeroTier Virtual Port'),
+                    ('ztc3q4abcd', '10.147.20.9', 16, True), ('ZeroTier One [8056c2e21c000001]', '172.28.0.5', 16, True)):
+            self.assertEqual(netifs.virtual_addresses(netifs.usable_rows([row])), [(row[1], 'zerotier')], row)
+        for row, kind in ((('wg0', '192.168.200.2', 24, True), 'wireguard'),
+                          (('Radmin VPN', '10.9.0.4', 24, True, 'Famatech Radmin VPN Ethernet Adapter'), 'radmin'),
+                          (('Hamachi', '192.168.55.3', 24, True, 'LogMeIn Hamachi Virtual Ethernet Adapter'), 'hamachi'),
+                          (('Local Area Connection', '10.6.0.2', 24, True, 'Wintun Userspace Tunnel'), 'wireguard')):
+            self.assertEqual(netifs.virtual_addresses(netifs.usable_rows([row])), [(row[1], kind)], row)
+
+    def test_an_ordinary_adapter_in_a_site_range_is_never_offered(self):
+        rows = netifs.usable_rows([
+            ('Wi-Fi', '192.168.1.37', 24, True, 'Intel(R) Wi-Fi 6E AX211 160MHz'),
+            ('Ethernet', '10.0.0.12', 24, True, 'Realtek PCIe GbE Family Controller'),
+            ('vEthernet (WSL)', '172.20.16.1', 20, True, 'Hyper-V Virtual Ethernet Adapter'),
+            ('vEthernet (Default Switch)', '172.29.96.1', 20, True, 'Hyper-V Virtual Ethernet Adapter #2'),
+            ('VirtualBox Host-Only Network', '192.168.56.1', 24, True, 'VirtualBox Host-Only Ethernet Adapter'),
+            ('VMware Network Adapter VMnet8', '192.168.150.1', 24, True, 'VMware Virtual Ethernet Adapter for VMnet8'),
+            ('docker0', '172.17.0.1', 16, True),
+            ('Bluetooth Network Connection', '10.1.1.1', 24, True, 'Bluetooth Device (Personal Area Network)'),
+            ('lo', '127.0.0.1', 8, False),
+        ])
+        self.assertEqual(netifs.virtual_addresses(rows), [])
+
+    def test_a_home_router_brand_in_a_name_is_not_a_virtual_lan(self):
+        rows = netifs.usable_rows([
+            ('NETGEAR Wi-Fi', '192.168.1.40', 24, True, 'NETGEAR A6210 WiFi USB3.0 Adapter'),
+            ('TP-Link Ethernet', '192.168.0.101', 24, True, 'TP-Link Gigabit PCI Express Adapter'),
+            ('FRITZ!Box LAN', '192.168.178.20', 24, True, 'Realtek USB GbE Family Controller'),
+            ('ASUS Wireless', '10.0.1.7', 24, True, 'ASUS USB-AC68 USB Wireless adapter'),
+        ])
+        self.assertEqual(netifs.virtual_addresses(rows), [])
+
+    def test_at_most_a_few_addresses(self):
+        rows = netifs.usable_rows([('ZeroTier One %d' % n, '10.147.%d.5' % n, 24, True) for n in range(9)])
+        found = netifs.virtual_addresses(rows)
+        self.assertEqual(netifs.VIRTUAL_OFFER_MAX, 4)
+        self.assertEqual(found, [('10.147.%d.5' % n, 'zerotier') for n in range(4)])
+
+    def test_site_ranges(self):
+        for ip in ('10.0.0.1', '172.16.5.5', '172.31.255.1', '192.168.0.1'):
+            self.assertTrue(netifs.site_address(ip), ip)
+        for ip in ('172.32.0.1', '25.0.0.1', '100.64.0.1', 'host'):
+            self.assertFalse(netifs.site_address(ip), ip)
 
 
 class BestFor(unittest.TestCase):

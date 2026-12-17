@@ -274,7 +274,8 @@ pub const PAGE_EXECUTE_READ: u32 = os::PAGE_EXECUTE_READ;
 pub const PAGE_EXECUTE_READWRITE: u32 = os::PAGE_EXECUTE_READWRITE;
 
 /// `lock cmpxchg16b [block]`: `desired` in place of `current` when the block still holds `current`; the bytes the
-/// block held (= current when it swapped).
+/// block held (= current when it swapped). The block's register is pinned (rdi): a `reg` operand may be given rbx,
+/// which the sequence swaps out before the CAS (the Linux build did so: a general protection fault, 1f923b0fe).
 ///
 /// # Safety
 /// `block` is 16-aligned, mapped and writable.
@@ -283,13 +284,14 @@ unsafe fn compare_exchange_16(block: *mut u8, current: [u8; 16], desired: [u8; 1
     let current = u128::from_le_bytes(current);
     let desired = u128::from_le_bytes(desired);
     let (mut low, mut high) = (current as u64, (current >> 64) as u64);
-    // SAFETY: the caller's contract; rbx (reserved by LLVM) is swapped in through a scratch register and restored.
+    // SAFETY: the caller's contract; rbx (reserved by LLVM) is swapped in through a scratch register and restored;
+    // the block's register is fixed (rdi), so it is never rbx.
     unsafe {
         core::arch::asm!(
             "xchg {new_low}, rbx",
-            "lock cmpxchg16b xmmword ptr [{block}]",
+            "lock cmpxchg16b xmmword ptr [rdi]",
             "mov rbx, {new_low}",
-            block = in(reg) block,
+            in("rdi") block,
             new_low = inout(reg) desired as u64 => _,
             inout("rax") low,
             inout("rdx") high,

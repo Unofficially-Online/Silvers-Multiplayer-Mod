@@ -651,6 +651,63 @@ static void test_body_pose_native_image(const char *path) {
     bpose_restore();
     assert(!bpose_installed && bpose_site_state() == 0 && bpose_active_state() == 0 && !bpose_active_done);
     assert(bpose_dock_state() == 0 && !bpose_dock_done);
+    /* native_gate_body_pose_refs: pathing's two view word tests (the reference setter, the target check) in
+     * X4's bytes, each change inside one aligned 16-byte block; off by default; with it 'sim' swaps both,
+     * readers see X4's, a change stops the gate, restore leaves a changed one and takes it back once it is
+     * ours again; 'observe' leaves them. */
+    {
+        static const unsigned char test11[11] = {0xf7, 0x84, 0x01, 0x1c, 0x01, 0x00,
+                                                 0x00, 0x00, 0x00, 0x01, 0x00};
+        const uint32_t refs_at[BPOSE_REFS] = {BPOSE_REFS_SET, BPOSE_REFS_CHECK};
+        assert(BPOSE_REFS_SET == 0xe943a7u && BPOSE_REFS_CHECK == 0xe8d92fu && BPOSE_REFS_SIZE == 10u);
+        for (unsigned i = 0; i < BPOSE_REFS; i++) {
+            assert(!memcmp(X4P(refs_at[i]) - 1, test11, sizeof(test11)));
+            unsigned first = BPOSE_REFS_SIZE, last = 0;
+            for (unsigned k = 0; k < BPOSE_REFS_SIZE; k++) {
+                if (bpose_refs_original[k] != bpose_refs_patched[k]) {
+                    if (k < first) {
+                        first = k;
+                    }
+                    last = k;
+                }
+            }
+            assert(((refs_at[i] + first) & ~15u) == ((refs_at[i] + last) & ~15u));
+        }
+        /* the jumps after the tests: jne (the setter), je rel32 (the target check) */
+        assert(X4P(BPOSE_REFS_SET + 10)[0] == 0x75 && X4P(BPOSE_REFS_CHECK + 10)[0] == 0x0f &&
+               X4P(BPOSE_REFS_CHECK + 11)[0] == 0x84);
+        assert(!bpose_refs && bpose_refs_state() == 0 && !bpose_refs_done);
+        bpose_refs = 1;
+        bpose_restored = 0;
+        assert(bpose_arm(BPOSE_OBSERVE) && bpose_refs_state() == 0 && !bpose_refs_done);
+        bpose_restore();
+        assert(!bpose_installed && bpose_refs_state() == 0);
+        X4P(BPOSE_REFS_CHECK)[2] ^= 1;
+        bpose_restored = 0;
+        assert(!bpose_arm(BPOSE_SIM) && !strcmp(bpose_stage, "site") && !bpose_installed);
+        X4P(BPOSE_REFS_CHECK)[2] ^= 1;
+        bpose_restored = 0;
+        assert(bpose_arm(BPOSE_SIM) && bpose_refs_done && bpose_refs_state() == 1 && bpose_owned());
+        unsigned char view[BPOSE_REFS_SIZE];
+        for (unsigned i = 0; i < BPOSE_REFS; i++) {
+            assert(!memcmp(X4P(refs_at[i]), bpose_refs_patched, BPOSE_REFS_SIZE) &&
+                   read_local(X4P(refs_at[i]), view, sizeof(view)) &&
+                   !memcmp(view, bpose_refs_original, sizeof(view)));
+        }
+        assert(bpose_status(out, sizeof(out)) > 0 && strstr(out, " refs=1"));
+        X4P(BPOSE_REFS_SET)[1] ^= 1;
+        assert(!bpose_owned() && !bpose_check());
+        bpose_restore();
+        assert(bpose_installed && !strcmp(bpose_stage, "restore_foreign") && bpose_site_state() == 0 &&
+               bpose_refs_done);
+        X4P(BPOSE_REFS_SET)[1] ^= 1;
+        bpose_failures = 0;
+        assert(bpose_refs_state() == 1); /* ours again: the next restore takes it back */
+        bpose_restore();
+        assert(!bpose_installed && bpose_refs_state() == 0 && !bpose_refs_done && bpose_site_state() == 0 &&
+               bpose_active_state() == 0);
+        bpose_refs = 0;
+    }
     test_bpose_counts_reset();
     bpose_mode = BPOSE_OFF;
     bpose_restored = 0;
@@ -667,5 +724,5 @@ static void test_body_pose_native_image(const char *path) {
     boot_phase = saved_phase;
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
-    puts("body pose on X4.exe: pins, the swap, view, the stub runs GetTransformRelativeTo at the MoveWorker's game time; other threads native; tamper, restore PASS");
+    puts("body pose on X4.exe: pins, the swap, view, the stub runs GetTransformRelativeTo at the MoveWorker's game time; other threads native; tamper, restore; pathing refs tests PASS");
 }

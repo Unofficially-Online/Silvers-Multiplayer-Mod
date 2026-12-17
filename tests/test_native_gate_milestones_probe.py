@@ -102,6 +102,37 @@ class MilestoneProbeTests(unittest.TestCase):
                                   ' ms=2500 at=542'))
         self.assertFalse(self.rows('ERROR'))
 
+    def test_an_inventory_read_that_gives_nothing_is_an_error_not_none(self):
+        # an outside reading, 16 Dec: a read that gave no table was written 'none' (empty) and Continue gave nothing back
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={{'terran_cadet',1,2}}}")
+        self.start()
+        self.lua.execute("events['X4LAN_Milestones.Reached1'](nil,10)")
+        self.lua.execute('GetPlayerInventory=function() return nil end')
+        self.to(516)
+        slot2 = self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=2')
+        self.assertEqual(len(slot2), 1)
+        self.assertIn(' inventory=error ', slot2[0])
+
+    def test_the_inventories_are_read_again_right_after_the_save(self):
+        # an outside reading, 16 Dec: the rows are read at T-25; what changed before the save's step must reach the sidecar
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={{'terran_cadet',1,2}}}")
+        self.start()
+        self.lua.execute("events['X4LAN_Milestones.Reached1'](nil,10)")
+        self.to(516)
+        self.assertIn(' inventory=software_scannerobjectmk3:1,weapon_gen_spacesuit_repairlaser_01_mk1:1 ',
+                      self.rows('SAVE_SLOT name=terran_cadet-M1-slot2 tick=541 slot=2')[0])
+        self.lua.execute('inventory.software_scannerobjectmk3=nil')   # spent at step 530, before the save
+        self.to(541)
+        self.lua.execute(f"save_text='done|541{DONE}'")
+        self.to(542)
+        lines = list(self.lua.globals().logs.values())
+        after = [i for i, x in enumerate(lines) if 'SAVE_SLOT_AFTER name=terran_cadet-M1-slot2 tick=541 slot=2 '
+                 'inventory=weapon_gen_spacesuit_repairlaser_01_mk1:1 at=542' in x]
+        saved = [i for i, x in enumerate(lines) if 'MILESTONE_SAVE saved name=terran_cadet-M1-slot2 tick=541' in x]
+        self.assertEqual(len(after), 1, self.rows('SAVE_SLOT_AFTER'))
+        self.assertLess(after[0], saved[0])   # before the save's row: the collector has it when it writes the sidecar
+        self.assertFalse(self.rows('SAVE_SLOT_AFTER name=terran_cadet-M1-slot2 tick=541 slot=1'))   # slot 1: the save itself
+
     def test_a_refused_save_is_tried_again_and_a_walking_player_1_postpones_it(self):
         self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={{'terran_cadet',1,1}}}")
         self.start()
@@ -295,6 +326,65 @@ class MilestoneProbeTests(unittest.TestCase):
         self.to(402)
         self.assertTrue(self.rows('PLAYER_SAVE saved name=desync-t401 tick=401'), self.rows('PLAYER_SAVE'))
         self.assertEqual(len([n for n in self.lua.globals().notices.values() if 'restart save waits' in n]), 1)   # once a save
+
+    def suit(self, on):
+        """Player 1's hull (the stand-in's pilot_ship(1) = 1001) a spacesuit (on) or its ship."""
+        self.lua.execute("local f=require('ffi');f.new=function(_,v) return v end;"
+                         f"f.C.IsComponentClass=function(id,c) return c=='spacesuit' and id==1001 and {str(on).lower()} end")
+
+    def test_the_resyncs_save_waits_while_player_1_is_in_its_spacesuit(self):
+        """17 Dec (soak B): the host's Resync saved player 1 in its spacesuit; the continued game stopped at tick 37 on
+        both clients (reason 155 authority_lost). The save now waits until player 1 is back in a ship, and says so."""
+        self.player_session()
+        self.to(100)
+        self.lua.execute("X4LAN_RESYNC_WORD='1'")
+        self.suit(True)
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'1|desync|desync');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(900)
+        self.assertFalse(self.rows('PLAYER_SAVE armed name=desync'), self.rows('PLAYER_SAVE'))
+        self.assertEqual(len(self.rows('why=player1_in_suit')), 1, self.rows('PLAYER_SAVE'))
+        said = [n for n in self.lua.globals().notices.values() if 'spacesuit' in n]
+        # (this client is slot 2: player 1 has no chat name here)
+        self.assertEqual(said, ['Resync: player 1 is in a spacesuit: the resync starts when they are back in a ship.'])
+        self.suit(False)
+        self.to(925)   # (looked at again every 20 steps: armed 25 before its tick, within the next 45)
+        armed = self.rows('PLAYER_SAVE armed name=desync')
+        self.assertEqual(len(armed), 1, self.rows('PLAYER_SAVE'))
+        T = int(armed[0].split('tick=')[1].split()[0])
+        self.assertGreater(T, 925)
+        self.to(T)
+        self.lua.execute(f"save_text='done|{T}" + DONE + "'")
+        self.to(T + 1)
+        self.assertTrue(self.rows(f'PLAYER_SAVE saved name=desync-t{T} tick={T}'), self.rows('PLAYER_SAVE'))
+
+    def test_periodic_saves_wait_while_player_1_is_in_its_spacesuit(self):
+        """A periodic save of player 1 in its suit could not be continued (nor taken as a resync's earlier save)."""
+        self.lua.execute("X4LAN_CONFIG.native_gate_milestones={save=true,watch={}};X4LAN_CONFIG.native_gate_save_every=300")
+        self.start()
+        self.lua.execute("notices={};X4LAN_NATIVE_GATE_DEFAULTS={pending={},notice=function(text) notices[#notices+1]=text end}")
+        self.suit(True)
+        self.to(285)
+        self.assertEqual(list(self.lua.globals().calls.values()), [])
+        self.assertEqual(len(self.rows('PERIODIC_SAVE waits tick=300 for=player1_in_suit at=270')), 1)   # said once
+        self.assertEqual(sum('back in a ship from the spacesuit' in n for n in self.lua.globals().notices.values()), 1)
+        self.suit(False)
+        self.to(286)
+        self.assertEqual(list(self.lua.globals().calls.values()), ['300,fake/45841/save,0'])
+
+    def test_the_resyncs_save_waiting_for_a_conversation_says_what_ends_it(self):
+        """17 Dec (main): a put-off resync save tells the player what to do so the save can go on."""
+        self.player_session()
+        self.lua.execute("local gate=package.loadlib('gate')();gate.md_fullscreen_owner=function() return 0 end")
+        self.to(100)
+        self.lua.execute("X4LAN_RESYNC_WORD='1'")
+        self.lua.execute("events['X4LAN_Saves.Request'](nil,'1|desync|desync');events['X4LAN_Saves.RequestTime'](nil,10)")
+        self.to(361)
+        self.lua.execute("save_text='failed|361|0|-|0|is_saving_possible_10'")
+        self.to(362)
+        said = [n for n in self.lua.globals().notices.values() if 'restart save waits' in n]
+        self.assertEqual(len(said), 1, said)
+        self.assertIn('waits for the conversation to end', said[0])
+        self.assertIn('Leave the conversation to go on.', said[0])
 
     def test_the_splits_save_waiting_says_so_without_a_restart(self):
         """9 Dec: nothing restarts by itself any more; the save asked at the split, refused during a call, says what it

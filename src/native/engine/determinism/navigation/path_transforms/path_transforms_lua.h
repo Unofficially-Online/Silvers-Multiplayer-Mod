@@ -7,13 +7,14 @@
 #ifndef X4MP_RUST_PATH_TRANSFORMS /* the C Lua methods; Rust: rust_lua.h */
 /* ---- Arming and status ---- */
 
-/* gate.path_transforms(mode, from, to): native_gate_path_transforms, mode 'sim', 'observe' or 'all'; from and
- * to, when given, the row window. 1 armed. */
+/* gate.path_transforms(mode, from, to): native_gate_path_transforms, mode 'sim', 'observe', 'all' or
+ * 'all+outside'; from and to, when given, the row window. 1 armed. */
 static int lua_path_transforms(lua_State *L) {
     const char *mode = p_lua_tolstring(L, 1, NULL);
     int m = mode && !strcmp(mode, "sim")       ? PTF_SIM
             : mode && !strcmp(mode, "observe") ? PTF_OBSERVE
             : mode && !strcmp(mode, "all")     ? PTF_ALL
+            : mode && !strcmp(mode, "all+outside") ? PTF_ALL_OUTSIDE
                                                : PTF_OFF;
     double from = p_lua_tonumber(L, 2), to = p_lua_tonumber(L, 3);
     int window = 1;
@@ -26,7 +27,7 @@ static int lua_path_transforms(lua_State *L) {
 }
 /* gate.path_transforms_status(): the module's status row, or nil. */
 static int lua_path_transforms_status(lua_State *L) {
-    char out[768];
+    char out[1024]; /* 768 was cut at the widest with 'all+outside' and its two counts */
     out[0] = 0;
     int n = srow_done("path_transforms_status", out, sizeof(out),
                       accept_ui() ? ptf_status(out, sizeof(out)) : 0);

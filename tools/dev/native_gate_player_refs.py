@@ -151,7 +151,7 @@ BLOCK = 16 << 20
 # sync-4 (13 Dec, the resync's prepare): with SPANS_SWITCH=1 three more kinds of lines pass at C speed. Outside the parts:
 # only a component line of class="player" (a universe has ~440 k component lines, one or a few players'); inside the MD
 # only the lines scan() reads there (its ~0.7 M cues stay, its listeners, params, conditions and events pass); inside an
-# AI script only the values that name an object. Off by default until proven live (the X4MP_COPY_RUNS way).
+# AI script only the values that name an object. ON by default since its live OFF / ON pair (with X4MP_COPY_RUNS); '0': off.
 SPANS_SWITCH = 'X4MP_SCAN_SPANS'
 IDLE_SPANS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b[^\n>]*class="player"|entity id="\[0x|script |mission |offer )')
 AI_SPANS = re.compile(rb'\n[ \t]*<(?:refs type="|md>|operation |component\b[^\n>]*class="player"|entity id="\[0x|script |mission |offer |/script>|value [^\n]*\[0x)')
@@ -162,7 +162,7 @@ MD_SPANS_OUT = re.compile(rb'\n[ \t]*<(?:/md>|script |/script>|library |cue |/cu
 def spans_on(environ=None):
     import os
     environ = os.environ if environ is None else environ
-    return str(environ.get(SPANS_SWITCH, '')).strip() == '1'
+    return str(environ.get(SPANS_SWITCH, '')).strip() != '0'   # unset (or empty) = on
 
 
 def numbered_lines(save, skip):

@@ -51,6 +51,16 @@ if os.environ.get('FM_PAIR'):
     SLOT, PROFILES, LANES, RELAY_PORT, PAIR_NAME = os.environ['FM_PAIR'].split('|')
     RELAY_PORT = int(RELAY_PORT)
 DEFAULT_PAIR = '|'.join(map(str, (SLOT, PROFILES, LANES, RELAY_PORT, PAIR_NAME)))
+# A pair of the MAIN PC (the real-input half: real clicks and number keys by SendInput), only when main hands one out:
+# FM_MAIN='FIRST_PROFILE_INDEX|PROFILES|LANES|RELAY_PORT|NAME' (C:/x4ls-locks/PROFILES.txt). Runs there: display 3, the
+# clients muted by the mixer watcher (laptop_run.start_mute on the lanes folder), below-normal priority, never while
+# C:/x4ls-locks/USER-PLAYING.txt exists.
+MAIN_PAIR = os.environ.get('FM_MAIN', '')
+if MAIN_PAIR:
+    MACHINE = 'main'
+    MAIN_FIRST, PROFILES, LANES, RELAY_PORT, PAIR_NAME = MAIN_PAIR.split('|')
+    RELAY_PORT = int(RELAY_PORT)
+USER_PLAYING = Path('C:/x4ls-locks/USER-PLAYING.txt')
 GAME = 'C:\\x4-hotfix-634655'                       # the owner's X4 build (Steam's current hotfix) on the second PC
 NET_DELAY = 150                                     # ms round trip (the owner's rule for live tests)
 JOB_MIN = 17                                        # laptop_run job cap (the rules: each run under 17.5 minutes)
@@ -93,6 +103,10 @@ RUNS = {
                                                 '--set', 'native_gate_test_ui_speeds={slot=2,from=600,to=1000000,per=8}'], minutes=11),
     'slotwalk_c': dict(scenario='getupkey', args=['--clients', '2', '--elsewhere', '2', '--set', 'native_gate_slot_walk=false',
                                                   '--set', 'native_gate_test_ui_speeds={slot=2,from=600,to=1000000,per=8}'], minutes=11),
+    # the notification type 'NPC awaiting orders' (desync of 13 Dec): player 2's box, player 1's ship arrives
+    'notifyhail': dict(scenario='notifyhail', args=[], minutes=9),
+    'notifyhail_b': dict(scenario='notifyhail', args=['--leave-box'], minutes=9),
+    'notifyhail_re': dict(scenario='notifyhail', args=['--recheck'], minutes=13),
 }
 
 # The REAL INPUT cell of a feature: cell id -> (run, check names). The table shows both kinds; the release gate needs both.
@@ -110,14 +124,32 @@ REAL_KEY_CHECKS = {'key_choice'}
 REAL_KEY_RIG = "RIG: a real key press; the second PC's console is locked (SendInput does not reach X4): run it on the main PC"
 REMOTE_PYTHONW = 'C:\\x4mp\\venv-bench\\Scripts\\pythonw.exe'
 # ssh to the second PC: its host from ~/.x4mp/machines.json. A long connect timeout: a busy PC's banner comes late, and
-# its sshd penalises connections that end before they authenticate.
-SSH_TIMEOUT_S = 150
+# its sshd penalises connections that end before they authenticate (laptop_run.SSH_OPTS and run_ssh hold the rule).
 
 
 def ssh_cmd():
+    """ssh to the second PC: its host from ~/.x4mp/machines.json, laptop_run's options (ConnectTimeout 90)."""
     sys.path.insert(0, str(DEV))
     import laptop_run as lr               # noqa: E402
-    return ['ssh', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=90', lr.machine_config(MACHINE)['host']]
+    return ['ssh', *lr.SSH_OPTS, lr.machine_config(MACHINE)['host']]
+
+
+def remote_cmd(command, log):
+    """One command on the second PC by ssh under laptop_run's rule (ConnectTimeout 90, a refused connection tried again
+    after 5 minutes, laptop_run.run_ssh); its output (also into the log)."""
+    sys.path.insert(0, str(DEV))
+    import laptop_run                     # noqa: E402
+    p = laptop_run.run_ssh(ssh_cmd() + [command], 300)
+    text = p.stdout.decode('utf-8', 'replace')
+    with open(log, 'a', encoding='utf-8') as out:
+        out.write('\n$ ssh %s\n%s%s' % (command[:160], text[-2000:], p.stderr.decode('utf-8', 'replace')[-400:]))
+    return text
+
+
+def remote_name(info):
+    """The build's folder on the second PC: x4ls keeps one session per folder, so each pair has its own (runs before
+    13 Dec 04:50: fm-<commit> alone)."""
+    return 'fm-%s-%s' % (info['commit'][:10], PAIR_NAME)
 
 # Cells: id, row, feature, run, the check names (None: every check of that player in the run), players.
 CELLS = [
@@ -159,6 +191,9 @@ CELLS = [
      'the last one arrived at; both players at the same booths', 'rooms3', ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
     ('C7', 'C', 'station transporter 3 trips in a row as C6, the players far apart (player 1 at another station)', 'rooms3apart',
      ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
+    ('E1', 'E', "player 2 switches off 'NPC awaiting orders', player 1's ship arrives: the setting is the session's, no hail on one PC only", 'notifyhail', None, (1, 2)),
+    ('E2', 'E', "the same with the box left on (the control): the hail on both clients", 'notifyhail_b', None, (1, 2)),
+    ('E3', 'E', "E1, then player 1 switches it on again and the ship arrives once more", 'notifyhail_re', None, (1, 2)),
     ('E7', 'E', 'construction-built modules equal on both clients: every simulation equipment walk (SLOT_WALK_ROW ui=0) with the same '
      'key, ordinal, draws and elements on both, in sync while one client\'s UI runs the walk', 'slotwalk', None, (1,)),
     ('E7C', 'E', 'E7\'s control: the walk on the thread\'s word (native_gate_slot_walk=false)', 'slotwalk_c', None, (1,)),
@@ -198,12 +233,18 @@ def tree_for(commit):
 
 
 RIG_MARK = '-- feature matrix rig: aim only'
+# The closing-search aim (tools/dev/fm_rig_aim.lua): copied into the tree as a mission-bot file, so the overlay's bot file
+# list (native_gate_defaults.bot_files: native_gate_bot_*.lua in name order) loads it after native_gate_bot_suit_seat.lua.
+AIM_LUA, AIM_AS = DEV / 'fm_rig_aim.lua', 'native_gate_bot_zz_fm_aim.lua'
+TALK_TICKS = 4200        # the walk-up talk's op ticks (3000 in the trees): the walk, the capped fines, then the search
 
 
 def rig_patch(tree):
     """The REAL INPUT cells' one change to the build's TEST rig (tools/dev Lua, never part of a player's game): the seat
     look can stop at the aim (op fm_aim true: X4's crosshair on the chair, no click), so that the click comes from the
-    test client's window (tools/dev/fm_input_driver.py). Applied to the matrix's own disposable tree only."""
+    test client's window (tools/dev/fm_input_driver.py). Applied to the matrix's own disposable tree only. And the aim
+    itself: the seat look and the walk-up talk's last aim become the closing search of fm_rig_aim.lua."""
+    (tree / 'tools/dev' / AIM_AS).write_bytes(AIM_LUA.read_bytes())
     bot = tree / 'tools/dev/native_gate_bot_suit_seat.lua'
     core = tree / 'tools/dev/native_gate_ui_replay_core.lua'
     text = bot.read_text(encoding='utf-8')
@@ -227,6 +268,12 @@ def rig_patch(tree):
     if old in text:
         text = text.replace(old, "('talk', 'until', '^talk_[af][ia][mi]' if a.aim_only else '^talk_[rf][ea][si]', 'person_talk'")
         tests.write_text(text, encoding='utf-8', newline='\n')
+    text = sync_patch(text)
+    tests.write_text(text, encoding='utf-8', newline='\n')
+    old = "'person_talk', a.metres, 3000)"
+    if old in text:
+        text = text.replace(old, "'person_talk', a.metres, %d)" % TALK_TICKS)
+        tests.write_text(text, encoding='utf-8', newline='\n')
     crew_patch(tree)
     text = core.read_text(encoding='utf-8')
     if RIG_MARK not in text:
@@ -235,6 +282,49 @@ def rig_patch(tree):
             raise SystemExit('rig patch: no single seat_look op in %s' % core)
         text = text.replace(old, "  elseif op=='fm_aim' then call=function() %s\n    local B=X4LAN_MISSION_BOT\n    if not B then return 'fm_aim no_bot' end\n    B.FM_AIM_ONLY=e[3] and true or nil\n    return 'fm_aim '..tostring(B.FM_AIM_ONLY) end\n" % RIG_MARK + old)
         core.write_text(text, encoding='utf-8', newline='\n')
+
+
+SYNC_MARK = "# feature matrix rule: records compared up to the relay's last released tick"
+SYNC_OLD = ("    _, mismatch, _ = rig.relay_state(run_dir)\n    if all(parts):\n        differ = {}\n"
+            "        both = sorted(set(parts[0]).intersection(*parts[1:]))\n")
+SYNC_NEW = SYNC_OLD + (
+    "        " + SYNC_MARK + " (main 13 Dec): a client\n"
+    "        # steps a few ticks further locally while the session ends (the rc1 B1 run of 07:24: 'pilot' differed only at\n"
+    "        # 21642.. after the relay's last tick 21640); those ticks are listed 'after end', not scored; a difference at or\n"
+    "        # before that tick is a desync the relay missed (FAIL)\n"
+    "        end = relay_released(run_dir)\n"
+    "        tail = [t for t in both if end is not None and t > end]\n"
+    "        both = [t for t in both if end is None or t <= end]\n"
+    "        if tail:\n"
+    "            late = sorted(n for n in parts[0][tail[0]] if n != 'hash' and any(parts[0][t].get(n) != o[t].get(n) for t in tail for o in parts[1:]))\n"
+    "            getattr(check, 'note', lambda *a: None)('after end', \"ticks %d..%d logged after the relay's last released tick %d: not scored%s\" % (\n"
+    "                tail[0], tail[-1], end, ('; they differ in ' + '+'.join(late)) if late else ''))\n")
+SYNC_HELPER = (
+    "def relay_released(run_dir):\n"
+    "    \"\"\"The last tick the relay released: the larger of its last 'NATIVE_GATE tick=N' row and 'released=N'; None without\n"
+    "    a relay log (then every tick both clients logged is compared).\"\"\"\n"
+    "    path = Path(run_dir) / 'relay.log' if run_dir else None\n"
+    "    if not path or not path.is_file():\n"
+    "        return None\n"
+    "    last = None\n"
+    "    for line in path.read_text(encoding='utf-8', errors='replace').splitlines():\n"
+    "        m = re.match(r'NATIVE_GATE tick=(\\d+)', line) or re.search(r'\\breleased=(\\d+)', line)\n"
+    "        if m:\n"
+    "            last = max(last or 0, int(m.group(1)))\n"
+    "    return last\n"
+    "\n"
+    "\n"
+    "def sync_check(")
+
+
+def sync_patch(text):
+    """action_tests.py's sync_check with the relay-end rule (SYNC_NEW): an older build tree's 'in sync' row then scores
+    the records only up to the relay's last released tick; the text unchanged when it has the rule already."""
+    if SYNC_MARK in text:
+        return text
+    if text.count(SYNC_OLD) != 1 or text.count('def sync_check(') != 1:
+        raise SystemExit('rig patch: the sync check of action_tests.py is not the known one')
+    return text.replace(SYNC_OLD, SYNC_NEW).replace('def sync_check(', SYNC_HELPER, 1)
 
 
 CREW_MARK = 'CREW (apcrew)'
@@ -367,8 +457,66 @@ def laptop(argv, log, timeout_s=None):
             return 124
 
 
+def run_one_main(info, key, label, work, log):
+    """One scenario run on a MAIN-PC pair (FM_MAIN): x4ls play of the build's tree on this PC, the input driver with real
+    input (--machine main) and the mute watcher beside it; returns (status, checks, run_dir, tag)."""
+    spec = RUNS[key]
+    tree = tree_for(info['commit'])
+    tag = 'fm-%s-%s-%s' % (label, key, time.strftime('%H%M%S'))
+    if USER_PLAYING.exists():
+        return 'ERROR', [('main', 'FAIL', 'USER-PLAYING.txt exists: no X4 on the main PC', None)], None, tag
+    overlay_dir = work / 'push' / tag / tag
+    rc = action_tests(tree, ['run', spec['scenario'], *spec['args'], '--snapshot', SNAPSHOT, '--gate-dll', info['dll'],
+                             '--minutes', spec['minutes'], '--overlay-only', overlay_dir], log)
+    if rc or not (overlay_dir / 'overlay').is_dir():
+        return 'ERROR', [('overlay', 'FAIL', 'action_tests --overlay-only exit %s' % rc, None)], None, tag
+    sys.path.insert(0, str(DEV))
+    import laptop_run                     # noqa: E402
+    quiet = 0x08000000 | 0x00004000          # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS (the X4 inherit it)
+    out = open(log, 'a', encoding='utf-8')
+    started = time.time()
+    driver = None
+    if spec.get('input'):
+        driver = subprocess.Popen([sys.executable, '-B', str(DEV / 'fm_input_driver.py'), '--lanes', LANES, '--profiles', PROFILES,
+                                   '--machine', 'main', '--minutes', str(JOB_MIN + 3), '--log', str(work / ('%s-driver.log' % tag))],
+                                  stdout=out, stderr=subprocess.STDOUT, creationflags=quiet)
+    mute = laptop_run.start_mute(work / 'push' / tag, [LANES])
+    secs = spec['minutes'] * 60 + 240
+    env = dict(os.environ, X4LS_FIRST_PROFILE=str(MAIN_FIRST), X4LS_DLC_OFF='')
+    cmd = [sys.executable, '-B', str(tree / 'tools/x4ls.py'), 'play', '--overlay', str(overlay_dir / 'overlay'),
+           '--snapshot', str(overlay_dir / 'session-save.xml.gz'), '--clients', '2', '--net-delay', str(NET_DELAY),
+           '--close-when-over', '--never-focus', '--size', '1280x720', '--timeout', str(secs), '--display', '3',
+           '--lanes', LANES, '--port', str(RELAY_PORT)]
+    out.write('\n$ %s\n' % ' '.join(cmd))
+    out.flush()
+    try:
+        rc = subprocess.run(cmd, cwd=str(tree), env=env, stdout=out, stderr=subprocess.STDOUT, creationflags=quiet,
+                            timeout=(JOB_MIN + 1) * 60).returncode
+    except subprocess.TimeoutExpired:
+        rc = 124
+    finally:
+        for proc in (driver, mute):
+            if proc and proc.poll() is None:
+                proc.terminate()
+    runs = sorted((p.parent for root in (tree / '.local', Path(LANES)) if root.is_dir() for p in root.rglob('summary.json')
+                   if p.stat().st_mtime > started), key=lambda d: (d / 'summary.json').stat().st_mtime)
+    if not runs:
+        return 'ERROR', [('run', 'FAIL', 'no run folder with a summary.json (x4ls play exit %s)' % rc, None)], None, tag
+    run_dir = runs[-1]
+    logs = [run_dir / ('client%d' % k) / 'engine-output.log' for k in (1, 2)]
+    if not all(p.is_file() for p in logs):
+        return 'ERROR', [('logs', 'FAIL', 'client logs missing in %s' % run_dir, None)], run_dir, tag
+    report_log = work / ('%s-report.txt' % tag)
+    if report_log.exists():
+        report_log.unlink()
+    action_tests(tree, ['report', spec['scenario'], *spec['args'], *logs, '--run', run_dir], report_log)
+    return 'DONE', read_report(report_log), run_dir, tag
+
+
 def run_one(info, key, label, work, log):
-    """One scenario run on the second PC; returns (status, checks, run_dir, tag)."""
+    """One scenario run on the second PC (a MAIN-PC pair when FM_MAIN is set); returns (status, checks, run_dir, tag)."""
+    if MAIN_PAIR:
+        return run_one_main(info, key, label, work, log)
     spec = RUNS[key]
     tree = tree_for(info['commit'])
     tag = 'fm-%s-%s-%s' % (label, key, time.strftime('%H%M%S'))
@@ -381,35 +529,38 @@ def run_one(info, key, label, work, log):
     if spec.get('input') and (overlay_dir / 'overlay').is_dir():   # the window-input driver and its two input tools beside the overlay
         for f in ('fm_input_driver.py', 'ui_window_input.py', 'ui_clicks.py'):
             (overlay_dir / f).write_bytes((DEV / f).read_bytes())
-        rw = ('C:/x4mp/fm-%s/save/%s' % (info['commit'][:10], tag)).replace('/', '\\')
+        rw = ('C:/x4mp/%s/save/%s' % (remote_name(info), tag)).replace('/', '\\')
         (overlay_dir / 'driver.cmd').write_text('@"%s" "%s\\fm_input_driver.py" --lanes %s --profiles %s --machine %s --minutes %d --log "%s\\driver.log"\r\n'
                                                 % (REMOTE_PYTHONW.replace('\\\\', '\\'), rw, LANES, PROFILES, 'second', JOB_MIN + 3, rw), encoding='ascii')
     if rc or not (overlay_dir / 'overlay').is_dir():
         return 'ERROR', [('overlay', 'FAIL', 'action_tests --overlay-only exit %s' % rc, None)], None, tag
-    name = 'fm-%s' % info['commit'][:10]
+    name = remote_name(info)
     common = ['--machine', MACHINE, '--slot', SLOT, '--name', name, '--lanes', LANES]
-    with push_lock():                    # several pairs push into one remote folder of the build: one push at a time
-        pushed = laptop(['push', '--machine', MACHINE, '--name', name, '--commit', info['commit'], '--dll', info['dll'], '--save', stage], log, 1800)
+    for attempt in range(3):             # a refused connection: laptop_run waits 5 minutes per try itself (run_ssh)
+        with push_lock():                # several pairs push to the second PC: one push at a time
+            pushed = laptop(['push', '--machine', MACHINE, '--name', name, '--commit', info['commit'], '--dll', info['dll'], '--save', stage], log, 3600)
+        if not pushed:
+            break
+        time.sleep(300)
     if pushed:
         return 'ERROR', [('push', 'FAIL', 'laptop_run push failed (see %s)' % log, None)], None, tag
     out = work / 'runs' / tag
     remote = 'C:/x4mp/%s/save/%s' % (name, tag)
     rwin = remote.replace('/', '\\')
     if spec.get('input'):
-        subprocess.run(ssh_cmd() + ['schtasks /Create /TN fm-input-%s /TR "%s\\driver.cmd" /SC ONCE /SD 01/01/2020 /ST 00:00 /IT /F && schtasks /Run /TN fm-input-%s' % (PAIR_NAME, rwin, PAIR_NAME)],
-                       stdout=open(log, 'a'), stderr=subprocess.STDOUT, timeout=SSH_TIMEOUT_S)
+        remote_cmd('schtasks /Create /TN fm-input-%s /TR "%s\\driver.cmd" /SC ONCE /SD 01/01/2020 /ST 00:00 /IT /F && schtasks /Run /TN fm-input-%s' % (PAIR_NAME, rwin, PAIR_NAME), log)
     secs = spec['minutes'] * 60 + 240
     rc = laptop(['x4ls', *common, '--clients', '2', '--game', GAME, '--env', 'X4LS_DLC_OFF=', '--full-render', '--tag', tag,
                  '--lock-name', ROOT.name, '--lock-what', 'feature matrix %s' % tag, '--timeout-min', JOB_MIN,
                  '--poll-s', 15, '--fetch-max-mb', 90, '--fetch-pack', '--out', out, *HEAD_SHAKE, '--',
                  'play', '--overlay', remote + '/overlay', '--snapshot', remote + '/session-save.xml.gz', '--clients', '2',
                  '--net-delay', NET_DELAY, '--close-when-over', '--never-focus', '--size', '1280x720', '--timeout', secs],
-                log, (JOB_MIN + 8) * 60)
-    laptop(['stop', *common], log, 300)
+                log, (JOB_MIN + 30) * 60)        # room for laptop_run's 5-minute waits after a refused connection
+    laptop(['stop', *common], log, 1500)
     if spec.get('input'):
-        subprocess.run(ssh_cmd() + ['schtasks /End /TN fm-input-%s & schtasks /Delete /TN fm-input-%s /F' % (PAIR_NAME, PAIR_NAME)], stdout=open(log, 'a'), stderr=subprocess.STDOUT, timeout=SSH_TIMEOUT_S)
-        got = subprocess.run(ssh_cmd() + ['type %s\\driver.log' % rwin], capture_output=True, text=True, timeout=SSH_TIMEOUT_S)
-        (work / ('%s-driver.log' % tag)).write_text(got.stdout, encoding='utf-8')
+        # one connection: the task ended and deleted, the driver's log read
+        got = remote_cmd('schtasks /End /TN fm-input-%s >nul 2>&1 & schtasks /Delete /TN fm-input-%s /F >nul 2>&1 & type %s\\driver.log' % (PAIR_NAME, PAIR_NAME, rwin), log)
+        (work / ('%s-driver.log' % tag)).write_text(got, encoding='utf-8')
     runs = sorted(p.parent for p in out.rglob('summary.json'))
     if not runs:
         return 'ERROR', [('run', 'FAIL', 'no fetched run (laptop_run x4ls exit %s)' % rc, None)], None, tag
@@ -488,6 +639,29 @@ BY_CLICK = {'A1': 'sat_click', 'A2': 'sat2_click', 'A3': 'sat3_click'}   # the a
 def cell_result(cell, status, checks, tag):
     cid, row, feature, key, names, players = cell
     out = cell_result0(cell, status, checks, tag)
+    # the rig's aim gave up (fm_rig_aim.lua 'aim_failed': the crosshair never named the person): nothing is known of the
+    # feature, so the cell is RIG, never FAIL (main's rule, 13 Dec); a FAIL after a good aim stays a FAIL
+    for k, v in out.items():
+        aimed = next((c for c in checks if c[0] == 'aimed' and c[3] == k), None)
+        if v['result'] == 'FAIL' and aimed and aimed[1] == 'FAIL' and 'aim_failed' in aimed[2]:
+            v.update(result='RIG', why='RIG: the rig did not aim (aim_failed): ' + v['why'])
+    if cid == 'A6':
+        # a stage whose looks did not click the seat TWICE says nothing about the chair's click (reads=none, or the
+        # crosshair named X4's own pilot 'Talk@..'; the first click on a chair X4's pilot holds only sends the pilot
+        # away, for player 1 too): RIG; a FAIL needs two clicks on the seat that did not seat the player
+        for k, v in out.items():
+            if v['result'] != 'FAIL':
+                continue
+            real = []
+            for stage in ('sat', 'sat2', 'sat3'):
+                click = next((c for c in checks if c[0] == stage + '_click' and c[3] == k), None)
+                sat = next((c for c in checks if c[0] == stage and c[3] == k), None)
+                if click and click[1] == 'FAIL' and sat and sat[2].count('seat_look result=clicked') >= 2:
+                    real.append(stage)
+            if not real:
+                v.update(result='RIG', why="RIG: the rig's looks clicked the seat fewer than twice at each failed stage; " + v['why'])
+            else:
+                v['why'] = 'the seat was clicked twice and the player not seated at %s; ' % ', '.join(real) + v['why']
     if cid in BY_CLICK and key == 'dockseat':
         for k, v in out.items():
             c = next((c for c in checks if c[0] == BY_CLICK[cid] and c[3] == k), None)
@@ -524,9 +698,24 @@ def cell_result0(cell, status, checks, tag):
     return out
 
 
+INPUT_AIM = {'A1i': 'sat', 'A2i': 'sat2', 'A3i': 'sat3'}   # the chair's window click needs the rig's aim on the seat first
+
+
 def input_result(twin, status, checks, tag, machine=MACHINE):
     out = cell_result(twin, status, checks, tag)
-    if machine in (MACHINE, 'second') and REAL_KEY_CHECKS & set(twin[4] or ()):
+    cid = twin[0] + 'i'
+    if cid in INPUT_AIM:
+        for k, v in out.items():
+            sat = next((c for c in checks if c[0] == INPUT_AIM[cid] and c[3] == k), None)
+            undock = next((c for c in checks if c[0] == 'undocked' and c[3] == k), None)
+            if v['result'] != 'FAIL' or not sat:
+                continue
+            if cid == 'A3i' and undock and undock[1] == 'FAIL' and 'occupied=0 ' in undock[2] + ' ' and sat[1] == 'ok':
+                v.update(result='RIG', why='RIG: the player was not seated at the undock (the stage before), so this stage ran docked; it sat by the click there; ' + v['why'])
+            elif sat[1] == 'FAIL' and sat[2].count('result=aimed') < 2:
+                # the first click on a chair X4's own pilot holds only sends the pilot away: a FAIL needs two aimed clicks
+                v.update(result='RIG', why="RIG: the rig's look aimed at the seat fewer than twice, so fewer than two window clicks hit it; " + v['why'])
+    if machine != 'main' and REAL_KEY_CHECKS & set(twin[4] or ()):     # a MAIN-PC pair (FM_MAIN) has MACHINE 'main'
         for v in out.values():
             if v['result'] != 'PASS':
                 v.update(result='RIG', why=REAL_KEY_RIG + ('; ' + v['why'] if v.get('why') else ''))
@@ -800,6 +989,10 @@ def main(argv=None):
     for key in keys:
         print('%s %s: %s ...' % (time.strftime('%H:%M:%S'), label, key), flush=True)
         status, checks, run_dir, tag = run_one(info, key, label, work, log)
+        if path.is_file():              # the file again: a rescore or another run may have written it during this run
+            fresh = json.loads(path.read_text(encoding='utf-8'))
+            results['cells'] = dict(fresh.get('cells', {}), **{c: results['cells'][c] for c in results['cells'] if c not in fresh.get('cells', {})})
+            results['runs'] = dict(fresh.get('runs', {}), **{r: results['runs'][r] for r in results['runs'] if r not in fresh.get('runs', {})})
         results['runs'][key] = dict(status=status, run_dir=str(run_dir) if run_dir else None, checks=checks, tag=tag)
         for cell in chosen:
             if cell[3] == key:

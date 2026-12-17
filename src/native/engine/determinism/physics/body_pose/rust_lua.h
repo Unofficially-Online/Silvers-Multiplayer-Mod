@@ -5,6 +5,10 @@ int x4bpose_lua_body_pose(lua_State *L);
 static int lua_body_pose(lua_State *L) {
     return x4bpose_lua_body_pose(L);
 }
+int x4bpose_lua_body_pose_refs(lua_State *L);
+static int lua_body_pose_refs(lua_State *L) {
+    return x4bpose_lua_body_pose_refs(L);
+}
 int x4bpose_lua_body_pose_status(lua_State *L);
 static int lua_body_pose_status(lua_State *L) {
     return x4bpose_lua_body_pose_status(L);

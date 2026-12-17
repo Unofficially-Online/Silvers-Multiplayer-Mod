@@ -1064,7 +1064,9 @@ end
 -- Map -> Teleport normally starts a fade on the client that clicked. Only the instant,
 -- on-foot event travels through presentation/ui/menus/ui_compslot.h. Use that event without force or
 -- control, after X4 has granted the destination for this player. A seated player first
--- sends the same GetUp as the dock menu and waits for the shared walking state.
+-- sends the same GetUp as the dock menu and waits for the shared walking state. A player in
+-- its own spacesuit sends at once (gate.pilot_suited): X4 grants it there, and X4's handler
+-- (slot 1) or the gate's board (slots 2..N) ends the suit as X4 does at a dock-in.
 function K.map_teleport(p,S)
  for _,decl in ipairs({'const char* CanTeleportPlayerTo(UniverseID,bool,bool);',
    'bool TeleportPlayerTo(UniverseID,bool,bool,bool);','bool CanPlayerStandUp(void);','bool GetUp(void);'}) do
@@ -1102,6 +1104,9 @@ function K.map_teleport(p,S)
    if gate.pilot_foot_walking(slot)==1 then
     return C.TeleportPlayerTo(q.id,false,true,false) and 'sent' or 'refused'
    end
+   if not q.standing and gate.pilot_suited and gate.pilot_suited(slot)==1 then
+    return C.TeleportPlayerTo(q.id,false,true,false) and 'sent_suit' or 'refused_suit'
+   end
    if not q.standing and C.CanPlayerStandUp() and C.GetUp() then return 'standing' end
    return 'seated'
   end,slot~=1)
@@ -1109,7 +1114,7 @@ function K.map_teleport(p,S)
   if result=='standing' then q.standing=true;pending=q end
   local message
   if result=='seated' then message='Stand up before teleporting.'
-  elseif result~='standing' and result~='sent' then message='Teleport unavailable. Check the destination and range.' end
+  elseif result~='standing' and result~='sent' and result~='sent_suit' then message='Teleport unavailable. Check the destination and range.' end
   report(tick,q.id,result,message)
  end
  return {request=request,frame=frame}
@@ -2552,7 +2557,12 @@ function K.session(p)
   if gate.pilot_foot_walking and tick>a.first+p.slots*a.stagger then
    -- Riding a lift (native_gate_foot_avatar_lift, on by default): told once to every slot's figure cue, the same tick on
    -- every client (MD Avatar's AvatarLift); with it a figure stands on the moving platform with its player.
-   if not a.lift_told then
+   -- At its one tick (native_gate_join_avatar_tell, a session default): a hot joiner or a rejoin's reloaded X4 starts after
+   -- it, and the session's tell is in the world it loaded; a second tell there makes more cue instances (AvatarLift,
+   -- AvatarFollow, AvatarRoom per slot), shared runtime IDs the session never made (the joiner's next ID ahead at T+1,
+   -- the digest's runtime IDs part apart at T+2: every late join). a.tell_any (the switch false): the first tick after
+   -- it in this process, as before.
+   if not a.lift_told and (a.tell_any or tick==a.first+p.slots*a.stagger+1) then
     a.lift_told=true
     for k=1,p.slots do
      S.replaying=true;gate.ui_replay_bypass(1)
@@ -11332,7 +11342,8 @@ function F.script_call(e,tools)
    local signal=F.signal_response(C,e[3] or 1,1)
    C.ResetResponseToSignalForControllable(signal,own())
    return signal end end
- -- {t,'fac_setting',what,value[,flag]}: the player information menu's faction and player settings, the own ship's resupply.
+ -- {t,'fac_setting',what,value[,flag]}: the player information menu's faction and player settings, the own ship's resupply,
+ -- a notification type on or off ('notification', its ID, the flag).
  if op=='fac_setting' then return function()
    local what,v=e[3],e[4]
    if what=='ships_wait' then C.SetPlayerShipsWaitForPlayer(v==true or v==1)
@@ -11344,6 +11355,11 @@ function F.script_call(e,tools)
    elseif what=='build_method' then C.SetFactionBuildMethod('player',v)
    elseif what=='illegal' then C.SetPlayerIllegalWare(v,e[5]==true or e[5]==1)
    elseif what=='resupply' then C.SetDefensibleLoadoutLevel(own(),v)
+   elseif what=='notification' then
+    -- a box of Player Info > Global Orders > Notifications by its type ID (the menu's checkboxNotification makes this call)
+    local on=e[5]==true or e[5]==1
+    C.SetNotificationTypeEnabled(v,on)
+    return v..'='..tostring(on)
    elseif what=='paint' or what=='clothing' then
     -- a theme by its position in the stock list (1-based) or by ID, as the player information menu offers them
     local id=v

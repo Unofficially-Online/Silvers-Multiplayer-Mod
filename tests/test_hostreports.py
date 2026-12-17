@@ -153,7 +153,10 @@ class ThreePlayers(HostRecordsCase):
         with zipfile.ZipFile(three_zip) as archive:
             about = json.loads(archive.read('report.json'))
         self.assertEqual((about['slot'], about['kind'], about['desync_tick'], about['to']), (3, 'desync', 5000, 'host'))
-        # the host's page lists what arrived (not its own)
+        # the host's page lists what arrived (not its own); the Inbox moves a zip into the folder BEFORE its arrival
+        # callback fills the page's list, so the list is waited for too (under load it lagged: 0 rows, 17 Dec)
+        self.assertTrue(wait_for(lambda: len(self.fields(host).get('host_reports', {}).get('rows', [])) == 2),
+                        self.fields(host).get('host_reports'))
         rows = self.fields(host)['host_reports']['rows']
         self.assertEqual(len(rows), 2)
         self.assertEqual(sorted(row.split(',')[0] for row in rows), ['From Bravo2Wing: desync at step 5', 'From Mara: desync at step 5'])
@@ -183,6 +186,7 @@ class ThreePlayers(HostRecordsCase):
         self.assertIn('NATIVE_GATE ARMED', text)
         self.assertNotIn('boot row', text)                                # only the gate's rows
         self.assertFalse(host.session_over.is_set())                       # the host's game went on
+        self.assertTrue(wait_for(lambda: self.fields(host).get('host_reports', {}).get('rows')))   # the page's list
         self.assertIn('its game stopped', self.fields(host)['host_reports']['rows'][-1])
 
     def test_the_game_end_record_waits_until_the_player_plays_no_more(self):

@@ -21,15 +21,17 @@ fn is_created(key: u64) -> bool {
     key >> 63 != 0
 }
 
-/// Whether the sorted saved rows [0, count) hold `key`.
-fn holds_saved(count: usize, key: u64) -> bool {
-    let table = STATE.tables.items.get().expect("world_hash_items");
-    table.with(|all| crt::search(&Item::row(0, key), &all[..count], compare).is_some())
+// The callers take the rows' slice once per table, never per key: `with` asks VirtualQuery each call, whose
+// kernel cost grows with the table's pages; one per gone key froze a joiner's first census for minutes.
+/// Whether the sorted saved `rows` hold `key` (C: bsearch on the pointer); the rows come once per table.
+/// Even the noted room falls back to that query for a table `ROOMS` does not list.
+fn holds(rows: &[Item], key: u64) -> bool {
+    crt::search(&Item::row(0, key), rows, compare).is_some()
 }
 
 /// Sort the first `count` rows of `table` by saved key.
 fn rows_sort(table: RunTable<Item>, count: usize) {
-    table.with_mut(|all| crt::sort(&mut all[..count], compare));
+    table.with_rows_mut(count, |rows| crt::sort(rows, compare));
 }
 
 /// Take the identities' rows into a table of `count`, sorted; false when the table or the rows fall short.
@@ -42,17 +44,23 @@ fn saved_rows_take(count: u32) -> bool {
     crate::diagnostics::mem_count::buffer(&STATE.tables.items);
     crate::diagnostics::mem_count::buffer(&STATE.tables.changed);
     crate::diagnostics::mem_count::buffer(&STATE.tables.created);
-    for i in 0..identity_capacity() {
-        let runtime = identity_runtime(i);
-        if runtime != 0 {
-            let taken = STATE.census.count.get();
-            if taken == count {
-                return false;
+    // One slice for every identity (no room check per row).
+    let filled = items.with_rows_mut(count as usize, |rows| {
+        let mut taken = STATE.census.count.get() as usize;
+        for i in 0..identity_capacity() {
+            let runtime = identity_runtime(i);
+            if runtime != 0 {
+                *rows.get_mut(taken)? = Item::row(runtime, identity_saved(i));
+                taken += 1;
             }
-            items.set_at(taken as usize, Item::row(runtime, identity_saved(i)));
-            STATE.census.count.set(taken + 1);
         }
-    }
+        Some(taken)
+    });
+    let Some(filled) = filled else {
+        STATE.census.count.set(count);
+        return false;
+    };
+    STATE.census.count.set(filled as u32);
     if STATE.census.count.get() != count {
         return false;
     }
@@ -60,35 +68,42 @@ fn saved_rows_take(count: u32) -> bool {
     true
 }
 
+// Windows is asked once in all (the grown table's allocation notes its room): the copy and both passes take
+// each table's rows as one counted slice, never a room per key (`with` / `with_mut` query the whole table).
 /// Add the joiner's gone rows it lacks: the table grows by exactly those; false when the new table fails.
+/// One VirtualQuery in all (see above); `set_at` checks the room per row.
 fn gone_rows_add(gone: &[u64], count: u32) -> bool {
-    let mut missing = 0u32;
-    for &key in gone.iter().filter(|&&key| !is_created(key)) {
-        if holds_saved(count as usize, key) {
-            STATE.tables.gone_dupes.set(STATE.tables.gone_dupes.get() + 1);
-        } else {
-            missing += 1;
-        }
-    }
+    let saved = count as usize;
+    let old = STATE.tables.items.get().expect("world_hash_items");
+    let looked_up = gone.iter().filter(|&&key| !is_created(key)).count() as u32;
+    let missing = old.with_rows(saved, |rows| {
+        gone.iter().filter(|&&key| !is_created(key) && !holds(rows, key)).count() as u32
+    });
+    STATE.tables.gone_dupes.set(STATE.tables.gone_dupes.get() + (looked_up - missing));
     if missing == 0 {
         return true;
     }
-    let Some(grown) = RunTable::<Item>::allocate((count + missing) as usize) else {
+    let all = saved + missing as usize;
+    let Some(grown) = RunTable::<Item>::allocate(all) else {
         return false;
     };
-    let old = STATE.tables.items.get().expect("world_hash_items");
-    old.with(|from| grown.with_mut(|to| to[..count as usize].copy_from_slice(&from[..count as usize])));
+    let added = old.with_rows(saved, |from| {
+        grown.with_rows_mut(all, |to| {
+            let (kept, tail) = to.split_at_mut(saved);
+            kept.copy_from_slice(from);
+            let lacking = gone.iter().filter(|&&key| !is_created(key) && !holds(from, key));
+            let mut added = 0usize;
+            for (row, &key) in tail.iter_mut().zip(lacking) {
+                *row = Item::row(0, key);
+                added += 1;
+            }
+            added as u32
+        })
+    });
     old.release();
     STATE.tables.items.set(Some(grown));
-    for &key in gone.iter().filter(|&&key| !is_created(key)) {
-        if holds_saved(count as usize, key) {
-            continue;
-        }
-        let at = STATE.census.count.get();
-        grown.set_at(at as usize, Item::row(0, key));
-        STATE.census.count.set(at + 1);
-        STATE.tables.gone_added.set(STATE.tables.gone_added.get() + 1);
-    }
+    STATE.census.count.set(count + added);
+    STATE.tables.gone_added.set(STATE.tables.gone_added.get() + added);
     true
 }
 
@@ -199,7 +214,8 @@ pub fn init() -> bool {
     let all = STATE.census.count.get();
     let items = STATE.tables.items.get().expect("world_hash_items");
     rows_sort(items, all as usize);
-    let dupes = (1..all as usize).any(|i| items.at(i - 1).saved == items.at(i).saved);
+    let dupes =
+        items.with_rows(all as usize, |rows| rows.windows(2).any(|pair| pair[0].saved == pair[1].saved));
     if dupes {
         return false;
     }
@@ -207,4 +223,60 @@ pub fn init() -> bool {
         return false;
     }
     sha_open()
+}
+
+/// The joiner's gone-key lookups (the R7mra first-census hang).
+#[cfg(test)]
+mod gone_rows_tests {
+    use super::{Item, RunTable, STATE, gone_rows_add, holds};
+
+    /// Queries other tests may add meanwhile: the counter is process-wide and the tests run on parallel threads.
+    /// Far below one per key (ROUNDS present + ROUNDS absent keys).
+    const OTHER_TESTS: u64 = 16;
+
+    /// Saved rows in the table (2, 4, 6, ...: a joiner's census table of tens of MB, as in a real join).
+    const SAVED: u32 = 50_000;
+    /// The gone keys looked up: the cap on the loop (one present and one absent key each round).
+    const ROUNDS: u64 = 2_048;
+
+    // The bug this guards: a VirtualQuery over the whole table per gone key, twice (minutes at 100 %).
+    /// A joiner's first census: every gone key is looked up in the saved rows without asking Windows for the
+    /// table's room (each ask's kernel cost grew with the table's pages).
+    #[test]
+    fn gone_rows_ask_windows_nothing_per_key() {
+        let table = RunTable::<Item>::allocate(SAVED as usize).expect("census table");
+        for i in 0..SAVED {
+            table.set_at(i as usize, Item::row(u64::from(i) + 1, 2 * (u64::from(i) + 1)));
+        }
+        STATE.tables.items.set(Some(table));
+        STATE.census.count.set(SAVED);
+        STATE.tables.gone_dupes.set(0);
+        STATE.tables.gone_added.set(0);
+        let mut gone = [0u64; 2 * ROUNDS as usize];
+        for (i, pair) in gone.chunks_exact_mut(2).enumerate() {
+            let i = i as u64 + 1;
+            pair.copy_from_slice(&[2 * i, 2 * i + 1]);
+        }
+
+        let before = x4::os::committed_queries();
+        let found =
+            table.with_rows(SAVED as usize, |rows| holds(rows, 2 * u64::from(SAVED)) && !holds(rows, 3));
+        assert!(found);
+        assert!(x4::os::committed_queries() - before <= OTHER_TESTS, "a lookup asked Windows for the room");
+
+        let before = x4::os::committed_queries();
+        assert!(gone_rows_add(&gone, SAVED));
+        // One query of its own (the grown table's allocation notes its room); one per key would be >= ROUNDS.
+        assert!(x4::os::committed_queries() - before <= 1 + OTHER_TESTS, "gone rows asked Windows per key");
+        assert_eq!(STATE.tables.gone_dupes.get(), ROUNDS as u32);
+        assert_eq!(STATE.tables.gone_added.get(), ROUNDS as u32);
+        assert_eq!(STATE.census.count.get(), SAVED + ROUNDS as u32);
+        let grown = STATE.tables.items.get().expect("grown table");
+        assert_eq!(grown.at(SAVED as usize).saved, 3);
+        assert_eq!(grown.at(SAVED as usize).runtime, 0);
+
+        STATE.tables.items.set(None);
+        STATE.census.count.set(0);
+        grown.release();
+    }
 }

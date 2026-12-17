@@ -1,10 +1,6 @@
-<# : X4 Online repair (a release asset): double-click it. No Python and no X4 Online files are needed.
-@echo off
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$f='%~f0'; iex ((Get-Content -LiteralPath $f -Raw) -replace '(?s)^.*?\n#>', '')"
-echo.
-pause
-exit /b
-#>
+# X4 Online repair (a release asset). To run it: right-click this file, 'Run with PowerShell' (Windows PowerShell,
+# part of Windows). No Python and no X4 Online files are needed. It is a plain script: open it in any text editor
+# to read what it does before you run it.
 # What it does, for a player whose X4 Online install or removal broke (Steam's Play of X4 then says "the system cannot
 # find the path specified", or X4 Online cannot be uninstalled):
 #  1. ends X4 Online's helper (programs of %LOCALAPPDATA%\X4 Online)
@@ -120,6 +116,8 @@ function Get-ChosenFolder {   # the X4 folder the player chose in X4 Online (rep
     return $null
 }
 
+# the window stays open at the end (also after an error) so that you can read what was done
+try {
 Say 'X4 Online repair'
 $chosen = Get-ChosenFolder   # read before the uninstaller runs: it may take the file away
 Stop-Kit
@@ -179,3 +177,9 @@ if (-not (Test-Path (Join-Path $kit 'python\pythonw.exe'))) {
     }
 }
 Say 'done.'
+} catch {
+    Say "the repair stopped: $_"
+} finally {
+    Write-Host ''
+    Read-Host 'Press Enter to close this window' | Out-Null
+}

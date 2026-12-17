@@ -6,8 +6,8 @@
  * base  X4.exe size 55412768 sha256 19750a6563889a970f434b5566eb396c6b2dc29ff814bd3e336f838176ad6891
  * build X4.exe size 55413280 sha256 747d79777ff60cea1b426be565d139acb1483a6e8ae0f2b1b28d9f3b47bda5cd
  * What it took from the sources (tests/test_x4_build_table_sources.py fails when they change: run --write):
- * sources 0x1bc1000-0x2f3b280,0x2f3c000-0x6d26140,0x6e19000-0x6e2c310 sha256 871daf03b2d89ede7b3a6d45d2d8d7683fee33673c549a7fb6cdae30b8dab086
- * placed in the base sha256 a7c20a0bb732a5b174c35bb5532186f9a96a4b33da0e33c74d7b45d8bfbec630 */
+ * sources 0x1bc1000-0x2f3b280,0x2f3c000-0x6d26140,0x6e19000-0x6e2c310 sha256 4f49e234c6a3238739b99f1490dc1f924dca26f54abd8d93bdb1be09e031b3d8
+ * placed in the base sha256 36956f491f5bbb325944de0569492fd2567b436a4bc5de273bd0b2dd7f6c6b62 */
 #pragma once
 #define X4B1_ROWS 8960u
 #define X4B1_PINS 3675u

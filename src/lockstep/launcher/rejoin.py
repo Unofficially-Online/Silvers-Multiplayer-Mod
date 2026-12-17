@@ -1021,7 +1021,9 @@ class Watch:
         self.phase = 'failed'
         self.why = why
         self.told('0')
-        self.log(f'rejoin: no restart ({WHY.get(why, why)}): the game goes on out of sync, the desync save is kept')
+        # (a press made in sync: the game goes on in sync, there is no desync save; soak 17 Dec said 'out of sync' there)
+        goes_on = 'in sync, as it was' if self.desync is None else 'out of sync, the desync save is kept'
+        self.log(f'rejoin: no restart ({WHY.get(why, why)}): the game goes on {goes_on}')
         self.advise('failed', why)
         self.advised = desync_save(self.run_dir) is not None
 

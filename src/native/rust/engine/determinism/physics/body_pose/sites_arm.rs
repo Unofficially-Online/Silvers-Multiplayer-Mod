@@ -1,5 +1,6 @@
-//! The stubs' page, the three sites and the view word test: arming (page, stubs, one rel32 compare-and-swap per
-//! site and in 'sim' the test's 10 bytes, through view_points' view_cas_bytes), the per-tick check, the restore.
+//! The stubs' page, the three sites and the view word test: arming (page, stubs, one rel32 compare-and-swap
+//! per site and in 'sim' the test's 10 bytes, through view_points' view_cas_bytes; with
+//! native_gate_body_pose_refs also pathing's two view word tests), the per-tick check, the restore.
 use x4::data::{component, destructible, npc};
 use x4::patch::{CodePage, CodeWriter};
 use x4::{Address, Ordering, OwnCells, gate};
@@ -7,8 +8,8 @@ use x4::{Address, Ordering, OwnCells, gate};
 use super::c_api;
 use super::state::{STATE, stage_set};
 use super::types::{
-    ACTIVE_BYTES, ACTIVE_OPCODE, ACTIVE_ORIGINAL, ACTIVE_PATCHED, Mode, PAGE_BYTES, REACH_MARGIN, SITE_CALLS,
-    SITES, STUB_STRIDE, STUBS_BYTES,
+    ACTIVE_BYTES, ACTIVE_OPCODE, ACTIVE_ORIGINAL, ACTIVE_PATCHED, Mode, PAGE_BYTES, REACH_MARGIN, REFS_AT,
+    REFS_BYTES, REFS_ORIGINAL, REFS_PATCHED, SITE_CALLS, SITES, STUB_STRIDE, STUBS_BYTES,
 };
 
 /// The opcode of `call rel32`.
@@ -105,6 +106,29 @@ pub fn active_state() -> SiteState {
     SiteState::Foreign
 }
 
+/// Pathing's two view word tests now: both X4's, both ours, or anything else, a mix included (raw, opcode
+/// included) (C's bpose_refs_state).
+pub fn refs_state() -> SiteState {
+    let mut all: Option<SiteState> = None;
+    for rva in REFS_AT {
+        let now = x4::image::address(rva - 1).load_plain::<[u8; REFS_BYTES + 1]>();
+        let state = if now[0] != ACTIVE_OPCODE {
+            SiteState::Foreign
+        } else if now[1..] == REFS_ORIGINAL {
+            SiteState::Original
+        } else if now[1..] == REFS_PATCHED {
+            SiteState::Ours
+        } else {
+            SiteState::Foreign
+        };
+        if state == SiteState::Foreign || all.is_some_and(|first| first != state) {
+            return SiteState::Foreign;
+        }
+        all = Some(state);
+    }
+    all.unwrap_or(SiteState::Foreign)
+}
+
 /// The stubs' code: int3 over the stubs' room, then stub i at 0x10 * i: `jmp [rip]` to hook i (the caller's
 /// return address stays the X4 site's).
 fn stubs_write(code: &mut CodeWriter<PAGE_BYTES>) -> bool {
@@ -151,6 +175,18 @@ fn active_swap(expected: &[u8; ACTIVE_BYTES], value: &[u8; ACTIVE_BYTES]) -> boo
     c_api::view_cas_bytes_active(npc::proposed::site::GREETING_TEST_VIEW_WORD_TEST.rva, expected, value)
 }
 
+/// Both pathing tests to ours (`on`) or back to X4's, one compare-and-swap of each test's 10 bytes; false
+/// when one failed (every test is tried) (C's bpose_refs_swap).
+fn refs_swap(on: bool) -> bool {
+    let (expected, value) =
+        if on { (&REFS_ORIGINAL, &REFS_PATCHED) } else { (&REFS_PATCHED, &REFS_ORIGINAL) };
+    let mut ok = true;
+    for rva in REFS_AT {
+        ok &= c_api::view_cas_bytes_refs(rva, expected, value);
+    }
+    ok
+}
+
 /// The code around the sites is X4's studied one: each site's pins in C's order, then the hierarchy transform
 /// and GetTransformRelativeTo (C's bpose_pinned).
 pub fn pinned() -> bool {
@@ -193,6 +229,14 @@ pub fn restore() {
         }
     }
     all &= c_api::dock_restore();
+    if STATE.refs_done.is_set() {
+        let state = refs_state();
+        if state == SiteState::Original || (state == SiteState::Ours && refs_swap(false)) {
+            STATE.refs_done.set(false);
+        } else {
+            all = false;
+        }
+    }
     if all {
         STATE.done.set(false);
         STATE.installed.set(false);
@@ -236,6 +280,7 @@ pub fn arm(mode: Mode) -> bool {
     if site_state() != SiteState::Original
         || active_state() != SiteState::Original
         || c_api::dock_state() != 0
+        || (STATE.refs.is_set() && refs_state() != SiteState::Original)
     {
         stage_set(c"site");
         return false;
@@ -288,13 +333,25 @@ pub fn arm(mode: Mode) -> bool {
             stage_set(c"dock_cas");
             return false;
         }
+        if STATE.refs.is_set() {
+            // First, as above.
+            STATE.refs_done.set(true);
+            if !refs_swap(true) {
+                if refs_state() == SiteState::Original {
+                    STATE.refs_done.set(false);
+                }
+                restore();
+                stage_set(c"refs_cas");
+                return false;
+            }
+        }
     }
     stage_set(c"armed");
     true
 }
 
-/// Every site's call is our stub, in 'sim' the view word test is ours, and the page holds the stubs (C's
-/// bpose_owned); true when not installed.
+/// Every site's call is our stub, in 'sim' the view word test is ours (and pathing's two when swapped), and
+/// the page holds the stubs (C's bpose_owned); true when not installed.
 pub fn owned() -> bool {
     if !STATE.installed.is_set() {
         return true;
@@ -302,6 +359,9 @@ pub fn owned() -> bool {
     if site_state() != SiteState::Ours
         || (STATE.mode.get() == Mode::SIM && (active_state() != SiteState::Ours || c_api::dock_state() != 1))
     {
+        return false;
+    }
+    if STATE.refs_done.is_set() && refs_state() != SiteState::Ours {
         return false;
     }
     let want = stubs_bytes();

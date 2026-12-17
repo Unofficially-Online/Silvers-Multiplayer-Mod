@@ -36,6 +36,14 @@ int *x4bpose_state_bpose_active_done(void);
 #define bpose_active_done (*x4bpose_state_bpose_active_done())
 volatile long *x4bpose_state_bpose_active(void);
 #define bpose_active (*x4bpose_state_bpose_active())
+uint8_t (*x4bpose_state_bpose_refs_original(void))[10];
+#define bpose_refs_original (*x4bpose_state_bpose_refs_original())
+uint8_t (*x4bpose_state_bpose_refs_patched(void))[10];
+#define bpose_refs_patched (*x4bpose_state_bpose_refs_patched())
+int *x4bpose_state_bpose_refs(void);
+#define bpose_refs (*x4bpose_state_bpose_refs())
+int *x4bpose_state_bpose_refs_done(void);
+#define bpose_refs_done (*x4bpose_state_bpose_refs_done())
 uint8_t **x4bpose_state_bpose_page(void);
 #define bpose_page (*x4bpose_state_bpose_page())
 const char **x4bpose_state_bpose_stage(void);
@@ -112,6 +120,10 @@ static inline int bpose_site_state(void) {
 int x4bpose_bpose_active_state(void);
 static inline int bpose_active_state(void) {
     return x4bpose_bpose_active_state();
+}
+int x4bpose_bpose_refs_state(void);
+static inline int bpose_refs_state(void) {
+    return x4bpose_bpose_refs_state();
 }
 void *x4bpose_bpose_call_using(unsigned site, void *a, float *out, void *b, uint64_t flag, int moveworker, const uint8_t *tls, void *(*native)(void *, float *, void *, uint64_t), void (*gtr)(void *, float *, double, void *, uint8_t));
 static inline void *bpose_call_using(unsigned site, void *a, float *out, void *b, uint64_t flag, int moveworker, const uint8_t *tls, void *(*native)(void *, float *, void *, uint64_t), void (*gtr)(void *, float *, double, void *, uint8_t)) {

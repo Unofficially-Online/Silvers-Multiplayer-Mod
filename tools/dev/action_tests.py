@@ -519,6 +519,20 @@ def relay_split(mismatch, differ):
     return 'the relay saw %d mismatching steps from step %d (%s)' % (count, first, part)
 
 
+def relay_released(run_dir):
+    """The last tick the relay released: the larger of its last 'NATIVE_GATE tick=N' row and 'released=N'; None without
+    a relay log (then every tick both clients logged is compared)."""
+    path = Path(run_dir) / 'relay.log' if run_dir else None
+    if not path or not path.is_file():
+        return None
+    last = None
+    for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+        m = re.match(r'NATIVE_GATE tick=(\d+)', line) or re.search(r'\breleased=(\d+)', line)
+        if m:
+            last = max(last or 0, int(m.group(1)))
+    return last
+
+
 def sync_check(check, logs, run_dir, need_capture=False):
     # As station_walk_test.py: which part of the digest differed. The world, the records and the inputs must agree at
     # every tick; any step the relay saw mismatching (the runtime ID word included, healed or not) fails it too.
@@ -527,6 +541,17 @@ def sync_check(check, logs, run_dir, need_capture=False):
     if all(parts):
         differ = {}
         both = sorted(set(parts[0]).intersection(*parts[1:]))
+        # feature matrix rule: records compared up to the relay's last released tick (main 13 Dec): a client
+        # steps a few ticks further locally while the session ends (the rc1 B1 run of 07:24: 'pilot' differed only at
+        # 21642.. after the relay's last tick 21640); those ticks are listed 'after end', not scored; a difference at or
+        # before that tick is a desync the relay missed (FAIL)
+        end = relay_released(run_dir)
+        tail = [t for t in both if end is not None and t > end]
+        both = [t for t in both if end is None or t <= end]
+        if tail:
+            late = sorted(n for n in parts[0][tail[0]] if n != 'hash' and any(parts[0][t].get(n) != o[t].get(n) for t in tail for o in parts[1:]))
+            getattr(check, 'note', lambda *a: None)('after end', "ticks %d..%d logged after the relay's last released tick %d: not scored%s" % (
+                tail[0], tail[-1], end, ('; they differ in ' + '+'.join(late)) if late else ''))
         for tick in both:
             for name in parts[0][tick]:
                 if name != 'hash' and any(parts[0][tick][name] != other[tick].get(name) for other in parts[1:]):
@@ -16884,6 +16909,115 @@ class VelMark:
 
 
 SCENARIOS[VelMark.name] = VelMark
+
+
+# ---- the 'NPC awaiting orders' notification and the pilot's hail (desync of 13 Dec, tick 9435) ------------------------
+class NotifyHail:
+    """Player 2 switches off the notification type 'NPC awaiting orders' (Player Info > Global Orders > Notifications:
+    the menu's checkboxNotification calls SetNotificationTypeEnabled, made here by the replay's script); player 1 then
+    sends its fleet fighter a few km off with Fly and wait (MoveWait). X4's order scripts hail the player at the ship's
+    arrival only while that type is on (notification.npc_await_orders.active). A build that replays the call has it off on
+    both clients (no hail on either, in sync); one that does not has it off on player 2's PC only (the hail on client 1
+    only: the desync). --leave-box: player 2 leaves the box (the hail on both). --recheck: after the arrival player 1
+    switches it on again and sends the ship back (the hail on both at the second arrival).
+    Checked: the setting each player read, both readings the same (the watch), the arrivals; the conversation readings
+    (watch) and the digests show a hail on one client only."""
+    name = 'notifyhail'
+    minutes = 9
+    marks = ('arrived', 'arrived2')
+    SHIPS, SECTOR = Orders.SHIPS, Orders.SECTOR
+    TYPE = 'npc_await_orders'
+    sets = Orders.sets
+    LIMIT = 15000
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--leave-box', action='store_true', help="player 2 leaves 'NPC awaiting orders' on (the control without the change)")
+        s.add_argument('--recheck', action='store_true', help='after the arrival player 1 switches it on again and sends the ship back')
+        s.add_argument('--hail-metres', type=int, default=4000, help='how far the fighter is sent')
+
+    @staticmethod
+    def chain(k, a):
+        box = NotifyHail.TYPE
+        if k == 2:
+            return [('look_start', 'op', 'settings_look')] + ([] if a.leave_box else [
+                ('uncheck', 'op', 'fac_setting', 'notification', box, False),
+                ('unchecked', 'try', 'notify_off=[0-9]+:[%w_,]*' + box, 10, 300, 'settings_look')]) + [
+                ('look_end', 'op', 'settings_look')]
+        ship, sector, m = NotifyHail.SHIPS[1], NotifyHail.SECTOR, a.hail_metres
+        steps = [
+            ('look_start', 'op', 'ship_look', ship),
+            ('setting_start', 'op', 'settings_look'),
+            ('clear', 'op', 'clear', ship),
+            ('settle', 'wait', 30),
+            ('move', 'op', 'move_by', ship, sector, m, 0, 0),
+            ('move_queued', 'poll', 'MoveWait/', 10, 300, 'ship_look', ship),
+            ('arrived', 'poll', '^near=true', 30, 3600, 'ship_arrived', ship, 1000),
+            ('hail_wait', 'wait', 600),
+            ('setting_after', 'op', 'settings_look'),
+            ('conv_after', 'op', 'conversation_look'),
+            ('look_after', 'op', 'ship_look', ship),
+        ]
+        if a.recheck:
+            steps += [
+                ('recheck', 'op', 'fac_setting', 'notification', box, True),
+                ('recheck_wait', 'wait', 60),
+                ('setting_rechecked', 'op', 'settings_look'),
+                ('clear2', 'op', 'clear', ship),
+                ('settle2', 'wait', 30),
+                ('move2', 'op', 'move_by', ship, sector, -m, 0, 0),
+                ('move2_queued', 'poll', 'MoveWait/', 10, 300, 'ship_look', ship),
+                ('arrived2', 'poll', '^near=true', 30, 3600, 'ship_arrived', ship, 1000),
+                ('hail_wait2', 'wait', 600),
+                ('setting_after2', 'op', 'settings_look'),
+                ('conv_after2', 'op', 'conversation_look'),
+            ]
+        return steps
+
+    @staticmethod
+    def watch(a):
+        return [('settings_look',), ('conversation_look',), ('ship_look', NotifyHail.SHIPS[1])]
+
+    @staticmethod
+    def plan(a):
+        return [[(120, 'chain', NotifyHail.LIMIT, NotifyHail.chain(1, a)) if k == 1 else (60, 'chain', NotifyHail.LIMIT, NotifyHail.chain(2, a))]
+                for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        box = NotifyHail.TYPE
+
+        def off(row):
+            v = rig.field(row['text'], 'notify_off') if row else None
+            return None if v is None else box in v.split(':', 1)[-1].split(',')
+
+        for k in PLAYERS:
+            c = clients[k]
+            if k == 2 and not a.leave_box:
+                row = last_answer(c, 'unchecked')
+                check('unchecked', off(row) is True, 'player 2: %s' % ('%s off at tick %d' % (box, row['tick']) if off(row) else
+                      'not off (the call answered %s; read: %s)' % (shown(c, 'uncheck', 60), shown(c, 'unchecked', 120))))
+            if k == 1:
+                start = last_answer(c, 'look_start')
+                check('fleet', bool(start) and rig.field(start['text'], 'owner') == 'player', "player 1's ship: %s" % (start['text'][:170] if start else 'no row'))
+                for mark in ('arrived',) + (('arrived2',) if a.recheck else ()):
+                    there = last_answer(c, mark, 'near=true')
+                    check(mark, bool(there), 'player 1: %s' % ('the ship arrived at tick %d' % there['tick'] if there else
+                          'the ship never arrived (%s)' % shown(c, mark, 120)))
+                after = last_answer(c, 'setting_after')
+                want = not a.leave_box
+                check('setting', off(after) is want, 'player 1 read %s %s after the arrival (%s)' % (box, 'off' if off(after) else 'on', 'as player 2 set it' if off(after) is want else
+                      'NOT as player 2 set it'))
+                if a.recheck:
+                    row = last_answer(c, 'setting_rechecked')
+                    check('rechecked', off(row) is False, 'player 1 read %s %s after switching it on' % (box, 'off' if off(row) else 'on'))
+        for k in PLAYERS:
+            rows = [x for x in sorted(clients[k]['ops'].get('conversation_look', [])) if 'owner=' in x[2]]
+            seen = sorted({'%s/%s' % (rig.field(x[2], 'owner'), rig.field(x[2], 'manager')) for x in rows})
+            check.note('conv', 'client %d conversation readings (owner/manager): %s' % (k, ', '.join(seen) or 'none'))
+
+
+SCENARIOS[NotifyHail.name] = NotifyHail
 
 
 if __name__ == '__main__':

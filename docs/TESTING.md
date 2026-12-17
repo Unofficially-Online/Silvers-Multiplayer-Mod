@@ -75,6 +75,30 @@ conversation's owner, or the seat's occupied state. A cell is **RIG** when the r
 input cell that no player passed is RIG too: player 1 gets the same input in the same run and is the control. RIG
 cells are fixed and run again; they are never counted as a pass or as a regression.
 
+### The rig's aim
+
+The seat look and the walk-up talk's last aim are the matrix's own closing search, `tools/dev/fm_rig_aim.lua`.
+`feature_matrix.py` copies it into the tree under test as `tools/dev/native_gate_bot_zz_fm_aim.lua`, so the overlay
+loads it after the build's own seat look. It is only in the test rig, never in a player's game.
+
+- The search pulses X4's walking look axes, FP_YAW and FP_PITCH, about 0.016 and 0.014 rad a pulse. It does not use
+  the turn keys, which move about 0.23 rad a step. The crosshair is read every tick. At the first hit the pulses stop
+  and the view settles. If the crosshair still names the target, the result is `aimed`. If the view ran past a narrow
+  box, the search goes back at half the pulse value, then half again (0.5, 0.25, 0.125), and then carries on with the
+  raster. The number of steps is bounded.
+- **Seat**: one turn of the build's own key look, then whole turns of the yaw axis at the start's pitch and one a
+  little lower. A player who is already seated ends at once with `result=seated`. A6 needs two clicks on the seat per
+  stage, because the first click on a chair that X4's pilot holds only sends the pilot away. The action cells look up
+  to three times per stage. The input cells aim and click three times (`fmrq_wclick_<stage>a/b/c`).
+- **Person**: the build's turn phase with its fine corrections capped at 6, then rows of yaw sweeps 0.45 rad to each
+  side. Each row is a little lower than the last, and the first sweep goes toward the side the facing error points to.
+  The click after the aim is the build's own click.
+- When the search does not aim, the result is `aim_failed`, in rows `fm_aim aim_failed why=raster_end|limit|unstable`,
+  `seat_look result=aim_failed` and `talk_failed aim_failed`. The report marks that cell RIG, never FAIL. Each
+  `fm_aim` row also gives `yaw_moved` and `rate`, the facing's net turn per net yaw pulse. A rate near 0 means the axis
+  did not turn the player. The tests in `tests/test_fm_rig_aim.py` drive the search with a simulated view in LuaJIT.
+  They do not show how X4 moves the view.
+
 ### Cells
 
 | cell | what it proves | scenario |

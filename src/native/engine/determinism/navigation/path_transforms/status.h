@@ -10,11 +10,14 @@ static int ptf_status(char *out, size_t cap) {
                 ptf_mode == PTF_SIM       ? "sim"
                 : ptf_mode == PTF_OBSERVE ? "observe"
                 : ptf_mode == PTF_ALL     ? "all"
+                : ptf_mode == PTF_ALL_OUTSIDE ? "all+outside"
                                           : "off");
     status_int(&row, "installed", ptf_installed);
     status_int(&row, "restored", ptf_restored);
     status_text(&row, "stage", ptf_stage);
     status_i64(&row, "outside", ptf_outside);
+    status_i64(&row, "outside_composed", ptf_outside_composed);
+    status_i64(&row, "outside_composed_view", ptf_outside_composed_view);
     status_i64(&row, "trivial", ptf_trivial);
     status_i64(&row, "spaces", ptf_spaces);
     status_i64(&row, "diverted", ptf_diverted);

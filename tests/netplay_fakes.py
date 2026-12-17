@@ -91,7 +91,7 @@ class FakeMaster:
 
     def api_create_game(self, name, public, release, players_max, session_sha256, open_slots=(), want='auto', direct=None, lan=None,
                         gamestart='', adaptive=False, pings=None, slot_keys=None, host_starts=False, host_slot=None,
-                        host_name='', slot_names=None, new_slots=(), rejoin_slots=()):
+                        host_name='', slot_names=None, new_slots=(), rejoin_slots=(), vlan=None):
         game_id = 'g' + secrets.token_hex(3)
         code = 'K7QX-3FNA' if not self.games else 'M8RT-5HJK'
         self.games[game_id] = {'game_id': game_id, 'name': name, 'public': public, 'release': release,
@@ -101,7 +101,8 @@ class FakeMaster:
                                'players': [{'slot': host_slot or 1, 'ready': True, 'host': True}], 'tickets': {}, 'start': None,
                                'slot_keys': {int(k): v for k, v in (slot_keys or {}).items()},
                                'open_slots': tuple(open_slots), 'send_join': [], 'gamestart': gamestart,
-                               'adaptive': adaptive, 'pings': pings, 'host_starts': host_starts, 'away': []}
+                               'adaptive': adaptive, 'pings': pings, 'host_starts': host_starts, 'away': [],
+                               'vlan': vlan}
         game = self.games[game_id]
         if self.slots:
             game.update(slot_names={str(k): v for k, v in (slot_names or {}).items()}, new_slots=list(new_slots or ()))
@@ -186,6 +187,8 @@ class FakeMaster:
         game['players'].append({'slot': slot, 'ready': False, 'host': False, **({'name': name} if name and self.slots else {})})
         game['stamp'] += 1
         files = {name: {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()} for name, data in game['files'].items()}
+        if game.get('vlan'):   # the host's virtual-LAN addresses, to a ticket holder (The connection path, 16 Dec)
+            return {'ticket': ticket, 'slot': slot, 'files': files, 'vlan': dict(game['vlan'])}
         return {'ticket': ticket, 'slot': slot, 'files': files}
 
     def api_download(self, game_id, ticket, name, dest, sha256, size, progress=None):
@@ -272,20 +275,26 @@ class FakeMaster:
         game['stamp'] += 1
         return {}
 
-    def api_start(self, game_id, secret, stand_in=(), page=False):
+    def api_start(self, game_id, secret, stand_in=(), page=False, reached=()):
         game = self.games[game_id]
         assert secret == game['secret']
         game['stand_in'] = tuple(stand_in)
         game['host_page'] = page   # the host's page is up (a launcher since 9 Dec)
+        game['reached'] = list(reached)
+        keys = {hashlib.sha256(ticket.encode()).hexdigest()[:32] for ticket in game['tickets']}
+        path = ''
         if game['direct']:
             relay = {'host': HOST_PUBLIC, 'port': game['direct']['udp_port'], 'token': secrets.token_hex(16)}
             mode = 'direct'
+        elif game.get('vlan') and game['want'] == 'auto' and keys and keys <= set(reached):   # every joiner proved
+            relay = {'host': HOST_PUBLIC, 'port': game['vlan']['udp_port'], 'token': secrets.token_hex(16)}
+            mode, path = 'direct', 'vlan'
         else:
             relay = {'host': RELAY_HOST, 'port': 47200, 'token': secrets.token_hex(16)}
             if game['adaptive'] and not game['open_slots']:
                 relay['adaptive'] = True   # the master's relay runs the adaptive window (relays.recipe_settings)
             mode = 'relay'
-        game['start'] = {'load_at': int(time.time()) + 30, 'relay': relay, 'mode': mode}
+        game['start'] = {'load_at': int(time.time()) + 30, 'relay': relay, 'mode': mode, **({'path': path} if path else {})}
         game['state'] = 'starting'
         game['stamp'] += 1
         return {}
@@ -383,6 +392,16 @@ class FakeNetifs:
     def best_for(self, peer_ip, candidates):
         prefix = '.'.join(str(peer_ip).split('.')[:3]) + '.'
         return sorted(candidates, key=lambda ip: 0 if ip.startswith(prefix) else 1)
+
+    @staticmethod
+    def virtual_addresses(entries):   # the real rule (The connection path): only rows of a virtual LAN count
+        from lockstep.launcher import netifs
+        return netifs.virtual_addresses(entries)
+
+    @staticmethod
+    def site_address(ip):
+        from lockstep.launcher import netifs
+        return netifs.site_address(ip)
 
 
 class FakeAnnouncer:

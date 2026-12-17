@@ -22445,6 +22445,9 @@ static const x4_site x4_site_navigation_agent_pathing_hierarchy_walk_call_end = 
 /* audited: the agent step's call of get_transform_in_space for a point */
 #define X4_RVA_NAVIGATION_AGENT_POINT_SPACE_TRANSFORM_CALL 0xe8d5eau
 static const x4_site x4_site_navigation_agent_point_space_transform_call = {0xe8d5eau, 0u, NULL, &x4_fn_navigation_agent_follow_waypoints, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: the 10 bytes after the test opcode (0xf7 at 0xe8d92e): a target's published connected bit (view word 0x10000) -> live byte (body_pose refs) */
+#define X4_RVA_NAVIGATION_AGENT_CHECK_PATH_TARGETS_VIEW_WORD_TEST 0xe8d92fu
+static const x4_site x4_site_navigation_agent_check_path_targets_view_word_test = {0xe8d92fu, 0u, NULL, &x4_fn_navigation_agent_check_path_targets, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched) */
 #define X4_RVA_NAVIGATION_AGENT_UPDATE_TEMP_ZONE_REQUEST 0xe91051u
 static const x4_site x4_site_navigation_agent_update_temp_zone_request = {0xe91051u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
@@ -22454,6 +22457,9 @@ static const x4_site x4_site_navigation_agent_update_formation_reads = {0xe9189d
 /* unverified: aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5 */
 #define X4_RVA_NAVIGATION_AGENT_UPDATE_LEADER_TRAVEL_READ_WORD 0xe918d0u
 static const x4_site x4_site_navigation_agent_update_leader_travel_read_word = {0xe918d0u, 0u, NULL, &x4_fn_navigation_agent_update, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: 0xe93fd0, the path reference setter: the 10 bytes after the test opcode (0xf7 at 0xe943a6): published connected bit -> live byte (body_pose refs) */
+#define X4_RVA_NAVIGATION_AGENT_SET_REFERENCE_VIEW_WORD_TEST 0xe943a7u
+static const x4_site x4_site_navigation_agent_set_reference_view_word_test = {0xe943a7u, 0u, NULL, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 /* unverified: site 'agent_space': 0xe93fd0's agent space */
 #define X4_RVA_NAVIGATION_AGENT_FN_E93FD0_CALL_AGENT_SPACE 0xe94842u
 static const x4_site x4_site_navigation_agent_fn_e93fd0_call_agent_space = {0xe94842u, 0u, NULL, NULL, 0x3dde10u, X4_SITE_CALL, 0x00};

@@ -43,15 +43,21 @@ def name_ref(text):
 # centre, library loadouts, equipment mods and crew, the Pirate start without its cutscene refusal) that no hosted game
 # has shown yet: the Host form offers them once a live hosted run has (until then x4ls new-session takes them).
 HOST_UNPROVEN_STARTS = {'x4ep1_gamestart_pirate1': 'fullscreen plot cutscene at start (observed); not offered for hosted games yet'}
+# Starts of those forms that a live hosted run has shown (the session made by the Host form's own new-session line, two
+# players in from the start, in sync to the end, no error row, each player in the start's own ship): offered.
+HOST_PROVEN_STARTS = frozenset({'custom_budgeted', 'custom_creative'})
 
 
 def unproven(gamestarts, rec):
-    """Why a start the session tools take is not offered for hosting yet (HOST_UNPROVEN_STARTS), or None."""
+    """Why a start the session tools take is not offered for hosting yet (HOST_UNPROVEN_STARTS), or None. A start in
+    HOST_PROVEN_STARTS is offered whatever its form."""
     return base_unproven(gamestarts, rec) or copy_unproven(gamestarts, rec)
 
 
 def base_unproven(gamestarts, rec):
     """unproven()'s reasons that are about slot 1's own start (the capture of X4's new game), or None."""
+    if rec['id'] in HOST_PROVEN_STARTS:
+        return None
     if rec['id'] in HOST_UNPROVEN_STARTS:
         return HOST_UNPROVEN_STARTS[rec['id']]
     form = gamestarts.base_form(rec) if hasattr(gamestarts, 'base_form') else 'space'
@@ -64,6 +70,8 @@ def base_unproven(gamestarts, rec):
 
 def copy_unproven(gamestarts, rec):
     """unproven()'s reasons that are about the copies of the start's ship for slots 2..N, or None."""
+    if rec['id'] in HOST_PROVEN_STARTS:
+        return None
     loc = rec['player'].get('location', {})
     ship = rec['player'].get('ship', {})
     if hasattr(gamestarts, 'sector_centre') and gamestarts.sector_centre(loc):

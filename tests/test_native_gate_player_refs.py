@@ -483,7 +483,10 @@ class ScanSpansTests(unittest.TestCase):
             line, spans = refs.scan(save, objects, spans=False), refs.scan(save, objects, spans=True)
             self.assertEqual(vars(line), vars(spans), name)
             self.assertTrue(line.md and line.ai and line.missions and line.players, name)   # the parts are all there
-        self.assertFalse(refs.spans_on({}))
+        self.assertTrue(refs.spans_on({}))   # on by default since the live OFF / ON pair
         self.assertTrue(refs.spans_on({'X4MP_SCAN_SPANS': '1'}))
+        self.assertFalse(refs.spans_on({'X4MP_SCAN_SPANS': '0'}))
         with unittest.mock.patch.dict(os.environ, {'X4MP_SCAN_SPANS': '1'}):
+            self.assertEqual(vars(refs.scan(save, objects)), vars(line))
+        with unittest.mock.patch.dict(os.environ, {'X4MP_SCAN_SPANS': '0'}):
             self.assertEqual(vars(refs.scan(save, objects)), vars(line))

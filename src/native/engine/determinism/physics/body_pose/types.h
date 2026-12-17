@@ -23,6 +23,12 @@
 #define BPOSE_ACTIVE 0x6c5c40u        /* the view word test's bytes after its opcode (0x6c5c3f: f7) */
 #define BPOSE_ACTIVE_SIZE 10u
 #define BPOSE_LIVE_ACTIVE 0xd1u       /* the byte the publish copies into the view word's 0x10000 */
+/* Pathing's two view word tests (native_gate_body_pose_refs): the bytes after each test's opcode (f7), the
+ * reference setter's, then the target check's (the two RVAs below). */
+#define BPOSE_REFS_SET X4_RVA_NAVIGATION_AGENT_SET_REFERENCE_VIEW_WORD_TEST
+#define BPOSE_REFS_CHECK X4_RVA_NAVIGATION_AGENT_CHECK_PATH_TARGETS_VIEW_WORD_TEST
+#define BPOSE_REFS 2u
+#define BPOSE_REFS_SIZE 10u           /* the bytes after the test's opcode f7 */
 #define BPOSE_VIEW_WORD 0x11cu        /* object+0xe0+bank*0x80+0x3c */
 #define BPOSE_VIEW_MOVEWORKER 0x38f4ee0u  /* the MoveWorker's bank index (TLS+0x314 set) */
 #define BPOSE_VIEW_FRAME X4_RVA_COMPONENT_VIEW_CACHE_INDEX   /* g_ComponentViewCacheIndex (other threads) */

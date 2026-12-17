@@ -159,7 +159,7 @@ static int ptf_arm(int mode) {
     if (ptf_installed) {
         return stats.active && mode == ptf_mode; /* an identical rerun after a loading-UI reload */
     }
-    if ((mode != PTF_SIM && mode != PTF_OBSERVE && mode != PTF_ALL) || !stats.active || !boot_mode ||
+    if ((mode < PTF_SIM || mode > PTF_ALL_OUTSIDE) || !stats.active || !boot_mode ||
         boot_phase || stats.issued || GetCurrentThreadId() != ui_thread || !path_installed ||
         !(path_options & 1)) {
         ptf_stage = "state";

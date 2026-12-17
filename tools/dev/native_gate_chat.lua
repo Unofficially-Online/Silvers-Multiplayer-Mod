@@ -279,6 +279,7 @@ function M.resync(rest)
   elseif okc and why=='running' then M.notice(M.under_way(s))
   elseif okc and why=='no_resync' then M.notice('This game cannot be resynced from inside it: stop it and continue its '..
    (s.flagged and 'desync save.' or 'last save.'))
+  elseif okc and why=='no_save' then   -- saves are off in this game: the probe's resync notice said why and the way out
   else M.notice('The resync could not start ('..tostring(okc and why or done)..').') end
   return false,'resync'
  end

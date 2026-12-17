@@ -10,8 +10,9 @@ player's own X4 profile. A long log keeps its start and its end; the zip stops a
 
 What is taken out (Scrubber) before anything is written into the zip: the Windows user name (in paths and alone), the
 PC's name, public IP addresses other than the master's (each becomes ip-1, ip-2, ... so that one address stays one
-name), Steam ids, e-mail addresses, relay tokens, and unless the player agrees the players' chat (chat.log and the
-chat rows' names and text in the X4 logs).
+name) and the home network's (lan-1, lan6-1 ...), Steam ids, e-mail addresses, tokens and secrets, join codes and LAN
+invites, the players' names (slot-K), company names and the host's game name, and unless the player agrees the players'
+chat (chat.log and the chat rows' names and text in the X4 logs).
 
 report.json in the zip says what it holds: the release, the game id and slot (so that the reports of one game's
 players link together), what prompted it, the player's note, and every file with its size and what was cut.
@@ -69,13 +70,53 @@ RING_FILES = ('x4lan-damage-ring.txt', 'x4lan-event-ring.txt', 'x4lan-view-ring.
 # ---- what is taken out ----
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?!\.?\d)')
 IPV6 = re.compile(r'(?<![0-9A-Fa-f:.])((?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![0-9A-Fa-f:])')
-USERS_PATH = re.compile(r'(?i)(?<![A-Za-z0-9])(Users|home)((?:\\\\|\\|/)+)([^\\/\s"\'<>|:*?]+)')
+# C:\Users\<name>, /home/<name>, /Users/<name> (a Mac), Z:\home\<name> (Proton), %-encoded (the gate's K.pct rows) and
+# "Documents and Settings" (an old profile path); a name with spaces when a separator follows it (C:\Users\Mara Lind\x)
+USERS_PATH = re.compile(r'(?i)(?:(?<![A-Za-z0-9])|(?<=%5C)|(?<=%2F))(Users|home|Documents and Settings)((?:\\\\|\\|/|%5C|%2F)+)'
+                        r'((?:%20|[^\\/\n\r\t"\'<>|:*?%]){1,64}?(?=\\|/|%5C|%2F)|[^\\/\s"\'<>|:*?%]+)')
 STEAM_ID = re.compile(r'(?<!\d)7656119\d{10}(?!\d)')
 # bounded parts: a long run of letters in a log must not make the search quadratic
 EMAIL = re.compile(r'(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}')
-TOKEN = re.compile(r'(?i)(token\W{0,3})([0-9a-f]{32})')
+TOKEN = re.compile(r'(?i)((?:token|secret|ticket)\W{0,3})([0-9a-f]{32})')
 CHAT_ROW = re.compile(r'NATIVE_GATE (?:CHAT|CHAT_EVENT|CHAT_LOCAL) ')
 CHAT_FIELD = re.compile(r'\b(name|old|text)=\S*')
+# A join code (master/codes.py: XXXX-XXXX of 32 letters and digits) and a LAN invite (lobby.CODE: X4MP-<ip>-<port>-<hex>):
+# what lets a stranger into the game. Never sent (the page logs a typed one: netplay.describe JOINCODE).
+JOIN_CODE = re.compile(r'(?<![A-Za-z0-9-])[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}(?![A-Za-z0-9-])')
+LAN_INVITE = re.compile(r'(?i)X4MP-(?:\d{1,3}\.){3}\d{1,3}-\d{1,5}-[0-9a-f]{32}')
+# The LAN ranges whose address names a player's home network: each becomes lan-1, lan-2 ... (one address, one name in a
+# report). Loopback, 0.x (also the shape of a release number: 0.26.5.9), multicast and the reserved ones stay.
+LAN_NETS = tuple(ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16',
+                                                      '100.64.0.0/10', 'fc00::/7', 'fe80::/10', 'fec0::/10'))
+# The gate's rows that carry a player's name by its slot (native_gate_chat.lua: K.pct-encoded): the scrubber learns
+# name -> slot from them and writes slot-K wherever the name shows.
+NAME_ROW = re.compile(r'NATIVE_GATE (CHAT|CHAT_EVENT|CHAT_LOCAL|CHAT_NAME_TOLD|CHAT_ARMED|COMPANY_NAME) [^\n]*?'
+                      r'\bslot=(\d{1,2})\b[^\n]*?\bname=(\S+)')
+COMPANY_ROW = re.compile(r'(NATIVE_GATE COMPANY_NAME [^\n]*?\bslot=(\d{1,2})\b[^\n]*?\bname=)\S+')
+CHAT_NAME_SETTING = re.compile(r'(native_gate_chat_name\s*=\s*)(\'(?:[^\'\\\n]|\\.)*\'|"(?:[^"\\\n]|\\.)*")')
+# the host's game name as the launcher logs the page's request (netplay.describe HOST / CONTINUE)
+GAME_NAME_FIELD = re.compile(r'(\b(?:HOST|CONTINUE) [^\n]*?\bname=)(\'(?:[^\'\\\n]|\\.)*\'|"(?:[^"\\\n]|\\.)*")')
+NAME_MIN = 3
+# a player called so is not searched for (the logs are full of these words; the name tells nothing)
+NAME_WORDS = {'player', 'players', 'host', 'slot', 'tick', 'name', 'game', 'client', 'relay', 'none', 'true', 'false',
+              'error', 'server', 'master', 'lobby', 'chat', 'join', 'test', 'steam', 'ship', 'save', 'step', 'nil'}
+
+# Names this launcher knows (lobby.py / netplay.player_rows: the slot list; nethost: the host's game name), for every
+# report made in this process; the scrubber writes slot-K (a name without a known slot: name-1, name-2 ...).
+KNOWN_PLAYERS = {}
+KNOWN_GAMES = set()
+
+
+def note_players(slots):
+    """The lobby's slot list ({slot: name}) as the page shows it: a report made later writes slot-K for each name."""
+    for slot, name in (slots or {}).items():
+        if isinstance(name, str) and name.strip():
+            KNOWN_PLAYERS[name.strip()] = int(slot) if str(slot).isdigit() else None
+
+
+def note_game_name(name):
+    if isinstance(name, str) and len(name.strip()) >= NAME_MIN:
+        KNOWN_GAMES.add(name.strip())
 
 
 def word(text):
@@ -83,10 +124,16 @@ def word(text):
     return re.compile(r'(?i)(?<![A-Za-z0-9])' + re.escape(text) + r'(?![A-Za-z0-9])')
 
 
+def searched_name(name):
+    """Whether a player's name is looked for in the texts (long enough, not one of the logs' own words)."""
+    name = str(name or '').strip()
+    return len(name) >= NAME_MIN and not name.isdigit() and name.lower() not in NAME_WORDS
+
+
 class Scrubber:
     """Takes personal data out of a text (apply), counting what it took (counts)."""
 
-    def __init__(self, user_names=(), pc_names=(), home='', keep_ips=(), names=False):
+    def __init__(self, user_names=(), pc_names=(), home='', keep_ips=(), names=False, players=None, games=()):
         self.home = str(home or '')
         self.users = [word(name) for name in dict.fromkeys(user_names) if name and len(name) >= 2]
         self.pcs = [word(name) for name in dict.fromkeys(pc_names) if name and len(name) >= 2]
@@ -94,6 +141,57 @@ class Scrubber:
         self.names = names
         self.ips = {}
         self.counts = {}
+        self.players = {}            # name -> its replacement (slot-K, name-N)
+        self.player_pattern = None
+        self.games = [word(name) for name in dict.fromkeys(games) if searched_name(name)]
+        for name, slot in dict(players or {}).items():
+            self.learn(name, slot)
+
+    def learn(self, name, slot=None):
+        """A player's name (and its slot when known): written as slot-K (else name-N) from now on. A name the gate
+        writes %-encoded (K.pct) is learnt in both spellings."""
+        name = str(name or '').strip()
+        if not searched_name(name):
+            return
+        spellings = {name, urllib.parse.unquote(name)}
+        token = f'slot-{int(slot)}' if isinstance(slot, int) or str(slot or '').isdigit() else None
+        for spelled in spellings:
+            if not searched_name(spelled):
+                continue
+            known = self.players.get(spelled)
+            if known is not None and (token is None or known == token):
+                continue
+            if token is None:
+                token = known or f'name-{sum(1 for value in self.players.values() if value.startswith("name-")) + 1}'
+            self.players[spelled] = token
+            self.player_pattern = None
+
+    def learn_rows(self, text):
+        """name -> slot from the gate's name rows of `text` (NAME_ROW)."""
+        if 'NATIVE_GATE' not in text:
+            return
+        for m in NAME_ROW.finditer(text):
+            value = m.group(3)
+            if value != '-' and m.group(1) != 'COMPANY_NAME':
+                self.learn(value, int(m.group(2)))
+
+    def scrub_players(self, text):
+        if not self.players:
+            return text
+        if self.player_pattern is None:
+            alternatives = sorted(self.players, key=len, reverse=True)
+            self.player_pattern = re.compile(r'(?<![A-Za-z0-9_])(' + '|'.join(re.escape(n) for n in alternatives)
+                                             + r')(?![A-Za-z0-9_])')
+        text, found = self.player_pattern.subn(lambda m: self.players[m.group(1)], text)
+        self.count('player', found)
+        return text
+
+    def lan(self, address, text, prefix):
+        if address.is_loopback or text in self.keep or not any(address in net for net in LAN_NETS
+                                                                 if net.version == address.version):
+            return text
+        self.count('lan')
+        return self.pseudonym(text, prefix)
 
     def count(self, what, number=1):
         if number:
@@ -111,7 +209,9 @@ class Scrubber:
             address = ipaddress.IPv4Address(text)
         except ValueError:
             return text
-        if not address.is_global or text in self.keep:
+        if not address.is_global:
+            return self.lan(address, text, 'lan')
+        if text in self.keep:
             return text
         self.count('ip')
         return self.pseudonym(text, 'ip')
@@ -124,13 +224,15 @@ class Scrubber:
             address = ipaddress.IPv6Address(text)
         except ValueError:
             return text
-        if not address.is_global or str(address) in self.keep:
+        if not address.is_global:
+            return self.lan(address, str(address), 'lan6')
+        if str(address) in self.keep:
             return text
         self.count('ip')
         return self.pseudonym(str(address), 'ip6')
 
     def users_path(self, match):
-        if match.group(3).lower() in ('public', 'default', 'all users', '<user>'):
+        if match.group(3).lower() in ('public', 'default', 'all users', '<user>', 'steamuser'):   # steamuser: Proton's
             return match.group(0)
         self.count('user')
         return f'{match.group(1)}{match.group(2)}<user>'
@@ -142,8 +244,28 @@ class Scrubber:
         return CHAT_FIELD.sub(lambda m: f'{m.group(1)}=-', line)
 
     def apply(self, text):
-        if not self.names and 'NATIVE_GATE CHAT' in text:
-            text = '\n'.join(self.chat(line) for line in text.split('\n'))
+        if 'X4MP-' in text or 'x4mp-' in text:
+            text, found = LAN_INVITE.subn('<invite>', text)
+            self.count('code', found)
+        if '-' in text:
+            text, found = JOIN_CODE.subn('<code>', text)
+            self.count('code', found)
+        if not self.names:
+            self.learn_rows(text)
+            if 'NATIVE_GATE CHAT' in text:
+                text = '\n'.join(self.chat(line) for line in text.split('\n'))
+            if 'COMPANY_NAME' in text:   # a company's name a player typed (factions mode)
+                text, found = COMPANY_ROW.subn(lambda m: f'{m.group(1)}company-{m.group(2)}', text)
+                self.count('player', found)
+            if 'native_gate_chat_name' in text:
+                text, found = CHAT_NAME_SETTING.subn(lambda m: m.group(1) + "'<player>'", text)
+                self.count('player', found)
+            if 'name=' in text:
+                text, found = GAME_NAME_FIELD.subn(lambda m: m.group(1) + "'<game name>'", text)
+                self.count('game_name', found)
+            for pattern in self.games:
+                text, found = pattern.subn('<game name>', text)
+                self.count('game_name', found)
         if self.home:
             for spelled in {self.home, self.home.replace('\\', '/'), self.home.replace('\\', '\\\\')}:
                 found = text.lower().count(spelled.lower())
@@ -151,6 +273,8 @@ class Scrubber:
                     self.count('user', found)
                     text = re.sub(re.escape(spelled), lambda _m: '%USERPROFILE%', text, flags=re.IGNORECASE)
         text = USERS_PATH.sub(self.users_path, text)
+        if not self.names:   # after the paths: a player called as the PC's user keeps %USERPROFILE% in a path
+            text = self.scrub_players(text)
         for pattern in self.users:
             text, found = pattern.subn('<user>', text)
             self.count('user', found)
@@ -180,7 +304,22 @@ def this_pc_scrubber(keep_ips=(), names=False, env=os.environ):
     except Exception:   # noqa: BLE001 - no user name known: the paths are still scrubbed by their shape
         pass
     pcs = [env.get('COMPUTERNAME', ''), socket.gethostname().split('.')[0]]
-    return Scrubber(user_names=users, pc_names=pcs, home=home if len(home) > 3 else '', keep_ips=keep_ips, names=names)
+    return Scrubber(user_names=users, pc_names=pcs, home=home if len(home) > 3 else '', keep_ips=keep_ips, names=names,
+                    players={**{name: None for name in own_names(env)}, **KNOWN_PLAYERS}, games=KNOWN_GAMES)
+
+
+def own_names(env=os.environ):
+    """This player's own names, read on this PC only: the name set on the page and the Steam display name (unless
+    X4LS_STEAM_NAME=0); a report writes slot-K (or name-1) for them."""
+    found = []
+    try:
+        from . import playername
+        found.append(playername.page_name())
+        if env.get('X4LS_STEAM_NAME', '') != '0':
+            found.append(playername.steam_persona_name())
+    except Exception:   # noqa: BLE001 - no name known: the lobby's list and the gate's rows still name them
+        pass
+    return [name for name in found if name]
 
 
 def master_addresses(url):
@@ -574,13 +713,15 @@ class Bundle:
         manifest = self.manifest
         if summary is not None:   # small, never refused by the cap (written as report.json is)
             from . import reportsummary
-            self.writer.zip.writestr('summary.json', reportsummary.text(summary))
+            self.writer.zip.writestr('summary.json', self.scrubber.apply(reportsummary.text(summary)))
         manifest.scrubbed = dict(self.scrubber.counts)
         report = {'kind': 'x4online-report', 'version': 1, 'made': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                   **meta, 'names_included': self.scrubber.names, 'scrubbed': manifest.scrubbed, 'files': manifest.files,
                   'left_out': manifest.left_out, 'runs': manifest.runs, **(extra or {}),
                   'system': {'os': platform.platform(terse=True), 'python': sys.version.split()[0]}}
-        self.writer.zip.writestr('report.json', json.dumps(report, indent=1, ensure_ascii=False, default=str))
+        # the player's note and the reasons of left_out (an error's path) through the scrubber too
+        self.writer.zip.writestr('report.json', self.scrubber.apply(json.dumps(report, indent=1, ensure_ascii=False,
+                                                                               default=str)))
         self.writer.close()
         manifest.zip_bytes = self.out.stat().st_size
         return manifest
@@ -1160,15 +1301,22 @@ def pending_logs(logs):
 
 def seeded(scrubber, ips):
     """The scrubber with the address pseudonyms an earlier report (or the zip) gave: one address keeps its name in every
-    report of a game and in its whole log."""
-    scrubber.ips.update(((str(kind), str(address)), str(name)) for kind, address, name in ips or ())
+    report of a game and in its whole log. Rows of kind 'player': a player's name and its slot-K / name-N."""
+    for kind, address, name in ips or ():
+        if kind == 'player':
+            if searched_name(address) and str(address) not in scrubber.players:
+                scrubber.players[str(address)] = str(name)
+                scrubber.player_pattern = None
+        else:
+            scrubber.ips[(str(kind), str(address))] = str(name)
     return scrubber
 
 
 def scrubbed_ips(scrubber):
-    """The zip's address pseudonyms (ip-1 ...) for its whole logs (pack_entry_logs): one address keeps its name. Kept in
-    the queue's .json on this PC only."""
-    return [[kind, address, name] for (kind, address), name in scrubber.ips.items()]
+    """The zip's address pseudonyms (ip-1, lan-1 ...) and the players' names it learnt (slot-2 ...) for its whole logs
+    (pack_entry_logs): one address or name keeps its pseudonym. Kept in the queue's .json on this PC only."""
+    return ([[kind, address, name] for (kind, address), name in scrubber.ips.items()]
+            + [['player', name, token] for name, token in scrubber.players.items()])
 
 
 def log_file(zip_path, k):

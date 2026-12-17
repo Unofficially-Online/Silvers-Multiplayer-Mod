@@ -20,6 +20,14 @@ pub fn dead_zone(kind: u32, parent_is_null: bool, saved: u64) -> bool {
     kind == zone::global::VTABLE.rva && parent_is_null && (saved >> 63) != 0
 }
 
+// Such an object is a story call's speaker, made for the call and never placed: X4 poses it for the
+// call's picture, which only its owner draws, so its controller is per client; nothing simulated reads it.
+/// A runtime-made object (created key, bit 63) without a parent is in no space: its motion is not hashed
+/// (its presence, class and parent still are; C: world_unplaced).
+pub fn unplaced(parent_is_null: bool, saved: u64) -> bool {
+    parent_is_null && (saved >> 63) != 0
+}
+
 /// Whether `vtable` lies inside the image.
 fn in_image(vtable: usize) -> bool {
     vtable >= image_start() && vtable < image::address(x4::data::image::rva::END).value()
@@ -77,6 +85,18 @@ fn health_words_use_only_the_bytes_of_this_capture() {
     input.data[39] = b'G';
     raw_health(&mut item, &input);
     assert_eq!(item.raw, 1);
+}
+
+/// Only a runtime-made object without a parent skips its motion: a placed one, or a saved one without a
+/// parent (the census fixtures' top level), keeps it.
+#[test]
+fn only_runtime_made_objects_without_a_parent_skip_motion() {
+    const CREATED: u64 = 0x8000_8219_624d_4e47;
+    const SAVED: u64 = 0x0000_0000_0012_109e;
+    assert!(unplaced(true, CREATED));
+    assert!(!unplaced(false, CREATED));
+    assert!(!unplaced(true, SAVED));
+    assert!(!unplaced(false, SAVED));
 }
 
 /// Fill `item`'s row and the four domains' inputs from `object` (NULL: absent); false fails the capture
@@ -174,7 +194,7 @@ fn present(item: &mut Item, data: &mut [Data; DOMAINS], object: Address) -> bool
         }
         raw_health(item, health);
     }
-    if classes & CLASS_POSITIONAL != 0 {
+    if classes & CLASS_POSITIONAL != 0 && !unplaced(parent == 0, item.saved) {
         item.flags |= FLAG_MOTION;
         let Some(controller) = reader.read::<usize>(object.offset(positional::MOVEMENT_CONTROLLER)) else {
             return false;

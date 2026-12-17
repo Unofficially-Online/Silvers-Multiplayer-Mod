@@ -691,6 +691,7 @@ class SessionStart:
     # A master game (armclock, X4MP_ARM_CLOCK): seconds this PC's clock is behind the master's, rounded; its gate arms at
     # arm_at - arm_shift by its own clock (local_arm). arm_at stays the master's second: the round's identity.
     arm_shift: int = 0
+    path: str = ''        # a direct master game: 'vlan' when its players reach the host over a virtual LAN (The connection path)
 
 
 def local_arm(start):
@@ -737,6 +738,10 @@ class FlowConfig:
     # join files from this PC (x4ls lobby/host --drop-in-direct, or DROPIN_DIRECT_ENV=1: dropin_direct). Off by default
     # until proven live (11 Dec): drop-in games with the master play on its relay.
     dropin_direct: bool = False
+    # The connection path (16 Dec, on by default): a master game whose host the probe does not reach runs on the host's
+    # relay when every joiner reaches the host over a virtual LAN (Hamachi, Radmin, ZeroTier, Tailscale); False (or
+    # VLAN_PATH_ENV=0): no virtual-LAN addresses offered, no check-in before the start (vlan_path).
+    vlan_path: bool = True
     # A slot is a slot (owner, 11 Dec; hotjoin-2): a game hosted on this PC's own relay (LAN, invite code, direct with
     # the master) is a join game: every slot 2..N may be empty at the Start, drop and be joined (again) while it runs
     # (SLOTS_ENV=1: slots_on). Off by default until the live proof.
@@ -745,6 +750,9 @@ class FlowConfig:
 
 RELAY_ONLY_ENV = 'X4MP_RELAY_ONLY'
 DROPIN_DIRECT_ENV = 'X4MP_DROPIN_DIRECT'
+VLAN_PATH_ENV = 'X4MP_VLAN_PATH'              # 0: no virtual-LAN path (docs/NETPLAY.md "The connection path")
+NO_DIRECT_ENV = 'X4MP_NO_DIRECT'              # 1 (tests): host as a PC nobody reaches from outside, no port mapping
+VLAN_ADDRESSES_ENV = 'X4MP_VLAN_ADDRESSES'    # a,b (tests): the virtual-LAN addresses a host offers
 SLOTS_ENV = 'X4MP_SLOTS'
 
 
@@ -752,6 +760,23 @@ def slots_on(config, environ=None):
     """True when this PC hosts its own-relay games as join games (a slot is a slot: FlowConfig.slots or SLOTS_ENV=1)."""
     environ = os.environ if environ is None else environ
     return bool(getattr(config, 'slots', False)) or environ.get(SLOTS_ENV, '').strip() == '1'
+
+
+# Lobby joins only (owner, 17 Dec, 0.27.0): every player joins in the lobby before the host starts; nobody joins a
+# running game. Off: a HOST with drop-in slots or a CONTINUE with open= is refused, a join at a running game gets
+# STARTED_LINE (the master's 'started', a LAN host's 'takes no more players'), and the page (lobby.drop_in, state field
+# drop_in) offers no drop-in slots. Every drop-in path stays: True turns them on again, the page's choices with them.
+# The host's Resync (the same players back into the continued game) is no drop-in and is not touched.
+DROP_IN_JOINS = False
+DROP_IN_ENV = 'X4MP_DROP_IN'   # 1: drop-in joins on this PC anyway (test rigs, x4ls server), as DROP_IN_JOINS = True
+STARTED_LINE = 'This game has already started. In this version players join in the lobby before the host starts.'
+DROP_IN_OFF_LINE = 'Drop-in slots are off in this version: every player joins in the lobby before the host starts.'
+
+
+def drop_in_on(environ=None):
+    """True when this launcher offers joins while a game runs (DROP_IN_JOINS, or DROP_IN_ENV=1 on this PC)."""
+    environ = os.environ if environ is None else environ
+    return bool(DROP_IN_JOINS) or environ.get(DROP_IN_ENV, '').strip() == '1'
 
 
 # A join game (rejoin slots) runs on this PC's own relay only: the server's relay as deployed does not run rejoin slots.
@@ -766,6 +791,33 @@ def dropin_direct(config, environ=None):
     DROPIN_DIRECT_ENV=1), when the master's probe reaches it; never with relay_only."""
     environ = os.environ if environ is None else environ
     return bool(getattr(config, 'dropin_direct', False)) or environ.get(DROPIN_DIRECT_ENV, '').strip() == '1'
+
+
+def vlan_path(config, environ=None):
+    """True unless switched off (FlowConfig.vlan_path False or VLAN_PATH_ENV=0): a master game this PC hosts offers its
+    virtual-LAN addresses, a master game this PC joins checks in at them before the start (docs/NETPLAY.md "The
+    connection path"; on by default, 16 Dec)."""
+    environ = os.environ if environ is None else environ
+    if getattr(config, 'vlan_path', True) is False:
+        return False
+    return environ.get(VLAN_PATH_ENV, '').strip() not in ('0', 'off', 'no', 'false')
+
+
+def no_direct(environ=None):
+    """A test switch (NO_DIRECT_ENV=1): this PC hosts a master game without asking the router or the master's probe,
+    as a PC nobody reaches from outside; unlike relay only the master may still pick the virtual-LAN path."""
+    environ = os.environ if environ is None else environ
+    return environ.get(NO_DIRECT_ENV, '').strip() == '1'
+
+
+def vlan_override(environ=None):
+    """A test switch (VLAN_ADDRESSES_ENV='a,b'): the virtual-LAN addresses this host offers instead of its adapters'
+    (dotted IPv4 only; a site's LAN range is still never offered). None when unset."""
+    environ = os.environ if environ is None else environ
+    text = environ.get(VLAN_ADDRESSES_ENV)
+    if text is None:
+        return None
+    return [part.strip() for part in text.split(',') if session.IPV4.fullmatch(part.strip())]
 
 
 def relay_only(config, environ=None):
@@ -1240,6 +1292,10 @@ def player_rows(answer, fallback=()):
     for row in rows:
         if row.get('name'):
             row['name'] = shown.get(row['slot'], row['name'])
+    if shown:   # a report made later writes slot-K for these names (report.Scrubber)
+        from . import report
+        report.note_players({slot: playername.without_suffix(name) for slot, name in shown.items()})
+        report.note_players(shown)
     return rows or list(fallback)
 
 
@@ -1444,6 +1500,8 @@ def checked_start(start):
     window = relay.get('lookahead')
     return {'mode': mode, 'host': str(relay.get('host') or ''), 'port': port, 'token': token, 'load_at': int(load_at),
             'adaptive': relay.get('adaptive') is True,
+            # 'vlan' (16 Dec, a master since then): a direct game over the host's virtual-LAN address
+            'path': 'vlan' if mode == 'direct' and start.get('path') == 'vlan' else '',
             'window': window if type(window) is int and 1 <= window <= session.ADAPTIVE_KMAX else None}
 
 
@@ -1485,6 +1543,8 @@ class Flow:
         self.net = net or Network()
         self.log = log
         self.state = State()
+        if drop_in_on():   # the page's drop-in choices (native_gate_lobby.lua drop_in_on); none while off (0.27.0)
+            self.state.stick(drop_in=True)
         self.lock = threading.RLock()
         self.job = None
         self.starts = queue.Queue()

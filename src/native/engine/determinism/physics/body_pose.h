@@ -24,6 +24,9 @@
 
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_body_pose   'sim' (default) | 'observe': computes both and keeps X4's
+ *   native_gate_body_pose_refs  true (default): with 'sim', pathing's two view word tests (the reference
+ *                           setter, the target check) read the live connected byte too (gate.body_pose_refs,
+ *                           before the arm)
  * Stop: BPOSE_STOP_REASON (181), a failure or a changed site.
  * Counted: outside (no admitted frame), trivial (a flag argument or a == b), other (another thread),
  * diverted, differs (the bodies this changes), per site diverted/differing, active_differs (the npc
@@ -47,6 +50,20 @@ static const unsigned char bpose_active_original[BPOSE_ACTIVE_SIZE] = {
         0x84, 0x38, 0x1c, 0x01, 0, 0, 0, 0, 0x01, 0};   /* [rax+rdi+0x11c], 0x10000 */
 static const unsigned char bpose_active_patched[BPOSE_ACTIVE_SIZE] = {
         0x87, 0xd0, 0, 0, 0, 0, 0xff, 0, 0, 0x90};       /* [rdi+0xd0], 0xff00; nop */
+/* Pathing's two view word tests (native_gate_body_pose_refs, with 'sim'; hot join R7i..R7r, 15 Dec). X4's
+ * reference setter (BPOSE_REFS_SET) refuses a new reference whose published view word lacks the connected
+ * bit and stores none instead; the target check (BPOSE_REFS_CHECK) builds a TargetInvalidEvent on the same
+ * test. That word is the publish's copy of the live byte BPOSE_LIVE_ACTIVE, in the bank UniverseFrameUpdate
+ * rotates once per frame and only for what a frame republishes: a joiner's load leaves the bit clear in about
+ * half of all view words, so its docking ships lost their carrier reference every other step (the host never)
+ * and stood about 14 km off. Both tests read the live byte instead, as the greeting's test above. */
+static const uint32_t bpose_refs_at[BPOSE_REFS] = {BPOSE_REFS_SET, BPOSE_REFS_CHECK};
+static const unsigned char bpose_refs_original[BPOSE_REFS_SIZE] = {
+        0x84, 0x01, 0x1c, 0x01, 0, 0, 0, 0, 0x01, 0};   /* the view word at rcx+rax, the connected bit */
+/* the live byte (high byte of the word one below, rax+riz): the same eleven bytes with a SIB byte, so the
+ * last one keeps its 0 and every changed byte lies in one aligned 16-byte block at both sites: one CAS. */
+static const unsigned char bpose_refs_patched[BPOSE_REFS_SIZE] = {
+        0x84, 0x20, 0xd0, 0, 0, 0, 0, 0xff, 0, 0};
 /* Each site: its call's address, name, and the pins that must match before it is swapped (0 size: none). */
 static const struct {
     uint32_t site;
@@ -75,6 +92,9 @@ static ptf_gtr_fn bpose_gtr_native; /* tests only: replaces 0x3db8a0 */
 static unsigned char *bpose_test_tls; /* tests only: the calling thread's TLS block */
 /* done: every site swapped (the view covers them); active_done: the view word test too */
 static int bpose_mode, bpose_installed, bpose_restored, bpose_done, bpose_active_done;
+/* refs: native_gate_body_pose_refs (set before the arm); refs_done: both pathing tests swapped (the view
+ * covers them) */
+static int bpose_refs, bpose_refs_done;
 static volatile LONG bpose_active;
 static unsigned char *bpose_page; /* site i's stub at +0x10*i */
 static const char *bpose_stage = "idle";

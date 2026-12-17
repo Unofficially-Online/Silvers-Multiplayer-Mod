@@ -895,6 +895,11 @@ static uint64_t world_hash_dead_zones;
 static int world_dead_zone(unsigned type, const void *parent, uint64_t saved) {
     return type == WORLD_DEAD_ZONE_TYPE && !parent && (saved >> 63);
 }
+/* A runtime-made object (a created key, bit 63) without a parent is in no space: its motion is not hashed
+ * (its presence, class and parent still are), as on Windows (session/world_hash/row.h world_unplaced). */
+static int world_unplaced(const void *parent, uint64_t saved) {
+    return !parent && (saved >> 63);
+}
 static int world_hash_record(world_hash_item *item, world_hash_data data[WORLD_HASH_DOMAINS],
                              unsigned char *object) {
     world_hash_stage = "topology";
@@ -965,7 +970,7 @@ static int world_hash_record(world_hash_item *item, world_hash_data data[WORLD_H
                 return 0;
             }
         }
-        if (classes & 2) {
+        if ((classes & 2) && !world_unplaced(parent, item->saved)) {
             unsigned char *controller;
             item->flags |= 4;
             memcpy(&controller, copy + LXW_OBJ_CONTROLLER, 8);

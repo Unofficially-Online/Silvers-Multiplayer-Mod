@@ -148,3 +148,18 @@ A join sets the next record whole on the saver (its join save done) and on the j
 their T+1 census in full (one file of about 64 MB per join), and census_record_diff names the objects a joiner starts
 apart on. A full record's k file names every moving object's controller kind: the one object apart at T+1 in one test
 join was an engine whose controller the census could not name on the joiner.
+
+## A story call's speaker: no motion without a parent (17 Dec 2026)
+
+Two players on the Terran cadet start, the story's call for player 1: in one run of two the world check parted at
+7200 on ONE object, never again equal: the call's speaker (a person made at runtime just before the call, created key,
+no parent), its motion hash alone (topology, health and timing equal, nothing else in the world apart through 16,200,
+the per-tick parts equal, the mission alike on both). Both clients start the call's cutscene at the same tick with the
+same manager state; only the render target differs (the owner's monitor, or a texture never drawn for another
+player's call: md_media.md). The speaker's character plays fall on the same ticks with the same caller and seed; what
+differs per PC is X4's loading and posing of the speaker for the picture (its model load took 90 ms on one client and
+39 ms on the other in the run that parted, about 1 ms on both in the one that did not). A runtime-made object without
+a parent is in no space and nothing in the simulation reads its motion, so its motion is no longer hashed; its
+presence, class and parent still are, in every domain, so an object that is placed on one client and not on the other
+still parts the census. A saved object without a parent (the fixtures' top level) keeps its motion. Windows C, Rust and
+the Linux gate alike.

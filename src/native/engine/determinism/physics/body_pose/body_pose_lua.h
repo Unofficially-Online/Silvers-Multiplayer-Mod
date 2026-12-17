@@ -15,6 +15,17 @@ static int lua_body_pose(lua_State *L) {
     p_lua_pushnumber(L, m != BPOSE_OFF && bpose_arm(m));
     return 1;
 }
+/* gate.body_pose_refs(1|0): native_gate_body_pose_refs, before gate.body_pose('sim'); 1 set, 0 refused. Once
+ * armed only an identical rerun (after a loading-UI reload) is accepted. */
+static int lua_body_pose_refs(lua_State *L) {
+    const double on = p_lua_tonumber(L, 1);
+    const int ok = (on == 0 || on == 1) && accept_ui() && (!bpose_installed || bpose_refs == (on == 1));
+    if (ok) {
+        bpose_refs = on == 1;
+    }
+    p_lua_pushnumber(L, ok ? 1 : 0);
+    return 1;
+}
 
 /* ---- Status and rows ---- */
 

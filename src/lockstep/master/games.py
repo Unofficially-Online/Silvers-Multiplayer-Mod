@@ -127,6 +127,11 @@ class Game:
     rejoin_slots: tuple = ()
     restarting: bool = False  # the host restarts it after a desync (resync '2...'): once ended it is kept and its code
                               # reserved for the restart limits.restart_keep_s (docs/NETPLAY.md "Restart after a desync")
+    # The host's virtual-LAN addresses (Hamachi, Radmin, ZeroTier, Tailscale; never a site's LAN range) and ports
+    # (docs/NETPLAY.md "The connection path"): given to every joiner with its ticket; when the probe does not reach the
+    # host and every joiner proved it reaches the host's lobby port before the start, the game runs on the host's relay.
+    vlan: dict | None = None
+    path: str = ''           # a started direct game: 'vlan' when its players reach the host over a virtual LAN
 
     @property
     def present_slots(self):
@@ -235,6 +240,59 @@ def parse_lan(value):
     return {'candidates': list(dict.fromkeys(candidates)), **ports}
 
 
+SITE_RANGES = tuple(ipaddress.IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+VLAN_KINDS = ('hamachi', 'radmin', 'tailscale', 'zerotier', 'wireguard', 'netbird', 'nebula', 'other')
+REACH_KEY = re.compile(r'[0-9a-f]{32}')   # a joiner's proof that it reached the host's lobby: reach_key(ticket)
+
+
+def vlan_address(text, adapter=False):
+    """A virtual-LAN candidate: a LAN candidate outside a site's own ranges (those never go to another public IP),
+    or inside them when the host found it on a virtual-LAN adapter (adapter=True: ZeroTier on 10.147/16 and the like)."""
+    if not lan_address(text):
+        return False
+    return adapter or not any(ipaddress.ip_address(text) in network for network in SITE_RANGES)
+
+
+def parse_vlan(value):
+    """The host's virtual-LAN addresses ({candidates, udp_port, tcp_port, kinds?}); None without them (a host before
+    16 Dec sends none) and for anything this master does not take: the game is registered all the same, it only never
+    takes this path (an optional field never refuses a game). A site's own LAN address is kept only when kinds is one
+    named adapter kind per candidate (the host found it on a ZeroTier / WireGuard / ... adapter); never beside 'other'."""
+    if not isinstance(value, dict):
+        return None
+    candidates = value.get('candidates')
+    if not isinstance(candidates, list):
+        return None
+    kinds = value.get('kinds')
+    kinds = kinds if isinstance(kinds, list) else []
+    paired = len(kinds) == len(candidates)
+    kept = [ip for index, ip in enumerate(candidates[:LAN_CANDIDATES_MAX])
+            if isinstance(ip, str) and vlan_address(ip, paired and kinds[index] in VLAN_KINDS and kinds[index] != 'other')]
+    try:
+        ports = port_pair(value, 'vlan')
+    except BadRequest:
+        return None
+    kinds = [kind for kind in kinds[:LAN_CANDIDATES_MAX] if kind in VLAN_KINDS]
+    if not kept:
+        return None
+    return {'candidates': list(dict.fromkeys(kept)), **ports, 'kinds': list(dict.fromkeys(kinds))}
+
+
+def reach_key(ticket):
+    """The key a joiner's check-in carries to the host before the start (the host reports the keys it saw; the master
+    matches them to its players' tickets): the first 32 hex of the ticket's SHA-256. The host never learns the ticket."""
+    import hashlib
+    return hashlib.sha256(str(ticket).encode('ascii', 'replace')).hexdigest()[:32]
+
+
+def parse_reached(value):
+    """The start's reached: the reach keys the host's lobby took check-ins with (an empty set without them, a host
+    before 16 Dec, and for anything else: the game then starts as before, never refused for it)."""
+    if not isinstance(value, list):
+        return set()
+    return {key for key in value[:4 * PLAYERS_MAX] if isinstance(key, str) and REACH_KEY.fullmatch(key)}
+
+
 def parse_new_game(body):
     """The fields of POST /api/v1/games, checked; BadRequest names the first wrong one."""
     name = clean_name(body.get('name'))
@@ -270,6 +328,7 @@ def parse_new_game(body):
             f'rejoin_slots: slots 1..{players_max} but the host\'s, each once')
     return {'x4': x4, 'rejoin_slots': tuple(sorted(rejoin_slots)),'host_slot': host_slot, 'name': name, 'public': public, 'release': release, 'players_max': players_max, 'session_sha256': session_sha,
             'open_slots': tuple(sorted(open_slots)), 'want': want, 'direct': direct, 'lan': parse_lan(body.get('lan')),
+            'vlan': parse_vlan(body.get('vlan')),
             'gamestart': gamestart, 'adaptive': body.get('adaptive') is True, 'host_starts': body.get('host_starts') is True,
             'slot_keys': parse_slot_keys(body.get('slot_keys'), players_max, host_slot),
             'slot_names': parse_slot_names(body.get('slot_names'), players_max),

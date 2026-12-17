@@ -5,6 +5,11 @@ The worked example is the view points module (`determinism/attention/view_points
 and its parts). Rules are one line each; examples are in the appendix. Tools check most of
 them (the ratchet tests count violations, and the counts may only go down).
 
+Debt: six ceilings raised 16 Dec for 0.27.0 by 02655628f (native_gate_body_pose_refs): body_pose.h /
+body_pose/sites.h (and its test in tests/test_body_pose.h): to be brought back down after the release
+(restructure: the two globals and the byte forms behind the x4 API layer). The counts and reasons are in
+the commit that moved them in tests/native_ratchets.json.
+
 ## 1. Folders and files
 
 - Folders by purpose, not by name prefix: `x4/` (the X4 library), `core/`, `determinism/<area>/`, `players/`,

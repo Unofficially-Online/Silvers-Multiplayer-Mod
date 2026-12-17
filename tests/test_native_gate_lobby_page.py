@@ -245,6 +245,9 @@ class Page(unittest.TestCase):
         self.assertTrue(self.row(g, 'x4lan_lobby_host').selectable())
         self.state(lua, "{stamp = 1, phase = 'loading', lines = {}, network = {mode = 'lan', mapping = 'none'}}")
         self.assertEqual(self.open(g)[7].name, 'Connection: local network')
+        # the connection path (16 Dec): the host's relay over a virtual LAN, never an address
+        self.state(lua, "{stamp = 1, phase = 'loading', lines = {}, network = {mode = 'direct', path = 'vlan', mapping = 'none'}}")
+        self.assertEqual(self.open(g)[7].name, 'Connection: virtual LAN')
         # before the launcher's first state, and without a helper, nothing can be chosen
         for text in ("{stamp = 0, phase = 'starting', lines = {'Starting...'}}", "{stamp = 0, phase = 'nohelper', lines = {}}"):
             self.state(lua, text)
@@ -808,18 +811,28 @@ class Page(unittest.TestCase):
         alpha, beta, gamma = (self.row(g, 'x4lan_lobby_game_' + k) for k in ('g1', 'g2', 'g3'))
         den = self.row(g, 'x4lan_lobby_lan_1')
         self.assertEqual([alpha.name, beta.name, gamma.name, den.name],
-                         ['Alpha, 2/4, open, 40 ms', 'Beta, 1/2, open (another release)', 'Gamma, 4/4, running (full)', 'Den, 1/2'])
+                         ['Alpha, 2/4, open, 40 ms', 'Beta, 1/2, open (another release)',
+                          'Gamma, 4/4, running (already started)', 'Den, 1/2'])   # 0.27.0: lobby joins only
         self.assertEqual([r.selectable() for r in (alpha, beta, gamma, den)], [True, False, False, True])
         for r in (alpha, beta, gamma, den):
             r.callback()
         self.assertEqual(self.requests(g)[-2:], ['JOINGAME|g1', 'JOINLAN|1'])
+        # a running game with free drop-in slots: started and not joinable in 0.27.0 (lobby joins only); joinable again
+        # when the launcher's one default turns drop-in joins on (netplay.DROP_IN_JOINS -> state field drop_in)
+        delta = "{id = 'g5', name = 'Delta', players = 2, max = 4, state = 'started', open = 2, compatible = true}"
+        for stamp, switch, name, joinable in ((3, '', 'Delta, 2/4, running (already started)', False),
+                                              (4, 'drop_in = true, ', 'Delta, 2/4, running, 2 drop-in', True)):
+            self.state(lua, f"{{stamp = {stamp}, phase = 'idle', lines = {{}}, {switch}games = {{{delta}}}, lan = {{}}}}")
+            self.open(g)
+            row = self.row(g, 'x4lan_lobby_game_g5')
+            self.assertEqual((row.name, row.selectable()), (name, joinable))
         # empty lists, and a long list that is cut
-        self.state(lua, "{stamp = 2, phase = 'idle', lines = {}, games = {}, lan = {}}")
+        self.state(lua, "{stamp = 5, phase = 'idle', lines = {}, games = {}, lan = {}}")
         self.open(g)
         self.assertEqual((self.row(g, 'x4lan_lobby_game_none').name, self.row(g, 'x4lan_lobby_lan_none').name),
                          ('No public games right now.', 'No games found on this network.'))
         many = ', '.join(f"{{id = 'g{k}', name = 'Game {k}', players = 1, max = 2}}" for k in range(35))
-        self.state(lua, "{stamp = 3, phase = 'browsing', lines = {}, games = {" + many + "}}")
+        self.state(lua, "{stamp = 6, phase = 'browsing', lines = {}, games = {" + many + "}}")
         self.open(g)
         ids = self.ids(g)
         self.assertEqual(sum(i.startswith('x4lan_lobby_game_g') for i in ids), 30)

@@ -211,6 +211,8 @@ class SyncView(unittest.TestCase):
         self.assertEqual(mode(None), 'relay')
         self.assertEqual(mode(self.lua.eval("{mode = 'direct', mapping = 'upnp'}")), 'direct')
         self.assertEqual(mode(self.lua.eval("{mode = 'lan'}")), 'LAN')
+        # the connection path (16 Dec): the host's relay over a virtual LAN
+        self.assertEqual(mode(self.lua.eval("{mode = 'direct', path = 'vlan'}")), 'virtual LAN')
         self.assertEqual(mode(self.lua.eval("{mode = 'relay', region = 'eu-west'}")), 'relay (eu-west)')
         for region in ('203.0.113.5', '10.0.0.5:47000', 'host.example.org', 'x' * 40):   # anything like an address: dropped
             self.assertEqual(mode(self.lua.eval("{mode = 'relay', region = %r}" % region)), 'relay', region)

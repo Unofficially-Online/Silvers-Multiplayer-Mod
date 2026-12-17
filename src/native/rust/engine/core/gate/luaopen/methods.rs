@@ -597,6 +597,7 @@ pub(super) static NAMES: &[&CStr] = &[
     c"view_scenes_anchor",
     c"view_scenes_arrival",
     c"body_pose",
+    c"body_pose_refs",
     c"body_pose_status",
     c"body_pose_row",
     c"pass_stride",

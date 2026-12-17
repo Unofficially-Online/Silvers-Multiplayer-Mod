@@ -58,6 +58,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -308,13 +309,22 @@ class _Sink:
             self.held = None
 
 
-RUNS_SWITCH = 'X4MP_COPY_RUNS'   # '1': one_player's copy by spans (_Source.span); off by default until proven live (batch rule)
+RUNS_SWITCH = 'X4MP_COPY_RUNS'   # one_player's copy by spans (_Source.span); ON by default since its live OFF / ON pair; '0': off
 EMPTY_CONNECTIONS = re.compile(rb'^[^\S\n]*<connections>\s*\n[^\S\n]*</connections>', re.M)
 RUN_BLOCK = 16 << 20
 
 
 def runs_on():
-    return os.environ.get(RUNS_SWITCH, '0').strip() == '1'
+    return os.environ.get(RUNS_SWITCH, '').strip() != '0'   # unset (or empty) = on
+
+
+def stage_row(scan_s, copy_s, spans, runs, tally):
+    """The continue's two long stages in one row (resync-time-1, 17 Dec: they were 38 of a resync's 45 s prepare, and an
+    OFF / ON run of X4MP_SCAN_SPANS / X4MP_COPY_RUNS must show each switch accepted): the reference scan's and the
+    one-player copy's seconds, each switch as this process read it, and the lines the copy wrote in runs (> 0: it acted)."""
+    lines, spanned = int(tally.get('lines') or 0), int(tally.get('run_lines') or 0)
+    return (f"continue: stages: reference scan {scan_s:.1f} s (X4MP_SCAN_SPANS {'on' if spans else 'off'}), one-player copy "
+            f"{copy_s:.1f} s (X4MP_COPY_RUNS {'on' if runs else 'off'}: {spanned} of {lines} lines copied in runs)")
 
 
 class _Source:
@@ -442,7 +452,7 @@ REST_SPAN_STARTS = re.compile(rb'\n[^\S\n]*<(?:(/?)component\b|movement\b|script
                               rb'|/?connections?\b)')
 
 
-def one_player(save, out, keep=None, rest=None, report=None, edits=None):
+def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=None):
     """Copies a session's save with X4's own player only; returns (kept saved ID, {removed saved ID: state}). keep: the
     saved ID of X4's own player; else the one player object with a name (the game start names X4's own player, the gate's
     have none). X4 writes one element per line, so a component is its line through the matching </component>; each
@@ -452,7 +462,8 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
     rest: None keeps the saved flight; else saved ship IDs (the slots' rows) that start at rest with the ship every player
     object sits in and every suit's home (REST_ELEMENTS ...). report (a dict) gets the counts of what was stopped. edits:
     {source line number: edit} of the player references' repoint (tools/dev/native_gate_player_refs.py plan; lines of the
-    pools, the MD and its values, which the copy writes as they are otherwise): every one must be written."""
+    pools, the MD and its values, which the copy writes as they are otherwise): every one must be written. tally (a dict):
+    gets the copy's line counts, {'lines': every line, 'run_lines': those copied in runs (RUNS_SWITCH; 0 when off)}."""
     edits = dict(edits or {})
     refs = tools_refs() if edits else None
     found, stack, ships, vessels, homes = [], [], {}, {}, {}
@@ -501,7 +512,7 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
 
     removed, stack, taking, fresh, moving = {}, [], None, False, False
     still, blank, dropping, drop_close, pending, connection = None, None, 0, False, None, None
-    number = 0
+    number, spanned = 0, 0
     runs = runs_on()
     with gz_lines(save) as raw, gz_writer(out) as target:
         sink = _Sink(target) if resting else target
@@ -518,6 +529,7 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
                 if count:
                     target.write(run)
                     number += count
+                    spanned += count
                     continue
             got, done = source.line(), False
             if got is None:   # the end: a <vars> still held goes out as it is (figures_off)
@@ -646,6 +658,8 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None):
         raise ContinueError(f'{save}: a ship does not end (not a whole save?)')
     if report is not None:
         report.update(counts if rest is not None else {'ships': []})
+    if tally is not None:
+        tally.update(lines=number, run_lines=spanned)
     return keep, removed
 
 
@@ -761,6 +775,13 @@ def slot_state(k, sidecar, removed, mode, slots=()):
     saved = removed.get(player_of(k, sidecar, removed, slots or [k]) or '') or {}
     before = waiting(sidecar).get(k) or {}   # a returning player who did not come back: what the session that saved gave it
     ship = row.get('ship') or saved.get('ship')
+    # The probe could not read this slot's inventory at the save (its row says 'error'): unknown, not empty. The saved
+    # player object's own wares are taken when it has some; with none (no object, or an empty one: slots 2..N's player
+    # entities are the gate's own and a save need not hold their inventory, native_gate_ui_inventory_core.lua 'join')
+    # there is nothing true to give back, and an empty inventory would lose what the player held (an outside reading, 16 Dec)
+    if row.get('inventory_failed') and row.get('inventory') is None and not saved.get('inventory'):
+        raise ContinueError(f'slot {k}: its inventory could not be read when this game was saved, and the save holds none '
+                            'of its player to take it from; not continued (an earlier save of this game may do)')
     inventory = row.get('inventory') if row.get('inventory') is not None else saved.get('inventory') or before.get('inventory') or []
     state = {'inventory': sorted(inventory, key=lambda i: i['ware']), 'walking': bool(row.get('walking')),
              'player_saved': bool(saved), 'active': row.get('active') or before.get('active'), 'post': row.get('post') or before.get('post')}
@@ -1392,15 +1413,18 @@ def prepare(o, log=print):
             data['root'] = Path(o.gamedata) if o.gamedata else game_data_root(log, o.game, why=why)
             data['why'] = why[0] if why else (NO_X4_TEXT, NO_X4_HELP)
         return data['root']
+    began = time.monotonic()
     refs = player_refs(save, sidecar, first, keep, out, log, o.overlay, game_data)
+    scanned, tally = time.monotonic(), {}
     try:
-        kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'])
+        kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'], tally)
     except ContinueError:
         if keep and not o.keep_player and not refs['keep']:   # the row's ID is not in the file: try X4's own by its name
-            kept, removed = one_player(save, prepared, None, rest, flight)
+            kept, removed = one_player(save, prepared, None, rest, flight, tally=tally)
         else:
             raise
     log(f"one player: X4's own player object {kept} kept" + (f", {len(removed)} other slot(s)' taken out ({', '.join(sorted(removed))})" if removed else ''))
+    log(stage_row(scanned - began, time.monotonic() - scanned, tools_refs().spans_on(), runs_on(), tally))
     if o.keep_flight:
         log('flight: kept as saved (--keep-flight)')
     else:

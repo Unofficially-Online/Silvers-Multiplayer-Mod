@@ -72,6 +72,9 @@ class MasterOptions:
     relay_releases: tuple = ()     # the releases the relay pool serves (empty: any release)
     relay_sites: tuple = ()        # ((region, IPv4), ...): where relays may run (sites.py); empty: this machine, 'local'
     client_ip: object = None       # test hook: handler -> the client's public IP
+    # docs/NETPLAY.md "The connection path": a game the probe does not reach runs on its host's relay when every joiner
+    # reached the host over a virtual LAN (on by default; --no-vlan-path: the server's relay as before 16 Dec)
+    vlan_path: bool = True
 
 
 def pings_of(value):
@@ -462,6 +465,7 @@ class Master:
             self.saw(game, player, ip)
             listed = {name: {'size': stored.size, 'sha256': stored.sha256} for name, stored in game.files.items()}
             state = game.state
+            vlan = dict(game.vlan) if game.vlan and self.options.vlan_path else None
         matched = ' (its saved slot)' if name_key and game.slot_keys.get(slot) == name_key else ''
         if retaken is not None:
             self.log(f'master: game {game.game_id}: slot {retaken} retaken by its own launcher (its earlier join, which '
@@ -470,6 +474,8 @@ class Master:
         answer = {'ticket': player.ticket, 'slot': slot, 'files': listed}
         if state == 'started':   # the game runs: this player joins it while it runs (an older launcher reads its open slots)
             answer['late'] = True
+        if vlan:   # the host's virtual-LAN addresses, to a ticket holder only (docs/NETPLAY.md "The connection path")
+            answer['vlan'] = vlan
         return answer
 
     def api_upload(self, handler, route, query):
@@ -780,7 +786,9 @@ class Master:
             if missing:
                 raise ApiError(409, 'not_ready', 'every slot of the common load needs a ready player; not ready: slot '
                                                  + ', '.join(map(str, missing)))
-            mode = self.decide(game, handler.ip)
+            # the reach keys the host's lobby took check-ins with before the start (a host since 16 Dec; else none)
+            reached = games.parse_reached(body.get('reached'))
+            mode = self.decide(game, handler.ip, reached)
             if stand_in and mode != 'direct' and game.open_slots:
                 raise ApiError(409, 'stand_in', "a game with drop-in slots and without some of its players needs a direct start "
                                                 "(the server's drop-in relay cannot stand in for them)")
@@ -803,18 +811,33 @@ class Master:
         reached, when = record
         return reached and time.monotonic() - when <= self.limits.probe_valid_s
 
-    def decide(self, game, host_ip):
-        """direct or relay (docs/NETPLAY.md, "Starting a game"); ApiError when the game can have neither."""
+    def decide(self, game, host_ip, reached=()):
+        """direct or relay (docs/NETPLAY.md, "Starting a game" and "The connection path"); ApiError when the game can have
+        neither. Sets game.path: 'vlan' for a direct game whose players reach the host over a virtual LAN."""
+        game.path = ''
         direct_ok = bool(game.direct) and self.probe_passed(host_ip, game.direct)
         if game.want == 'direct' and not direct_ok:
             raise ApiError(409, 'unreachable', 'the server\'s probe did not reach your direct ports (or is older than an '
                                                'hour): probe again, or host with want relay')
         if game.want != 'relay' and direct_ok:
             return 'direct'
+        if game.want == 'auto' and self.vlan_reached(game, reached):
+            game.path = 'vlan'
+            return 'direct'
         if self.options.relay_releases and game.release not in self.options.relay_releases:
             raise ApiError(409, 'incompatible', 'the server\'s relay runs release ' + ', '.join(self.options.relay_releases)
                                                 + f', the game {game.release}: host with reachable direct ports instead')
         return 'relay'
+
+    def vlan_reached(self, game, reached):
+        """Every joined player but the host proved before the start that it reaches the host's lobby over one of its
+        virtual-LAN addresses: its check-in there carried its own reach key (games.reach_key of its ticket), which the
+        host's start reports. One player without that proof (an older launcher, a PC off the virtual LAN): False, and the
+        game runs on this server's relay for everyone (one relay per game)."""
+        if not (self.options.vlan_path and game.vlan and reached):
+            return False
+        joiners = [player for player in game.players.values() if not player.host]
+        return bool(joiners) and all(games.reach_key(player.ticket) in reached for player in joiners)
 
     def begin(self, game, mode, relay_host):
         """Start a decided game: a relay of the pool for relay mode, the start record for everyone, the load second."""
@@ -835,7 +858,8 @@ class Master:
             else:
                 with self.lock:
                     host = game.players.get(game.host_slot)
-                    relay_info = {'host': host.ip if host else game.host_ip, 'port': game.direct['udp_port'], 'token': token}
+                    ports = game.direct or game.vlan   # a virtual-LAN game registered no direct ports (the probe failed)
+                    relay_info = {'host': host.ip if host else game.host_ip, 'port': ports['udp_port'], 'token': token}
         except ApiError:
             with self.lock:
                 game.starting = False
@@ -849,6 +873,8 @@ class Master:
                 now = time.time()
                 load_at = load_second(game.players.values(), now, self.limits)
                 game.start = {'load_at': load_at, 'relay': relay_info, 'mode': mode}
+                if mode == 'direct' and game.path:
+                    game.start['path'] = game.path   # 'vlan': over the host's virtual-LAN address (an older launcher ignores it)
                 game.state = 'started'
                 game.mode = mode
                 game.relay = relay
@@ -860,7 +886,8 @@ class Master:
             if relay:
                 self.stop_relay(game.game_id, relay)
             raise ApiError(404, 'not_found', 'the game ended while it was starting')
-        self.log(f'master: game {game.game_id} started: {mode}, {len(game.players)} players, loads at {load_at}'
+        self.log(f'master: game {game.game_id} started: {mode}' + (f' ({game.path})' if game.path and mode == 'direct' else '')
+                 + f', {len(game.players)} players, loads at {load_at}'
                  + (f', relay port {relay.port}' if relay else ''))
         return game.start
 

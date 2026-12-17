@@ -124,8 +124,13 @@ D.ON={
  -- deals the ships into them round-robin, so the path budget's full updates went to other ships on another PC. 30 is the
  -- layout every one-PC test ran with (determinism/threads/worker_layout.h).
  {'native_gate_worker_layout',30,'native_gate_serial_pathing','pathing batches and Jolt jobs laid out as for 30 job threads on every PC'},
- {'native_gate_path_transforms','sim','native_gate_serial_pathing','pathing reads simulation transforms, not view caches'},
+ -- 'all+outside' (0.27.0, 17 Dec): the pathing sites' calls outside a joined pass composed from live transforms too; with
+ -- 'sim' a destroyed player ship's wreck was composed from one PC's view cache and the game split (path_transforms.md).
+ {'native_gate_path_transforms','all+outside','native_gate_serial_pathing','pathing reads simulation transforms, not view caches'},
  {'native_gate_body_pose','sim','','simulation poses for new bodies, mining nodes and greetings, consistent docking limits on departure'},
+ -- X4's reference setter and target check test a component's PUBLISHED 'connected' bit (view cache): a joiner's load leaves it
+ -- clear where the session has it, so a docking ship lost its carrier reference on the joiner alone (hot join, 15 Dec).
+ {'native_gate_body_pose_refs',true,'native_gate_body_pose','pathing tests the live connected state of a reference, not its view cache'},
  -- The two stack walks asked at every call (which scope the frame thread is in; is a cache build on the stack) took 1.0 ms of a
  -- step in the far-apart battle. The gate counts the entries into the three functions they look for and spares the walk while
  -- none is active (core/scope_flags.h). verify (a string): every spared walk made and compared; false: off.
@@ -572,6 +577,12 @@ D.ON={
  -- own next periodic watch check (two story watch instances, two runtime IDs only it took), the commonest join split; with
  -- it no such split in six joins.
  {'native_gate_join_plot_watch',true,'native_gate_player_groups','hot join: every client names the rebuilt players at T+1 and each plot copy repairs its player references in one shared instance once the named player exists (watch form 7)'},
+ -- Live traces of 14-15 Dec (kept games, 150 ms): a docking ship of the session jumped many km on the joiner a few dozen to
+ -- 150 steps after the join (its navigation reference taken from the load, not the session's) in every join without these
+ -- three; with them none (R7g-R7k, R7p).
+ {'native_gate_join_forced_ref',true,'','hot join: a joiner carries the forced navigation reference of each ship apart from its active reference'},
+ {'native_gate_join_anit',true,'','hot join: the session pending animation ticks and their fence/cockpit listeners written at the admission (ANIT)'},
+ {'native_gate_join_fence_ticks',true,'native_gate_join_anit','hot join: a verified fence tick of an empty bay restored before later ticks without listeners'},
  {'native_gate_hud_ship_refresh',true,'native_gate_pilot_present native_gate_ui_replay','each client radar, crosshair and weapon panel on its own player ship'},
  {'native_gate_own_predict_rows',0,'native_gate_own_predict','no per-step OWN_PREDICT row (diagnostic); OWN_PREDICT_STATUS every 600 ticks stays'},
  {'native_gate_render_ahead',true,'native_gate_render_motion native_gate_own_predict=present','the ships around drawn ahead as the own one, once the player types /ahead on in the chat (display only)'},
@@ -789,7 +800,6 @@ D.DIAGNOSTIC={
  {'native_gate_join_motion_from','hot join: start the join motion log this many steps (0..4096) after T+1 (default 0)'},
  {'native_gate_join_motion_steps','hot join: log motion hashes and ship state for 1..512 steps from T+1 on each client (diagnostic, default off)'},
  {'native_gate_join_dock_queues','hot join: trace pending path reference removals, waiting docking requests and associated bays for 720 steps (default off)'},
- {'native_gate_join_forced_ref','hot join: carry the forced navigation reference separately from the active reference (default off)'},
  {'native_gate_join_probe_roles','hot join: true carries cached obstacle probes by role, trace also reports them, observe only reports (default off)'},
  {'native_gate_join_event_types','hot join: log selected event types from the event ring (list of type numbers, default off)'},
  {'native_gate_join_event_steps','hot join: keep selected events for 1..2048 steps from T+1 (defaults to the motion window)'},
@@ -816,10 +826,8 @@ D.DIAGNOSTIC={
  {'native_gate_join_attn_set','hot join: ATTN runs SetAttention where its write leaves the load per-level state, its attention events dropped (ATTN set)'},
  {'native_gate_join_bootev_session','hot join: the boot hold re-posts only the kept events whose source and class the session had due at T'},
  {'native_gate_join_hold_all_events','hot join: the boot hold keeps the due events of every class (with native_gate_join_bootev_session)'},
- {'native_gate_join_fence_ticks','hot join: restore a verified fence tick before later ticks without listeners on an empty bay (default off)'},
  {'native_gate_join_collide_busy','hot join: the saver declines a save with a collision at T (an applied OnCollisionOrder or a pending ObjectCollidedEvent) as busy (default off)'},
  {'native_gate_join_storage_ticks','hot join: restore a mapped ship storage or retrieval tick on an empty bay (requires ANIT and join IDs, default off)'},
- {'native_gate_join_anit','hot join: the session pending animation ticks and their fence/cockpit listeners written at the admission (ANIT)'},
  {'native_gate_join_body_make','hot join: the IDs of physics bodies the session has and the joiner lacks at its admission go off the shared route when X4 makes them (BODY make)'},
  {'native_gate_join_grav_dead','hot join: the joiner radar lists keep the contacts destroyed before the join until the next scan (GRAVC dead)'},
  {'native_gate_join_hold_fire','hot join: the joiner weapons make no shot between the load and the admission (needs native_gate_weapon_fire_rng)'},

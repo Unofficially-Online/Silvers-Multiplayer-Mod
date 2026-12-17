@@ -6,6 +6,12 @@ static uint64_t world_hash_dead_zones;
 static int world_dead_zone(unsigned type, const void *parent, uint64_t saved) {
     return type == WORLD_DEAD_ZONE_TYPE && !parent && (saved >> 63);
 }
+/* A runtime-made object (a created key, bit 63) without a parent is in no space: its motion is not hashed
+ * (its presence, class and parent still are). A story call's speaker is one: posed for the call's picture,
+ * which only the call's owner draws, so its controller differs per client; nothing simulated reads it. */
+static int world_unplaced(const void *parent, uint64_t saved) {
+    return !parent && (saved >> 63);
+}
 /* Decode only the sixteen lowercase hex digits accepted in the shield text. */
 static int world_raw_hex(const unsigned char *text, uint64_t *out) {
     uint64_t v = 0;
@@ -91,7 +97,7 @@ static int world_hash_record(world_hash_item *item, world_hash_data data[WORLD_H
             }
             world_raw_health(item, &data[1]);
         }
-        if (classes & 2) {
+        if ((classes & 2) && !world_unplaced(parent, item->saved)) {
             unsigned char *controller;
             item->flags |= 4;
             if (!world_hash_reader(object + 0x200, &controller, 8) ||

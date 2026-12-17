@@ -183,6 +183,7 @@ class HostWatchTests(unittest.TestCase):
         self.assertEqual(self.words, ['1', '0'])
         self.assertEqual((w.phase, self.shown[-1]['phase']), ('failed', 'failed'))
         self.assertIn('Press Resync, or stop the game and host it again with Continue from', self.shown[-1]['text'])
+        self.assertTrue(any(line.endswith('the game goes on out of sync, the desync save is kept') for line in self.lines))
         w.request(True)                                                     # the host's Resync tries again
         w.poll()
         self.assertEqual(self.words[-1], '1')
@@ -536,6 +537,8 @@ class ManualWatchTests(HostWatchTests):
         self.assertEqual((self.words[-1], w.phase), ('0', 'failed'))
         self.assertEqual(self.shown[-1]['text'], 'The resync did not happen (the game was not saved in time): the game goes on. '
                                                  'Press Resync to try again.')
+        # the launcher's own row says it too (soak 17 Dec: 'the game goes on out of sync' after a press made in sync)
+        self.assertIn('rejoin: no restart (the game was not saved in time): the game goes on in sync, as it was', self.lines)
 
     def test_a_joiners_press_is_refused(self):
         w = rejoin.Watch('join', self.run, self.clock() - 600, self.lines.append, tell=lambda word: self.words.append(word) or True,

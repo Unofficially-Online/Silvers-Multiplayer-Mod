@@ -1936,7 +1936,14 @@ class SaveOverTheCap(FlowCase):
 
 class DropIn(FlowCase):
     """Hosted games with drop-in slots (the session's last slots open): on the master's relay, started by the common
-    load, and joined while they run (docs/NETPLAY.md "Drop-in games")."""
+    load, and joined while they run (docs/NETPLAY.md "Drop-in games"). Off in 0.27.0 (netplay.DROP_IN_JOINS: lobby joins
+    only); the paths stay and are tested switched on."""
+
+    def setUp(self):
+        super().setUp()
+        drop_in = mock.patch.object(netplay, 'DROP_IN_JOINS', True)
+        drop_in.start()
+        self.addCleanup(drop_in.stop)
 
     def test_the_host_request_carries_the_drop_in_slots(self):
         parse = netplay.parse_request
@@ -2685,3 +2692,106 @@ class ServerCommand(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SystemExit):
                 netkit.server_sets_args({'X4LS_SERVER_SETS': bad})
         self.assertEqual(netkit.server_sets_args({}), [])
+
+
+class VirtualLanPath(FlowCase):
+    """docs/NETPLAY.md "The connection path" (16 Dec): a master game the probe does not reach runs on the host's relay
+    when every joiner checked in at the host's virtual-LAN address before the start; else on the master's relay. The
+    host's "virtual-LAN address" is 127.0.0.1 here (the test switch X4MP_VLAN_ADDRESSES), so the check-ins are real TCP."""
+
+    def hosted(self, addresses, extra=None):
+        master = fakes.FakeMaster()
+        env = {netplay.VLAN_ADDRESSES_ENV: addresses, **(extra or {})}   # restored at the test's end, never leaked
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False)), host_files=self.session_files(2))
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        return master, host, next(iter(master.games.values()))
+
+    def test_every_joiner_reached_the_host_runs_on_its_relay(self):
+        master, host, game = self.hosted('127.0.0.1')
+        self.assertEqual(game['vlan']['candidates'], ['127.0.0.1'])
+        self.assertEqual((game['want'], game['direct']), ('auto', None))
+        self.assertTrue(self.fields(host)['network']['vlan'])
+        self.assertIn('virtual LAN', nethost_line({'mode': 'relay', 'mapping': 'none', 'vlan': True}))
+        joiner = self.flow('joiner', fakes.network(master))
+        joiner.request('JOINCODE|K7QX-3FNA')
+        start = joiner.take_start(timeout=30)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        self.assertEqual((start.mode, start.path, start.relay_host), ('direct', 'vlan', '127.0.0.1'))
+        self.assertEqual(len(game['reached']), 1)
+        host_start = host.take_start(timeout=10)
+        self.assertEqual((host_start.mode, host_start.path, host_start.relay_host), ('direct', 'vlan', '127.0.0.1'))
+        self.assertEqual(host_start.relay.token, start.token)
+        self.assertTrue(any('reaches this PC before the start' in line for line in host.logs), host.logs[-8:])
+        self.assertEqual(netjoin.session_line(start), 'Over a virtual LAN to the host.')
+        from lockstep.launcher import nethost
+        self.assertTrue(nethost.session_network_line(host_start, {'network': {}}).startswith('Virtual LAN'))
+        for line in (netjoin.session_line(start), nethost.network_line({'mode': 'direct', 'path': 'vlan'})):
+            self.assertNotRegex(line, r'\d+\.\d+\.\d+\.\d+')   # never an address on the page
+
+    def test_a_joiner_that_cannot_reach_the_host_puts_everyone_on_the_servers_relay(self):
+        master, host, game = self.hosted('192.0.2.1')   # TEST-NET-1: nobody answers there
+        joiner = self.flow('joiner', fakes.network(master))
+        with mock.patch('lockstep.launcher.nethost.VLAN_HOLD_S', 1):
+            joiner.request('JOINCODE|K7QX-3FNA')
+            start = joiner.take_start(timeout=40)
+        self.assertIsNotNone(start, (joiner.state.lines, joiner.logs[-6:]))
+        self.assertEqual((start.mode, start.path, start.relay_host), ('relay', '', fakes.RELAY_HOST))
+        self.assertEqual(game.get('reached'), [])
+        self.assertTrue(any('not reachable over a virtual LAN' in line for line in joiner.logs), joiner.logs[-8:])
+
+    def test_the_offer_goes_by_adapter_with_a_kind_per_address_and_a_cap(self):
+        def row(name, ip, description=''):
+            return {'ip': ip, 'netmask': '255.255.255.0', 'broadcast': None, 'name': name, 'description': description}
+        rows = [row('Wi-Fi', '192.168.1.37', 'Intel(R) Wi-Fi 6E AX211'),
+                row('vEthernet (WSL)', '172.20.16.1', 'Hyper-V Virtual Ethernet Adapter'),
+                row('Ethernet 3', '10.147.17.5', 'ZeroTier Virtual Port'),
+                row('Tailscale', '100.101.102.103', 'Tailscale Tunnel')]
+        rows += [row(f'wg{n}', f'10.6.{n}.2') for n in range(5)]
+        master = fakes.FakeMaster()
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(netplay.VLAN_ADDRESSES_ENV, None)
+        os.environ.pop(netplay.VLAN_PATH_ENV, None)
+        host = self.flow('host', fakes.network(master, fakes.FakeNat(reachable=False), netifs=fakes.FakeNetifs(rows)),
+                         host_files=self.session_files(2))
+        host.request('HOST|1|2|Friday')
+        self.wait_phase(host, 'hosting')
+        vlan = next(iter(master.games.values()))['vlan']
+        self.assertEqual(vlan['candidates'], ['10.147.17.5', '100.101.102.103', '10.6.0.2', '10.6.1.2'])
+        self.assertEqual(vlan['kinds'], ['zerotier', 'tailscale', 'wireguard', 'wireguard'])
+        line = next(line for line in host.logs if 'virtual LAN offered' in line)
+        self.assertNotRegex(line, r'\d+\.\d+\.\d+\.\d+')
+        from lockstep.master import games
+        self.assertEqual(games.parse_vlan(vlan)['candidates'], vlan['candidates'])   # the master keeps all four
+
+    def test_the_test_switch_never_offers_a_site_range(self):
+        master, host, game = self.hosted('10.147.17.5,192.0.2.1')
+        self.assertEqual((game['vlan']['candidates'], game['vlan']['kinds']), (['192.0.2.1'], ['other']))
+
+    def test_switched_off_offers_nothing(self):
+        master, host, game = self.hosted('127.0.0.1', {netplay.VLAN_PATH_ENV: '0'})
+        self.assertIsNone(game['vlan'])
+        self.assertTrue(any('ports mapped' in line for line in host.logs), host.logs[-6:])   # hosted, offered nothing
+
+    def test_a_late_joiner_off_the_virtual_lan_gets_a_clear_line(self):
+        self.assertIn('virtual LAN', netjoin.VLAN_UNREACHED[0])
+        self.assertIn('Hamachi', netjoin.VLAN_UNREACHED[0])
+        self.assertIsNone(netjoin.vlan_of({'vlan': {'candidates': ['nope'], 'tcp_port': 1}}))
+        self.assertEqual(netjoin.vlan_of({'vlan': {'candidates': ['25.1.2.3'], 'tcp_port': 47001, 'udp_port': 47000}}),
+                         {'candidates': ['25.1.2.3'], 'tcp_port': 47001})
+        self.assertIsNone(netjoin.vlan_of({}))
+
+    def test_the_reach_key_is_the_masters(self):
+        from lockstep.master import games
+        self.assertEqual(netlan.reach_key('ab' * 16), games.reach_key('ab' * 16))
+        self.assertRegex(netlan.reach_key('ab' * 16), r'^[0-9a-f]{32}$')
+
+
+def nethost_line(network):
+    from lockstep.launcher import nethost
+    return nethost.network_line(network)

@@ -47,11 +47,12 @@ def register(at):
 
         @staticmethod
         def sit_input(tag):
-            # aim (twice: the first look often starts from a pose that sees nothing), the window click; once more for X4's
-            # own pilot who may hold the chair after the stand-up (the first click sends it away, as for player 1)
+            # aim, the window click; again for X4's own pilot who may hold the chair after the stand-up (the first click
+            # sends it away, as for player 1: TWO clicks on the seat), a third time when a look did not aim. The aim is the
+            # closing search of fm_rig_aim.lua (rig_patch); seated already, a look ends at once ('result=seated').
             steps = []
-            for n in ('a', 'b'):
-                steps += [(tag + '_on' + n, 'op', 'fm_aim', True), (tag + '_' + n, 'until', '^seat_look result=', 'seat_look', 1500),
+            for n, ticks in (('a', 2000), ('b', 1500), ('c', 1200)):
+                steps += [(tag + '_on' + n, 'op', 'fm_aim', True), (tag + '_' + n, 'until', '^seat_look result=', 'seat_look', ticks),
                           (tag + '_off' + n, 'op', 'fm_aim', False), ('fmrq_wclick_' + tag + n, 'op', 'foot_where'),
                           (tag + '_' + n + '_wait', 'wait', 240)]
             return steps
@@ -61,11 +62,11 @@ def register(at):
             # The seat's look and click twice (the second when the first found no seat, or only sent X4's own pilot
             # away: X4's rule for player 1 too), then the interact menu's "Take Command of Ship" twice (op seat_menu, as
             # getupkey does). Seated already, each later step does nothing. The report says which way seated the player.
-            return [(tag + '_a', 'until', '^seat_look result=', 'seat_look', 1800), (tag + '_a_wait', 'wait', 120),
-                    (tag + '_b', 'until', '^seat_look result=', 'seat_look', 1200), (tag + '_b_wait', 'wait', 120),
+            return [(tag + '_a', 'until', '^seat_look result=', 'seat_look', 2100), (tag + '_a_wait', 'wait', 120),
+                    (tag + '_b', 'until', '^seat_look result=', 'seat_look', 1500), (tag + '_b_wait', 'wait', 120),
                     # a third look: the click that only sent X4's own pilot out of the chair is followed by the click that
                     # seats (X4's rule for player 1 too; measured 13 Dec: one click, then the menu seated the player)
-                    (tag + '_c', 'until', '^seat_look result=', 'seat_look', 900), (tag + '_c_wait', 'wait', 120),
+                    (tag + '_c', 'until', '^seat_look result=', 'seat_look', 1200), (tag + '_c_wait', 'wait', 120),
                     (tag + '_byclick', 'op', 'foot_where'),
                     (tag + '_m1', 'op', 'seat_menu'), (tag + '_m1_wait', 'wait', 300),
                     (tag + '_m2', 'op', 'seat_menu'), (tag + '_m2_wait', 'wait', 300)]
@@ -121,7 +122,7 @@ def register(at):
                     rows = [at.last_answer(c, tag + s, 'seat_look result=') for s in ('_a', '_b', '_c')]
                     menus = [at.last_answer(c, tag + s, 'seat_menu result=') for s in ('_m1', '_m2')]
                     if getattr(a, 'input', False):
-                        menus = [at.last_answer(c, 'fmrq_wclick_' + tag + s, 'player=') for s in ('a', 'b')]
+                        menus = [at.last_answer(c, 'fmrq_wclick_' + tag + s, 'player=') for s in ('a', 'b', 'c')]
                     return ' / '.join([r['text'][:140] if r else '-' for r in rows] + [m['text'][:100] if m else '-' for m in menus])
                 docked = at.last_answer(c, 'dock', 'docked')
                 check('docked', bool(docked), 'player %d docked: %s' % (k, 'tick %d' % docked['tick'] if docked else at.shown(c, 'dock')))
@@ -687,6 +688,8 @@ def register(at):
 
     OnFootTalk = at.OnFootTalk
 
+    base_chain = OnFootTalk.chain                  # the plain function (a staticmethod read from the class)
+
     class TalkInput(OnFootTalk):
         """REAL INPUT talk: each player (one after the other) walks to the dock's transporter, rides to the room (default
         Trader's Corner), walks up to a person and aims at it by the rig (person_talk 'aim'); then a LEFT CLICK INTO ITS
@@ -704,7 +707,7 @@ def register(at):
         @staticmethod
         def chain(k, a):
             a.aim_only = True
-            steps = list(OnFootTalk.chain(k, a))
+            steps = list(base_chain(k, a))
             cut = next(i for i, st in enumerate(steps) if st[0] == 'talk') + 1
             return steps[:cut] + [
                 ('talk_wait', 'wait', 30),
@@ -719,8 +722,14 @@ def register(at):
 
         @staticmethod
         def plan(a):
+            # OnFootTalk.plan calls OnFootTalk.chain by name: this scenario's chain goes in its place for the plan
+            # (without it the plain talk chain ran and no request row came: rc1 run fm-rc1-talkin-044737, 13 Dec)
             a.aim_only = True
-            return OnFootTalk.plan(a)
+            OnFootTalk.chain = staticmethod(TalkInput.chain)
+            try:
+                return OnFootTalk.plan(a)
+            finally:
+                OnFootTalk.chain = staticmethod(base_chain)
 
         @staticmethod
         def report(check, clients, a):

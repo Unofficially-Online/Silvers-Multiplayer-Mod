@@ -64,6 +64,30 @@ class CopyRunsTests(unittest.TestCase):
         self.assertGreater(report['effects'] + report['travel'] + report['boost'], 0)
         self.assertNotIn(b'travel="1"', copied)
 
+    def tally(self, text, runs):
+        save = self.root / 'tally.xml.gz'
+        save.write_bytes(gzip.compress(text.encode('utf-8')))
+        tally = {}
+        with mock.patch.dict(os.environ, {milestone.RUNS_SWITCH: '1' if runs else '0'}):
+            milestone.one_player(save, self.root / f'tally-{runs}.xml.gz', None, REST, {}, tally=tally)
+        return tally
+
+    def test_the_tally_counts_the_lines_and_those_copied_in_runs(self):
+        text = save_text(2, flying=True)
+        off, on = self.tally(text, False), self.tally(text, True)
+        self.assertEqual(off['lines'], text.count('\n'))
+        self.assertEqual(on['lines'], off['lines'])
+        self.assertEqual(off['run_lines'], 0)                            # the switch off: nothing in runs
+        self.assertGreater(on['run_lines'], 0)                           # on: it acted
+        self.assertLess(on['run_lines'], on['lines'])
+
+    def test_the_stage_row_names_each_switch_and_the_run_lines(self):
+        row = milestone.stage_row(9.06, 12.345, True, False, {'lines': 900, 'run_lines': 0})
+        self.assertEqual(row, 'continue: stages: reference scan 9.1 s (X4MP_SCAN_SPANS on), one-player copy 12.3 s '
+                              '(X4MP_COPY_RUNS off: 0 of 900 lines copied in runs)')
+        self.assertIn('X4MP_SCAN_SPANS off', milestone.stage_row(1, 2, False, True, {}))
+        self.assertIn('X4MP_COPY_RUNS on: 0 of 0 lines', milestone.stage_row(1, 2, False, True, {}))
+
     def test_lines_a_run_ends_at_copy_alike(self):
         for shape in (dict(players=2), dict(players=2, flying=True)):
             with self.subTest(shape=shape):
@@ -75,13 +99,15 @@ class CopyRunsTests(unittest.TestCase):
         self.same(text)
         self.same(text.rstrip('\r\n'))
 
-    def test_runs_switch_is_off_by_default(self):
+    def test_runs_switch_is_on_by_default(self):
         with mock.patch.dict(os.environ, {milestone.RUNS_SWITCH: '1'}):
             self.assertTrue(milestone.runs_on())
         with mock.patch.dict(os.environ, {milestone.RUNS_SWITCH: '0'}):
             self.assertFalse(milestone.runs_on())
+        with mock.patch.dict(os.environ, {milestone.RUNS_SWITCH: ''}):
+            self.assertTrue(milestone.runs_on())    # empty = unset
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(milestone.runs_on())   # off by default until proven live
+            self.assertTrue(milestone.runs_on())    # on by default since the live OFF / ON pair
 
     def test_a_span_never_takes_an_edits_line(self):
         text = save_text(2, flying=True)

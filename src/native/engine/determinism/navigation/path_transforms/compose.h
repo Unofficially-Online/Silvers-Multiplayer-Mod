@@ -65,7 +65,7 @@ static void *ptf_dock_core(unsigned site, void *a, float *out, void *b, uint64_t
 /* b is not above a ('all', 'observe'): both chains composed up to their first common live ancestor. */
 static void *ptf_sibling_core(unsigned site, unsigned char *a, float *out, unsigned char *b, uint64_t flag,
                               ptf_hier_fn native, ptf_gtr_fn gtr, const unsigned char *manager,
-                              unsigned *outcome) {
+                              double outside_time, unsigned *outcome) {
     unsigned char *above[PTF_DEPTH], *c = NULL, *link = a;
     unsigned n = 0;
     for (; link && n < PTF_DEPTH; n++) {
@@ -108,8 +108,8 @@ static void *ptf_sibling_core(unsigned site, unsigned char *a, float *out, unsig
         InterlockedIncrement64(&ptf_not_ancestor);
         return native(a, out, b, flag);
     }
-    double time = 0;
-    if (!manager || !read_local(manager + PTF_PASS_TIME, &time, 8) || !isfinite(time)) {
+    double time = outside_time;
+    if (!isfinite(time) && (!manager || !read_local(manager + PTF_PASS_TIME, &time, 8) || !isfinite(time))) {
         *outcome = PTF_OUT_FAILURE;
         ptf_stage = "pass_time";
         InterlockedIncrement64(&ptf_failures);
@@ -172,11 +172,21 @@ static void *ptf_call_core(unsigned site, void *a, float *out, void *b, uint64_t
                            const unsigned char *tls, ptf_hier_fn native, ptf_gtr_fn gtr,
                            const unsigned char *manager, unsigned *outcome) {
     uint32_t view = 1;
+    /* 'all+outside': a call outside a pass is composed at the thread's own game time (the time a client that
+     * does not view the objects composes them at) */
+    double outside_time = NAN;
     if (!ptf_on() || !stats.active || boot_phase != 3 || cls != PATH_THREAD_PASS || !tls ||
         !read_local(tls + PTF_TLS_VIEW, &view, 4) || view) {
-        *outcome = PTF_OUT_OUTSIDE;
-        InterlockedIncrement64(&ptf_outside);
-        return native(a, out, b, flag);
+        if (ptf_mode != PTF_ALL_OUTSIDE || site >= PTF_SITE_DOCK || !ptf_on() || !stats.active ||
+            boot_phase != 3 || !tls || !read_local(tls + X4_OFF_THREAD_STATE_GAME_TIME, &outside_time, 8) ||
+            !isfinite(outside_time)) {
+            *outcome = PTF_OUT_OUTSIDE;
+            InterlockedIncrement64(&ptf_outside);
+            return native(a, out, b, flag);
+        }
+        view = 1;
+        read_local(tls + PTF_TLS_VIEW, &view, 4);
+        InterlockedIncrement64(view ? &ptf_outside_composed_view : &ptf_outside_composed);
     }
     if ((flag & 0xff) || !a || !b || a == b || !out) {
         *outcome = PTF_OUT_TRIVIAL;
@@ -212,7 +222,7 @@ static void *ptf_call_core(unsigned site, void *a, float *out, void *b, uint64_t
             InterlockedIncrement64(&ptf_not_ancestor);
             return native(a, out, b, flag);
         }
-        return ptf_sibling_core(site, a, out, b, flag, native, gtr, manager, outcome);
+        return ptf_sibling_core(site, a, out, b, flag, native, gtr, manager, outside_time, outcome);
     }
     /* Spaces only (zones, sectors, parts): 'sim' keeps stock's bits there; 'all' composes them too. */
     if (!object && ptf_mode == PTF_SIM && !nested) {
@@ -220,8 +230,8 @@ static void *ptf_call_core(unsigned site, void *a, float *out, void *b, uint64_t
         InterlockedIncrement64(&ptf_spaces);
         return native(a, out, b, flag);
     }
-    double time = 0;
-    if (!manager || !read_local(manager + PTF_PASS_TIME, &time, 8) || !isfinite(time)) {
+    double time = outside_time;
+    if (!isfinite(time) && (!manager || !read_local(manager + PTF_PASS_TIME, &time, 8) || !isfinite(time))) {
         *outcome = PTF_OUT_FAILURE;
         ptf_stage = "pass_time";
         InterlockedIncrement64(&ptf_failures);

@@ -343,6 +343,12 @@ def ids_sets(sets):
 #                                  session's hold hits, and a docking ship on its final approach steers by them at T+1 (RJ17:
 #                                  three ships' wanted velocities apart at T+1 with every other input equal; RJ18/RJ19 with it:
 #                                  every block equal at the admission, those ships' wants equal at T+1 and T+2)
+#   native_gate_join_probe_roles   AGCB's obstacle probe banks by role, not by address (package flag 2; both sides). X4's
+#                                  pathing selector parity differs between clients at random; with the joiner's opposite
+#                                  to the saver's at T+1, the by-address copy swaps the two probe banks of every nav ship
+#                                  (agent.h). 16 Dec census at T+1: R7qgl selectors opposite, 1,892 moving nav ships'
+#                                  motion apart (80 % in the players' zone, 19 % elsewhere); R7jml (late) and R7fye
+#                                  (early) selectors equal, T+1 equal. R7e (14 Dec, on, opposite): probe banks equal T..T+1
 # Off by default: SHPW (negative), PEND (no gain measured).
 JOIN_DEFAULT_ON = ('native_gate_join_rcnt', 'native_gate_join_trdn', 'native_gate_join_passes_admit', 'native_gate_join_pctl',
                    'native_gate_join_ecos', 'native_gate_join_jobg', 'native_gate_join_engr',
@@ -356,7 +362,7 @@ JOIN_DEFAULT_ON = ('native_gate_join_rcnt', 'native_gate_join_trdn', 'native_gat
                    'native_gate_join_anis', 'native_gate_join_anis_state', 'native_gate_join_hold_bullets',
                    'native_gate_join_keep_stamps', 'native_gate_join_attn_leave', 'native_gate_join_shape_hold',
                    'native_gate_join_attn_arrive', 'native_gate_join_bootev_session', 'native_gate_join_hold_all_events',
-                   'native_gate_join_anit', 'native_gate_join_agcb_nav')
+                   'native_gate_join_anit', 'native_gate_join_agcb_nav', 'native_gate_join_probe_roles')
 
 
 def default_sets(sets):

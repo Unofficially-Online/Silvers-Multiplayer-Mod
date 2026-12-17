@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 
 use x4::c::{Volatile, c_char, c_int, c_long, c_uint, flag};
-use x4::data::{component, destructible, npc, positional, thread_state};
+use x4::data::{component, destructible, navigation_agent, npc, positional, thread_state};
 use x4::hook::Code;
 use x4::{Address, Row};
 
@@ -11,13 +11,15 @@ use super::calls_resolve::{Call, Context, call_from_x4, call_resolve, is_on};
 use super::departures::departing;
 use super::lua_export;
 use super::original_view_write::{original_write, overlaps};
-use super::sites_arm::{active_state, arm, check, owned, pinned, restore, site_state, site_state_at};
+use super::sites_arm::{
+    active_state, arm, check, owned, pinned, refs_state, restore, site_state, site_state_at,
+};
 use super::state::STATE;
 use super::status_write::{row_text_write, rows_count, status_write};
 use super::types::MINING_CALL;
 use super::types::{
-    ACTIVE_BYTES, AlignedMatrix, Mode, NEAR_METRES, PortableRef, RING, ROWS_PER_TICK, RowCells, SITE_CREATE,
-    SITE_GREET, SITE_MINING, SITE_NPC, SITES, STOP_REASON, row_kind,
+    ACTIVE_BYTES, AlignedMatrix, Mode, NEAR_METRES, PortableRef, REFS, REFS_BYTES, RING, ROWS_PER_TICK,
+    RowCells, SITE_CREATE, SITE_GREET, SITE_MINING, SITE_NPC, SITES, STOP_REASON, row_kind,
 };
 
 /// X4's hierarchy transform: (a, out[16], b, flag) -> result (C's ptf_hier_fn).
@@ -85,6 +87,12 @@ pub fn view_cas_bytes(rva: u32, expected: &[u8; 4], value: &[u8; 4]) -> bool {
 
 /// view_points' compare-and-swap of the view word test's 10 bytes at `rva`.
 pub fn view_cas_bytes_active(rva: u32, expected: &[u8; ACTIVE_BYTES], value: &[u8; ACTIVE_BYTES]) -> bool {
+    view_cas_bytes_active_c(rva, expected, value) != 0
+}
+
+/// view_points' compare-and-swap of a pathing view word test's 10 bytes at `rva`
+/// (native_gate_body_pose_refs).
+pub fn view_cas_bytes_refs(rva: u32, expected: &[u8; REFS_BYTES], value: &[u8; REFS_BYTES]) -> bool {
     view_cas_bytes_active_c(rva, expected, value) != 0
 }
 
@@ -230,6 +238,10 @@ x4::c_api! {
         bpose_done: c_int = STATE.done;
         bpose_active_done: c_int = STATE.active_done;
         bpose_active: Volatile<c_long> = STATE.active;
+        bpose_refs_original: [u8; 10] = STATE.refs_bytes.original;
+        bpose_refs_patched: [u8; 10] = STATE.refs_bytes.patched;
+        bpose_refs: c_int = STATE.refs;
+        bpose_refs_done: c_int = STATE.refs_done;
         bpose_page: *mut u8 = STATE.page;
         bpose_stage: *const c_char = STATE.stage;
         bpose_calls: Volatile<i64> = STATE.counts.calls;
@@ -260,6 +272,7 @@ x4::c_api! {
         fn bpose_site_state_at(i: c_uint) -> c_int = site_state_at(i as usize).to_c();
         fn bpose_site_state() -> c_int = site_state().to_c();
         fn bpose_active_state() -> c_int = active_state().to_c();
+        fn bpose_refs_state() -> c_int = refs_state().to_c();
         fn bpose_call_using(site: c_uint, a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64,
             moveworker: c_int, tls: *const u8,
             native: Option<extern "C" fn(*mut c_void, *mut f32, *mut c_void, u64) -> *mut c_void>,
@@ -277,6 +290,7 @@ x4::c_api! {
     }
     lua {
         lua_body_pose = lua_export::body_pose;
+        lua_body_pose_refs = lua_export::body_pose_refs;
         lua_body_pose_status = lua_export::body_pose_status;
         lua_body_pose_row = lua_export::body_pose_row;
     }
@@ -313,6 +327,8 @@ x4::c_api! {
         BPOSE_STOP_REASON = STOP_REASON;
         BPOSE_NEAR = NEAR_METRES;
         BPOSE_ACTIVE_SIZE = ACTIVE_BYTES;
+        BPOSE_REFS = REFS;
+        BPOSE_REFS_SIZE = REFS_BYTES;
         BPOSE_OFF = Mode::OFF.0;
         BPOSE_SIM = Mode::SIM.0;
         BPOSE_OBSERVE = Mode::OBSERVE.0;
@@ -324,6 +340,8 @@ x4::c_api! {
         BPOSE_GREET_SITE = npc::proposed::site::GREETING_TEST_PLAYER_TRANSFORM_CALL_6C579D.rva;
         BPOSE_NPC_SITE = npc::proposed::site::GREETING_TEST_NPC_TRANSFORM_CALL.rva;
         BPOSE_ACTIVE = npc::proposed::site::GREETING_TEST_VIEW_WORD_TEST.rva;
+        BPOSE_REFS_SET = navigation_agent::proposed::site::SET_REFERENCE_VIEW_WORD_TEST.rva;
+        BPOSE_REFS_CHECK = navigation_agent::proposed::site::CHECK_PATH_TARGETS_VIEW_WORD_TEST.rva;
         BPOSE_CREATE = destructible::proposed::pin::CREATE_BODY_WHOLE.rva;
         BPOSE_CREATE_SIZE = destructible::proposed::pin::CREATE_BODY_WHOLE.size;
         BPOSE_GREET = npc::proposed::pin::GREETING_TEST_HEAD.rva;

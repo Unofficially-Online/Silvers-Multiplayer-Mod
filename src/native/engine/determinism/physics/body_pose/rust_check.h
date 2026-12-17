@@ -23,6 +23,14 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_active_done), int),
 _Static_assert(_Generic(&(bpose_active_done), volatile int *: 1, default: 0) == 0, "c_api.rs state bpose_active_done: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_active), volatile long), "c_api.rs state bpose_active: not the C type");
 _Static_assert(_Generic(&(bpose_active), volatile long *: 1, default: 0) == 1, "c_api.rs state bpose_active: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(bpose_refs_original), uint8_t[10]), "c_api.rs state bpose_refs_original: not the C type");
+_Static_assert(_Generic(&(bpose_refs_original), volatile uint8_t (*)[10]: 1, default: 0) == 0, "c_api.rs state bpose_refs_original: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(bpose_refs_patched), uint8_t[10]), "c_api.rs state bpose_refs_patched: not the C type");
+_Static_assert(_Generic(&(bpose_refs_patched), volatile uint8_t (*)[10]: 1, default: 0) == 0, "c_api.rs state bpose_refs_patched: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(bpose_refs), int), "c_api.rs state bpose_refs: not the C type");
+_Static_assert(_Generic(&(bpose_refs), volatile int *: 1, default: 0) == 0, "c_api.rs state bpose_refs: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(bpose_refs_done), int), "c_api.rs state bpose_refs_done: not the C type");
+_Static_assert(_Generic(&(bpose_refs_done), volatile int *: 1, default: 0) == 0, "c_api.rs state bpose_refs_done: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_page), uint8_t *), "c_api.rs state bpose_page: not the C type");
 _Static_assert(_Generic(&(bpose_page), uint8_t *volatile *: 1, default: 0) == 0, "c_api.rs state bpose_page: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_stage), const char *), "c_api.rs state bpose_stage: not the C type");
@@ -67,11 +75,13 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_pinned), int (void)
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_site_state_at), int (unsigned i)), "c_api.rs function bpose_site_state_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_site_state), int (void)), "c_api.rs function bpose_site_state: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_active_state), int (void)), "c_api.rs function bpose_active_state: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(bpose_refs_state), int (void)), "c_api.rs function bpose_refs_state: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_call_using), void *(unsigned site, void *a, float *out, void *b, uint64_t flag, int moveworker, const uint8_t *tls, void *(*native)(void *, float *, void *, uint64_t), void (*gtr)(void *, float *, double, void *, uint8_t))), "c_api.rs function bpose_call_using: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_overlaps), int (const void *source, size_t bytes)), "c_api.rs function bpose_overlaps: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_unpatch_copy), void (const void *source, void *copy, size_t bytes)), "c_api.rs function bpose_unpatch_copy: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_row_text), int (uint64_t index, char *out, size_t capacity)), "c_api.rs function bpose_row_text: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(bpose_status), int (char *out, size_t capacity)), "c_api.rs function bpose_status: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_body_pose), int(lua_State *)), "c_api.rs lua lua_body_pose: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_body_pose_refs), int(lua_State *)), "c_api.rs lua lua_body_pose_refs: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_body_pose_status), int(lua_State *)), "c_api.rs lua lua_body_pose_status: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_body_pose_row), int(lua_State *)), "c_api.rs lua lua_body_pose_row: not a Lua method");

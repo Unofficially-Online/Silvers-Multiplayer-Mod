@@ -988,8 +988,18 @@ pub fn allocation_bytes(at: crate::Address) -> usize {
     }
 }
 
+/// How many times `committed_bytes` asked Windows (a test's proof that a hot path asks it nothing: VirtualQuery's
+/// cost grows with the region's pages, so one call per census row stalled a joiner's first census for minutes).
+static COMMITTED_QUERIES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// The count of `committed_bytes` calls so far.
+pub fn committed_queries() -> u64 {
+    COMMITTED_QUERIES.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// The committed bytes from `at` on (VirtualQuery's RegionSize when the region at `at` is committed; 0 otherwise).
 pub fn committed_bytes(at: crate::Address) -> usize {
+    COMMITTED_QUERIES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let mut info = MemoryBasicInformation {
         base: 0,
         allocation_base: 0,

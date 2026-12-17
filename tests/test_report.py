@@ -131,14 +131,92 @@ class Collector(unittest.TestCase):
         self.assertNotIn('Bob', text)
         self.assertIn('<pc>', text)
         self.assertIn('marathon', text)
-        ips = s.apply(f'{PLAYER_IP} {OTHER_IP} {PLAYER_IP}:47000 192.168.1.5 10.0.0.2 127.0.0.1 {MASTER_IP} 1.2.3')
-        self.assertEqual(ips, f'ip-1 ip-2 ip-1:47000 192.168.1.5 10.0.0.2 127.0.0.1 {MASTER_IP} 1.2.3')
-        self.assertEqual(s.apply('from 2a00:1450:4001:82a::200e and fe80::1 at 12:34:56'),
-                         'from ip6-1 and fe80::1 at 12:34:56')
+        ips = s.apply(f'{PLAYER_IP} {OTHER_IP} {PLAYER_IP}:47000 127.0.0.1 {MASTER_IP} 1.2.3')
+        self.assertEqual(ips, f'ip-1 ip-2 ip-1:47000 127.0.0.1 {MASTER_IP} 1.2.3')
+        self.assertEqual(s.apply('from 2a00:1450:4001:82a::200e at 12:34:56'), 'from ip6-1 at 12:34:56')
         self.assertEqual(s.apply('steam 76561198012345678 mail a.b@example.org token=' + 'f' * 32),
                          'steam <steamid> mail <email> token=<token>')
         self.assertGreaterEqual(s.counts['user'], 4)
         self.assertEqual(s.counts['ip'], 4)
+
+    def test_lan_addresses_become_one_name_each(self):
+        """A home network's addresses (private, link-local, carrier NAT, IPv6 ULA / link-local) leave the PC as lan-1,
+        lan6-1 ...: one address one name, so a relay row and a probe row still match. Loopback, 0.x (a release
+        number's shape) and the master stay."""
+        s = report.Scrubber(keep_ips={MASTER_IP})
+        text = s.apply('direct 192.168.1.5:47010 peer 10.0.0.2 again 192.168.1.5 lan 172.20.3.4 ll 169.254.7.7 '
+                       'cgnat 100.72.1.9 v6 fd12:3456:789a::1 ll6 fe80::1 loop 127.0.0.1 ::1 release 0.26.5.9 '
+                       f'master {MASTER_IP} other {OTHER_IP}')
+        self.assertEqual(text, 'direct lan-1:47010 peer lan-2 again lan-1 lan lan-3 ll lan-4 cgnat lan-5 '
+                               'v6 lan6-1 ll6 lan6-2 loop 127.0.0.1 ::1 release 0.26.5.9 '
+                               f'master {MASTER_IP} other ip-1')
+        self.assertEqual(s.counts['lan'], 8)
+        again = report.seeded(report.Scrubber(), report.scrubbed_ips(s))   # the game's next report: the same names
+        self.assertEqual(again.apply('10.0.0.2 192.168.1.5'), 'lan-2 lan-1')
+
+    def test_join_codes_invites_and_secrets_never_leave(self):
+        s = report.Scrubber()
+        text = s.apply("netplay: page asked: JOINCODE text='K7QX-3FNA'\n"
+                       "JOINCODE text='X4MP-192.168.1.5-47000-" + 'a' * 32 + "'\n"
+                       'secret=' + 'b' * 32 + ' ticket ' + 'c' * 32 + ' log_token=' + 'd' * 32 + '\n'
+                       'a GUID 1234ABCD-5678-90AB stays, as does run 20261203-120000')
+        self.assertNotIn('K7QX', text)
+        self.assertNotIn('a' * 32, text)
+        for secret in ('b', 'c', 'd'):
+            self.assertNotIn(secret * 32, text)
+        self.assertIn("text='<code>'", text)
+        self.assertIn("text='<invite>'", text)
+        self.assertIn('1234ABCD-5678-90AB', text)
+        self.assertIn('20261203-120000', text)
+
+    def test_player_names_become_slots(self):
+        """The lobby's names, this PC's own name and the names the gate's rows give by slot become slot-K wherever they
+        show (launcher rows, join rows, the config block); a company's name becomes company-K; the host's game name
+        <game name>. The chat rows' names and text are dropped as before."""
+        s = report.Scrubber(players={'Bravo2Wing': 2, 'Mara Lind': None}, games=['Friday Night Trade'])
+        x4 = s.apply('[=ERROR=] NATIVE_GATE CHAT_NAME_TOLD slot=3 name=Zed%20Q ok=true\n'
+                     '[=ERROR=] NATIVE_GATE CHAT tick=5 slot=2 name=Bravo2Wing text=hi\n'
+                     '[=ERROR=] NATIVE_GATE COMPANY_NAME tick=9 slot=3 faction=x4lan_player3 name=Zed%27s%20Corp\n'
+                     'join row: Zed Q took slot 3; Bravo2Wing waits; Mara Lind hosts; Bravo2Winger is another\n'
+                     "X4LAN_CONFIG.native_gate_chat_name = 'Mara Lind'\n"
+                     "netplay: page asked: HOST players=3 public=1 name='Friday Night Trade'\n"
+                     'netplay: CONTINUE: autosave of Friday Night Trade (3 players)')
+        for name in ('Bravo2Wing ', 'Mara', 'Zed', 'Friday'):
+            self.assertNotIn(name, x4)
+        self.assertIn('CHAT_NAME_TOLD slot=3 name=slot-3 ok=true', x4)
+        self.assertIn('slot=2 name=- text=-', x4)
+        self.assertIn('slot=3 faction=x4lan_player3 name=company-3', x4)
+        self.assertIn('join row: slot-3 took slot 3; slot-2 waits; name-1 hosts; Bravo2Winger is another', x4)
+        self.assertIn("native_gate_chat_name = '<player>'", x4)
+        self.assertIn("name='<game name>'", x4)
+        self.assertIn('autosave of <game name> (3 players)', x4)
+        # the names the scrubber learnt go with the queue's entry: the whole log packed later uses them too
+        later = report.seeded(report.Scrubber(), report.scrubbed_ips(s))
+        self.assertEqual(later.apply('Zed Q left'), 'slot-3 left')
+        # a player called as one of the logs' own words is not looked for
+        self.assertEqual(report.Scrubber(players={'tick': 2, 'ok': 3}).apply('tick=5 ok=1'), 'tick=5 ok=1')
+        # with the player's agreement (names in the report) the names stay
+        self.assertIn('Bravo2Wing', report.Scrubber(players={'Bravo2Wing': 2}, names=True).apply('Bravo2Wing waits'))
+
+    def test_the_lobby_list_names_feed_the_scrubber(self):
+        from lockstep.launcher import netplay
+        with mock.patch.dict(report.KNOWN_PLAYERS, clear=True):
+            netplay.player_rows({'players': [{'slot': 1, 'host': True, 'name': 'Ben'},
+                                             {'slot': 2, 'name': 'Ben'}, {'slot': 3, 'name': 'Quinn'}]})
+            with mock.patch.dict(os.environ, {'X4LS_STEAM_NAME': '0', 'X4LS_PLAYER_FILE': str(self.root / 'none.json')}):
+                s = report.this_pc_scrubber()
+        self.assertEqual(s.apply('Ben and Ben (2) and Quinn'), 'slot-1 and slot-2 and slot-3')
+
+    def test_user_paths_in_every_spelling(self):
+        s = report.Scrubber()
+        text = s.apply('C:\\Users\\Mara Lind\\AppData x /home/mara/.steam y /Users/mara/Library '
+                       'Z:\\home\\mara\\x4 C%3A%5CUsers%5Cmara%5Cx4 C:\\Documents and Settings\\mara\\x '
+                       'pfx/drive_c/users/steamuser/Documents C:\\Users\\Public\\x')
+        for leak in ('Mara', 'mara', 'Lind'):
+            self.assertNotIn(leak, text)
+        self.assertIn('users/steamuser/', text)
+        self.assertIn('Users\\Public', text)
+        self.assertIn('%5CUsers%5C<user>%5Cx4', text)
 
     def test_a_long_log_keeps_its_start_and_end(self):
         big = 'A' * (report.FILE_MAX + 3 * report.MIB) + 'THE END'

@@ -1147,6 +1147,7 @@ int64_t x4ptf_const_PTF_OFF(void);
 int64_t x4ptf_const_PTF_SIM(void);
 int64_t x4ptf_const_PTF_OBSERVE(void);
 int64_t x4ptf_const_PTF_ALL(void);
+int64_t x4ptf_const_PTF_ALL_OUTSIDE(void);
 int64_t x4ptf_const_PTF_OUT_OUTSIDE(void);
 int64_t x4ptf_const_PTF_OUT_TRIVIAL(void);
 int64_t x4ptf_const_PTF_OUT_NAV(void);
@@ -4215,6 +4216,8 @@ int64_t x4bpose_const_BPOSE_ROWS_PER_TICK(void);
 int64_t x4bpose_const_BPOSE_STOP_REASON(void);
 int64_t x4bpose_const_BPOSE_NEAR(void);
 int64_t x4bpose_const_BPOSE_ACTIVE_SIZE(void);
+int64_t x4bpose_const_BPOSE_REFS(void);
+int64_t x4bpose_const_BPOSE_REFS_SIZE(void);
 int64_t x4bpose_const_BPOSE_OFF(void);
 int64_t x4bpose_const_BPOSE_SIM(void);
 int64_t x4bpose_const_BPOSE_OBSERVE(void);
@@ -4226,6 +4229,8 @@ int64_t x4bpose_const_BPOSE_SITE(void);
 int64_t x4bpose_const_BPOSE_GREET_SITE(void);
 int64_t x4bpose_const_BPOSE_NPC_SITE(void);
 int64_t x4bpose_const_BPOSE_ACTIVE(void);
+int64_t x4bpose_const_BPOSE_REFS_SET(void);
+int64_t x4bpose_const_BPOSE_REFS_CHECK(void);
 int64_t x4bpose_const_BPOSE_CREATE(void);
 int64_t x4bpose_const_BPOSE_CREATE_SIZE(void);
 int64_t x4bpose_const_BPOSE_GREET(void);
@@ -17300,6 +17305,11 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4ptf_const_PTF_ALL() != X4_RUST_CONST_BITS(PTF_ALL)) {
         printf("rust shells: determinism/navigation/path_transforms: PTF_ALL differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4ptf_const_PTF_ALL_OUTSIDE() != X4_RUST_CONST_BITS(PTF_ALL_OUTSIDE)) {
+        printf("rust shells: determinism/navigation/path_transforms: PTF_ALL_OUTSIDE differs from C's\n");
         abort();
     }
     ++checked;
@@ -42845,6 +42855,16 @@ static unsigned x4_rust_shell_checks(void) {
         abort();
     }
     ++checked;
+    if (x4bpose_const_BPOSE_REFS() != X4_RUST_CONST_BITS(BPOSE_REFS)) {
+        printf("rust shells: determinism/physics/body_pose: BPOSE_REFS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bpose_const_BPOSE_REFS_SIZE() != X4_RUST_CONST_BITS(BPOSE_REFS_SIZE)) {
+        printf("rust shells: determinism/physics/body_pose: BPOSE_REFS_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
     if (x4bpose_const_BPOSE_OFF() != X4_RUST_CONST_BITS(BPOSE_OFF)) {
         printf("rust shells: determinism/physics/body_pose: BPOSE_OFF differs from C's\n");
         abort();
@@ -42897,6 +42917,16 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4bpose_const_BPOSE_ACTIVE() != X4_RUST_CONST_BITS(BPOSE_ACTIVE)) {
         printf("rust shells: determinism/physics/body_pose: BPOSE_ACTIVE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bpose_const_BPOSE_REFS_SET() != X4_RUST_CONST_BITS(BPOSE_REFS_SET)) {
+        printf("rust shells: determinism/physics/body_pose: BPOSE_REFS_SET differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4bpose_const_BPOSE_REFS_CHECK() != X4_RUST_CONST_BITS(BPOSE_REFS_CHECK)) {
+        printf("rust shells: determinism/physics/body_pose: BPOSE_REFS_CHECK differs from C's\n");
         abort();
     }
     ++checked;

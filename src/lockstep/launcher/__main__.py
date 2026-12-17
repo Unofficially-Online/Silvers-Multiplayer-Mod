@@ -71,7 +71,7 @@ def run_master(args):
                                    echo_port=args.echo_port, relay_ports=(int(first), int(last)), data=args.data,
                                    limits=limits, public_host=args.public_host, public_prefix=args.public_prefix,
                                    trust_proxy=args.trust_proxy, relay_releases=tuple(args.relay_release),
-                                   relay_sites=tuple(relay_sites))
+                                   relay_sites=tuple(relay_sites), vlan_path=not args.no_vlan_path)
     return server.run(options)
 
 
@@ -250,6 +250,9 @@ def main(argv=None):
                     'only). Default: this machine alone')
     ms.add_argument('--relay-release', action='append', default=[], metavar='RELEASE',
                     help='a release the relay pool serves (repeatable; default: any). Other releases can still play direct')
+    ms.add_argument('--no-vlan-path', action='store_true',
+                    help='never start a game on its host\'s relay over a virtual LAN (Hamachi, Radmin, ZeroTier, Tailscale) '
+                    'when the probe does not reach the host: the server\'s relay as before (docs/NETPLAY.md "The connection path")')
     ms.add_argument('--games-max', type=int, default=200)
     ms.add_argument('--relays-max', type=int, default=32)
     ms.add_argument('--games-per-ip', type=int, default=4)

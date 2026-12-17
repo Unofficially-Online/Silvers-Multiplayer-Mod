@@ -33,7 +33,7 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
   the rest.
 
 - Every install, upgrade and uninstall first ends the kit's running programs (StopRunning, before Windows looks for
-  files in use; no Restart Manager), removes an older kit inside its own transaction (a failed install puts it back)
+  files in use; no Restart Manager; run by the installed kit's own Python, no PowerShell and no script host), removes an older kit inside its own transaction (a failed install puts it back)
   and empties the kit's folders before writing (docs/NETPLAY.md "Install, upgrade and uninstall without questions").
 
 - Windows shows the installer's progress bar only (no pages to click through).
@@ -43,7 +43,6 @@ Two kinds of kit, two products (a newer installer replaces an older one of the s
 - The kit's files are installed as they are: nothing of X4 is in a kit, and a playtest kit's server.json (the
   server's address and key) is part of the installer, so it goes to the players only."""
 import argparse
-import base64
 import json
 import os
 import re
@@ -168,29 +167,64 @@ def release_product(kit, name):
     return product, release
 
 
+KIT_PYTHON = 'KITPYTHON'   # AppSearch: the installed kit's python\pythonw.exe, when there is one
+
+
+def stop_code(name):
+    """StopRunning's Python, run by the installed kit's own pythonw.exe (python -c): it ends every process of the kit
+    %LOCALAPPDATA%\\<name>: first politely (the installed helper's own --stop, waited for up to 45 s), then every
+    process whose EXECUTABLE lies in the kit folder (never by name or command line: 9 Dec, a match by command line
+    ended programs that only named the folder), its own process skipped; then half a second for Windows to let go of
+    the files, exit 0.
+
+    Plain, readable text in the MSI (an antivirus heuristic flagged the PowerShell with a hidden window, a policy bypass
+    and a base64 command that StopRunning was before 0.27.0): an MSI formatted string, so no [ ] { } and no double
+    quotes. Only the standard library and ctypes, from Python 3.8 on: the Python of the OLD kit runs it (0.26.5.9 and
+    older ship embedded 3.12 with _ctypes). The kit folder is the one two levels above that pythonw, and only when its
+    name is the product's: anything else ends nothing."""
+    if any(ch in name for ch in '\'"[]{}\\'):
+        raise ValueError(f'a product name StopRunning cannot carry: {name!r}')
+    return ';'.join((
+        'import os,sys,time,ctypes as c,subprocess as s,itertools as t',
+        'd=os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))',
+        f"h=os.path.basename(d).lower()=='{name.lower()}' and os.path.join(d,'helper.pyw')",
+        # the helper's own --stop first (it ends its X4 Online parts in order); polled, so no exception path
+        "w=h and os.path.isfile(h) and s.Popen((sys.executable,h,'--stop'),cwd=d)",
+        'any(w.poll() is not None or time.sleep(0.5) for i in range(90)) if w else 0',
+        "r=os.path.normcase(d)+os.sep if h else '|'",          # '|' starts no path: nothing matches
+        'k=c.windll.kernel32',
+        'k.OpenProcess.restype=c.c_void_p',
+        'k.OpenProcess.argtypes=(c.c_ulong,c.c_int,c.c_ulong)',
+        'k.QueryFullProcessImageNameW.argtypes=(c.c_void_p,c.c_ulong,c.c_void_p,c.POINTER(c.c_ulong))',
+        'k.TerminateProcess.argtypes=(c.c_void_p,c.c_uint)',
+        'k.CloseHandle.argtypes=(c.c_void_p,)',
+        'a=(c.c_ulong*65536)()',
+        'n=c.c_ulong()',
+        'k.K32EnumProcesses(a,c.sizeof(a),c.byref(n))',
+        'b=c.create_unicode_buffer(32768)',
+        # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION; the full Win32 path of the process's executable
+        'q=lambda p:p and (k.QueryFullProcessImageNameW(p,0,b,c.byref(c.c_ulong(32768))) and '
+        'os.path.normcase(b.value).startswith(r) and k.TerminateProcess(p,1),k.CloseHandle(p))',
+        'list(q(k.OpenProcess(0x1001,0,i)) for i in t.islice(a,n.value//4) if i and i!=os.getpid())',
+        'time.sleep(0.5)',
+    ))
+
+
 def stop_command(name):
-    """A Windows PowerShell command line (no file of any kit needed) that ends every process of the installed kit
-    %LOCALAPPDATA%\\<name>: first politely (the installed helper's own --stop, when there is one), then whatever still
-    runs a program of that folder or its helper.pyw. It runs before InstallValidate in an install, an upgrade and an
-    uninstall, so Windows finds no file of the kit in use: no "files in use" question, no Restart Manager closing
-    Python. The script travels base64-encoded: MSI's formatted text would read its brackets and braces. Its working
-    folder is LocalAppDataFolder (the installer's), which holds the kit folder."""
-    script = (
-        "$ErrorActionPreference='SilentlyContinue';"
-        f"$kit=Join-Path (Get-Location).Path '{name}';"
-        "$py=Join-Path $kit 'python\\pythonw.exe';$h=Join-Path $kit 'helper.pyw';"
-        "if((Test-Path -LiteralPath $py) -and (Test-Path -LiteralPath $h)){"
-        "$p=Start-Process -FilePath $py -ArgumentList @(('\"'+$h+'\"'),'--stop') -WorkingDirectory $kit -PassThru -WindowStyle Hidden;"
-        "if($p){$p|Wait-Process -Timeout 45}};"
-        "$k=$kit.ToLower()+'\\';"
-        "Get-CimInstance Win32_Process|Where-Object{($_.ProcessId -ne $PID) -and "
-        "(($_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($k)) -or "
-        "($_.CommandLine -and $_.CommandLine.ToLower().Contains($k+'helper.pyw')))}|"
-        "ForEach-Object{Stop-Process -Id $_.ProcessId -Force};"
-        "Start-Sleep -Milliseconds 500;exit 0")
-    encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
-    return ('"[SystemFolder]WindowsPowerShell' + BS + 'v1.0' + BS + 'powershell.exe" -NoProfile -NonInteractive '
-            '-ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' + encoded)
+    """StopRunning's command line: the installed kit's own pythonw.exe (found by AppSearch, KITPYTHON) runs stop_code.
+    It runs before InstallValidate in an install, an upgrade and an uninstall, so Windows finds no file of the kit in
+    use: no "files in use" question, no Restart Manager closing Python. No kit Python on disk: nothing of a kit can run,
+    and the action (condition KITPYTHON) does not start at all, as in a first install. No PowerShell, no script host,
+    no hidden window, nothing encoded: the whole program is readable in the MSI's CustomAction table."""
+    return '"[' + KIT_PYTHON + ']" -c "' + stop_code(name) + '"'
+
+
+def add_kit_python_search(msilib, db, product):
+    """AppSearch (a standard action, 400: before StopRunning) sets KITPYTHON to the full path of
+    %LOCALAPPDATA%\\<name>\\python\\pythonw.exe when that file exists, whether or not a product is registered for it."""
+    msilib.add_data(db, 'Signature', [('KitPython', 'pythonw.exe', None, None, None, None, None, None, None)])
+    msilib.add_data(db, 'DrLocator', [('KitPython', None, '[LocalAppDataFolder]' + product.name + BS + 'python', 0)])
+    msilib.add_data(db, 'AppSearch', [(KIT_PYTHON, 'KitPython')])
 
 
 def add_sequences(msilib, sequence, db, helper, release_kit=False):
@@ -204,8 +238,8 @@ def add_sequences(msilib, sequence, db, helper, release_kit=False):
             # and X4's Steam Play pointing into a folder that was gone.)
             rows = [(action, condition, 1510 if action == 'RemoveExistingProducts' else number)
                     for action, condition, number in rows]
-            if helper:   # nothing of the kit in use when Windows looks (InstallValidate, 1400)
-                rows += [('StopRunning', None, 1390)]
+            if helper:   # nothing of the kit in use when Windows looks (InstallValidate, 1400); no kit Python: nothing runs
+                rows += [('StopRunning', KIT_PYTHON, 1390)]
             if helper and release_kit:
                 # before the older release goes: its kept host sessions set aside (its removal would delete the
                 # ready-made ones it installed; the new helper takes back those of its gate DLL)
@@ -256,7 +290,7 @@ def add_properties(msilib, db, product):
     msilib.add_data(db, 'Property', [
         ('UpgradeCode', product.upgrade_code), ('ALLUSERS', '2'), ('MSIINSTALLPERUSER', '1'),   # for this user, no elevation
         ('LIMITUI', '1'),                                                                       # the progress bar, no pages
-        ('ARPNOMODIFY', '1'), ('ARPNOREPAIR', '1'), ('SecureCustomProperties', 'OLDPRODUCTS'),
+        ('ARPNOMODIFY', '1'), ('ARPNOREPAIR', '1'), ('SecureCustomProperties', 'OLDPRODUCTS;' + KIT_PYTHON),
         # no Restart Manager: it asked to close "Python" (the helper) twice, once for this installer and once for the
         # old one's removal; StopRunning ends the kit's programs before Windows looks for files in use
         ('MSIRESTARTMANAGERCONTROL', 'Disable'),
@@ -360,6 +394,7 @@ def build(kit, out, name=None, version=None):
     add_sequences(msilib, sequence, db, helper, release_kit=release is not None)
     if helper:
         add_helper_actions(msilib, db, product, run_helper, release_kit=release is not None)
+        add_kit_python_search(msilib, db, product)
     add_properties(msilib, db, product)
 
     cab = msilib.CAB('kit')

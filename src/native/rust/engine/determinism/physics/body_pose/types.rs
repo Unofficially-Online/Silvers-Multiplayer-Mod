@@ -1,5 +1,5 @@
 //! Body pose's constants, modes, sites and records (C: determinism/physics/body_pose/types.h).
-use x4::data::{destructible, npc};
+use x4::data::{destructible, navigation_agent, npc};
 use x4::facts::Function;
 use x4::{AtomicI64, Cell};
 
@@ -33,6 +33,23 @@ pub const ACTIVE_ORIGINAL: [u8; ACTIVE_BYTES] = [0x84, 0x38, 0x1c, 0x01, 0, 0, 0
 pub const ACTIVE_PATCHED: [u8; ACTIVE_BYTES] = [0x87, 0xd0, 0, 0, 0, 0, 0xff, 0, 0, 0x90];
 /// The published flags word's bit the view word test reads.
 pub const VIEW_ACTIVE_BIT: u32 = 0x10000;
+/// Pathing's view word tests (native_gate_body_pose_refs): the reference setter's and the target check's.
+pub const REFS: usize = 2;
+/// Bytes of a pathing view word test after its opcode (both forms).
+pub const REFS_BYTES: usize = 10;
+/// Where each pathing test's bytes after its opcode (`test`, 0xf7) lie: X4's reference setter 0xe93fd0 (it
+/// refuses a new reference whose published view word lacks 'connected' and stores none), then the target
+/// check 0xe8d850 (it builds a TargetInvalidEvent on the same test).
+pub const REFS_AT: [u32; REFS] = [
+    navigation_agent::proposed::site::SET_REFERENCE_VIEW_WORD_TEST.rva,
+    navigation_agent::proposed::site::CHECK_PATH_TARGETS_VIEW_WORD_TEST.rva,
+];
+/// X4's pathing test: `[rcx+rax+0x11c], 0x10000` (the published bank's flags word).
+pub const REFS_ORIGINAL: [u8; REFS_BYTES] = [0x84, 0x01, 0x1c, 0x01, 0, 0, 0, 0, 0x01, 0];
+/// Ours: `[rax+riz+0xd0], 0xff00` (the live connected byte at +0xd1): the same eleven bytes with a SIB byte,
+/// so the last keeps its 0 and every changed byte lies in one aligned 16-byte block at both sites (one
+/// compare-and-swap, no torn instruction).
+pub const REFS_PATCHED: [u8; REFS_BYTES] = [0x84, 0x20, 0xd0, 0, 0, 0, 0, 0xff, 0, 0];
 /// Bytes of the stubs' page.
 pub const PAGE_BYTES: usize = 0x1000;
 /// Bytes from one stub to the next on the page.

@@ -231,7 +231,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_tempzone_order': (('true', 'order', 'observe'), ('native_gate_world_identities', 'native_gate_serial_pathing')),
     'native_gate_tempzone_live': (('true',), ('native_gate_tempzone_order',)),
     'native_gate_tempzone_record': (('true',), ('native_gate_tempzone_order', 'native_gate_region_pass')),
-    'native_gate_path_transforms': (('sim', 'observe', 'all'), ('native_gate_serial_pathing',)),
+    'native_gate_path_transforms': (('sim', 'observe', 'all', 'all+outside'), ('native_gate_serial_pathing',)),
     'native_gate_path_transforms_dock_rows': (('true',), ('native_gate_path_transforms',)),
     'native_gate_path_transforms_rows_all': (('true',), ('native_gate_path_transforms', 'native_gate_path_transforms_rows')),
     'native_gate_body_pose': (('sim', 'observe'), ()),

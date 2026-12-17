@@ -321,6 +321,7 @@ site pathing_hierarchy_walk_call_next  0xe8a221  in=pathing_hierarchy_walk  kind
 site pathing_hierarchy_walk_call_end  0xe8a416  in=pathing_hierarchy_walk  kind=call  target=0x3dde10  status=proposed  -- site 'walk_end': up to the common ancestor
 const update_point_space_setup  0xe8d5dc  status=proposed  -- argument setup (0x18 pinned)
 site point_space_transform_call  0xe8d5ea  in=follow_waypoints  status=audited  -- the agent step's call of get_transform_in_space for a point
+site check_path_targets_view_word_test  0xe8d92f  in=check_path_targets  status=proposed  -- the 10 bytes after the test opcode (0xf7 at 0xe8d92e): a target's published connected bit (view word 0x10000) -> live byte (body_pose refs)
 site update_temp_zone_request  0xe91051  in=update  status=proposed  -- Agent_UpdatePathing's request block: slot test, create=1, store, create=0 (compared, not patched)
 const update_temp_zone_grant_block  0xe9108a  status=proposed  -- the winning job's create=1 request under the slot lock, to 0xe911d7 (comment)
 const update_temp_zone_create_call  0xe910a1  status=proposed  -- Agent_UpdatePathing's create=1 call (comment)
@@ -331,6 +332,7 @@ const update_temp_zone_find_return  0xe91241  status=proposed  -- return address
 site update_formation_reads  0xe9189d  in=update  status=proposed  -- Agent_UpdatePathing's formation reads +0xf20, +0x48 (compared; travel_snapshot pins it too)
 site update_leader_travel_read_word  0xe918d0  in=update  status=proposed  -- aligned word whose byte 7 is the low byte of the disp32 (0xf7b -> 0xf88) of the wingman's leader-flag read at 0xe918d5
 const update_leader_flag_read  0xe918d5  status=proposed  -- a wingman reads its leader's waypoint flag here (comment)
+site set_reference_view_word_test  0xe943a7  status=proposed  -- 0xe93fd0, the path reference setter: the 10 bytes after the test opcode (0xf7 at 0xe943a6): published connected bit -> live byte (body_pose refs)
 const agent_space_setup  0xe94835  status=proposed  -- argument setup (0x12 pinned)
 site fn_e93fd0_call_agent_space  0xe94842  kind=call  target=0x3dde10  status=proposed  -- site 'agent_space': 0xe93fd0's agent space
 const prepare_solver_allocate  0xe96023  status=proposed  -- its allocation call (comment)

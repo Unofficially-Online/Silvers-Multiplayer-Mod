@@ -3,6 +3,7 @@ the desktop session (a one-off scheduled task beside the run), next to that run'
 rows of the scenario's chain into input into a client's WINDOW, as a player's mouse and keyboard would give it:
 
   a chain step named fmrq_wclick_<label>        a left click at the window's centre (the crosshair) by window messages
+                                                (--machine main: a REAL click, SendInput, real_centre_click)
                                                 (tools/dev/ui_window_input.py: X4's own window procedure and mouse update
                                                 take it; no system cursor); with a foot_where row: only while on foot
   a chain step named fmrq_wm_<FX>_<FY>_<label>  a left click at that place of the window by window messages (0p62 = 0.62)
@@ -51,6 +52,19 @@ def log_of(profile, k):
         for path in glob.glob(os.path.join(home, 'Egosoft', 'X4', str(profile), 'x4ls-c%d.log' % k)):
             return Path(path)
     return None
+
+
+def real_centre_click(pid):
+    """The main PC's REAL left click at the crosshair (SendInput): the window to the front, the cursor set once onto the
+    window's centre (no glide: on foot the mouse turns the view, and X4 keeps its cursor at the centre there), the press."""
+    import ctypes
+    hwnd = ui_clicks.window_of(pid)
+    ok = ui_clicks.front(hwnd)
+    x, y = ui_clicks.at(hwnd, 0.5, 0.5)
+    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+    time.sleep(0.5)
+    ui_clicks.press('left')
+    return 'real click front=%s at=%d,%d' % (ok, x, y)
 
 
 def main():
@@ -112,7 +126,7 @@ def main():
                             if 'occupied=' in text and 'occupied=0 ' not in text + ' ':
                                 say('client %d %s at=%s: seated already, no click (%s)' % (k, name, at, text[:80]))
                                 continue
-                            r = ui_window_input.act(pid, ('click', 0.5, 0.5))
+                            r = real_centre_click(pid) if a.machine == 'main' else ui_window_input.act(pid, ('click', 0.5, 0.5))
                         elif parts[1] == 'wm':
                             fx, fy = (float(v.replace('p', '.')) for v in parts[2:4])
                             r = ui_window_input.act(pid, ('click', fx, fy))
