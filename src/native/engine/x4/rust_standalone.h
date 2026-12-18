@@ -17259,6 +17259,24 @@ void x4hown_c_ending_thread(void) {
 }
 #endif
 #ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_ext_bytes(void);
+void x4hown_c_ext_bytes(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_ext_kept(void);
+void x4hown_c_ext_kept(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_ext_skipped(void);
+void x4hown_c_ext_skipped(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
 void x4hown_c_hash_bytes(void);
 void x4hown_c_hash_bytes(void) {
     __builtin_trap();
@@ -17363,6 +17381,66 @@ void x4hown_c_srow_done(void) {
 #ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
 void x4hown_c_stats_issued(void);
 void x4hown_c_stats_issued(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_stream_bytes(void);
+void x4hown_c_stream_bytes(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_stream_kept(void);
+void x4hown_c_stream_kept(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_stream_skipped(void);
+void x4hown_c_stream_skipped(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_bytes(void);
+void x4hown_c_tele_bytes(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_clear(void);
+void x4hown_c_tele_clear(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_kept(void);
+void x4hown_c_tele_kept(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_original(void);
+void x4hown_c_tele_original(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_pins(void);
+void x4hown_c_tele_pins(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_skipped(void);
+void x4hown_c_tele_skipped(void) {
+    __builtin_trap();
+}
+#endif
+#ifndef X4_RUST_OWN_IMPORTS_HEAD_OWN
+void x4hown_c_tele_target(void);
+void x4hown_c_tele_target(void) {
     __builtin_trap();
 }
 #endif

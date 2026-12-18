@@ -8835,6 +8835,64 @@ X4_API unsigned x4hown_c_judge_bytes(uint8_t *out) {
     (void)out;
     return hown_judge_write(out, &hown_judge);
 }
+X4_API void x4hown_c_tele_clear(void);
+X4_API void x4hown_c_tele_clear(void) {
+    (void)memset((void *)&hown_tele, 0, sizeof(hown_tele));
+}
+X4_API int64_t x4hown_c_ext_skipped(void);
+X4_API int64_t x4hown_c_ext_skipped(void) {
+    return hown_tele.ext_skipped;
+}
+X4_API int64_t x4hown_c_ext_kept(void);
+X4_API int64_t x4hown_c_ext_kept(void) {
+    return hown_tele.ext_kept;
+}
+X4_API unsigned x4hown_c_ext_bytes(unsigned k, uint8_t *out);
+X4_API unsigned x4hown_c_ext_bytes(unsigned k, uint8_t *out) {
+    (void)k;
+    (void)out;
+    return hown_ext_write(out, k, &hown_judge, &hown_tele.ext_skipped);
+}
+X4_API int64_t x4hown_c_stream_skipped(void);
+X4_API int64_t x4hown_c_stream_skipped(void) {
+    return hown_tele.stream_skipped;
+}
+X4_API int64_t x4hown_c_stream_kept(void);
+X4_API int64_t x4hown_c_stream_kept(void) {
+    return hown_tele.stream_kept;
+}
+X4_API unsigned x4hown_c_stream_bytes(uint8_t *out);
+X4_API unsigned x4hown_c_stream_bytes(uint8_t *out) {
+    (void)out;
+    return hown_stream_write(out, &hown_judge, &hown_tele.stream_skipped);
+}
+X4_API int64_t x4hown_c_tele_skipped(void);
+X4_API int64_t x4hown_c_tele_skipped(void) {
+    return hown_tele.skipped;
+}
+X4_API int64_t x4hown_c_tele_kept(void);
+X4_API int64_t x4hown_c_tele_kept(void) {
+    return hown_tele.kept;
+}
+X4_API int x4hown_c_tele_pins(void);
+X4_API int x4hown_c_tele_pins(void) {
+    return hown_tele_pins(pnat_base);
+}
+X4_API int x4hown_c_tele_target(void);
+X4_API int x4hown_c_tele_target(void) {
+    return hown_tele_target(pnat_base);
+}
+X4_API void x4hown_c_tele_original(unsigned i, uint8_t *out);
+X4_API void x4hown_c_tele_original(unsigned i, uint8_t *out) {
+    (void)i;
+    (void)out;
+    hown_tele_original(i, out);
+}
+X4_API unsigned x4hown_c_tele_bytes(uint8_t *out);
+X4_API unsigned x4hown_c_tele_bytes(uint8_t *out) {
+    (void)out;
+    return hown_tele_write(out, &hown_judge, &hown_tele, X4B(pnat_base, HOWN_JUDGE_RESET));
+}
 X4_API void x4hown_c_blur_owner(unsigned char *player);
 X4_API void x4hown_c_blur_owner(unsigned char *player) {
     (void)player;

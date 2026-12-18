@@ -15,17 +15,18 @@ use x4::{Address, CText, image};
 
 use super::speed_blur;
 use super::state::STATE;
+use super::teleport_view;
 use super::types::{
     DROP_STUB, LINKS, MAKE_STUB, MAKE_TRAMPOLINE, MODE_OBSERVE, MODE_OFF, MODE_ON, PAGE_BYTES, PATCH_BYTES,
-    PIN_VIEW_BYTES,
+    PIN_VIEW_BYTES, TELE_OFF,
 };
 use super::{
     camera_owner, heads_filter, hooks_install, hooks_restore, lua_export, owners_resolve, pins_verify,
     status_write,
 };
 
-/// The Lua status method's buffer (`char out[512]`).
-pub const STATUS_BYTES: usize = 512;
+/// The Lua status method's buffer (`char out[1024]`).
+pub const STATUS_BYTES: usize = 1024;
 
 /// X4's head maker as the hook replaces it (hown_make_fn): (controller).
 pub type MakeHead = extern "C" fn(*mut c_void);
@@ -198,6 +199,22 @@ x4::c_api! {
         fn judge_pins() -> c_int = "hown_judge_pins()";
         fn judge_target() -> c_int = "hown_judge_target()";
         fn judge_bytes(out: *mut u8) -> c_uint = "hown_judge_write(out, &hown_judge)";
+        fn tele_clear() = "(void)memset((void *)&hown_tele, 0, sizeof(hown_tele))";
+        fn ext_skipped() -> i64 = "hown_tele.ext_skipped";
+        fn ext_kept() -> i64 = "hown_tele.ext_kept";
+        fn ext_bytes(k: c_uint, out: *mut u8) -> c_uint =
+            "hown_ext_write(out, k, &hown_judge, &hown_tele.ext_skipped)";
+        fn stream_skipped() -> i64 = "hown_tele.stream_skipped";
+        fn stream_kept() -> i64 = "hown_tele.stream_kept";
+        fn stream_bytes(out: *mut u8) -> c_uint =
+            "hown_stream_write(out, &hown_judge, &hown_tele.stream_skipped)";
+        fn tele_skipped() -> i64 = "hown_tele.skipped";
+        fn tele_kept() -> i64 = "hown_tele.kept";
+        fn tele_pins() -> c_int = "hown_tele_pins(pnat_base)";
+        fn tele_target() -> c_int = "hown_tele_target(pnat_base)";
+        fn tele_original(i: c_uint, out: *mut u8) = "hown_tele_original(i, out)";
+        fn tele_bytes(out: *mut u8) -> c_uint =
+            "hown_tele_write(out, &hown_judge, &hown_tele, X4B(pnat_base, HOWN_JUDGE_RESET))";
         fn blur_owner(player: Address) = "(void)(hown_blur.own = player)";
         fn blur_clear() = "(void)(hown_blur.skipped = hown_blur.kept = 0)";
         fn blur_skipped() -> i64 = "hown_blur.skipped";
@@ -256,5 +273,21 @@ x4::c_api! {
         HOWN_BLUR_GLOBAL = speed_blur::GLOBAL;
         HOWN_BLUR_STUB = speed_blur::STUB;
         HOWN_BLUR_STUB_SIZE = speed_blur::STUB_BYTES;
+        HOWN_TELE_SITE = teleport_view::SITE;
+        HOWN_STAND_SITE = teleport_view::STAND_SITE;
+        HOWN_EXT_SITE = teleport_view::EXT_SITE;
+        HOWN_WATCH_SITE = teleport_view::WATCH_SITE;
+        HOWN_TELE_CALLS = teleport_view::CALLS;
+        HOWN_EXT_STUB = teleport_view::EXT_STUB;
+        HOWN_EXT_STUB_STEP = teleport_view::EXT_STUB_STEP;
+        HOWN_EXT_STUB_SIZE = teleport_view::EXT_STUB_BYTES;
+        HOWN_STREAM_SITE = teleport_view::STREAM_SITE;
+        HOWN_STREAM_STUB = teleport_view::STREAM_STUB;
+        HOWN_STREAM_STUB_SIZE = teleport_view::STREAM_STUB_BYTES;
+        HOWN_TELE_SITES = teleport_view::SITES;
+        HOWN_TELE_OFF = TELE_OFF;
+        HOWN_TELE_SITE_SIZE = teleport_view::SITE_BYTES;
+        HOWN_TELE_STUB = teleport_view::STUB;
+        HOWN_TELE_STUB_SIZE = teleport_view::STUB_BYTES;
     }
 }

@@ -1529,6 +1529,22 @@ int64_t x4hown_const_HOWN_BLUR_SITE_SIZE(void);
 int64_t x4hown_const_HOWN_BLUR_GLOBAL(void);
 int64_t x4hown_const_HOWN_BLUR_STUB(void);
 int64_t x4hown_const_HOWN_BLUR_STUB_SIZE(void);
+int64_t x4hown_const_HOWN_TELE_SITE(void);
+int64_t x4hown_const_HOWN_STAND_SITE(void);
+int64_t x4hown_const_HOWN_EXT_SITE(void);
+int64_t x4hown_const_HOWN_WATCH_SITE(void);
+int64_t x4hown_const_HOWN_TELE_CALLS(void);
+int64_t x4hown_const_HOWN_EXT_STUB(void);
+int64_t x4hown_const_HOWN_EXT_STUB_STEP(void);
+int64_t x4hown_const_HOWN_EXT_STUB_SIZE(void);
+int64_t x4hown_const_HOWN_STREAM_SITE(void);
+int64_t x4hown_const_HOWN_STREAM_STUB(void);
+int64_t x4hown_const_HOWN_STREAM_STUB_SIZE(void);
+int64_t x4hown_const_HOWN_TELE_SITES(void);
+int64_t x4hown_const_HOWN_TELE_OFF(void);
+int64_t x4hown_const_HOWN_TELE_SITE_SIZE(void);
+int64_t x4hown_const_HOWN_TELE_STUB(void);
+int64_t x4hown_const_HOWN_TELE_STUB_SIZE(void);
 int64_t x4opred_const_OPRED_SUIT_LEAD(void);
 int64_t x4opred_const_OPRED_SUIT_OFF(void);
 int64_t x4opred_const_OPRED_SUIT_REFIT(void);
@@ -20310,6 +20326,86 @@ static unsigned x4_rust_shell_checks(void) {
     ++checked;
     if (x4hown_const_HOWN_BLUR_STUB_SIZE() != X4_RUST_CONST_BITS(HOWN_BLUR_STUB_SIZE)) {
         printf("rust shells: presentation/render/head_own: HOWN_BLUR_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_SITE() != X4_RUST_CONST_BITS(HOWN_TELE_SITE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_STAND_SITE() != X4_RUST_CONST_BITS(HOWN_STAND_SITE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_STAND_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_EXT_SITE() != X4_RUST_CONST_BITS(HOWN_EXT_SITE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_EXT_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_WATCH_SITE() != X4_RUST_CONST_BITS(HOWN_WATCH_SITE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_WATCH_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_CALLS() != X4_RUST_CONST_BITS(HOWN_TELE_CALLS)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_CALLS differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_EXT_STUB() != X4_RUST_CONST_BITS(HOWN_EXT_STUB)) {
+        printf("rust shells: presentation/render/head_own: HOWN_EXT_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_EXT_STUB_STEP() != X4_RUST_CONST_BITS(HOWN_EXT_STUB_STEP)) {
+        printf("rust shells: presentation/render/head_own: HOWN_EXT_STUB_STEP differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_EXT_STUB_SIZE() != X4_RUST_CONST_BITS(HOWN_EXT_STUB_SIZE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_EXT_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_STREAM_SITE() != X4_RUST_CONST_BITS(HOWN_STREAM_SITE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_STREAM_SITE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_STREAM_STUB() != X4_RUST_CONST_BITS(HOWN_STREAM_STUB)) {
+        printf("rust shells: presentation/render/head_own: HOWN_STREAM_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_STREAM_STUB_SIZE() != X4_RUST_CONST_BITS(HOWN_STREAM_STUB_SIZE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_STREAM_STUB_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_SITES() != X4_RUST_CONST_BITS(HOWN_TELE_SITES)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_SITES differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_OFF() != X4_RUST_CONST_BITS(HOWN_TELE_OFF)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_OFF differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_SITE_SIZE() != X4_RUST_CONST_BITS(HOWN_TELE_SITE_SIZE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_SITE_SIZE differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_STUB() != X4_RUST_CONST_BITS(HOWN_TELE_STUB)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_STUB differs from C's\n");
+        abort();
+    }
+    ++checked;
+    if (x4hown_const_HOWN_TELE_STUB_SIZE() != X4_RUST_CONST_BITS(HOWN_TELE_STUB_SIZE)) {
+        printf("rust shells: presentation/render/head_own: HOWN_TELE_STUB_SIZE differs from C's\n");
         abort();
     }
     ++checked;

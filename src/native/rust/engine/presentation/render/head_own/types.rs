@@ -9,6 +9,8 @@ pub const MODE_OFF: c_int = 0;
 pub const MODE_ON: c_int = 1;
 /// Counts what it would skip or keep; X4 does as it does (HOWN_OBSERVE).
 pub const MODE_OBSERVE: c_int = 2;
+/// Added to a mode: the teleport's two resets stay X4's (native_gate_head_own_teleport=false; HOWN_TELE_OFF).
+pub const TELE_OFF: c_int = 4;
 /// The near page's size (pilot_stock_view's PVIEW_PAGE: the pages pslot_alloc_page hands out).
 pub const PAGE_BYTES: usize = 4096;
 /// Where the head maker's stub sits on the page (HOWN_MAKE_STUB).

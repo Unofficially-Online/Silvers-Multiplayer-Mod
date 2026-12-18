@@ -1929,6 +1929,9 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_head_own();
     test_head_own_judge();
     test_head_own_blur();
+    test_head_own_tele();
+    test_head_own_ext();
+    test_head_own_stream();
     test_foot_figure();
     test_pilot_foot_transport();
     test_pilot_foot_doors();

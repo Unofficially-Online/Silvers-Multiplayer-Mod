@@ -134,6 +134,7 @@ pub fn site(rel: i64) -> [u8; SITE_BYTES] {
 pub fn frame() {
     if STATE.installed.is_set() {
         refresh();
+        super::teleport_view::arm();
     }
 }
 

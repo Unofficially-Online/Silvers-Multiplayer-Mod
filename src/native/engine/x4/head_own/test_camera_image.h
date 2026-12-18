@@ -56,3 +56,44 @@ static void test_hown_camera_image(unsigned char *m) {
         hown_blur_why = "-";
     }
 }
+/* The teleport's two judged sites in the pinned image. */
+static void test_hown_tele_image(unsigned char *m) {
+    /* Both pins (the same digests on the hotfix), both calls of the reset, the player in r13 at both
+     * (mov r13,rcx at each function's start); the stand-up's check jumps past its call. */
+    assert(hown_tele_pins(m) && hown_tele_target(m));
+    assert(!memcmp(X4B(m, 0x705320u), "\x4c\x8b\xe9", 3) &&
+           !memcmp(X4B(m, 0x716e45u), "\x4c\x8b\xe9", 3));
+    assert(X4B(m, 0x716f1au)[0] == 0x74 && 0x716f1cu + X4B(m, 0x716f1bu)[0] == HOWN_STAND_CALL + 5u);
+    assert(X4B(m, 0x705440u)[0] == 0x74 && 0x705442u + X4B(m, 0x705441u)[0] == 0x705447u &&
+           X4B(m, 0x705445u)[0] == 0xeb && 0x705447u + X4B(m, 0x705446u)[0] == HOWN_TELE_SITE);
+    {
+        unsigned char was = X4B(m, HOWN_STAND_SITE)[0];
+        X4B(m, HOWN_STAND_SITE)[0] = 0xe8;
+        assert(!hown_tele_pins(m));
+        X4B(m, HOWN_STAND_SITE)[0] = was;
+    }
+    /* Slot 114: its player in rbp (mov rbp,rcx), the player's branch (cmp rdx,rcx; jne the watched
+     * object's); each load is followed by X4's test of REG and a je past the camera's block. */
+    assert(!memcmp(X4B(m, 0x703f83u), "\x48\x8b\xe9", 3) &&
+           !memcmp(X4B(m, 0x703f91u), "\x48\x3b\xd1\x0f\x85", 5));
+    assert(!memcmp(X4B(m, HOWN_EXT_SITE + 7u), "\x4d\x85\xf6\x0f\x84", 5) &&
+           !memcmp(X4B(m, HOWN_WATCH_SITE + 7u), "\x48\x85\xf6\x74", 4));
+    {
+        unsigned char was = X4B(m, HOWN_WATCH_SITE)[1];
+        X4B(m, HOWN_WATCH_SITE)[1] = 0x89;
+        assert(!hown_tele_pins(m));
+        X4B(m, HOWN_WATCH_SITE)[1] = was;
+    }
+    /* The live stream: the streamer read from Universe+0x230 into rdx (add rsi,0x230; mov rdx,[rsi]; test
+     * rdx,rdx), rdx untouched up to the site; the skip lands on the instruction after the zoom's call. */
+    assert(!memcmp(X4B(m, 0x9fb8d0u), "\x48\x81\xc6\x30\x02\x00\x00", 7) && HOWN_UNIVERSE_PLAYER == 0x230u &&
+           !memcmp(X4B(m, 0x9fb8e0u), "\x48\x8b\x16\x48\x85\xd2", 6) &&
+           !memcmp(X4B(m, 0x9fb8ecu), "\x48\x8b\x05", 3) &&
+           !memcmp(X4B(m, HOWN_STREAM_PAST), "\xc7\x44\x24\x20", 4));
+    {
+        unsigned char was = X4B(m, HOWN_STREAM_ZOOM_SET)[2];
+        X4B(m, HOWN_STREAM_ZOOM_SET)[2] = 0xbc;
+        assert(!hown_tele_pins(m));
+        X4B(m, HOWN_STREAM_ZOOM_SET)[2] = was;
+    }
+}

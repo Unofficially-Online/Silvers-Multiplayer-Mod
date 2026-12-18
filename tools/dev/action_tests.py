@@ -322,6 +322,15 @@ def parse(log):
         m = re.search(r'HEAD_OWN tick=\d+ .* judge=(\d+)/(\d+)/(\d+)', line)
         if m:          # scenario onfoottalk: whose Move judges this client's camera (lockstep_head_own.h, the judge; the last row)
             out['judge'] = tuple(int(v) for v in m.groups())
+            t = re.search(r' tele=(\d+)/(\d+)/(\d+) tele_why=(\S+)', line)
+            if t:      # scenario shiftd: the teleport's judged view resets (installed/skipped/kept, the refusal)
+                out['tele'] = tuple(int(v) for v in t.groups()[:3]) + (t.group(4),)
+            e = re.search(r' ext=(\d+)/(\d+)', line)
+            if e:      # scenario shiftd --ext: slot 114's judged camera loads (skipped/kept)
+                out['ext'] = tuple(int(v) for v in e.groups())
+            v = re.search(r' stream=(\d+)/(\d+)', line)
+            if v:      # scenario livestream: the live stream's judged UI controller and zoom (skipped/kept)
+                out['stream'] = tuple(int(n) for n in v.groups())
             continue
         if 'FRIENDLY_' in line:          # scenario provoke: the fixture's ship (setup, watch, attacked, fires back)
             out.setdefault('friendly', []).append(line.split('[X4LAN] ')[-1].strip())
@@ -16365,6 +16374,265 @@ class Elevator:
 
 
 SCENARIOS[Elevator.name] = Elevator
+
+
+class ShiftD:
+    """0.27.0 report: a client used X4's on-foot 'return to ship' (Shift+D, the undock key on foot: X4's fast travel back
+    to the own ship docked at the station the player stands in) and EVERY player was moved into the same ship, sometimes
+    with a soft lock. Here both players dock at one station, get up and walk out of their ships onto the station; the
+    other player stays on foot there (--other foot) or never docks and flies (--other fly); the pressing player
+    (--presser) presses the undock key. Wanted, as X4 does it for player 1: the presser in its OWN ship, the other
+    player where it was (its container and its body unmoved), both able to walk afterwards, the presser able to sit.
+    --way suit: the presser never docks; it gets up in its own ship in space, leaves in the spacesuit (suit_out) and
+    returns aboard by the game's own docking (suit_home: X4's entry from the suit, its teleport handler). The view:
+    the HEAD_OWN row's tele=installed/skipped/kept on each client (the watcher skips the mover's reset, the mover
+    keeps its own) and both windows' pictures from the presser's 'pre' reading on. --ext on (with --other fly): the
+    other player watches in X4's external view, where U::Player slot 114 moved the camera for the mover's parent
+    change; the row's ext=skipped/kept."""
+    name = 'shiftd'
+    minutes = 12
+    marks = ('out', 'pre', 'post', 'end')
+    STATION = Hack.STATION
+    UNDOCK, GET_UP, BACK, FORWARD = 0xd3, 0x115, 27, 26
+    EXT_VIEW, COCKPIT_VIEW = 0xb5, 0xb4    # presentation actions (this client's own key: input_local)
+    LIMIT = 16000
+    sets = Hack.sets
+
+    @staticmethod
+    def more_sets(a):
+        return [] if a.fix == 'on' else ['native_gate_head_own_teleport=false']
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--station', default=ShiftD.STATION, help='saved ID of the station both players dock at')
+        s.add_argument('--presser', type=int, choices=(1, 2), default=2, help='the player who presses the undock key on foot')
+        s.add_argument('--other', choices=('foot', 'fly'), default='foot',
+                       help='the other player: on foot at the same station, or flying (never docks)')
+        s.add_argument('--hold', type=int, default=900, help='ticks the presser waits on foot before the key (the other gets out)')
+        s.add_argument('--way', choices=('key', 'menu', 'suit'), default='key',
+                       help="the undock key on foot, the docked menu's 'Go to Ship' (PlatformUndockMenu) onto the own ship, "
+                            "or out in the spacesuit and back aboard from space (the presser never docks)")
+        s.add_argument('--fix', choices=('on', 'off'), default='on',
+                       help='native_gate_head_own_teleport: on (the default) the tele counters are checked; off: the control')
+        s.add_argument('--ext', choices=('on', 'off'), default='off',
+                       help="the other player (--other fly) watches in X4's external view (its own key, input_local) from "
+                            "before the press to the end: slot 114's camera loads (the ext counters) are checked")
+
+    @staticmethod
+    def walk(tag):
+        """A short walk forwards (back towards the own ship): the body's place before and after (an input that still
+        moves the player)."""
+        f = ShiftD.FORWARD
+        return [(tag + '0', 'op', 'body_at'), (tag + '_on', 'op', 'input', 'state', f, 1), (tag + '_w', 'wait', 45),
+                (tag + '_off', 'op', 'input', 'state', f, 0), (tag + '_w2', 'wait', 30), (tag + '1', 'op', 'body_at')]
+
+    @staticmethod
+    def out(k, a):
+        return [('dock', 'until', '^docked', 'dock_station', a.station, 9000), ('settle', 'wait', 240),
+                ('up', 'op', 'input', 'action', ShiftD.GET_UP, 0), ('up_wait', 'wait', 150),
+                ('back_on', 'op', 'input', 'state', ShiftD.BACK, 1), ('back', 'wait', 200),
+                ('back_off', 'op', 'input', 'state', ShiftD.BACK, 0), ('out', 'op', 'foot_where'),
+                ('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k)]
+
+    @staticmethod
+    def suit(k, a):
+        """The presser's spacesuit trip from its own ship in space and back aboard (the game's own docking)."""
+        return [('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k), ('hold', 'wait', a.hold),
+                ('up', 'op', 'input', 'action', ShiftD.GET_UP, 0), ('up_wait', 'wait', 240),
+                ('pre', 'op', 'foot_where'), ('key', 'op', 'suit_out'), ('suit_wait', 'wait', 300),
+                ('mid', 'op', 'foot_where'), ('home', 'op', 'suit_home', 1500), ('home_wait', 'wait', 240),
+                ('post', 'op', 'foot_where'), ('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k)] + \
+            ShiftD.walk('pw') + TeleportMore.sit('sat') + [('late', 'wait', 600), ('end', 'op', 'foot_where')]
+
+    @staticmethod
+    def chain(k, a):
+        if k == a.presser and a.way == 'suit':
+            return ShiftD.suit(k, a)
+        if k == a.presser:
+            return (ShiftD.out(k, a) +
+                    [('hold', 'wait', a.hold), ('pre', 'op', 'foot_where'), ('pre_body', 'op', 'body_at')] +
+                     ShiftD.walk('cw') + [('pre_menu', 'op', 'menu_look', 'PlatformUndockMenu')] +
+                    (([('key', 'op', 'input', 'action', ShiftD.UNDOCK, 0),
+                       ('menu', 'try', '^shown=true', 5, 120, 'menu_look', 'PlatformUndockMenu')]) if a.way == 'key' else
+                     [('key', 'op', 'goto_ship', k), ('key_w', 'wait', 60),
+                      ('menu', 'poll', 'result=sent', 10, 600, 'goto_ship', k)]) +
+                    [('key_wait', 'wait', 300), ('post', 'op', 'foot_where'),
+                     ('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k)] +
+                    ShiftD.walk('pw') + TeleportMore.sit('sat') + [('late', 'wait', 600), ('end', 'op', 'foot_where')])
+        if a.other == 'fly':
+            steps = [('out', 'op', 'foot_where'), ('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k),
+                     ('fly_on', 'op', 'input', 'state', ACCELERATE, 1), ('fly', 'wait', 120),
+                     ('fly_off', 'op', 'input', 'state', ACCELERATE, 0)]
+            if a.ext == 'on':
+                steps += [('ext_on', 'op', 'input_local', 'action', ShiftD.EXT_VIEW, 0), ('ext_w', 'wait', 60)]
+        else:
+            steps = ShiftD.out(k, a) + ShiftD.walk('cw')
+        for i in range((a.hold + (3600 if a.way == 'suit' else 1500)) // 150):
+            steps += [('o%d_w' % i, 'wait', 150), ('o%d' % i, 'op', 'foot_where'), ('m%d' % i, 'op', 'menu_look', 'PlatformUndockMenu')]
+        steps += [('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k), ('ob', 'op', 'body_at')]
+        if a.other == 'fly':
+            steps += [('ff_on', 'op', 'input', 'state', ACCELERATE, 1), ('ff', 'wait', 120),
+                      ('ff_off', 'op', 'input', 'state', ACCELERATE, 0), ('ff_look', 'op', 'ship_look', k)]
+            if a.ext == 'on':
+                steps += [('ext_off', 'op', 'input_local', 'action', ShiftD.COCKPIT_VIEW, 0)]
+        else:
+            steps += ShiftD.walk('pw')
+        return steps + [('late', 'wait', 600), ('end', 'op', 'foot_where')]
+
+    state = {}
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """The run loop's hook (every 3 s): from the presser's 'pre' reading on, pictures of BOTH clients' windows (what
+        each player sees around the key: whose view moves), at most 24 rounds (60 for the spacesuit's trip)."""
+        steps = clients[a.presser]['steps']
+        n = ShiftD.state.get('n', 0)
+        if not pids or n >= (60 if a.way == 'suit' else 24) or not steps.get('pre'):
+            return
+        (run_dir / 'shots').mkdir(exist_ok=True)
+        tick = steps['pre'][-1].get('tick') if steps['pre'] else None
+        for i, pid in enumerate(pids[:2]):
+            try:
+                rig.window_shot(pid, run_dir / 'shots' / ('c%d-%02d.bmp' % (i + 1, n)))
+            except (OSError, rig.ctypes_error) as error:      # a picture is extra
+                print('no picture of client %d: %s' % (i + 1, error))
+        try:
+            last = [x for x in rig.read_lines(run_dir / 'relay.log')[-3:] if x.startswith('NATIVE_GATE tick=')]
+            with open(run_dir / 'shots' / 'shots.txt', 'a', encoding='utf-8') as f:
+                f.write('%02d %.1f pre=%s %s\n' % (n, time.time(), tick, last[-1][:40] if last else '-'))
+        except OSError:
+            pass
+        ShiftD.state['n'] = n + 1
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        kit = [(30, 'dock_kit', 1), (30, 'dock_kit', 2)]
+        return [kit + [(60 + 30 * (k - 1), 'chain', ShiftD.LIMIT, ShiftD.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        p = a.presser
+        o = 3 - p
+        cp, co = clients[p], clients[o]
+        for k in PLAYERS:
+            if (k == o and a.other == 'fly') or (k == p and a.way == 'suit'):
+                continue
+            out = last_answer(clients[k], 'out', 'player=')
+            check('out', bool(out), 'player %d out of its ship: %s' % (k, out['text'][:200] if out else shown(clients[k], 'out')))
+        own = last_answer(cp, 'own_a', 'state=ok')
+        own_ship = rig.field(own['text'], 'ship') if own else None
+        other = last_answer(co, 'own_a', 'state=ok')
+        other_ship = rig.field(other['text'], 'ship') if other else None
+        post = last_answer(cp, 'post', 'player=')
+        check('returned', bool(post) and own_ship and rig.field(post['text'], 'container') == own_ship,
+              'player %d after the key: %s (own ship %s; pre %s; menu %s)' % (p, post['text'][:200] if post else shown(cp, 'post'), own_ship,
+                                                                              shown(cp, 'pre', 120), shown(cp, 'menu', 80)))
+        before = last_answer(co, 'out', 'player=')
+        rows = [r for r in answers(co, 'end') + [x for i in range(64) for x in answers(co, 'o%d' % i)] if r['ok']]
+        moved = [r for r in rows if before and rig.field(r['text'], 'container') != rig.field(before['text'], 'container')]
+        into = [r for r in moved if own_ship and rig.field(r['text'], 'container') == own_ship]
+        check('other_stays', bool(before) and not moved,
+              'player %d (%s) stays where it was (%s): %d of %d readings moved, %d into player %d\'s ship %s (own ship %s): %s' % (
+                  o, a.other, rig.field(before['text'], 'container') if before else '-', len(moved), len(rows), len(into), p, own_ship,
+                  other_ship, moved[0]['text'][:160] if moved else '-'))
+        for k in PLAYERS:
+            c = clients[k]
+            if k == o and a.other == 'fly':
+                a0, a1 = last_answer(c, 'own_b', 'state=ok'), last_answer(c, 'ff_look', 'state=ok')
+                check('walks', bool(a0 and a1) and place(a0['text']) != place(a1['text']),
+                      'player %d still flies: %s -> %s' % (k, shown(c, 'own_b', 100), shown(c, 'ff_look', 100)))
+                continue
+            w0, w1 = last_answer(c, 'pw0'), last_answer(c, 'pw1')
+            check('walks', bool(w0 and w1) and w0['text'] != w1['text'],
+                  'player %d walks after the key: %s -> %s' % (k, shown(c, 'pw0', 120), shown(c, 'pw1', 120)))
+        check.note('sat', 'player %d: %s' % (p, shown(cp, 'sat', 200)))
+        for k in PLAYERS:
+            c = clients[k]
+            check.note('control', 'player %d walks before the key: %s -> %s' % (k, shown(c, 'cw0', 100), shown(c, 'cw1', 100)))
+        menus = [r for i in range(64) for r in answers(co, 'm%d' % i) if r['ok'] and r['text'].startswith('shown=true')]
+        check('no_menu', not menus, "player %d's client: no Fast Travel menu opened by player %d's press: %d readings shown=true %s" % (
+            o, p, len(menus), menus[0]['text'][:120] if menus else ''))
+        if a.way == 'suit':
+            check.note('suit', 'player %d out: %s; back: %s' % (p, shown(cp, 'mid', 160), shown(cp, 'home', 160)))
+        tele = {k: clients[k].get('tele') for k in PLAYERS}
+        shown_tele = '; '.join('client %d tele=%s' % (k, '/'.join(map(str, tele[k])) if tele[k] else 'no row') for k in PLAYERS)
+        if a.fix == 'off':
+            check('tele', all(t and t[0] == 0 and t[3] == 'off' for t in tele.values()),
+                  "the control: the teleport resets stay X4's on every client (%s)" % shown_tele)
+        else:
+            check('tele', bool(tele[o] and tele[p]) and tele[o][0] == 1 and tele[o][1] >= 1 and tele[p][2] >= 1,
+                  "player %d's teleport: the watching client %d skipped its reset, the mover's client %d kept its own "
+                  '(installed/skipped/kept/why: %s)' % (p, o, p, shown_tele))
+        if a.ext == 'on':
+            ext = {k: clients[k].get('ext') for k in PLAYERS}
+            shown_ext = '; '.join('client %d ext=%s' % (k, '/'.join(map(str, ext[k])) if ext[k] else 'no row') for k in PLAYERS)
+            check('ext', a.other == 'fly' and bool(ext[o]) and (ext[o][0] >= 1) == (a.fix == 'on'),
+                  "player %d watches in the external view: its client skipped slot 114's camera for player %d's move "
+                  '(fix on) or kept X4\'s (fix off) (skipped/kept: %s)' % (o, p, shown_ext))
+
+
+SCENARIOS[ShiftD.name] = ShiftD
+
+
+class LiveStream:
+    """The owner (17 Dec): 'make sure live streams don't carry over'. The streamer (--presser), in its own ship in space,
+    opens X4's live stream of its OWN ship (SetPlayerCameraCinematicView, as the map's and the interact menu's 'Live
+    Stream'), holds it, then takes the cockpit view again (its own key). The call is the UI replay's CinematicLiveStream,
+    applied on every client in the streamer's scope. Wanted: the other client's window keeps its own view (pictures from
+    the streamer's 'pre' reading on, as shiftd's), the other never streams, both play on in sync."""
+    name = 'livestream'
+    minutes = 8
+    marks = ('pre', 'mid', 'post', 'end')
+    LIMIT = 9000
+    sets = Hack.sets
+    during = ShiftD.during
+    watch = ShiftD.watch
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--presser', type=int, choices=(1, 2), default=2, help='the player who opens the live stream')
+        s.add_argument('--hold', type=int, default=600, help='ticks of the live stream before the cockpit view key')
+        s.set_defaults(way='stream')
+
+    @staticmethod
+    def chain(k, a):
+        if k == a.presser:
+            return [('own_a', 'op', 'ship_look', k), ('settle', 'wait', 300), ('pre', 'op', 'foot_where'),
+                    ('stream', 'op', 'live_stream', k), ('stream_w', 'wait', a.hold), ('mid', 'op', 'foot_where'),
+                    ('back', 'op', 'input_local', 'action', ShiftD.COCKPIT_VIEW, 0), ('back_w', 'wait', 300),
+                    ('post', 'op', 'foot_where'), ('late', 'wait', 300), ('end', 'op', 'foot_where')]
+        steps = [('own_a', 'op', 'ship_look', k)]
+        for i in range((a.hold + 1500) // 150):
+            steps += [('o%d_w' % i, 'wait', 150), ('o%d' % i, 'op', 'foot_where')]
+        return steps + [('end', 'op', 'foot_where')]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', LiveStream.LIMIT, LiveStream.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        p, o = a.presser, 3 - a.presser
+        sent = last_answer(clients[p], 'stream', 'live_stream=sent')
+        check('stream', bool(sent), 'player %d opened the live stream of its own ship: %s' % (
+            p, sent['text'][:120] if sent else shown(clients[p], 'stream')))
+        for k in PLAYERS:
+            end = last_answer(clients[k], 'end', 'player=')
+            check('end', bool(end), 'player %d at the end: %s' % (k, end['text'][:160] if end else shown(clients[k], 'end')))
+        got = {k: clients[k].get('stream') for k in PLAYERS}
+        shown_got = '; '.join('client %d stream=%s' % (k, '/'.join(map(str, got[k])) if got[k] else 'no row') for k in PLAYERS)
+        check('judged', bool(got[o]) and got[o][0] >= 1 and bool(got[p]) and got[p][1] >= 1,
+              "client %d skipped player %d's live stream (its UI and zoom), client %d kept its own (skipped/kept: %s)"
+              % (o, p, p, shown_got))
+        check.note('view', "client %d's window must keep its own view from player %d's 'pre' on: rigs shots.py on the "
+                   'shots (D stays > 0, its own sheet row unchanged)' % (o, p))
+
+
+SCENARIOS[LiveStream.name] = LiveStream
 
 
 class Hyperion:

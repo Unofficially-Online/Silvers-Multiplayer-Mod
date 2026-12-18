@@ -11,7 +11,7 @@ use super::camera_owner;
 use super::pins_verify::{DROP_ENTRY, MAKE_ENTRY, pins};
 use super::state::STATE;
 use super::types::{
-    DROP_STUB, MAKE_STUB, MAKE_TRAMPOLINE, MODE_OBSERVE, MODE_OFF, MODE_ON, PAGE_BYTES, PATCH_BYTES,
+    DROP_STUB, MAKE_STUB, MAKE_TRAMPOLINE, MODE_OBSERVE, MODE_OFF, MODE_ON, PAGE_BYTES, PATCH_BYTES, TELE_OFF,
 };
 
 /// Records why the arming refused; always false (hown_why).
@@ -30,6 +30,7 @@ fn stubs_write(code: &mut CodeWriter<PAGE_BYTES>) -> bool {
         && code.jump(DROP_STUB, c_api::drop_hook_code())
         && camera_owner::write(code)
         && super::speed_blur::write(code)
+        && super::teleport_view::write(code)
 }
 
 /// The entry's `jmp rel32` to our stub at `stub`, swapped in for X4's `head` by compare-and-swap; the jump is
@@ -51,6 +52,8 @@ fn entry_write(
 /// gate.head_own(1) on, (2) observe, before the first tick on the frame thread; when armed, only the mode
 /// changes (hown_arm).
 pub fn arm(mode: c_int) -> bool {
+    STATE.tele_off.set(mode & TELE_OFF != 0);
+    let mode = mode & !TELE_OFF;
     if STATE.installed.is_set() {
         if mode == MODE_ON || mode == MODE_OBSERVE {
             STATE.mode.set(mode);
@@ -98,5 +101,6 @@ pub fn arm(mode: c_int) -> bool {
     STATE.why.set(CText::of(c"-"));
     camera_owner::arm(page);
     super::speed_blur::arm(page);
+    STATE.tele_tried.set(false); // the teleport site at the first tick (camera_owner::frame)
     true
 }

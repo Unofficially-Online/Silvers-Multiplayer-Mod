@@ -17,5 +17,6 @@ mod pins_verify;
 mod speed_blur;
 mod state;
 mod status_write;
+mod teleport_view;
 mod types;
 mod x4_needs;

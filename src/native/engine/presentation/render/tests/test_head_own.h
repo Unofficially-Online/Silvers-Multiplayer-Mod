@@ -363,6 +363,7 @@ static void test_head_own_native_image(const char *path) {
         hown_installed = installed;
     }
     test_hown_camera_image(m);
+    test_hown_tele_image(m);
     VirtualFree(m, 0, MEM_RELEASE);
     puts("head own native image: the pins and the two entries' first instructions, 0xd89840's walk and unlink, the head's IsOfClass, "
          "the destructor's call and the two takes of control, the walk and seat cameras' pin through the hooks PASS");

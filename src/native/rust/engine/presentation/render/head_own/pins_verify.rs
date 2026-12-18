@@ -30,7 +30,8 @@ pub fn intact() -> bool {
         || (image::bytes_are_in(base, MAKE_ENTRY, &STATE.make_patched.get())
             && image::bytes_are_in(base, DROP_ENTRY, &STATE.drop_patched.get())
             && super::camera_owner::intact(base)
-            && super::speed_blur::intact(base))
+            && super::speed_blur::intact(base)
+            && super::teleport_view::intact(base))
 }
 
 /// Another module's pin of `size` bytes at `rva` of the image at `base`, seen with X4's five bytes in place of our

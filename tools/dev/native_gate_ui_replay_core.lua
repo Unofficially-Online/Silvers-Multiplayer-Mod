@@ -8467,6 +8467,14 @@ function K.script(plan,start,tools)
   -- Read only: {tick,'ship_look',SHIP}: a slot's ship (a number) or a saved one: tools.ship_look (owner, pilot, docked,
   -- place, order queue, default order, people, hull, shield, commander, subordinates, name).
   elseif op=='ship_look' then call=function() return tools.ship_look(e[3]) end
+  -- {tick,'live_stream',SHIP}: X4's live stream of a ship (the map's and the interact menu's 'Live Stream'), this
+  -- client's own call: the UI replay's CinematicLiveStream applies it for the slot on every client.
+  elseif op=='live_stream' then call=function()
+    pcall(ffi.cdef,'void SetPlayerCameraCinematicView(UniverseID componentid);')
+    local id=tools.ship_id(e[3])
+    if not id or id==0 then return 'live_stream=none' end
+    tools.C.SetPlayerCameraCinematicView(id)
+    return 'live_stream=sent ship='..(tostring(id):gsub('ULL$','')) end
   -- Read only: {tick,'flight_look',k}: slot k's ship's motion as X4 has it: speed, target speed and the docking states
   -- (the undock's end: does anything of X4's still hold the ship, and when does it let go).
   elseif op=='flight_look' then call=function()

@@ -32,6 +32,12 @@
 static unsigned char hown_make_patched[5], hown_drop_patched[5];
 static unsigned char hown_judge_patched[HOWN_JUDGE_SITE_SIZE];
 static int hown_judge_installed;
+/* The teleport's two judged resets (x4/head_own/move.h hown_tele_write): as written, X4's, and the arming. */
+static struct {
+    unsigned char patched[HOWN_TELE_SITES][HOWN_TELE_SITE_SIZE], saved[HOWN_TELE_SITES][HOWN_TELE_SITE_SIZE];
+    int installed, tried, off;
+    const char *why;
+} hown_tele_site = {.why = "-"};
 static const char *hown_judge_why = "-";
 static unsigned char hown_blur_patched[HOWN_BLUR_SITE_SIZE];
 static int hown_blur_installed;
@@ -192,9 +198,15 @@ static void hown_judge_refresh(void) {
 }
 
 /* The adopted frame thread runs the stock pass before opening any player scope. */
+static int hown_tele_arm(void);
 static void hown_frame(void) {
     if (hown_installed) {
         hown_judge_refresh();
+        /* After every module's arming: pilot_death pins the whole handler then (before the first tick). */
+        if (!hown_tele_site.installed && !hown_tele_site.tried && stats.issued) {
+            hown_tele_site.tried = 1;
+            (void)hown_tele_arm();
+        }
     }
 }
 
@@ -257,6 +269,72 @@ static int hown_judge_arm(void) {
     hown_judge_why = "-";
     return 1;
 }
+/* Site i's patch: the call of the stub, then the judge's two-byte nop (0: out of reach). */
+static int hown_tele_patch(unsigned i) {
+    const intptr_t d =
+            (intptr_t)(hown_page + hown_tele_stub(i)) - (intptr_t)(X4B(pnat_base, hown_tele_sites[i]) + 5);
+    if (d <= INT32_MIN || d >= INT32_MAX) {
+        return 0;
+    }
+    hown_tele_original(i, hown_tele_site.saved[i]);
+    hown_judge_site(hown_tele_site.patched[i], (int32_t)d);
+    return 1;
+}
+/* Why the teleport's sites stay X4's, NULL when every patch is ready. */
+static const char *hown_tele_refusal(void) {
+    if (hown_tele_site.off) {
+        return "off";
+    }
+    if (!hown_tele_pins(pnat_base)) {
+        return "pins";
+    }
+    if (!hown_tele_target(pnat_base)) {
+        return "call";
+    }
+    for (unsigned i = 0; i < HOWN_TELE_SITES; i++) {
+        if (!hown_tele_patch(i)) {
+            return "reach";
+        }
+    }
+    return NULL;
+}
+/* Site i back to X4's bytes, the last first (restore and a refused arming). */
+static int hown_tele_unpatch(unsigned i) {
+    return pview_cas(hown_tele_sites[i], hown_tele_site.patched[i], hown_tele_site.saved[i],
+                     HOWN_TELE_SITE_SIZE);
+}
+/* The teleport's resets: every site or none; a refusal leaves X4's resets in place (tele_why names it:
+ * site, stand, ext, watch, stream: the site that refused). */
+static int hown_tele_arm(void) {
+    static const char *const refused[HOWN_TELE_SITES] = {"site", "stand", "ext", "watch", "stream"};
+    if (hown_tele_site.installed) {
+        return 1;
+    }
+    const char *why = hown_tele_refusal();
+    hown_tele.skipped = hown_tele.kept = hown_tele.ext_skipped = hown_tele.ext_kept = 0;
+    hown_tele.stream_skipped = hown_tele.stream_kept = 0;
+    for (unsigned i = 0; !why && i < HOWN_TELE_SITES; i++) {
+        if (!pview_cas(hown_tele_sites[i], hown_tele_site.saved[i], hown_tele_site.patched[i],
+                       HOWN_TELE_SITE_SIZE)) {
+            why = refused[i];
+            while (i--) {
+                (void)hown_tele_unpatch(i);
+            }
+        }
+    }
+    hown_tele_site.installed = !why;
+    hown_tele_site.why = why ? why : "-";
+    return !why;
+}
+/* Every site still calls its stub (or none was installed). */
+static int hown_tele_intact(void) {
+    for (unsigned i = 0; hown_tele_site.installed && i < HOWN_TELE_SITES; i++) {
+        if (memcmp(X4B(pnat_base, hown_tele_sites[i]), hown_tele_site.patched[i], HOWN_TELE_SITE_SIZE)) {
+            return 0;
+        }
+    }
+    return 1;
+}
 #else
 #include "presentation/render/head_own/rust.h"
 #endif
@@ -293,6 +371,8 @@ static int hown_blur_arm(void) {
 /* gate.head_own(1) on, (2) observe: before the first tick, on the frame thread. */
 static int hown_arm(int mode) {
     DWORD old, ignored;
+    hown_tele_site.off = (mode & HOWN_TELE_OFF) != 0;
+    mode &= ~HOWN_TELE_OFF;
     if (hown_installed) {
         if (mode == HOWN_ON || mode == HOWN_OBSERVE) {
             hown_mode = mode;
@@ -329,6 +409,13 @@ static int hown_arm(int mode) {
     pview_abs_jump(hown_page + HOWN_DROP_STUB, (void *)hown_drop);
     (void)hown_judge_write(hown_page + HOWN_JUDGE_STUB, &hown_judge);
     (void)hown_blur_write(hown_page + HOWN_BLUR_STUB, &hown_blur, X4B(pnat_base, HOWN_BLUR_PAST));
+    (void)hown_tele_write(hown_page + HOWN_TELE_STUB, &hown_judge, &hown_tele,
+                          X4B(pnat_base, HOWN_JUDGE_RESET));
+    for (unsigned k = 0; k + HOWN_TELE_CALLS + 1u < HOWN_TELE_SITES; k++) {
+        (void)hown_ext_write(hown_page + hown_tele_stub(k + HOWN_TELE_CALLS), k, &hown_judge,
+                             &hown_tele.ext_skipped);
+    }
+    (void)hown_stream_write(hown_page + HOWN_STREAM_STUB, &hown_judge, &hown_tele.stream_skipped);
     if (!VirtualProtect(hown_page, PVIEW_PAGE, PAGE_EXECUTE_READ, &ignored)) {
         hown_why = "protect";
         return 0;
@@ -354,6 +441,7 @@ static int hown_arm(int mode) {
     hown_why = "-";
     (void)hown_judge_arm();
     (void)hown_blur_arm();
+    hown_tele_site.tried = 0; /* the teleport's sites at the first tick (hown_frame) */
     return 1;
 }
 /* Every gate tick: both entries and any installed Move sites still jump to us (0: lost, stop 263). */
@@ -363,7 +451,8 @@ static int hown_intact(void) {
                                (!hown_judge_installed || !memcmp(X4B(pnat_base, HOWN_JUDGE_SITE),
                                                                  hown_judge_patched, HOWN_JUDGE_SITE_SIZE)) &&
                                (!hown_blur_installed || !memcmp(X4B(pnat_base, HOWN_BLUR_SITE),
-                                                                hown_blur_patched, HOWN_BLUR_SITE_SIZE)));
+                                                                hown_blur_patched, HOWN_BLUR_SITE_SIZE)) &&
+                               hown_tele_intact());
 }
 static void hown_restore(void) {
     hown_judge.own = NULL;
@@ -377,7 +466,15 @@ static void hown_restore(void) {
         pview_cas(HOWN_JUDGE_SITE, hown_judge_patched, hown_judge_head, HOWN_JUDGE_SITE_SIZE)) {
         hown_judge_installed = 0;
     }
-    if (hown_installed && !hown_judge_installed && !hown_blur_installed &&
+    unsigned back = hown_tele_site.installed ? HOWN_TELE_SITES : 0;
+    while (back && hown_tele_unpatch(back - 1)) {
+        back--;
+    }
+    if (hown_tele_site.installed && !back) {
+        hown_tele_site.installed = 0;
+    }
+    hown_tele_site.tried = 0;
+    if (hown_installed && !hown_judge_installed && !hown_blur_installed && !hown_tele_site.installed &&
         pview_cas(HOWN_DROP, hown_drop_patched, hown_drop_head, 5) &&
         pview_cas(HOWN_MAKE, hown_make_patched, hown_make_head, 5)) {
         hown_installed = 0;
@@ -460,6 +557,18 @@ static int hown_status(char *out, size_t capacity) {
     status_append_text(&row, "/");
     status_append_i64(&row, hown_blur.kept);
     status_text(&row, "blur_why", hown_blur_why);
+    status_int(&row, "tele", hown_tele_site.installed);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_tele.skipped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_tele.kept);
+    status_text(&row, "tele_why", hown_tele_site.why);
+    status_i64(&row, "ext", hown_tele.ext_skipped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_tele.ext_kept);
+    status_i64(&row, "stream", hown_tele.stream_skipped);
+    status_append_text(&row, "/");
+    status_append_i64(&row, hown_tele.stream_kept);
     float blur_now = 0;
     if (hown_blur_read(&blur_now)) {
         status_fixed(&row, "blur_now", (double)blur_now, 3);

@@ -8757,7 +8757,7 @@ function ticklog.arm_fpc_base()
  end
  if cfg.native_gate_head_own then
   assert((cfg.native_gate_head_own==true or cfg.native_gate_head_own=='observe') and gate.head_own and gate.head_own_status and
-    gate.head_own(cfg.native_gate_head_own=='observe' and 2 or 1)==1,
+    gate.head_own((cfg.native_gate_head_own=='observe' and 2 or 1)+(cfg.native_gate_head_own_teleport==false and 4 or 0))==1,
    'head own refused '..tostring(gate.head_own_status and gate.head_own_status()))
   log('HEAD_OWN_ARMED '..tostring(gate.head_own_status()))
  end

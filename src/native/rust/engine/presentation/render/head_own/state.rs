@@ -4,6 +4,7 @@ use x4::patch::CodePage;
 use x4::{AtomicI64, CText, Cell, Flag};
 
 use super::c_api::{MakeHead, Unlink};
+use super::teleport_view::SITES;
 use super::types::{MODE_OFF, PAGE_BYTES, PATCH_BYTES};
 
 /// The module's state.
@@ -21,6 +22,19 @@ pub struct State {
     pub judge_installed: Flag,
     /// The camera reset site's last refusal, or "-" for none.
     pub judge_why: Cell<CText>,
+    /// The teleport's sites as installed (the handler's and the stand-up's resets, slot 114's two camera
+    /// loads), to verify and restore.
+    pub tele_patched: Cell<[[u8; 7]; SITES]>,
+    /// X4's seven bytes at every site before the patch.
+    pub tele_saved: Cell<[[u8; 7]; SITES]>,
+    /// Every teleport site belongs to this module.
+    pub tele_installed: Flag,
+    /// The teleport sites were tried since the arming (at the first tick).
+    pub tele_tried: Flag,
+    /// The setting keeps X4's teleport resets (gate.head_own's mode + TELE_OFF).
+    pub tele_off: Flag,
+    /// The teleport handler's site's last refusal, or "-" for none.
+    pub tele_why: Cell<CText>,
     /// The speed blur call as installed, for verification and restoration.
     pub blur_patched: Cell<[u8; 5]>,
     /// The speed blur site belongs to this module.
@@ -67,6 +81,12 @@ pub static STATE: State = State {
     judge_patched: Cell::new([0; 7]),
     judge_installed: Flag::new(false),
     judge_why: Cell::new(CText::of(c"-")),
+    tele_patched: Cell::new([[0; 7]; SITES]),
+    tele_saved: Cell::new([[0; 7]; SITES]),
+    tele_installed: Flag::new(false),
+    tele_tried: Flag::new(false),
+    tele_off: Flag::new(false),
+    tele_why: Cell::new(CText::of(c"-")),
     blur_patched: Cell::new([0; 5]),
     blur_installed: Flag::new(false),
     blur_why: Cell::new(CText::of(c"-")),

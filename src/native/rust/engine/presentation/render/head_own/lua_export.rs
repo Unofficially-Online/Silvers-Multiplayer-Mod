@@ -5,10 +5,12 @@ use x4::lua::Lua;
 use super::c_api;
 use super::hooks_install::arm;
 
-/// gate.head_own(1) on, (2) observe: the cockpit head is this client's own player's; 1 armed (lua_head_own).
+/// gate.head_own(1) on, (2) observe, + 4: the teleport's resets stay X4's; the cockpit head is this client's own
+/// player's; 1 armed (lua_head_own).
 pub fn head_own(lua: &mut Lua) -> i32 {
     let mode = lua.number(1);
-    let ok = c_api::accept_ui() != 0 && (mode == 1.0 || mode == 2.0) && arm(to_i32_c(mode));
+    let known = [1.0, 2.0, 5.0, 6.0].contains(&mode);
+    let ok = c_api::accept_ui() != 0 && known && arm(to_i32_c(mode));
     lua.push_flag(ok);
     1
 }

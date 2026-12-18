@@ -534,6 +534,7 @@ D.ON={
  -- with a pad and a mouse every touch of the other device slowed player 1's ship on that PC only (9 Dec, two-PC games).
  {'native_gate_ctl_setpoint',true,'','a change of input device (pad or mouse) no longer moves player 1 throttle on one PC, nor rounds any player turn on the PC with the pad: the ships fly by the recorded inputs alone'},
  {'native_gate_head_own',true,'','each player view and map sway only with its own ship (Head Movement Intensity): another player flying no longer moves them'},
+ {'native_gate_head_own_teleport',true,'native_gate_head_own','a teleport of another player (Shift+D on foot, a return from the spacesuit) no longer moves this PC view into that player ship'},
  {'native_gate_foot_avatars',true,'native_gate_missions_per_player native_gate_pilot_foot_slots','players see each other on foot: a figure stands where each walking player is'},
 {'native_gate_foot_avatar_lift',true,'native_gate_foot_avatars','a player that a lift carries is seen riding it: its figure stands on the moving platform with it'},
  -- The owner's hand test of 10 Dec: the other player's figure walked on after its player stopped, sometimes on its own,
