@@ -111,7 +111,8 @@ static const uibuild_claim uibuild_claims[] = {
 /* Factions mode, slots 2+: the station construction claims run in the slot's faction scope, the trade
  * family's, so the station, the plot and the money are that faction's. So do a ship's purchase, upgrade,
  * repair and sale: X4 builds the ship for the slot's faction from its account, and sells only a ship that
- * faction owns. Every other claim stays slot 1's there. */
+ * faction owns. So do the crew claims (hire, "Work somewhere else", promote to captain, crew transfer, role
+ * changes, fire): X4 moves only people of the slot's faction's ships. Every other claim stays slot 1's there. */
 static const char *const uibuild_scoped_names[] = {UIBUILD_PLAN_CLAIM,
                                                    "CancelConstruction",
                                                    "SetStationModuleLoadoutLevel",
@@ -123,6 +124,11 @@ static const char *const uibuild_scoped_names[] = {UIBUILD_PLAN_CLAIM,
                                                    "AddBuildTask6",
                                                    "SetBuildTaskTransferredMoney",
                                                    "SellPlayerShip",
+                                                   "PerformCrewExchange2",
+                                                   "AssignHiredActor",
+                                                   "ReassignPeople",
+                                                   "RemovePerson",
+                                                   "ReleasePersonFromCrewTransfer",
                                                    "CreateBoardingOperation",
                                                    "UpdateBoardingOperation",
                                                    "AddAttackerToBoardingOperation",
@@ -134,6 +140,21 @@ static const char *const uibuild_scoped_names[] = {UIBUILD_PLAN_CLAIM,
 static int uibuild_claim_scoped(const uibuild_claim *c) {
     for (unsigned i = 0; i < sizeof(uibuild_scoped_names) / sizeof(*uibuild_scoped_names); i++) {
         if (!strcmp(c->name, uibuild_scoped_names[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* The crew claims (hire, "Work somewhere else", promote to captain, crew transfer, role changes, fire). Coop:
+ * the players share one company, so such a claim is refused on a ship only while another player holds a post
+ * on it (uirep_ship_held_other), not for every ship a player once flew. Own companies: another player's ship
+ * stays refused as before (uirep_other_slot_ship), the rest is X4's own owner checks in the slot's scope. */
+static const char *const uibuild_crew_names[] = {"PerformCrewExchange2", "AssignHiredActor", "ReassignPeople",
+                                                 "RemovePerson", "ReleasePersonFromCrewTransfer"};
+/* The claim moves people between ships or posts. */
+static int uibuild_claim_crew(const uibuild_claim *c) {
+    for (unsigned i = 0; i < sizeof(uibuild_crew_names) / sizeof(*uibuild_crew_names); i++) {
+        if (!strcmp(c->name, uibuild_crew_names[i])) {
             return 1;
         }
     }

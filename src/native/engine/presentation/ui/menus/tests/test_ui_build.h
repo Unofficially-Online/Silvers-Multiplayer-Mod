@@ -18,6 +18,14 @@ static void *tub_find(void *map, uint64_t id, unsigned flags) {
 static uint64_t tub_portable(uint64_t runtime) {
     return runtime >= 0x7001 && runtime <= 0x7006 ? (0xabc000 + runtime) ^ tub_salt : 0;
 }
+/* The ship each slot's player holds a post on (the crew claims' held-post rule), in place of the world's. */
+static unsigned char **tub_posts(void) {
+    static unsigned char *posts[PILOT_SLOTS + 1];
+    return posts;
+}
+static unsigned char *tub_post_ship(unsigned k) {
+    return k <= PILOT_SLOTS ? tub_posts()[k] : NULL;
+}
 /* What a stand-in saw: its claim, the check-only flag, a canonical text of every argument's contents. */
 static char tub_seen[UIBUILD_CLAIMS][8192];
 static unsigned tub_calls[UIBUILD_CLAIMS], tub_queries[UIBUILD_CLAIMS];
@@ -967,20 +975,24 @@ static void test_ui_build(void) {
     tub_reset_counts();
     assert(tub_apply(2, 509, NULL, NULL) == 1 && strstr(tub_rows, "RemoveBuildStorage skipped=factions"));
     uibuild_factions = 0;
-    /* own companies: a ship's purchase, upgrade, repair and sale run in the slot's faction scope, as station construction
-     * does; crew, storage and the claim of a ship stay slot 1's in factions mode */
+    /* own companies: a ship's purchase, upgrade, repair and sale and its crew run in the slot's faction scope, as station
+     * construction does; storage and the claim of a ship stay slot 1's in factions mode */
     {
         static const char *const scoped[] = {"AddBuildTask6",
                                              "SetBuildTaskTransferredMoney",
                                              "SellPlayerShip",
+                                             "PerformCrewExchange2",
+                                             "AssignHiredActor",
+                                             "ReassignPeople",
+                                             "RemovePerson",
+                                             "ReleasePersonFromCrewTransfer",
                                              UIBUILD_PLAN_CLAIM,
                                              "RemoveBuildStorage",
                                              "CreateBoardingOperation",
                                              "AddAttackerToBoardingOperation",
                                              "StartBoardingOperation",
                                              "AbortBoardingOperation"};
-        static const char *const not_scoped[] = {"ClaimShip", "PerformCrewExchange2", "PutShipIntoStorage",
-                                                 "InstallShipMod"};
+        static const char *const not_scoped[] = {"ClaimShip", "PutShipIntoStorage", "InstallShipMod"};
         for (unsigned i = 0; i < sizeof(scoped) / sizeof(*scoped); i++) {
             int found = 0;
             for (unsigned c = 0; c < UIBUILD_CLAIMS; c++) {
@@ -1080,9 +1092,10 @@ static void test_ui_build(void) {
         uirep_fn.find = tub_find;
         memcpy(tub_components[1], saved, 0x100);
     }
-    /* Another player's ship (0x7003 is slot 2's; manual test of 0.24.0): a claim that names it as a component is refused at
-     * capture on slot 1's client (nothing runs, nothing queued) and skipped at the apply (uibuild_step: the same test); on
-     * slot 2's client it is the own ship. A container that is no slot's ship passes. */
+    /* Another player's ship (0x7003 is slot 2's; manual test of 0.24.0): a claim that names it as a
+     * component is refused at capture on slot 1's client (nothing runs, nothing queued) and skipped at
+     * the apply (uibuild_step: the same test); on slot 2's client it is the own ship. A container that
+     * is no slot's ship passes. */
     {
         pilot_slot saved_slots[2];
         memcpy(saved_slots, pilot_slots, sizeof(saved_slots));
@@ -1107,6 +1120,38 @@ static void test_ui_build(void) {
                    strstr(rows, ":InstallShipMod:other_slot_ship"));
         }
         tub_capture_phase(0);
+        /* Crew claims (a player's report, 18 Dec: captains could not be reassigned). Coop: refused only while
+         * another player holds a post on the ship; slot 2's ship stays its ship after its player left it. Own
+         * companies: another player's ship stays refused; a ship of no slot is X4's owner check. */
+        {
+            const uibuild_claim *fire = &uibuild_claims[tub_claim("RemovePerson")];
+            const uibuild_claim *hire = &uibuild_claims[tub_claim("AssignHiredActor")];
+            const uint64_t ship1 = a[0], ship2 = a[1], ship3 = ship2 + 1; /* slot 1's, no slot's, slot 2's */
+            uint64_t on3[UIBUILD_ARGS] = {ship3, 5}, on2[UIBUILD_ARGS] = {ship2, 5};
+            uint64_t on1[UIBUILD_ARGS] = {ship1, 5}, to3[UIBUILD_ARGS] = {51, ship3};
+            unsigned char **tub_post = tub_posts();
+            pilot_slots[0].object = tub_components[1];
+            memset(tub_post, 0, (PILOT_SLOTS + 1) * sizeof(*tub_post));
+            uirep_post_ship_test = tub_post_ship;
+            /* coop, slot 2's player left its ship: slot 1 crews it; a sale stays refused */
+            assert(!uibuild_other_ship(fire, on3, 1) && !uibuild_other_ship(hire, to3, 1));
+            a[1] = ship3;
+            assert(uibuild_other_ship(sell, a, 1));
+            /* slot 2's player sits in it: refused for slot 1, its own post for slot 2 */
+            tub_post[2] = tub_components[3];
+            assert(uibuild_other_ship(fire, on3, 1) && uibuild_other_ship(hire, to3, 1));
+            assert(!uibuild_other_ship(fire, on3, 2) && !uibuild_other_ship(hire, to3, 2));
+            /* slot 2's player at the helm of a ship of no slot: that one refused, its old ship free */
+            tub_post[2] = tub_components[2];
+            assert(uibuild_other_ship(fire, on2, 1) && !uibuild_other_ship(fire, on3, 1));
+            /* own companies, nobody at a post: slot 2's own second ship passes, slot 1's ship is refused */
+            tub_post[2] = NULL;
+            uibuild_factions = 1;
+            assert(!uibuild_other_ship(fire, on2, 2) && uibuild_other_ship(fire, on1, 2));
+            assert(uibuild_other_ship(fire, on3, 1) && !uibuild_other_ship(fire, on1, 1));
+            uibuild_factions = 0;
+            uirep_post_ship_test = NULL;
+        }
         memcpy(pilot_slots, saved_slots, sizeof(saved_slots));
         pilot_slot_count = saved_count;
     }

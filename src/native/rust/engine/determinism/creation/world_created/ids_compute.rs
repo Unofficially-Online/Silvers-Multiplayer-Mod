@@ -7,7 +7,13 @@ use super::types::{CREATED_BIT, DOMAIN, FNV_BASIS, FNV_PRIME, HASH_MASK, TICK_SH
 
 /// The key of a creation: its parent's ID, class and macro hash (C's created_key).
 pub fn key(parent: u64, r#type: u32, r#macro: u64) -> u64 {
-    seed(DOMAIN, 0, parent, u64::from(r#type), r#macro, 0)
+    key_at(parent, r#type, r#macro, 0)
+}
+
+/// The key of a creation on the parent's connection named `slot` (its name hash; 0 none: `key`'s value). Siblings of
+/// one macro on other connections never share a key, so their IDs never depend on the order X4 made them in.
+pub fn key_at(parent: u64, r#type: u32, r#macro: u64, slot: u64) -> u64 {
+    seed(DOMAIN, slot, parent, u64::from(r#type), r#macro, 0)
 }
 
 /// The ID of the `ordinal`-th creation of `key` in `tick`, with `salt` (C's created_make_id).

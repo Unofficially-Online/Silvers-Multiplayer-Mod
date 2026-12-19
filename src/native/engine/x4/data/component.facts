@@ -20,6 +20,10 @@ function compute_attention  0x753350  -- its slot 703
 
 class object  base=positional -- U::Object: a positional with a body
 function compute_attention  0x6d20b0  -- its slot 703
+function in_live_view  0x6d5900  -- IsInLiveView, slot 799: whether the object is in the live view; pin: its .pdata extent
+site in_live_view_entry  0x6d5900  in=in_live_view  kind=entry  bytes=40534883ec20  -- push rbx; sub rsp,0x20: 6 position-free bytes, inside one 16-byte block
+site entered_live_view_set_known_call  0x6d1084  in=entered_live_view  kind=call_through  bytes=ff90b0170000  -- call [rax+0x17b0]: the base handler's call of slot 758 (SetKnown)
+site make_spaces_known_source_call  0x6df0a9  in=make_spaces_known  kind=call  target=owned_by_player_faction  bytes=e8f2feffff  -- call owned_by_player_faction(object): the test that makes the spaces known
 
 class controllable  base=object -- U::Controllable: an object that can be commanded
 function compute_attention  0x4640e0  -- its slot 703

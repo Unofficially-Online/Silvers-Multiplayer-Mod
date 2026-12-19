@@ -8,8 +8,12 @@
 //! the stop unrestored. Every module's call and state is C's, through imports (the locks and exchanges too: C
 //! tests put their own around them); the C comments on the order stay with the table rows.
 use x4::c::c_int;
+use x4::os;
 
 use super::{c_api, links_close, sites_swap, state};
+
+/// The stop for X4's closed window (core stop 6): an armed save is made first (C's finish).
+const STOP_WINDOW_CLOSED: u32 = 6;
 
 /// One step of the stop, in C's order.
 #[derive(Clone, Copy)]
@@ -353,6 +357,10 @@ fn words_restore() {
 /// C's finish: the stop with its reason (kept unless the portable wire's stop already has one).
 pub fn finish(reason: u32) {
     c_api::leave_tell_c(reason);
+    if reason == STOP_WINDOW_CLOSED && os::thread_id() == c_api::main_thread.get() {
+        // X4's window closed in a gate wait (the MoveWorker parked): an armed save is made now, its jobs waited
+        c_api::psave_quit_c(1);
+    }
     run(OPENING);
     let transport_owned = c_api::portable_wire_enabled_c() != 0;
     c_api::portable_wire_lock_c();

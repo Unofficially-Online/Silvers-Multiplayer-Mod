@@ -966,6 +966,8 @@ class Feed:
         if key not in t.load_marks:
             t.load_marks.add(key)
             self.log(f'load: {words}')
+            from . import rejoin
+            rejoin.resync_step(self.log, f'load_{key}', end=key == 'step')
 
     def relay_line(self, line):
         """This PC's relay (the host of a direct or LAN game): who still loads, and the game's first steps."""

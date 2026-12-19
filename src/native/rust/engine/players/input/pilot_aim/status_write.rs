@@ -113,7 +113,17 @@ pub fn status(row: &mut Row<'_>, capacity: usize) -> i32 {
         .append_text(" lead=")
         .append_i64(value(&c.hud_leads))
         .append_text(" own=")
-        .append_uint(own_slot());
+        .append_uint(own_slot())
+        .append_text(" source=")
+        .append_int(c_api::fire_source())
+        .append_text("/")
+        .append_uint(u32::from(c_api::own_fire_cursor()))
+        .append_text("/")
+        .append_i64(c_api::fire_straight())
+        .append_text("/")
+        .append_i64(c_api::fire_at_cursor())
+        .append_text("/")
+        .append_i64(c_api::fire_differs());
     row.append_text(" fold=").append_i64(STATE.fold_total.get());
     let count = STATE.edge_count.get();
     if fits(row) && count != 0 {

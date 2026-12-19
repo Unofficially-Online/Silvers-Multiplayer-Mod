@@ -41,6 +41,9 @@ pub const CONV_GLOBALS: u32 = 8;
 pub const C_ANSWER: u8 = 17;
 /// The owner's skip-line key goes directly to the dialog handler, with no arguments.
 pub const C_SKIPLINE: u8 = 18;
+/// A mission offer's interaction raised (the target monitor's click on an offer), as the offer cue's reference
+/// (UIMIS_C_OFFER).
+pub const C_OFFER: u8 = 19;
 /// The NPC's hire fee, in call order with ProceedFromMenu('g_hire'); claims no guard entry (UIMIS_C_HIRE_MONEY).
 pub const C_HIRE_MONEY: u8 = 16;
 

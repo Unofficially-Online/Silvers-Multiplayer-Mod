@@ -86,3 +86,18 @@ had a reason to close it. Now the help family (show_help, show_help_multi, show_
 remove_help) of a frame nobody owns runs on the client of the slot whose call scope is open (a player's own action that
 MD answers with a hint, notifications.xml's docking refusals), else on slot 1's client; it is skipped elsewhere, as an
 owned frame's help is. Switch: native_gate_help_per_player.
+
+## The conversation's own menu runs on every client (18 Dec)
+
+A player report of 0.27.1 (two players, a fresh coop game): player 2 talked to a passenger mission's person
+(gm_transport_passengers.xml, "come on board"), and the clients parted 19 ticks after the choice. The choice's section
+runs open_conversation_menu (the stock ship menu, PlatformUndockMenu mode movepassenger) in the mission's cue, which
+player 2 owns, so on client 1 the owner rule skipped the whole action. But X4's action does more than show the menu: it
+marks the conversation manager (+0x1a5), and when the half-second wait after a choice runs out the manager waits for
+the menu (state 6) only where the mark was made; elsewhere it ends the conversation. Client 1 ended it (the pilot
+part's UIMIS_1: c1.0 against c6.1 at that tick), refused the owner's ship pick 100 ticks later (not_owner), and only
+client 2 took the passenger aboard (the person's parent differed in the census). The owner rule now never skips the
+conversation's own menu (node type 0x7f0): X4's action runs on every client, and conversation_owner's menu slot hides
+the menu itself on the clients that do not own the conversation. The same holds for every mission cue that opens a
+conversation menu (the passenger and specialist transports, the mad scientist, dead drops, the build and fleet
+requests, the stories' and tutorials' menus).

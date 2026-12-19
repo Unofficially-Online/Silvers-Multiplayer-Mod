@@ -73,6 +73,41 @@ static int created_macro(const unsigned char *object, char name[96], uint64_t *h
     return 1;
 }
 #endif
+#ifdef CREATED_OWN_PLATFORM
+static uint64_t created_connection(const unsigned char *object);
+#else
+/* The name hash of the parent connection the object hangs on (X4 sets it at every parent change); 0 when
+ * there is none or its name is not 1..95 bytes of [a-z0-9_]. Siblings of one macro on other connections get
+ * other keys, so their IDs never depend on the order X4 made them in. */
+static uint64_t created_connection(const unsigned char *object) {
+    unsigned char *record = NULL;
+    uint64_t length = 0, capacity = 0;
+    const unsigned char *data;
+    char name[96];
+    if (!created_read(object + X4_OFF_COMPONENT_PARENT_CONNECTION, &record, 8) || !record ||
+        !created_read(record + X4_OFF_CONNECTION_NAME + X4_OFF_STD_STRING_SIZE, &length, 8) || !length ||
+        length >= sizeof(name) ||
+        !created_read(record + X4_OFF_CONNECTION_NAME + X4_OFF_STD_STRING_CAPACITY, &capacity, 8) ||
+        capacity < length) {
+        return 0;
+    }
+    data = record + X4_OFF_CONNECTION_NAME;
+    if (capacity >= 16 && (!created_read(data, &data, 8) || !data)) {
+        return 0;
+    }
+    if (!created_read(data, name, (size_t)length)) {
+        return 0;
+    }
+    name[length] = 0;
+    for (uint64_t i = 0; i < length; i++) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+            return 0;
+        }
+    }
+    return created_text_hash(name);
+}
+#endif
 static int created_present(world_hash_find_fn find, void *map, uint64_t runtime, unsigned char **out) {
     unsigned char *object = find(map, runtime, 4);
     uint64_t id = 0;
@@ -155,7 +190,7 @@ static int created_parent(const created_candidate_t *c, uint64_t *parent) {
     return 1;
 }
 static int created_give(uint64_t tick, created_candidate_t *c, uint64_t parent) {
-    uint64_t key = created_key(parent, c->type, c->macro);
+    uint64_t key = created_key_at(parent, c->type, c->macro, c->slot);
     created_slot_t *s = created_map_slot(created_ordinals, key);
     if (s->stamp != created_stamp) {
         s->key = key;
@@ -230,6 +265,10 @@ static int created_resolve(uint64_t tick, const created_note_t *batch, unsigned 
         created_candidate_t *c = &created_candidates[n];
         char name[96];
         *c = (created_candidate_t){.runtime = runtime, .object = (uintptr_t)object, .type = type};
+        c->slot = created_connection(object);
+        if (c->slot) {
+            ++created_connected;
+        }
         if (created_macro(object, name, &c->macro) < 0) {
             ++created_macro_unknown;
         }

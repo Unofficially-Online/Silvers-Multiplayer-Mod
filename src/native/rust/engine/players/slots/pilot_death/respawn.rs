@@ -1,8 +1,8 @@
 //! Preserve held state and range releases across the first player's death, then seat the replacement.
 use core::ptr;
 
-use x4::data::{input::proposed, player_controller};
-use x4::{Address, CText};
+use x4::data::{component, input::proposed, player_controller, space_suit};
+use x4::{Address, CText, image};
 
 use super::c_api::{self, StockEvent};
 use super::pins_verify::{event, fail};
@@ -78,6 +78,61 @@ pub fn suit_pass(k: u32, tick: u64) -> bool {
     }
     c_api::suited_set(k, 1);
     event(CText::of(c"insuit"), k);
+    if dying::stays() {
+        return stay(k);
+    }
+    true
+}
+
+/// The stay of slot k (2..N): its seated suit is its vehicle now, as after its airlock (alive, out, no home,
+/// MD's controls); a living slot has no scheduled respawn ticks.
+fn stay(k: u32) -> bool {
+    c_api::air_renew(k, c_api::suit_id(k));
+    if c_api::air_resolve(k) == 0 {
+        return fail(CText::of(c"stay_unresolved"));
+    }
+    c_api::dead_set(c_api::dead() & !(1 << (k - 1)));
+    c_api::stay_live(k);
+    c_api::stay_out(k);
+    c_api::stay_home(k);
+    c_api::stays_add(k);
+    c_api::air_control(k);
+    event(CText::of(c"stay"), k);
+    true
+}
+
+/// The spacesuit X4's controller flies (X4's eject made it for its own player), if it flies one.
+fn eject_suit(controller: Address) -> Option<Address> {
+    if controller.is_null() {
+        return None;
+    }
+    let suit = controller.offset(player_controller::proposed::CONTROLLED.offset).read::<Address>()?;
+    let table = image::address_in(c_api::native_base(), space_suit::global::SPACESUIT_VTABLE.rva);
+    (!suit.is_null() && suit.read::<Address>() == Some(table)).then_some(suit)
+}
+
+/// The stay of slot 1: once X4's eject put its player in a spacesuit, that suit is its vehicle through the
+/// respawn's own seat (no new ship); until then, or without a suit, it waits as before. False: refused.
+pub fn stay_first(tick: u64, controller: Address) -> bool {
+    if c_api::slot_state(1) != super::types::DEAD
+        || tick < c_api::slot_dead_tick(1).wrapping_add(dying::SUIT_LAG)
+    {
+        return true;
+    }
+    let Some(suit) = eject_suit(controller) else {
+        return true;
+    };
+    let Some(id) = suit.offset(component::RUNTIME_ID.offset).read::<u64>().filter(|&id| id != 0) else {
+        return true;
+    };
+    c_api::respawn_id_set(1, id);
+    if !seat(1, controller) {
+        return false;
+    }
+    c_api::vehicle_suit(1);
+    c_api::stays_add(1);
+    event(CText::of(c"stay"), 1);
+    event(CText::of(c"suit1"), 1);
     true
 }
 

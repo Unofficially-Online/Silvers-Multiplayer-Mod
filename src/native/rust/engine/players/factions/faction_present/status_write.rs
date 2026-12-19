@@ -1,10 +1,13 @@
-//! The FACTION_PRESENT row, written as C's status calls wrote it.
+//! The FACTION_PRESENT row, written as C's status calls wrote it, and the COMPANY_VISION row.
 use x4::{Ordering, Row};
 
 use super::c_api;
 use super::state::STATE;
+use super::types::COMPANIES;
+use super::vision_apply::{CREDITED, SEEN, SOURCES};
 
-/// "armed= open= slot= swaps= refused= changed= broken= known= info= sim= cast= discovered= why=" (fpres_status).
+/// "armed= open= slot= swaps= refused= changed= broken= known= info= sim= cast= discovered= ui_owner= owner=
+/// ui_hostile= hostile= hostile_scoped= ui_target= target= why=" (fpres_status).
 pub fn status(row: &mut Row) {
     row.int("armed", STATE.armed.raw());
     row.int("open", c_api::open());
@@ -18,5 +21,35 @@ pub fn status(row: &mut Row) {
     row.i64("sim", STATE.sim_scopes.load(Ordering::SeqCst));
     row.i64("cast", STATE.cast_player.load(Ordering::SeqCst));
     row.i64("discovered", STATE.discovered.load(Ordering::SeqCst));
+    row.int("ui_owner", STATE.ui_owner_installed.raw());
+    row.i64("owner", STATE.ui_owner_answers.load(Ordering::SeqCst));
+    row.int("ui_hostile", STATE.hostile_installed.raw());
+    row.i64("hostile", STATE.hostile_answers.load(Ordering::SeqCst));
+    row.i64("hostile_scoped", STATE.hostile_scoped.load(Ordering::SeqCst));
+    row.int("ui_target", STATE.target_installed.raw());
+    row.i64("target", STATE.target_answers.load(Ordering::SeqCst));
     row.ctext("why", STATE.why.get());
+}
+
+/// One per-company list: "name=c1,c2,..,c8".
+fn companies(row: &mut Row, name: &'static str, table: &[x4::AtomicI64; COMPANIES]) {
+    row.i64(name, table[0].load(Ordering::SeqCst));
+    for counter in &table[1..] {
+        row.append_text(",");
+        row.append_i64(counter.load(Ordering::SeqCst));
+    }
+}
+
+/// "on= installed= sources= seen= credited= view_company= view_shared= full= why=" (the COMPANY_VISION row;
+/// sources, seen and credited per company 1..8).
+pub fn vision_status(row: &mut Row) {
+    row.int("on", STATE.vision_on.raw());
+    row.int("installed", STATE.vision_installed.raw());
+    companies(row, "sources", &SOURCES);
+    companies(row, "seen", &SEEN);
+    companies(row, "credited", &CREDITED);
+    row.i64("view_company", STATE.view_company.load(Ordering::SeqCst));
+    row.i64("view_shared", STATE.view_shared.load(Ordering::SeqCst));
+    row.i64("full", STATE.vision_full.load(Ordering::SeqCst));
+    row.ctext("why", STATE.vision_why.get());
 }

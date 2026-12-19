@@ -1,5 +1,6 @@
 /* UI keys: the chat's keyboard, read by the gate because X4's UI Lua cannot call Windows.
- * gate.ui_key(vk) gives a key's state while this X4's window is in front; gate.ui_key_map maps scan codes.
+ * gate.ui_key(vk) gives a key's state while this X4's window is in front; gate.ui_key_map maps scan codes;
+ * gate.ui_char_key names the key (and Shift / AltGr) that types a character on this layout.
  * gate.ui_foreground() says whether the window is in front, and when it comes back to the front it runs
  * X4's own cursor-mode refresh, so the mouse steers again after Alt+Tab.
  * No switch of its own: always there for the chat (tools/dev/native_gate_chat.lua). Never the simulation.
@@ -10,6 +11,7 @@
  * thread at every chat poll.
  *   lua_ui_key          gate.ui_key(vk): GetAsyncKeyState in front, 0 behind, nil outside 1..254
  *   lua_ui_key_map      gate.ui_key_map(code, map): MapVirtualKeyW, map 1 or 2, else nil
+ *   lua_ui_char_key     gate.ui_char_key(code point): VkKeyScanW, vk + 256 * (Shift 1, Ctrl 2, Alt 4)
  *   lua_ui_foreground   gate.ui_foreground(): 1 while the window is in front; refreshes the cursor's mode */
 
 /* ---- State ---- */
@@ -90,6 +92,22 @@ static int lua_ui_key_map(lua_State *L) {
         return 1;
     }
     p_lua_pushnumber(L, (double)MapVirtualKeyW((UINT)code, (UINT)map));
+    return 1;
+}
+/* gate.ui_char_key(code point): the key that types it on this thread's (the window's) layout, with the
+ * modifiers it needs in the high byte; nil outside 1..65535 or when no key types it (a low byte of 255). */
+static int lua_ui_char_key(lua_State *L) {
+    double code = p_lua_tonumber(L, 1);
+    if (!(code >= 1 && code <= 0xffff)) {
+        p_lua_pushnil(L);
+        return 1;
+    }
+    const unsigned short bits = (unsigned short)VkKeyScanW((WCHAR)(unsigned)code);
+    if ((bits & 0xff) == 0xff) {
+        p_lua_pushnil(L);
+        return 1;
+    }
+    p_lua_pushnumber(L, (double)bits);
     return 1;
 }
 #ifdef X4MP_RUST_SHELL_CHECK

@@ -38,6 +38,9 @@ software with a noncommercial restriction, not an OSI open-source project.
 The earlier "replica" design (host-authoritative NPC copies, packages 7.0 to 7.5)
 was retired in November 2026. It is preserved at the Git tag `legacy/replica-7.5`.
 
+**Chat:** type `/` or `\` (any keyboard layout) or press **F11**; with the mouse, **Esc** menu > **Multiplayer
+session** > **Open chat**. **Enter** sends, **Esc** closes; `/chatkey` changes the keys ([chat](docs/PLAYTEST.md)).
+
 **Problem reports are sent automatically.** From 0.27.0 the launcher sends each game's text logs and report to the
 developers after the game, on by default and also after an update: the mod is pre-alpha and these reports are how
 problems are found. To opt out, turn **Send logs automatically** off on the Multiplayer page (it stays off across

@@ -109,6 +109,12 @@ static int ptf_pinned(void) {
         !hash_ok(X4P(PTF_WALK), PTF_WALK_SIZE, PTF_WALK_SHA)) {
         return 0;
     }
+    /* The route calculator's job, pinned whole: both route calls and their arguments. */
+    const x4_function *const route[] = {&x4_fn_spline_calculator_run};
+    unsigned char copy[12288];
+    if (!x4_require(route, 1, copy, sizeof(copy))) {
+        return 0;
+    }
     for (unsigned i = 0; i < sizeof(ptf_pins) / sizeof(*ptf_pins); i++) {
         if (!hash_ok(X4P(ptf_pins[i].rva), ptf_pins[i].size, ptf_pins[i].sha)) {
             return 0;
@@ -159,9 +165,8 @@ static int ptf_arm(int mode) {
     if (ptf_installed) {
         return stats.active && mode == ptf_mode; /* an identical rerun after a loading-UI reload */
     }
-    if ((mode < PTF_SIM || mode > PTF_ALL_OUTSIDE) || !stats.active || !boot_mode ||
-        boot_phase || stats.issued || GetCurrentThreadId() != ui_thread || !path_installed ||
-        !(path_options & 1)) {
+    if ((mode < PTF_SIM || mode > PTF_ALL_OUTSIDE) || !stats.active || !boot_mode || boot_phase ||
+        stats.issued || GetCurrentThreadId() != ui_thread || !path_installed || !(path_options & 1)) {
         ptf_stage = "state";
         return 0;
     }

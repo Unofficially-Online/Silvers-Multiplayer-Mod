@@ -635,16 +635,22 @@ def netplay_name(value):
 
 
 # ---- the joiner's side ----
+class NameNotFound(OSError):
+    """connect_first: every address given was a name this PC could not look up (18 Dec, report V: a player typed the
+    host PC's name into the join box to rejoin)."""
+
+
 def connect_first(addresses, timeout=CONNECT_TIMEOUT_S, log=print):
     """A TCP connection to the first of (host, port) that answers, in the order given (the host's LAN candidates on this
     PC's subnet first, then the others, then its public address). Returns (socket, the IPv4 address connected to, the
     port). Raises OSError naming every address tried."""
-    tried = []
+    tried, unknown = [], 0
     for host, port in addresses:
         try:
             found = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
         except (OSError, UnicodeError) as error:
             tried.append(f'{host}: {error}')
+            unknown += isinstance(error, socket.gaierror) or isinstance(error, UnicodeError)
             continue
         for entry in found:
             address = entry[4][0]
@@ -655,6 +661,8 @@ def connect_first(addresses, timeout=CONNECT_TIMEOUT_S, log=print):
                 continue
             log(f'netplay: reached {address}:{port}' + (f' ({host})' if host != address else ''))
             return sock, address, port
+    if tried and unknown == len(tried):
+        raise NameNotFound('no address answered: ' + '; '.join(tried[:6]))
     raise OSError('no address answered: ' + '; '.join(tried[:6]))
 
 

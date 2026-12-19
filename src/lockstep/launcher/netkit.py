@@ -44,11 +44,20 @@ TABLE_DEPTH_MAX = 2
 MINUTES_MAX = session.NO_LIMIT_MINUTES   # a recipe's session length (the gate's bound)
 SAVE_EVERY_MAX = 600                     # ... and its periodic saves' interval, in minutes
 SESSION_MARKS = (('capture client pid', 0.15), ('saved: ', 0.7), (' play it with', 0.95))
+# new-session's rows of a leftover it cleaned or kept (session.clear_stale, game.clear_view_path): its other output stays
+# out of the launcher's log (18 Dec lobby2: the stale record and the orphaned capture view went, and no row said so)
+LEFTOVER_ROWS = ('ended session', 'ended game copy')
 CAPTURE_TYPICAL_S = 180   # a capture's usual length (ns1: 2.5 minutes), for the progress between its marks
 SESSION_TIME_TEXT = 'about 2 minutes'   # what the page says a new session takes (rk16, 25 Nov: 1 min 55 s for 2 players)
 # The capture of a new session runs beside an X4 the player looks at (the Multiplayer page) when this PC has this much
 # memory free: two X4s, one in its start menu and one making a new game.
 BESIDE_FREE_GIB = 6
+# host-norestart-1 (18 Dec): judged on what is really there: free RAM plus what the waiting page X4 gives back when its
+# working set is emptied (it keeps TRIM_KEEP_GIB), and Windows' commit left for the capture X4 (READING: 6 GB until
+# the capture's peak private bytes are measured). X4MP_TEST_FREE_GIB=<GB> (a test): pretend that much free, nothing back.
+BESIDE_COMMIT_GIB = 6
+TRIM_KEEP_GIB = 1
+TEST_FREE_ENV = 'X4MP_TEST_FREE_GIB'
 # '' where a session's capture X4 may run beside the player's open X4; else why not (linuxplat: under Proton the second
 # X4 would share the prefix and X4's one-instance lock, which only a process inside Wine can release)
 NO_SECOND_X4 = ''
@@ -78,6 +87,19 @@ NO_WINDOW = 0x08000000               # CREATE_NO_WINDOW
 SHIPPED_FILES = (SESSION_JSON, SESSION_SAVE, 'spec.json')
 SHIPPED_FOLDER = 'overlay'
 OVERLAY_MANIFEST = 'x4lane-manifest.json'
+
+
+KEEP_OPEN_ENV = 'X4MP_HOST_KEEP_OPEN'
+
+
+def retry_alone(error, environ=None):
+    """Whether a session that could not be made beside the player's open X4 is tried once more with that X4 closed (a
+    restart). Only when its capture X4 had started (make_session's KitError.capture_started): a refusal before it (a
+    start or kit-step error of the recipe) fails the same way with X4 closed (host-fast, 18 Dec: 7 Host presses on one PC
+    closed X4 for nothing). X4MP_HOST_KEEP_OPEN=0: every failure is tried again with X4 closed, as before."""
+    if (os.environ if environ is None else environ).get(KEEP_OPEN_ENV, '1').strip() == '0':
+        return True
+    return bool(getattr(error, 'capture_started', True))
 
 
 class KitError(SystemExit):
@@ -130,7 +152,9 @@ class Kit:
     """What this launcher plays with (see the module text). root: the kit folder (None: this checkout alone)."""
 
     def __init__(self, root=None, overlay=None, snapshot=None, gate_dll=None):
-        self.root = Path(root) if root else None
+        # absolute (18 Dec, report X: a lobby given --kit . made relative session folders, and build_play_overlay, run
+        # in another folder, did not find the joiner's build-session.json)
+        self.root = Path(root).resolve() if root else None
         self.overlay = Path(overlay) if overlay else self.find_overlay()
         self.snapshot = Path(snapshot) if snapshot else self.find_snapshot()
         self.given_dll = Path(gate_dll) if gate_dll else None
@@ -271,6 +295,11 @@ def host_session_key(kit, players, mode, base_start, open_slots=()):
     modded = f'-mods{mods.key()}' if mods.key() else ''   # a game with mods (mods.py): its world is another, kept apart
     others = players_start_of(base_start)                 # a galaxy start's other players: their start, kept apart too
     modded += f'-o{others[len(OWN_PREFIX):] if others.startswith(OWN_PREFIX) else others}' if others else ''
+    cards = {k: v for k, v in player_cards().items() if k <= players}
+    modded += f'-c{cards_digest(cards)[:8]}' if cards else ''   # the players' own custom starts (set_player_cards)
+    picks = {k: v for k, v in slot_starts().items() if k <= players}   # each player's own pick of a game start
+    modded += ('-p' + hashlib.sha256(' '.join(f'{k}={v}' for k, v in sorted(picks.items())).encode()).hexdigest()[:8]
+               if picks else '')
     return f'host-{base_start}-{players}p{opened}{served}{modded}-{mode}-{dll_part}-{HOST_SESSION_FORM}'
 
 
@@ -308,7 +337,8 @@ def server_slot(environ=None):
     return int(text) if text.isdigit() and 1 <= int(text) <= 8 else 0
 
 
-def cached_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_START, open_slots=(), story=None):
+def cached_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_START, open_slots=(), story=None,
+                   install=None, log=None):
     """A session x4ls new-session made here before for this many players (these open slots), with this kit's gate
     DLL; None if none. story True: every slot 2..N must play the start's story as its own copy (a session of a story
     start made before 26 Nov gave it to player 1 only, and is made again); False: no slot 2..N has one; None: either."""
@@ -324,6 +354,10 @@ def cached_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION
     if sorted(files.recipe.get('open') or []) != sorted(open_slots):
         return None
     if story is not None and session_stories(read_json(folder / SESSION_JSON), players) is not bool(story):
+        return None
+    if install is not None and dlc_differs(files.snapshot, install):   # the key's DLC part: made again
+        if log:
+            log(f'host: kept session made again: {folder.name} was made with other DLCs than this X4 runs')
         return None
     return files
 
@@ -356,6 +390,85 @@ def start_story(base_start, game=None, cache=None, log=print, load=None):
         raise KitError(f'A game cannot be hosted with the start {base_start}: '
                        + (refused.get(base_start) or "this PC's game has no such start"))
     return bool((others or row)['story'])   # a galaxy start: its other players' start's story
+
+
+# The players' own custom starts (customstarts.py: a start card per slot, received with the lobby's ready): the host's
+# launcher writes them into one folder and names it here; a session is then made with --card K=<card> for each slot 2..N
+# (new_session_command) and kept under its own key (host_session_key: '-c' + the cards' digest). None named: as before.
+PLAYER_CARDS_ENV = 'X4LS_PLAYER_CARDS'
+CARD_FILE = re.compile(r'([1-8])\.json')   # 1: the host's own (player 1's) start
+
+
+def set_player_cards(cards, folder, environ=None):
+    """Write the checked cards ({slot: card}) as <folder>/cards-<digest>/<slot>.json and name that folder for the sessions
+    made from now on; no cards: none named. Returns the folder or None."""
+    from . import customstarts
+    environ = os.environ if environ is None else environ
+    checked = {int(k): customstarts.check_card(card) for k, card in (cards or {}).items()}
+    if not checked:
+        environ.pop(PLAYER_CARDS_ENV, None)
+        return None
+    for k in checked:
+        if not 1 <= k <= 8:
+            raise KitError(f'a custom start card for slot {k}: cards are for slots 1..8')
+    digest = hashlib.sha256(' '.join(f"{k}={checked[k]['sha256']}" for k in sorted(checked)).encode()).hexdigest()
+    out = Path(folder) / f'cards-{digest[:16]}'
+    out.mkdir(parents=True, exist_ok=True)
+    for k, card in sorted(checked.items()):
+        (out / f'{k}.json').write_text(json.dumps(card, sort_keys=True), encoding='utf-8')
+    environ[PLAYER_CARDS_ENV] = str(out)
+    return out
+
+
+# Each player's own pick of a game start (customstarts lobby_picks; starts-mod, 18 Dec): {slot: gamestart id} for the
+# sessions made from now on, as new-session --start K=<id> --omit K=world (that start's ship-only form at its place; a game
+# mod's start with its copy: native_gate_session_start). A pick comes before the host's default for the others.
+SLOT_STARTS_ENV = 'X4LS_SLOT_STARTS'
+
+
+def set_slot_starts(starts, environ=None):
+    """Name the slots' own picks ({slot: gamestart id}, slots 2..8) for the sessions made from now on; {} none."""
+    environ = os.environ if environ is None else environ
+    items = []
+    for k, sid in sorted((int(k), str(v)) for k, v in (starts or {}).items()):
+        if not 2 <= k <= 8 or not re.fullmatch(r'[a-z0-9_]{1,64}', sid):
+            raise KitError(f'a start pick {k}={sid[:64]!r}: slots 2..8, a gamestart id')
+        items.append(f'{k}={sid}')
+    if items:
+        environ[SLOT_STARTS_ENV] = ','.join(items)
+    else:
+        environ.pop(SLOT_STARTS_ENV, None)
+
+
+def slot_starts(environ=None):
+    """{slot: gamestart id} of set_slot_starts, or {} (anything else in the text is left out)."""
+    text = ((os.environ if environ is None else environ).get(SLOT_STARTS_ENV) or '').strip()
+    out = {}
+    for item in filter(None, (part.strip() for part in text.split(','))):
+        m = re.fullmatch(r'([2-8])=([a-z0-9_]{1,64})', item)
+        if m:
+            out[int(m.group(1))] = m.group(2)
+    return out
+
+
+def player_cards(environ=None):
+    """{slot: card file} of the folder set_player_cards named, or {}."""
+    text = ((os.environ if environ is None else environ).get(PLAYER_CARDS_ENV) or '').strip()
+    folder = Path(text) if text else None
+    if folder is None or not folder.is_dir():
+        return {}
+    return {int(m.group(1)): p for p in sorted(folder.iterdir()) if (m := CARD_FILE.fullmatch(p.name))}
+
+
+def cards_digest(files):
+    """One text of the cards' own sha256 values ({slot: card file}): another set of cards is another session."""
+    parts = []
+    for k, path in sorted(files.items()):
+        try:
+            parts.append(f"{k}={json.loads(Path(path).read_text(encoding='utf-8')).get('sha256')}")
+        except (OSError, ValueError):
+            parts.append(f'{k}=unreadable')
+    return hashlib.sha256(' '.join(parts).encode()).hexdigest()
 
 
 SERVER_STARTS_ENV = 'X4LS_SERVER_STARTS'
@@ -414,6 +527,21 @@ def new_session_command(kit, players, mode, base_start, out, steam_fix=False, op
         named = {int(starts[i + 1].split('=')[0]) for i in range(0, len(starts), 4)}
         command += starts
         command += server_sets_args()
+    for k, path in sorted(player_cards().items()):   # the players' own custom starts (set_player_cards)
+        if k <= players and k not in named:
+            command += ['--card', f'{k}={Path(path).resolve()}']
+            named.add(k)
+    for k, sid in sorted(slot_starts().items()):   # each player's own pick of a game start (set_slot_starts)
+        if k <= players and k not in named:
+            command += ['--start', f'{k}={sid}', '--omit', f'{k}=world']
+            named.add(k)
+    if player_cards():   # the host's rules (customstarts.host_rules): new-session checks them with the game's own prices
+        from . import customstarts
+        rules = customstarts.host_rules()
+        command += [] if rules['creative'] else ['--no-creative-cards']
+        command += ['--card-budget', str(rules['budget'])] if rules['budget'] is not None else []
+        command += [] if rules.get('relations', True) else ['--no-card-relations']
+        command += ['--card-relation-points', str(rules['relation_points'])] if rules.get('relation_points') is not None else []
     others = players_start_of(base_start)
     for k in range(2, players + 1) if others else ():   # a galaxy start: slots 2..N in the others' start, beside its galaxy
         if k not in named:
@@ -433,14 +561,59 @@ def new_session_command(kit, players, mode, base_start, out, steam_fix=False, op
     return command
 
 
-def beside_fits(free_gib=BESIDE_FREE_GIB, status=None):
-    """True when this PC has the memory for a session's capture X4 beside an X4 that is open now (free physical memory
-    at least free_gib). status: a test's stand-in for GlobalMemoryStatusEx ((available bytes) or None). Off Windows, or
-    when Windows cannot be asked: True (the capture is tried; a failed one is made again with the other X4 closed)."""
-    available = status() if status else available_memory()
+def test_free_gib(environ=None):
+    """TEST_FREE_ENV=<GB> (a test): the free memory beside_fits judges by, nothing to give back; None without it."""
+    text = (os.environ if environ is None else environ).get(TEST_FREE_ENV, '').strip()
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return None
+
+
+def beside_fits(free_gib=BESIDE_FREE_GIB, status=None, reclaim=0, commit=None, log=None):
+    """True when this PC has the memory for a session's capture X4 beside an X4 that is open now: free physical memory
+    plus what the open X4 gives back while it waits (reclaim: LobbyGame.trimmable; it is trimmed before the capture) at
+    least free_gib, and Windows' commit left (RAM + page file not promised: what the capture X4 must be granted, the
+    page X4's trimmed pages keep theirs) at least BESIDE_COMMIT_GIB. status: a test's stand-in for GlobalMemoryStatusEx
+    ((available bytes) or None); commit: its stand-in for the commit left. Off Windows, or when Windows cannot be asked:
+    True (the capture is tried; a failed one is made again with the other X4 closed). TEST_FREE_ENV: a test's free GB."""
+    pretend = test_free_gib()
+    if pretend is not None:
+        available, reclaim, left = int(pretend * (1 << 30)), 0, None
+    else:
+        available = status() if status else available_memory()
+        left = commit() if commit else (memory_status() or {}).get('commit_available') if status is None else None
     if available is None:
         return True
-    return available >= free_gib * (1 << 30)
+    fits = available + max(0, int(reclaim or 0)) >= free_gib * (1 << 30)
+    if fits and left is not None and left < BESIDE_COMMIT_GIB * (1 << 30):
+        fits = False
+    if log is not None:
+        gib = 1 << 30
+        log(f'host: memory for a capture X4 beside: free {available / gib:.1f} GB + {int(reclaim or 0) / gib:.1f} GB the '
+            f'page X4 gives back, commit left {"?" if left is None else f"{left / gib:.1f}"} GB: '
+            f'{"fits" if fits else "does not fit"}' + (' (test setting)' if pretend is not None else ''))
+    return fits
+
+
+def empty_working_set(pid):
+    """The working set of process `pid` emptied (K32EmptyWorkingSet): for this launcher's own X4 only. True when done."""
+    if sys.platform != 'win32' or not pid:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    try:
+        kernel = ctypes.windll.kernel32
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel.OpenProcess(0x0400 | 0x0100, False, int(pid))   # PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA
+        if not handle:
+            return False
+        try:
+            return bool(kernel.K32EmptyWorkingSet(wintypes.HANDLE(handle)))
+        finally:
+            kernel.CloseHandle(wintypes.HANDLE(handle))
+    except (OSError, AttributeError, ValueError):
+        return False
 
 
 def memory_status():
@@ -593,6 +766,8 @@ def milestone_session(kit, milestone, players, open_slots=(), progress=None, log
                     and files.players == players:
                 if made is not None:
                     log(f'continue: the session made ahead at the save is taken ({key})')
+                    from . import rejoin
+                    rejoin.resync_step(log, 'taken')
                 return files
             shutil.rmtree(final)
         files = make_milestone_session(kit, milestone, players, open_slots, progress, log, prepare, session, overlay,
@@ -654,6 +829,8 @@ def prepare_ahead(kit, milestone, players, log=print, game=None, start=threading
         try:
             milestone_session(kit, milestone, players, (), None, log, game=game, ahead=True)
             log(f'resync: the continued game was prepared ahead in {time.monotonic() - began:.1f} s')
+            from . import rejoin
+            rejoin.resync_step(log, 'prepared')
         except (KitError, OSError, ValueError, SystemExit) as error:
             log(f'resync: the continued game was not prepared ahead ({error}): the continue makes it')
     worker = start(target=run, name='netkit-prepare-ahead', daemon=True)
@@ -691,7 +868,7 @@ def make_milestone_session(kit, milestone, players, open_slots, progress, log, p
 
 def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_START, progress=None, log=print,
                  cancelled=None, popen=None, steam_fix=False, open_slots=(), game=None, lanes=None, beside=False,
-                 display=None, story=None, background=False, clean=None):
+                 display=None, story=None, background=False, clean=None, same_x4=None):
     """Make the session to host (x4ls new-session: a capture client on the capture profile) and keep it in the kit's
     sessions/. progress(fraction) follows new-session's lines. Returns SessionFiles.
     beside: an X4 the player looks at stays open meanwhile (the Multiplayer page, which shows the progress): the capture
@@ -719,6 +896,10 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
     env = dict(os.environ, X4LS_BESIDE='1') if beside else None
     if background:
         env['X4LS_BACKGROUND'] = '1'
+    handoff = None
+    if same_x4 is not None and not background:   # the host's own X4 makes the capture (netlobby.SAME_X4_ENV)
+        handoff = kit.sessions / f'{key}.handoff-{int(time.time())}'
+        env = dict(env if env is not None else os.environ, **{session.CAPTURE_HANDOFF_ENV: str(handoff.resolve())})
     mark = SESSION_BACKGROUND_MARK if background else SESSION_BESIDE_MARK if beside else SESSION_ALONE_MARK
     log(f'{mark}: {players} players'
         + (f', drop-in slots {",".join(map(str, sorted(open_slots)))}' if open_slots else '')
@@ -729,6 +910,7 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
     started = time.time()
     reached = 0.05
     tail = []
+    capture_started = False   # its capture X4 started (SESSION_MARKS' first): a failure before it is no X4's (retry_alone)
     popen = popen or subprocess.Popen   # looked up now, so that a test's patch of subprocess applies
     options = {'env': env} if env is not None else {}
     if background and sys.platform == 'win32':
@@ -738,9 +920,15 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
     ended = threading.Event()
     if cancelled is not None:   # new-session prints rarely while X4 loads: a cancel must not wait for its next line
         threading.Thread(target=end_on_cancel, args=(proc, cancelled, ended), name='session-cancel', daemon=True).start()
+    if handoff is not None:
+        threading.Thread(target=serve_handoff, args=(handoff, same_x4, ended, log), name='session-same-x4',
+                         daemon=True).start()
     try:
         for line in proc.stdout:
             tail = (tail + [line.rstrip()])[-20:]
+            capture_started = capture_started or SESSION_MARKS[0][0] in line
+            if any(mark in line for mark in LEFTOVER_ROWS):   # the leftovers new-session cleaned: in the launcher's log
+                log('netplay: new-session: ' + line.strip())
             for mark_text, fraction in SESSION_MARKS:
                 if mark_text in line:
                     reached = max(reached, fraction)
@@ -754,21 +942,117 @@ def make_session(kit, players, mode=HOST_SESSION_MODE, base_start=HOST_SESSION_S
         ended.set()
         if proc.poll() is None:
             kill_tree(proc)
+        if handoff is not None:
+            shutil.rmtree(handoff, ignore_errors=True)
     if cancelled is not None and cancelled.is_set():
         (clean or clean_capture)(log)
         shutil.rmtree(work, ignore_errors=True)
         raise KitError('cancelled')
     if code:
         shutil.rmtree(work, ignore_errors=True)
-        raise KitError('The session could not be made: ' + ' | '.join(line for line in tail[-3:] if line))
+        error = KitError('The session could not be made: ' + ' | '.join(line for line in tail[-3:] if line))
+        error.capture_started = capture_started
+        log(f'host: capture failed {int((time.time() - started) * 1000)} ms (its capture X4 '
+            + ('had started)' if capture_started else 'never started)'))
+        raise error
     if final.exists():
         shutil.rmtree(final)
     work.rename(final)
     portable_session(final)   # its files named the work folder, which is gone now
     mark_built(kit, final)
+    seconds = time.time() - started
+    log(f'host: capture {int(seconds * 1000)} ms ({key}; beside an open X4: {"yes" if beside else "no"})')
+    note_capture_seconds(kit, seconds)
+    prune_sessions(kit, keep_also=(final.name,), log=log)
     if progress:
         progress(1.0)
     return session_of_overlay(final / 'overlay', final / SESSION_SAVE)
+
+
+def serve_handoff(folder, same_x4, ended, log=print, poll_s=0.5):
+    """make_session's side of session.capture_handed_off: each capture request new-session writes into `folder` is
+    made by same_x4(request) (netlobby.LobbyBackend.same_x4_capture: the host's own X4), its answer written back; until
+    `ended` (new-session ended). An exception is a 'declined' answer (the capture X4 of before then)."""
+    folder = Path(folder)
+    request_path, done_path = folder / session.HANDOFF_REQUEST, folder / session.HANDOFF_DONE
+    while not ended.is_set():
+        if request_path.is_file():
+            try:
+                request = json.loads(request_path.read_text(encoding='utf-8'))
+                request_path.unlink()
+                request.setdefault('save_to', str(folder / 'same-x4-save.xml.gz'))
+                answer = same_x4(request)
+            except Exception as error:   # noqa: BLE001 - said; new-session makes the capture as before
+                log(f'host: this X4 makes the capture: no ({type(error).__name__}: {error})')
+                answer = {'outcome': 'declined', 'rows': [f'{type(error).__name__}: {error}']}
+            part = folder / (session.HANDOFF_DONE + '.part')
+            part.write_text(json.dumps(answer), encoding='utf-8')
+            part.replace(done_path)
+        ended.wait(poll_s)
+
+
+KEEP_SESSIONS_ENV = 'X4MP_HOST_KEEP_SESSIONS'
+KEEP_SESSIONS = 6            # the newest kept host sessions (each ~25 MB save + ~15 MB overlay); older ones go
+CAPTURE_SECONDS = 'host-capture-s.json'   # in the kit's sessions/: this PC's last capture, for the page's miss line
+
+
+def keep_sessions(environ=None):
+    try:
+        return max(1, int((os.environ if environ is None else environ).get(KEEP_SESSIONS_ENV, KEEP_SESSIONS)))
+    except ValueError:
+        return KEEP_SESSIONS
+
+
+def prune_sessions(kit, keep_also=(), log=print, keep=None):
+    """The kit's kept host sessions (sessions/host-*: a per-PC cache made here, never shipped) bounded to the newest
+    keep (KEEP_SESSIONS) by their folder's time; keep_also (the one just made) stays. Returns the names removed."""
+    keep = keep_sessions() if keep is None else keep
+    try:
+        found = [path for path in Path(kit.sessions).iterdir()
+                 if path.is_dir() and path.name.startswith('host-') and '.new-' not in path.name]
+    except (OSError, TypeError):
+        return []
+    found.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    removed = []
+    for path in found[keep:]:
+        if path.name in keep_also:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed.append(path.name)
+    if removed:
+        log(f'host: kept sessions bounded to the newest {keep}: removed {", ".join(removed)}')
+    return removed
+
+
+def note_capture_seconds(kit, seconds):
+    try:
+        Path(kit.sessions, CAPTURE_SECONDS).write_text(json.dumps({'seconds': round(float(seconds), 1)}), encoding='utf-8')
+    except Exception:   # noqa: BLE001 - only the page's estimate
+        pass
+
+
+def capture_seconds(kit):
+    """This PC's last capture in seconds (note_capture_seconds), else CAPTURE_TYPICAL_S."""
+    try:
+        return float(json.loads(Path(kit.sessions, CAPTURE_SECONDS).read_text(encoding='utf-8'))['seconds'])
+    except Exception:   # noqa: BLE001 - none made yet here (read_json would raise KitError, a SystemExit)
+        return float(CAPTURE_TYPICAL_S)
+
+
+def miss_text(kit):
+    """The page's line for a game this PC has not made before (a cache miss)."""
+    return (f"Making this game's first save: about {int(round(capture_seconds(kit) / 10.0) * 10) or 10} seconds: "
+            'later starts of the same game are instant.')
+
+
+def dlc_differs(snapshot, install):
+    """True when a kept session's save was made with other official DLCs than this PC's X4 runs (game.leave_out_for):
+    it is made again rather than played with a DLC left out or refused."""
+    from . import game
+    try:
+        return bool(game.leave_out_for(snapshot, install, lambda text: None))
+    except SystemExit:   # the save uses a DLC this PC does not run
+        return True
 
 
 def kill_tree(proc):
@@ -1336,6 +1620,35 @@ def session_with_relations(kit, files, rule, log=print, run=None):
     return session_changed(kit, files, {'relations': rule}, log, run)
 
 
+P2P_KEY = 'native_gate_p2p'   # direct connections between players (peer-to-peer input paths; session.p2p_switch)
+P2P_DEFAULT = 'off'           # a HOST without the page's p2p= field (the page's own default: native_gate_lobby.lua P2P_DEFAULT)
+
+
+def recipe_p2p(recipe):
+    """Whether a recipe's own settings turn the direct connections on (its last --set native_gate_p2p=...)."""
+    found = None
+    for item in recipe.get('set') or ():
+        key, equals, value = str(item).replace(' ', '').partition('=')
+        if equals and key == P2P_KEY:
+            found = value.strip('\'"')
+    return found == 'true'
+
+
+def session_with_p2p(kit, files, choice, log=print, run=None):
+    """The session to host with the host's choice of direct connections between players ('on' / 'off'; '' or None: the
+    session's own). The choice travels in the recipe's own settings (native_gate_p2p=true), which every joiner builds its
+    overlay from and the relay reads (session.overlay_p2p, master relays.recipe_settings); unchanged when the recipe
+    already says so, else its overlay built again (the save, its capture and its cache key stay: config only)."""
+    if choice not in ('on', 'off'):
+        return files
+    wanted = choice == 'on'
+    if wanted == recipe_p2p(files.recipe):
+        return files
+    kept = [item for item in files.recipe.get('set') or () if str(item).replace(' ', '').partition('=')[0] != P2P_KEY]
+    log(f'netplay: the session\'s overlay is built again with direct connections between players {choice}')
+    return session_changed(kit, files, {'set': kept + ([f'{P2P_KEY}=true'] if wanted else [])}, log, run)
+
+
 def session_unlimited(kit, files, log=print, run=None):
     """The session to host without the 40-minute end of the sessions made by releases up to 0.26 (session.game_minutes):
     unchanged when it has another length; else its overlay built again with no limit, so its recipe gives the joiners
@@ -1400,7 +1713,8 @@ def build_overlay(recipe, save, gate_dll, out, progress=None, log=print, run=Non
         session_json = out.parent / 'build-session.json'   # as hotjoin.build_joiner_overlay writes it
         session_json.write_text(json.dumps(recipe['session'], indent=1, sort_keys=True) + '\n', encoding='utf-8')
     command = [sys.executable, str(session.ROOT / 'tools' / 'build_play_overlay.py'),
-               *overlay_arguments(recipe, Path(save).resolve(), Path(gate_dll).resolve(), out.resolve(), session_json)]
+               *overlay_arguments(recipe, Path(save).resolve(), Path(gate_dll).resolve(), out.resolve(),
+                                  session_json.resolve() if session_json else None)]   # it runs in session.ROOT
     log(f'netplay: building the overlay in {out}')
     if progress:
         progress(0.1)
@@ -1427,7 +1741,9 @@ def joined_session(kit, folder, recipe, progress=None, log=print, run=None):
     dll_sha = sha256_file(kit.gate_dll)
     if (overlay / RECIPE).is_file():
         built = read_json(overlay / RECIPE)
-        if built.get('gate_dll_sha') == dll_sha and built.get('snapshot_sha') == recipe['snapshot_sha']:
+        # its manifest is written last (build_play_overlay): without it the build was cut short and is built again
+        if (built.get('gate_dll_sha') == dll_sha and built.get('snapshot_sha') == recipe['snapshot_sha']
+                and (overlay / 'x4lane-manifest.json').is_file()):
             # the quiet path said (a re-join of the same game): which overlay ran shows in the log
             log(f'netplay: the overlay of this game is here already (gate DLL {dll_sha[:16]}, snapshot '
                 f'{str(recipe["snapshot_sha"])[:16]}, in {folder.name}): reused, no build')
@@ -1435,5 +1751,11 @@ def joined_session(kit, folder, recipe, progress=None, log=print, run=None):
         shutil.rmtree(overlay)
         shutil.rmtree(folder / 'overlay.base', ignore_errors=True)
     shutil.rmtree(folder / 'overlay.base', ignore_errors=True)
-    build_overlay(recipe, folder / SESSION_SAVE, kit.gate_dll, overlay, progress, log, run)
+    shutil.rmtree(overlay, ignore_errors=True)   # a half-built one of a cut-short build (no recipe yet)
+    try:
+        build_overlay(recipe, folder / SESSION_SAVE, kit.gate_dll, overlay, progress, log, run)
+    except BaseException:   # nothing half-built stays for the next join of this game to take
+        shutil.rmtree(overlay, ignore_errors=True)
+        shutil.rmtree(folder / 'overlay.base', ignore_errors=True)
+        raise
     return session_of_overlay(overlay, folder / SESSION_SAVE)

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A synthetic Custom Game Start editor save (the shape ExportCustomGameStart writes into <profile>/customgamestart/):
+     the live test card of tests/test_launcher_customstarts.py: another ship, money and SECTOR than the host's custom_creative (players apart). -->
+<gamestarts>
+  <gamestart id="custom_budgeted" name="Paranid fighter apart" image="gamestart_custom_01" tags="customeditor budget">
+    <location galaxy="xu_ep2_universe_macro" sector="cluster_18_sector001_macro">
+      <position x="8000" y="0" z="6000"/>
+      <rotation yaw="45" pitch="0" roll="0"/>
+    </location>
+    <player macro="character_player_custom_f_asi_macro" female="true" money="123456" name="Card player">
+      <ship macro="ship_par_s_fighter_01_a_macro">
+        <loadout>
+          <macros>
+            <engine macro="engine_par_s_combat_01_mk1_macro" path="../con_engine_01"/>
+            <engine macro="engine_par_s_combat_01_mk1_macro" path="../con_engine_02"/>
+            <engine macro="engine_par_s_combat_01_mk1_macro" path="../con_engine_03"/>
+            <weapon macro="weapon_gen_s_laser_01_mk1_macro" path="../con_weapon_01" optional="true"/>
+            <weapon macro="weapon_gen_s_laser_01_mk1_macro" path="../con_weapon_02" optional="true"/>
+            <shield macro="shield_par_s_standard_01_mk1_macro" path="../con_shield_01" optional="true"/>
+          </macros>
+          <ammunition>
+            <ammunition macro="eq_arg_satellite_01_macro" exact="3" optional="true"/>
+          </ammunition>
+          <software>
+            <software ware="software_targetmk1"/>
+          </software>
+          <virtualmacros>
+            <thruster macro="thruster_gen_s_allround_01_mk1_macro"/>
+          </virtualmacros>
+        </loadout>
+      </ship>
+      <inventory>
+        <ware ware="software_scannerobjectmk3" amount="1"/>
+      </inventory>
+      <knownspace><space sector="cluster_18_sector001_macro"/></knownspace>
+    </player>
+    <budget><money><states><state ref="base_budget" value="0" score="30000000"/></states></money></budget>
+  </gamestart>
+</gamestarts>

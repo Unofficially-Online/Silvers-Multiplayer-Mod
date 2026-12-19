@@ -540,7 +540,7 @@ x4::c_api! {
         fn patch_moved(i: c_uint) -> c_int =
             "memcmp(X4B(pnat_base, pnat_patches[i].rva), &pnat_patches[i].patched, 16) != 0";
         fn clear_inputs() =
-            "(void)(memset(pnat_range_active, 0, sizeof(pnat_range_active)), memset(pnat_fire_held, 0, sizeof(pnat_fire_held)))";
+            "(void)(memset(pnat_range_active, 0, sizeof(pnat_range_active)), memset(pnat_fire.held, 0, sizeof(pnat_fire.held)))";
         fn clear_requests() = "(void)(pnat_req_tick = 0, pnat_req_mask = 0)";
         fn set_live(v: c_int) = "(void)InterlockedExchange(&pnat_live, v)";
         fn set_flight_seen(v: c_uint) = "(void)(pnat_flight_seen = v)";
@@ -665,6 +665,7 @@ x4::c_api! {
         fn undock_screen_restore() = "udscr_restore()";
         fn faction_present_restore() = "fpres_restore()";
         fn company_accounts_restore() = "cacc_restore()";
+        fn price_owner_restore() = "pown_restore()";
         fn escort_present_restore() = "esc_restore()";
         fn order_drag_restore() = "odrag_restore()";
         fn player_colours_restore() = "pcol_restore()";
@@ -701,9 +702,15 @@ x4::c_api! {
         fn refusal_kind(i: c_uint) -> c_uint = "pnat_refusals[i].kind";
         fn refusal_id(i: c_uint) -> c_uint = "pnat_refusals[i].id";
         fn refusal_value(i: c_uint) -> c_int = "pnat_refusals[i].value";
-        fn fire_held(i: c_uint) -> u8 = "pnat_fire_held[i]";
-        fn set_fire_held(i: c_uint, v: u8) = "(void)(pnat_fire_held[i] = v)";
-        fn clear_fire_held() = "(void)memset(pnat_fire_held, 0, sizeof(pnat_fire_held))";
+        fn fire_held(i: c_uint) -> u8 = "pnat_fire.held[i]";
+        fn set_fire_held(i: c_uint, v: u8) = "(void)(pnat_fire.held[i] = v)";
+        fn clear_fire_held() = "(void)memset(pnat_fire.held, 0, sizeof(pnat_fire.held))";
+        fn fire_cursor() -> u8 = "pnat_fire.cursor";
+        fn set_fire_cursor(v: u8) = "(void)(pnat_fire.cursor = v)";
+        fn fire_primary() -> u8 = "pnat_fire.primary";
+        fn set_fire_primary(v: u8) = "(void)(pnat_fire.primary = v)";
+        fn count_fire_straight() = "(void)InterlockedIncrement64(&pnat_fire.straight)";
+        fn count_fire_at_cursor() = "(void)InterlockedIncrement64(&pnat_fire.at_cursor)";
         fn set_fail_stage(why: CText) = "(void)(pnat_fail_stage = why)";
         fn count_async_failure() = "(void)InterlockedIncrement64(&pnat_async_failures)";
         fn count_pilot_failure() = "(void)InterlockedIncrement64(&pilot_failures)";

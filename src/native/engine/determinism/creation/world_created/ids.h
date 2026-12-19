@@ -33,8 +33,12 @@ static int created_enabled(void) {
 /* ---- The identity scheme ---- */
 
 /* key: what was created where; id: which one of them. */
-static uint64_t created_key(uint64_t parent, uint32_t type, uint64_t macro) {
-    return lockstep_seed(CREATED_DOMAIN, 0, parent, type, macro, 0);
+static uint64_t created_key_at(uint64_t parent, uint32_t type, uint64_t macro, uint64_t slot) {
+    return lockstep_seed(CREATED_DOMAIN, slot, parent, type, macro, 0);
+}
+/* The key without a connection: the unit tests' only (inline: no warning in a build without them). */
+static inline uint64_t created_key(uint64_t parent, uint32_t type, uint64_t macro) {
+    return created_key_at(parent, type, macro, 0);
 }
 static uint64_t created_make_id(uint64_t tick, uint64_t key, uint32_t ordinal, uint32_t salt) {
     return CREATED_BIT | (tick << CREATED_TICK_SHIFT) |

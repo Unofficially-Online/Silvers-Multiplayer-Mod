@@ -83,7 +83,7 @@ def stage(overlay, save, clients, views, port, token, n_clients, tails, log):
             changed = sync(staged, live)
         finally:
             shutil.rmtree(temp, ignore_errors=True)
-        profile.stage(profile_id, save)
+        profile.stage(profile_id, save, game=view)
         log(f'resync in place: client {k}: {len(changed)} extension file(s) changed '
             f'({", ".join(changed[:6])}{" ..." if len(changed) > 6 else ""}), the continued save staged')
 

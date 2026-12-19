@@ -1067,6 +1067,32 @@
     </do_else>
    </actions>
   </cue>
+  <!-- Test only (script op ship_hold, in every client's plan at the same ticks): a slot's DOCKED ship stays docked while
+       its player walks the station: no NPC pilot (as DockKit) and no orders (a pilot's Undock took the ship away while
+       its player walked, so the dock area's row of the own ship left the transporter's list). Not docked: nothing. -->
+  <cue name="ShipHold" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_UiReplay'" control="'ShipHold'"/></conditions>
+   <actions>
+    <set_value name="$ship" exact="event.param3.$ship"/>
+    <do_if value="@$ship.isoperational and $ship.isclass.ship">
+     <!-- the pilot post and the assigned pilot: fr1b (18 Dec) kept an assigned NPC pilot, which undocked the ship with a
+          critical Undock as soon as player 2 got up -->
+     <set_value name="$npcs" exact="[@$ship.pilot, @$ship.assignedpilot]"/>
+     <do_all exact="$npcs.count" counter="$i">
+      <set_value name="$npc" exact="$npcs.{$i}"/>
+      <do_if value="$npc and @$npc.exists and $npc.isclass.npc">
+       <abort_scripts entity="$npc"/>
+       <dismiss_control_entity object="$ship" actor="$npc"/>
+       <remove_actor_from_room actor="$npc" destroy="true"/>
+      </do_if>
+     </do_all>
+     <do_if value="@$ship.dock != null">
+      <cancel_all_orders object="$ship"/>
+     </do_if>
+     <debug_text text="'[X4LAN] UI_REPLAY_SHIP_HOLD ship=%s docked=%s time=%s'.[$ship.idcode, @$ship.dock != null, player.age]"/>
+    </do_if>
+   </actions>
+  </cue>
   <!-- Test and debug tool (script ops ai_dock and ai_dock_station; native_gate_ui_replay_core.lua K.ai_dock_fly): a
        player's own ship docks the way a fleet ship docks when it is ordered to. X4's dock_player_ship_at asks the
        station for a dock and, when it is granted at once, gives the ship's steering to the AI and runs the stock
@@ -1870,6 +1896,35 @@
     </do_if>
     <do_else>
      <debug_text text="'[X4LAN] ESCORT_TARGET player=%s ship=none time=%s'.[player.entity, player.age]"/>
+    </do_else>
+   </actions>
+  </cue>
+  <!-- Test only (script op diplo_ship, bug-diplo-5: a galaxy signal replayed in the scope of the player who made it): a
+       scout of faction event.param2 without a pilot appears event.param3 metres ahead of that player's ship, for the
+       colour that player's map and HUD give it. It keeps half its hull. Rows only. -->
+  <cue name="DiploShip" instantiate="true" namespace="this">
+   <conditions><event_object_signalled object="player.galaxy" param="'x4lan_diplo_ship'"/></conditions>
+   <actions>
+    <set_value name="$Ship" exact="player.ship"/>
+    <set_value name="$Faction" exact="null"/>
+    <do_all exact="lookup.faction.count" counter="$i">
+     <do_if value="lookup.faction.{$i}.id == event.param2">
+      <set_value name="$Faction" exact="lookup.faction.{$i}"/>
+     </do_if>
+    </do_all>
+    <do_if value="@$Ship.isoperational and $Faction">
+     <transform_position name="$Ahead" refposition="$Ship.position" refrotation="$Ship.rotation">
+      <position z="event.param3 * 1m"/>
+     </transform_position>
+     <create_ship name="$Dummy" macro="macro.ship_arg_s_scout_01_a_macro" zone="$Ship.zone">
+      <owner exact="$Faction"/>
+      <position value="$Ahead"/>
+     </create_ship>
+     <set_object_min_hull object="$Dummy" exact="50"/>
+     <debug_text text="'[X4LAN] DIPLO_SHIP player=%s ship=%s dummy=%s owner=%s distance=%s time=%s'.[player.entity, $Ship.idcode, $Dummy.idcode, $Dummy.owner.id, $Dummy.distanceto.{$Ship}, player.age]"/>
+    </do_if>
+    <do_else>
+     <debug_text text="'[X4LAN] DIPLO_SHIP player=%s ship=%s faction=%s refused time=%s'.[player.entity, @$Ship.idcode, event.param2, player.age]"/>
     </do_else>
    </actions>
   </cue>

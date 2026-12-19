@@ -196,7 +196,7 @@ class Backend(unittest.TestCase):
         cadet = 'x4ep1_gamestart_terran1'
         asked, made = [], []
 
-        def cached(*args):
+        def cached(*args, **kwargs):
             asked.append(args[1:])
             return None
 
@@ -210,7 +210,7 @@ class Backend(unittest.TestCase):
         self.assertEqual(asked, [(2, 'coop', cadet, (), True), (3, 'coop', netkit.HOST_SESSION_START, (3,), None)])
         self.assertEqual(made, [(2, cadet, True), (3, netkit.HOST_SESSION_START, None)])
         self.options.base_start = cadet   # x4ls lobby --base-start: the default when the request names none
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: args[3]),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: args[3]),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
             self.assertEqual(self.backend.host_session(2, None, None), cadet)
         # the Host form's starts: this lobby's X4's own game data
         self.game.install = self.folder.path / 'X4'
@@ -227,13 +227,13 @@ class Backend(unittest.TestCase):
             if beside and beside_fails:
                 raise netkit.KitError('The session could not be made: X4 is running; close it first')
             return 'made'
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: 'cached'),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: 'cached'),                 mock.patch.object(netlobby.netkit, 'current_session', lambda kit, files, log=print: files):
             self.assertEqual(self.backend.host_session(3, None, None), 'cached')
         self.assertEqual(self.game.held, 0)
         start = netkit.HOST_SESSION_START
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: None), \
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: None), \
                 mock.patch.object(netlobby.netkit, 'make_session', make), \
-                mock.patch.object(netlobby.netkit, 'beside_fits', lambda: True):
+                mock.patch.object(netlobby.netkit, 'beside_fits', lambda **kwargs: True):
             # no X4 runs yet (x4ls host, a hand-over): made before X4 starts, nothing to hold
             self.assertEqual(self.backend.host_session(3, None, None), 'made')
             self.assertEqual((self.game.held, made[-1]), (0, (3, 'coop', start, False)))
@@ -248,9 +248,9 @@ class Backend(unittest.TestCase):
             self.assertEqual(self.backend.host_session(2, None, None), 'made')
             self.assertEqual(([entry[3] for entry in made[-2:]], self.game.held), ([True, False], 1))
         beside_fails.clear()
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: None), \
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: None), \
                 mock.patch.object(netlobby.netkit, 'make_session', make), \
-                mock.patch.object(netlobby.netkit, 'beside_fits', lambda: False):
+                mock.patch.object(netlobby.netkit, 'beside_fits', lambda **kwargs: False):
             self.game.x4_open = True   # too little memory free for a second X4: held at once
             self.assertEqual(self.backend.host_session(2, None, None), 'made')
             self.assertEqual((self.game.held, made[-1][3]), (2, False))
@@ -258,7 +258,7 @@ class Backend(unittest.TestCase):
 
         def fails(*args, **kwargs):
             raise netkit.KitError('X4 is running; close it first')
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: None), \
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: None), \
                 mock.patch.object(netlobby.netkit, 'make_session', fails):
             with self.assertRaises(netkit.KitError):
                 self.backend.host_session(2, None, None)
@@ -273,9 +273,9 @@ class Backend(unittest.TestCase):
         def make(kit, players, mode, base_start, progress, log, cancelled, **options):
             self.assertEqual((self.game.held, self.notices[-1:]), (1, [self.notices[0]]))   # X4 closed, the notice open
             return 'made'
-        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args: None), \
+        with mock.patch.object(netlobby.netkit, 'cached_session', lambda *args, **kwargs: None), \
                 mock.patch.object(netlobby.netkit, 'make_session', make), \
-                mock.patch.object(netlobby.netkit, 'beside_fits', lambda: False):
+                mock.patch.object(netlobby.netkit, 'beside_fits', lambda **kwargs: False):
             self.assertEqual(self.backend.host_session(2, None, None), 'made')
         phase, lines, held = shown[0]
         self.assertEqual((phase, held), ('preparing', 0))                                  # said while X4 is still open

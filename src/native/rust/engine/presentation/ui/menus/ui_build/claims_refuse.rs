@@ -27,11 +27,22 @@ pub fn slot_refusal(claim: &Claim, slot: u32, argument: u64, why: &mut CText) ->
     false
 }
 
+// Coop crew claims (c_shared.h's crew names): refused only on a ship another player holds a post on now
+// (uirep_ship_held_other); factions mode: also on another player's ship.
 /// A component argument (I, i) of `claim` in `a` is another player's ship as slot `slot` sees it (ui_replay's
 /// uirep_other_slot_ship): never this player's to rename, crew, sell, store, upgrade or mod.
 pub fn other_ship(claim: &Claim, a: &[u64; ARGS], slot: u32) -> bool {
     let spec = claim.spec.bytes().expect("uibuild_claim spec");
+    let crew = c_api::claim_crew(claim);
     spec.iter().take(ARGS).zip(a).any(|(&letter, &argument)| {
-        matches!(letter, b'I' | b'i') && argument != 0 && c_api::other_slot_ship(argument, slot) != 0
+        if !matches!(letter, b'I' | b'i') || argument == 0 {
+            return false;
+        }
+        let other = c_api::other_slot_ship(argument, slot) != 0;
+        if crew {
+            c_api::ship_held_other(argument, slot) != 0 || (STATE.factions.get() != 0 && other)
+        } else {
+            other
+        }
     })
 }

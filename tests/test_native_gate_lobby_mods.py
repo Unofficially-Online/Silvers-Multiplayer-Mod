@@ -117,6 +117,84 @@ class NativeForm(views.Views):
         drawn.press('Host the game')
         self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|eod_lostfish|others=x4ep1_gamestart_terran1')
 
+    def test_every_player_may_take_a_mods_start_with_a_copy_each(self):
+        # starts-mod (owner, 18 Dec: 'lets have it make copies per player'): a mod's start marked players (hoststarts
+        # players_refusal None) is on the Other players row too, its copies named in its tooltip; one whose copy cannot
+        # be made is greyed there with its reason; with a base start as the host's the row is there for them as well
+        copy = 'Every player who takes this start gets their own copy: its ship and crew, 1 station, its money and kit.'
+        starts = [dict(row, players=True, copies=copy) if row.get('galaxy') else row for row in STARTS] + [
+            {'id': 'eod_odd', 'label': 'Odd', 'story': False, 'galaxy': True, 'mod': 'ws_3306781107',
+             'players_why': 'its copy for another player cannot be made: station x'}]
+        lua, g = self.start()
+        drawn = self.show(lua, g, state(host_starts=starts))
+        self.clean(g)
+        others = drawn.of_type('dropdown')[1]   # Discover (a base start) is the host's: the row is there, its default the host's
+        self.assertEqual(g.props_of(others.properties).startOption, 'x4ep1_gamestart_discover')
+        options = fake.lua_list(others.options)
+        self.assertEqual([o.id for o in options], ['x4ep1_gamestart_discover', 'x4ep1_gamestart_terran1', 'eod_lostfish', 'eod_odd'])
+        self.assertEqual(options[2].mouseovertext, copy)
+        self.assertEqual((options[3].active, options[3].mouseovertext), (False, 'its copy for another player cannot be made: station x'))
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|x4ep1_gamestart_discover')   # as before: no others field
+        others.handlers.onDropDownConfirmed(None, 'eod_lostfish')
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|x4ep1_gamestart_discover|others=eod_lostfish')
+        others.handlers.onDropDownConfirmed(None, 'eod_odd')   # greyed: unchanged
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|x4ep1_gamestart_discover|others=eod_lostfish')
+        drawn.of_type('dropdown')[0].handlers.onDropDownConfirmed(None, 'eod_lostfish')   # the host on the mod's start too
+        drawn = self.show(lua, g, state(host_starts=starts))
+        self.clean(g)
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|eod_lostfish|others=eod_lostfish')
+
+    def test_one_start_row_per_player_slot(self):
+        # starts-mod (owner, 18 Dec: 'only 1 even if the mod had multiple starts could be given out'): a 'Player k' row
+        # for every slot 2..players: as the other players (default), the host's own start, or any start of their list
+        starts = [dict(row, players=True) if row.get('galaxy') else row for row in STARTS] + [
+            {'id': 'eod_businessman', 'label': 'Businessman', 'story': False, 'galaxy': True, 'players': True, 'mod': 'ws_3306781107'}]
+        lua, g = self.start()
+        drawn = self.show(lua, g, state(host_starts=starts))
+        self.clean(g)
+        drawn.of_type('dropdown')[0].handlers.onDropDownConfirmed(None, 'eod_lostfish')
+        count = next(c for c in drawn.of_type('dropdown')
+                     if {str(o.id) for o in fake.lua_list(c.options)} >= {'3', '4'})
+        count.handlers.onDropDownConfirmed(None, '3')
+        drawn = self.show(lua, g, state(host_starts=starts))
+        self.clean(g)
+        slots = [c for c in drawn.of_type('dropdown') if [o.id for o in fake.lua_list(c.options)][:2] == ['same', 'host']]
+        self.assertEqual(len(slots), 2)   # players 2 and 3
+        self.assertEqual([o.id for o in fake.lua_list(slots[0].options)][2:],
+                         ['x4ep1_gamestart_discover', 'x4ep1_gamestart_terran1', 'eod_lostfish', 'eod_businessman'])
+        self.assertIn('Player 3', drawn.texts())
+        drawn.press('Host the game')
+        self.assertNotIn('slots=', self.requests(g)[-1])   # as before: no row set
+        slots[0].handlers.onDropDownConfirmed(None, 'eod_businessman')
+        slots[1].handlers.onDropDownConfirmed(None, 'host')
+        drawn.press('Host the game')
+        self.assertTrue(self.requests(g)[-1].endswith('|slots=2:eod_businessman,3:host'), self.requests(g)[-1])
+        slots[0].handlers.onDropDownConfirmed(None, 'same')
+        drawn.press('Host the game')
+        self.assertTrue(self.requests(g)[-1].endswith('|slots=3:host'), self.requests(g)[-1])
+
+    def test_a_mods_galaxy_start_offers_its_near_start_first(self):
+        # atf-combo (18 Dec): After the Fall's galaxy holds Discover's sector for the Xenon; the start's near list (a
+        # start in its own sector or known space, hoststarts.near_rows) is the Other players row's first pick
+        near = [dict(row, near=['x4ep1_gamestart_terran1']) if row.get('galaxy') else row for row in STARTS]
+        lua, g = self.start()
+        drawn = self.show(lua, g, state(host_starts=near))
+        self.clean(g)
+        drawn.of_type('dropdown')[0].handlers.onDropDownConfirmed(None, 'eod_lostfish')
+        drawn = self.show(lua, g, state(host_starts=near))
+        self.clean(g)
+        others = drawn.of_type('dropdown')[1]
+        self.assertEqual(g.props_of(others.properties).startOption, 'x4ep1_gamestart_terran1')
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|eod_lostfish|others=x4ep1_gamestart_terran1')
+        others.handlers.onDropDownConfirmed(None, 'x4ep1_gamestart_discover')   # the host's own pick stands
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|0|2|X4 game|eod_lostfish|others=x4ep1_gamestart_discover')
+
     def test_a_start_of_another_galaxy_offers_only_that_galaxys_starts_to_the_others(self):
         # a total conversion's starts (the shape of SW Interworlds: its own galaxy macros): the game's galaxy follows the
         # host's start, the other players take a start of that galaxy; every other start is greyed in that row

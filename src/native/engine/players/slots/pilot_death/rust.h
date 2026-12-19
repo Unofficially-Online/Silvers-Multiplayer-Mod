@@ -32,6 +32,9 @@
 #ifndef PVEHK_PUSH
 #define PVEHK_PUSH 2.0f
 #endif
+#ifndef PVEHK_ENTRY_DELAY
+#define PVEHK_ENTRY_DELAY 5.0
+#endif
 #ifndef PVEHK_LINEAR_SIZE
 #define PVEHK_LINEAR_SIZE 0xb0u
 #endif
@@ -314,6 +317,9 @@
 #ifndef PDEATH_SUIT_LAG
 #define PDEATH_SUIT_LAG 5u
 #endif
+#ifndef PDEATH_SUIT_STAY
+#define PDEATH_SUIT_STAY 4
+#endif
 #ifndef PVEH_WINDOW
 #define PVEH_WINDOW 1800u
 #endif
@@ -524,6 +530,15 @@
 #ifndef PVEHK_SCAN_POST_STUB
 #define PVEHK_SCAN_POST_STUB 0x460u
 #endif
+#ifndef PVEHK_SCAN_VIEW_SITE
+#define PVEHK_SCAN_VIEW_SITE 0x71d6aeu
+#endif
+#ifndef PVEHK_SCAN_VIEW_PROJECT
+#define PVEHK_SCAN_VIEW_PROJECT 0x97ba70u
+#endif
+#ifndef PVEHK_SCAN_VIEW_STUB
+#define PVEHK_SCAN_VIEW_STUB 0x480u
+#endif
 #ifndef PVEHK_FWD_LOOKUP_SIZE
 #define PVEHK_FWD_LOOKUP_SIZE X4_EVENT_SOURCE_GET_LISTENERS_FOR_TYPE_SIZE
 #endif
@@ -715,6 +730,7 @@
 
 typedef struct pvehk_functions pvehk_functions;
 typedef struct pvehk_launch_fns pvehk_launch_fns;
+typedef struct pvehk_exit_state pvehk_exit_state;
 typedef struct psuit_functions psuit_functions;
 typedef struct pvehk_watch_slot pvehk_watch_slot;
 typedef struct pdeath_cause_t pdeath_cause_t;
@@ -744,6 +760,17 @@ struct pvehk_launch_fns {
     void (*velocity)(void *, float *, double, void *, unsigned char, unsigned char, void *);
     void *(*linear)(void *, const float *, const float *, double, int);
     void *(*allocate)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned);
+};
+struct pvehk_exit_state {
+    uint8_t *(*path_of)(uint8_t *, unsigned char);
+    void (*assist)(uint8_t *, unsigned char);
+    void (*reference)(uint8_t *, uint64_t);
+    uint8_t *(*filter)(uint8_t *, const uint32_t *, unsigned char, unsigned char, uint64_t, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char, uint64_t);
+    void (*first)(uint8_t *, uint8_t **, uint8_t *);
+    void (*admit)(uint8_t *, uint8_t *);
+    void (*open)(uint8_t *);
+    const uint32_t *hatch_class;
+    uint64_t counts[3];
 };
 struct psuit_functions {
     void *(*character)(void *);
@@ -795,6 +822,8 @@ struct pdeath_slot {
     uint64_t dock_tick;
     unsigned arrive;
     unsigned char *arrive_room;
+    unsigned stays;
+    unsigned gone;
 };
 struct pvehk_did_site {
     uint32_t site;
@@ -855,6 +884,8 @@ const char **x4pdeath_state_pvehk_launch_why(void);
 #define pvehk_launch_why (*x4pdeath_state_pvehk_launch_why())
 pvehk_watch_slot (*x4pdeath_state_pvehk_watch(void))[PILOT_SLOTS];
 #define pvehk_watch (*x4pdeath_state_pvehk_watch())
+pvehk_exit_state *x4pdeath_state_pvehk_x(void);
+#define pvehk_x (*x4pdeath_state_pvehk_x())
 pdeath_slot (*x4pdeath_state_pdeath_slots(void))[PILOT_SLOTS];
 #define pdeath_slots (*x4pdeath_state_pdeath_slots())
 pvehk_did_site (*x4pdeath_state_pvehk_did_sites(void))[PVEHK_DID_SITES];

@@ -20,6 +20,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import ssl
 import time
 import urllib.error
@@ -48,6 +49,75 @@ SHA256_HEADER = 'X-X4MP-Sha256'
 LOG_TOKEN_HEADER = 'X-X4MP-Log-Token'   # a report's log_token: only its sender adds the parts of its whole log
 HTTP_PARTIAL = 206
 HTTP_RANGE_NOT_SATISFIABLE = 416
+NO_CARD = object()   # ready(card=NO_CARD): the ready's 'card' set to null (the start this player brings taken back)
+# The send buffer of a connection to the master. Python's socket on Windows keeps 64 KiB: at most 64 KiB unacknowledged
+# on the way, so an upload ran at 64 KiB per round trip whatever the player's line (field 18 Dec: 1.4-6 Mbit/s at
+# 70-220 ms; measured on a real path: 4 MiB = 2-3.4x the speed at 7 ms). 4 MiB fills 150 Mbit/s at 220 ms.
+SEND_BUFFER = 4 * 1024 * 1024
+# One connect attempt while another address of the host remains. The master's name has an IPv6 address as well as its
+# IPv4 one: a PC with IPv6 that cannot reach it there waited the whole call timeout (10 s) on every call before IPv4.
+NET_FAST_VARIABLE = 'X4MP_NET_FAST'   # '0': the master's connections the old way (urllib's own connect, 64 KiB buffer)
+CONNECT_TRY_S = 4.0   # past one SYN retransmission (Windows: 3 s): a lost SYN still connects on the first address
+
+
+def connect(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """socket.create_connection for the master's connections: IPv4 addresses first (the master is IPv4: its relays
+    allow a player's UDP from the address its HTTP calls came from), every address but the last tried for at most
+    CONNECT_TRY_S, the send buffer SEND_BUFFER. The socket has `timeout` once connected."""
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    infos.sort(key=lambda info: info[0] != socket.AF_INET)   # stable: the resolver's order within a family
+    limit = timeout if isinstance(timeout, (int, float)) else None
+    last_error = None
+    for index, (family, kind, proto, _name, sockaddr) in enumerate(infos):
+        sock = socket.socket(family, kind, proto)
+        try:
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SEND_BUFFER)
+            except OSError:
+                pass   # the stack's own buffer then
+            wait = limit
+            if index < len(infos) - 1:
+                wait = CONNECT_TRY_S if limit is None else min(limit, CONNECT_TRY_S)
+            sock.settimeout(wait)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+            sock.settimeout(limit)
+            return sock
+        except OSError as error:
+            last_error = error
+            sock.close()
+    if last_error is None:
+        raise OSError(f'no address for {host}')
+    raise last_error
+
+
+def net_fast():
+    """The master's connections through connect() (the default); X4MP_NET_FAST=0 is the old way."""
+    return os.environ.get(NET_FAST_VARIABLE, '').strip() != '0'
+
+
+class _HTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = connect
+
+
+class _HTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = connect
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_HTTPConnection, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_HTTPSConnection, req, context=self._context)
 
 
 class Throttled:
@@ -177,7 +247,10 @@ class MasterClient:
             raise ValueError(f'not a master URL: {base_url!r}')
         self.timeout = timeout
         self.ssl_context = ssl.create_default_context()
-        self._opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.ssl_context))
+        if net_fast():
+            self._opener = urllib.request.build_opener(_HTTPHandler(), _HTTPSHandler(context=self.ssl_context))
+        else:
+            self._opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.ssl_context))
         self._echo = None
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
@@ -263,8 +336,20 @@ class MasterClient:
     # ---- the API -----------------------------------------------------------------------------------------------
 
     def health(self):
-        """{version, games, relays, uptime_s, echo_port}."""
-        return self._call('GET', '/health')
+        """{version, games, relays, uptime_s, echo_port}. The answer is kept (health_seen) and its echo port taken for
+        echo_address: the host's set-up asked /health three times in a row before (resync-net, 18 Dec)."""
+        answer = self._call('GET', '/health')
+        self.last_health = answer if isinstance(answer, dict) else None
+        if self._echo is None and isinstance(answer, dict):
+            port = answer.get('echo_port')
+            if isinstance(port, int) and 0 < port < 65536:
+                self._echo = (urllib.parse.urlsplit(self.base_url).hostname, port)
+        return answer
+
+    def health_seen(self):
+        """The last /health answer of this client (one asked now when there is none)."""
+        answer = getattr(self, 'last_health', None)
+        return answer if answer is not None else self.health()
 
     def clock_probe(self):
         """One timed /health for the clock estimate (armclock.sharpen): its answer's Date is the sample."""
@@ -480,14 +565,20 @@ class MasterClient:
         return self._call('GET', f'/games/{_segment(game_id)}/lobby', auth=ticket, query=query,
                           timeout=wait + self.timeout)
 
-    def ready(self, game_id, ticket, pings=None, page=False):
+    def ready(self, game_id, ticket, pings=None, page=False, card=None):
         """page: this player's X4 shows the Multiplayer page already (a master since 9 Dec then sets the load second a
-        few seconds after the start once every player said so; an older master ignores the field)."""
+        few seconds after the start once every player said so; an older master ignores the field). card: this player's
+        custom start card (customstarts; a master since 17 Dec passes it to the host, its lobby answer says 'cards'; an
+        older master ignores the field; NO_CARD: none from now on, a pick taken back)."""
         body = {'ticket': ticket, 'ready': True}
         if pings:
             body['pings'] = dict(pings)   # {region: ms} to the relay sites (master/sites.py)
         if page:
             body['page'] = True
+        if card is NO_CARD:
+            body['card'] = None
+        elif card is not None:
+            body['card'] = card
         return self._call('POST', f'/games/{_segment(game_id)}/ready', body=body, auth=ticket)
 
     def start(self, game_id, secret, stand_in=(), page=False, reached=()):

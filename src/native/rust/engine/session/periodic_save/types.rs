@@ -53,6 +53,21 @@ pub const FILE_TEXT_BYTES: usize = 64;
 /// Bytes of gate.save_result's buffer (the Lua method's char out[256]).
 pub const RESULT_TEXT_BYTES: usize = 256;
 
+/// The quit's save (psave_quit): nothing was armed and no job ran (PSAVE_QUIT_NONE).
+pub const QUIT_NONE: i32 = 0;
+/// The quit's save: the armed save and every job are done (PSAVE_QUIT_WRITTEN).
+pub const QUIT_WRITTEN: i32 = 1;
+/// The quit's save: the armed save could not be made, its reason in the row (PSAVE_QUIT_CANCELLED).
+pub const QUIT_CANCELLED: i32 = 2;
+/// The quit's save: a job still hashed or gzipped at the bound (PSAVE_QUIT_UNFINISHED).
+pub const QUIT_UNFINISHED: i32 = 3;
+/// The longest the quit waits for the save jobs, in ms (X4's own save of a large game takes about 5 s).
+pub const QUIT_WAIT_MS: u64 = 8000;
+/// The quit's sleep between two looks at the jobs, in ms.
+pub const QUIT_POLL_MS: u32 = 20;
+/// Bytes of the quit's EXIT_NOTE row.
+pub const QUIT_ROW_BYTES: usize = 320;
+
 /// Windows' THREAD_PRIORITY_BELOW_NORMAL: the jobs' threads.
 pub const BELOW_NORMAL: i32 = -1;
 

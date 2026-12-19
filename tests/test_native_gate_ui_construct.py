@@ -85,11 +85,12 @@ class ClaimTests(unittest.TestCase):
         ships = {'AddBuildTask6', 'SetBuildTaskTransferredMoney', 'SellPlayerShip'}   # own companies: buy, upgrade, repair, sell
         boarding = {'CreateBoardingOperation', 'UpdateBoardingOperation', 'AddAttackerToBoardingOperation', 'UpdateAttackerOfBoardingOperation',
                     'RemoveAttackerFromBoardingOperation', 'StartBoardingOperation', 'AbortBoardingOperation'}   # the slot's own faction boards
-        self.assertEqual(scoped, construction | ships | boarding)
+        crew = {'PerformCrewExchange2', 'AssignHiredActor', 'ReassignPeople', 'RemovePerson', 'ReleasePersonFromCrewTransfer'}   # its own people
+        self.assertEqual(scoped, construction | ships | boarding | crew)
         claims = {c['name']: c for c in uib.claims()}
         self.assertTrue(scoped <= set(claims))
         self.assertTrue(all(claims[n]['family'] == 'build' and claims[n]['slots'] == 'ANY' for n in construction))
-        self.assertTrue(all(claims[n]['slots'] == 'ANY' for n in ships))
+        self.assertTrue(all(claims[n]['slots'] == 'ANY' for n in ships | crew))
 
     def test_the_pins_cover_every_function_the_commit_calls_or_mirrors(self):
         pins = set(int(m, 16) for m in re.findall(r'\{(?:0x([0-9a-f]+)u|UICONS_\w+),0x[0-9a-f]+,"[0-9a-f]{64}"\}', code(CONSTRUCT_H, True)) if m)

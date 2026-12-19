@@ -1,8 +1,9 @@
 /* Path transforms: the pathing jobs read the simulation's transforms, not one client's view caches.
  * Off the MoveWorker, X4's transform of one object in another's frame is composed from the render's published
- * caches, which differ per client. Five pathing calls and the steering step's two dock calls go through
- * stubs: on a pathing job inside a joined pass, the result is composed up the live parent chain at the
- * pass's game time ('sim'), or by X4's own pathing walk for the dock calls. 'observe' compares both.
+ * caches, which differ per client. Five pathing calls, the route calculator's two and the steering step's
+ * two dock calls go through stubs: on a pathing job inside a joined pass, the result is composed up the live
+ * parent chain at the pass's game time ('sim'), or by X4's own pathing walk for the dock calls; a route call
+ * so when the chain holds an object without an Agent (a drifting wreck or ice fragment). 'observe' compares.
  * On in every session: native_gate_path_transforms = 'sim' (needs serial pathing). Stop reason 180.
  * Diagnostics: PATH_TRANSFORMS rows, dock rows, the row window. Windows gate (Linux: linux/gate_path*.h).
  * History: docs/native/history/path_transforms.md */
@@ -21,7 +22,7 @@
  *   ptf_window(from, to)                gate.path_transforms(mode, from, to): the row window, before arming
  *   ptf_window_all_arm()                gate.path_transforms_rows_all: before arming
  *   ptf_dock_rows_arm()                 gate.path_transforms_dock_rows: before arming
- *   ptf_hook0 .. ptf_hook6              called by X4 through the page's stubs at the seven sites: pathing
+ *   ptf_hook0 .. ptf_hook8              called by X4 through the page's stubs at the nine sites: pathing
  *                                       jobs and the Steering step, on any thread that runs them
  *   ptf_gate_note(model, time, cheap)   determinism/flight/flight.h: the start of every Steering update
  *   ptf_check()                         every gate tick: no failure and the sites ours, else stop 180

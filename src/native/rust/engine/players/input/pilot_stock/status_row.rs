@@ -9,6 +9,7 @@ use x4::{Ordering, Row};
 
 use super::c_api;
 use super::keys_note::local_keys_text;
+use super::settings_hold::own_values;
 use super::state::STATE;
 use super::types::LOCAL_KEYS;
 
@@ -116,6 +117,15 @@ pub fn status(out: &mut [u8]) -> c_int {
         .append_i64(STATE.held_back.load(Ordering::Relaxed))
         .append_text(" quiet_kept=")
         .append_i64(STATE.quiet_kept.load(Ordering::Relaxed));
+    let own = own_values();
+    row.append_text(" own=")
+        .append_i64(i64::from(STATE.own_options.get()))
+        .append_text("/")
+        .append_i64(i64::from(own[0]))
+        .append_text("/")
+        .append_i64(i64::from(own[1]))
+        .append_text("/")
+        .append_i64(i64::from(own[2]));
     if !row.fits() {
         return 0;
     }

@@ -42,3 +42,4 @@ static const char *const uimis_conv_names[UIMIS_CONV_KINDS] = {"",
                                                                "SelectDialogOption",
                                                                "SelectBackOption"};
 static unsigned mdv_interaction_seq(int id); /* presentation/ui/menus/md_media.h */
+static uint64_t mdv_offer_interaction(int id); /* presentation/ui/menus/md_media.h */

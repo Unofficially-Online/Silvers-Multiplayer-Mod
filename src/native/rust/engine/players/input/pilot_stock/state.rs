@@ -148,6 +148,8 @@ pub struct State {
     pub aim_installed: Cell<c_int>,
     /// The tick of `aim_replay` (pstk_aim_tick).
     pub aim_tick: Cell<u64>,
+    /// The aim assist words and "shoot at the cursor" are each player's own (pstk_own_options).
+    pub own_options: Cell<c_int>,
     /// The aim hook acts (Interlocked; pstk_aim_on).
     pub aim_on: AtomicI32,
     /// The aim hook's counter (Interlocked; pstk_aim_calls).
@@ -236,6 +238,7 @@ pub static STATE: State = State {
     aim_valid_replay: Cell::new(0),
     aim_installed: Cell::new(0),
     aim_tick: Cell::new(0),
+    own_options: Cell::new(0),
     aim_on: AtomicI32::new(0),
     aim_calls: AtomicI64::new(0),
     aim_replaced: AtomicI64::new(0),

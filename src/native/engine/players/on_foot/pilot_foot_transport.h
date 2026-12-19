@@ -166,12 +166,49 @@ static int pftr_is(unsigned char *c, int cls) {
     }
     return !fault && is;
 }
-/* The room a transporter's entities stand in, as 0x445bf0 finds it: the nearest walkable room up to the
- * container, else the container's own room (a small ship's cockpit). */
+/* The walkable room among the direct children of `parent` (its child table: blocks of child pointers), the
+ * lowest runtime ID when there are several (the same on every PC); NULL when none or nothing can be read.
+ * Bounded reads. */
+static unsigned char *pftr_kid_room(unsigned char *parent) {
+    unsigned char *table = NULL, *begin = NULL, *end = NULL, *best = NULL;
+    uint64_t best_id = 0;
+    if (!parent || !x4_component_read_children_at(parent, &table, 8) || !table ||
+        !x4_component_children_read_blocks_begin_at(table, &begin, 8) ||
+        !x4_component_children_read_blocks_end_at(table, &end, 8) || !begin || end < begin ||
+        (size_t)(end - begin) % X4_COMPONENT_CHILDREN_BLOCK_SIZE ||
+        (size_t)(end - begin) / X4_COMPONENT_CHILDREN_BLOCK_SIZE > PSLOT_KIDS_BUCKETS) {
+        return NULL;
+    }
+    for (unsigned char *b = begin; b < end; b += X4_COMPONENT_CHILDREN_BLOCK_SIZE) {
+        unsigned char *at = NULL, *last = NULL;
+        if (!x4_component_children_block_read_begin_at(b, &at, 8) ||
+            !x4_component_children_block_read_end_at(b, &last, 8) || !at || last < at ||
+            (size_t)(last - at) % 8u || (size_t)(last - at) / 8u > PSLOT_KIDS_PER_BUCKET) {
+            continue;
+        }
+        for (unsigned char *p = at; p < last; p += 8) {
+            unsigned char *kid = NULL;
+            uint64_t id = 0;
+            if (read_local(p, &kid, 8) && kid && pftr_is(kid, X4_CLASS_ID_ROOM) &&
+                x4_component_read_runtime_id_at(kid, &id, 8) && (!best || id < best_id)) {
+                best = kid;
+                best_id = id;
+            }
+        }
+    }
+    return best;
+}
+/* The room a transporter's entities stand in, as X4's carry finds it: the nearest walkable room up to the
+ * container. Where there is none (a dock area's docking bay hangs straight under the dock area's module), the
+ * walkable room of the nearest part below the container that has one among its children: the bay's own dock
+ * area, where X4 shows the row. Else the container's own room, but only a SHIP's (a small ship's cockpit).
+ * X4's rule took a station's own room here, its control room in another module, and the bay's place in that
+ * room put a second player in the air of the station's other part (live, 0.27.1). No room: the carry refuses
+ * the trip and the player stays. */
 static unsigned char *pftr_room_of(unsigned char *transporter) {
     unsigned char *container = transporter, *c = transporter, *room = NULL;
-    for (unsigned depth = 0; container && !pftr_is(container, 0x6f); depth++) {
-        if (depth >= 32 || !read_local(container + 0x70, &container, 8)) {
+    for (unsigned depth = 0; container && !pftr_is(container, X4_CLASS_ID_CONTAINER); depth++) {
+        if (depth >= 32 || !x4_component_read_parent_at(container, &container, 8)) {
             return NULL;
         }
     }
@@ -179,14 +216,25 @@ static unsigned char *pftr_room_of(unsigned char *transporter) {
         return NULL;
     }
     for (unsigned depth = 0; c && c != container && depth < 32; depth++) {
-        if (pftr_is(c, 0x54)) {
+        if (pftr_is(c, X4_CLASS_ID_ROOM)) {
             return c;
         }
-        if (!read_local(c + 0x70, &c, 8)) {
+        if (!x4_component_read_parent_at(c, &c, 8)) {
             return NULL;
         }
     }
-    if (!read_local(container + PSLOT_ROOM, &room, 8) || !room || !pftr_is(room, 0x19)) {
+    c = transporter;
+    for (unsigned depth = 0; c && c != container && depth < 32; depth++) {
+        if ((room = pftr_kid_room(c)) != NULL) {
+            return room;
+        }
+        if (!x4_component_read_parent_at(c, &c, 8)) {
+            return NULL;
+        }
+    }
+    room = NULL;
+    if (!pftr_is(container, X4_CLASS_ID_SHIP) || !read_local(container + PSLOT_ROOM, &room, 8) || !room ||
+        !pftr_is(room, X4_CLASS_ID_CONTROLROOM)) {
         return NULL;
     }
     return room;

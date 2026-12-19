@@ -1,0 +1,10 @@
+# Facts of the factions lane (players/factions), entered by the lane's owner (RESHAPE\FACTS-SELF-SERVICE.md).
+# Names say what X4's code does; proposed until a blind reading finds them right at a use.
+
+area ui_player
+pin faction_of_player_entity  0x9f7ef0  len=0x35  status=proposed  -- the UI's player faction: the owner of the universe's player object through its slot 706 (a cover's owner when covered), else g_PlayerFaction; the relation names and statuses ask it for a side that is g_PlayerFaction (no .pdata start: a leaf)
+site faction_of_player_entity_owner_jump  0x9f7f16  bytes=48ffa010160000  status=proposed  -- its tail jump through the player object's slot 706 (jmp [rax+0x1610]); rcx is the player object
+pin hostile_to_player  0x9de120  len=0x5e  status=proposed  -- the UI's hostility test of a faction toward the player object (rcx faction, rdx object, r8b the cover flag): the owner relation (slots 706 / 708, true owner +0x348), else the object's own relation; called only by the Lua faction data (two keys) and the faction relation status of objects
+site hostile_to_player_entry  0x9de120  bytes=48895c2408  status=proposed  -- its first instruction (mov [rsp+8],rbx), whole in the 5 bytes of an entry jump
+pin relation_of_component  0xb062b0  len=0x40  status=proposed  -- the Lua FFI GetRelationStatus3 (rcx the answer, rdx the component, r8 the connection name), the target monitor's relation of the selected object: its value, LED and boost through the universe's player object's slot 706 called directly (not through faction_of_player_entity); its first 0x40 bytes
+site relation_of_component_entry  0xb062b0  bytes=405556574156  status=proposed  -- its first instructions (push rbp; push rsi; push rdi; push r14), 6 bytes for a trampoline; the entry jump takes the first 5

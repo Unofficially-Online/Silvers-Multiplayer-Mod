@@ -3,9 +3,9 @@
 use x4::{Address, Ordering, image, mem};
 
 use super::c_api::{self, Finder};
-use super::ids_compute::{fold, key, make_id};
+use super::ids_compute::{fold, key_at, make_id};
 use super::live_find::{find_id, find_runtime, live_add, live_remove, map_slot};
-use super::reads_guard::{macro_of, read_address, read_u64};
+use super::reads_guard::{connection_of, macro_of, read_address, read_u64};
 use super::state::STATE;
 use super::types::{
     CLASS_CACHE, COMPONENT_CLASS, Candidate, ClassEntry, KIND_COMPONENT, KIND_EXCLUDED, KIND_OTHER, LOG,
@@ -157,7 +157,7 @@ fn parent_of(c: &Candidate) -> Option<u64> {
 fn give(tick: u64, position: usize, parent: u64) -> bool {
     let candidates = STATE.candidates.get().expect("created_candidates");
     let mut c = candidates.at(position);
-    let the_key = key(parent, c.r#type, c.r#macro);
+    let the_key = key_at(parent, c.r#type, c.r#macro, c.slot);
     let ordinals = STATE.ordinals.get().expect("created_ordinals");
     let at = map_slot(ordinals, the_key);
     let mut slot = ordinals.at(at);
@@ -238,10 +238,14 @@ fn candidate_of(tick: u64, runtime: u64, thread: u32, finder: &Finder) -> Option
         parent_runtime: 0,
         created: 0,
         r#macro: 0,
+        slot: connection_of(object),
         object: object.value(),
         r#type,
         assigned: 0,
     };
+    if c.slot != 0 {
+        STATE.connected.set(STATE.connected.get() + 1);
+    }
     let mut name = [0u8; MACRO_NAME];
     if macro_of(object, &mut name, &mut c.r#macro) < 0 {
         STATE.macro_unknown.set(STATE.macro_unknown.get() + 1);

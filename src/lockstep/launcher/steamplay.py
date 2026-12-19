@@ -1084,7 +1084,7 @@ def main(kit, snapshot=None, argv=None):
     if owner is None:   # one is running already: nothing to do, and nothing to say
         return 0
     if identity is RELEASE:
-        helper = NetHelper(kit, prefix=identity.pipe)
+        helper = NetHelper(kit, prefix=identity.pipe, prepare=netprep.prepare_on())   # the last hosted game, ahead
     else:
         helper = Helper(kit, snapshot, prefix=identity.pipe)
     try:
@@ -1285,7 +1285,8 @@ class HelperBackend(netplay.Backend):
         self.helper = helper
 
     def restart_for(self, request):
-        return request.kind in ('HOST', 'CONTINUE') or request.joins
+        # MPPROFILE: the page's 'Restart in the multiplayer profile' (no game; start_lobby without a request)
+        return request.kind in ('HOST', 'CONTINUE', 'MPPROFILE') or request.joins
 
     def handover_job(self, request):
         if request.kind == 'HOST':
@@ -1346,7 +1347,9 @@ class HelperBackend(netplay.Backend):
 
     # how this PC's Steam starts X4 (steamlib.SteamSetup)
     def steam_view(self):
-        return self.helper.steam.view()
+        # mp_profile: this X4 runs in the player's own profile: the page offers 'Restart in the multiplayer profile'
+        view = self.helper.steam.view()
+        return {**view, 'mp_profile': True} if isinstance(view, dict) else view
 
     def steam_play(self, on):
         self.helper.steam.want_play(on)
@@ -1453,6 +1456,7 @@ class HostHandOver(netplay.Job):
         helper = self.flow.backend.helper
         request = self.request
         self.step('reading the starts this PC can host')
+        getattr(helper, 'read_x4_build', lambda: None)()   # this PC's X4 build, for the master's game (reports R, S)
         if request.players:
             total = request.players + request.open
             opened = netplay.drop_in_slots(request.players, request.open)
@@ -1472,8 +1476,12 @@ class HostHandOver(netplay.Job):
             what += ', every player with its own company'
         netprep.before_host(self, kit, total, mode, start, opened)   # the first game being prepared: waited for or stopped
         self.step(f'looking for a ready-made session for {what} (start {start}, story {story}, mode {mode})')
-        files = netkit.cached_session(kit, total, mode, start, opened, story)
+        asked = time.time()
+        files = netkit.cached_session(kit, total, mode, start, opened, story, install=getattr(helper, 'install', None),
+                                      log=self.flow.log)
         if files is not None:
+            self.flow.log(f'host: kept session reused {int((time.time() - asked) * 1000)} ms ({Path(getattr(files, 'overlay', '') or '.').parent.name})')
+            netprep.note_hosted(kit, total, mode, start, opened, story)
             self.step('the kept session: built by this release')
             netkit.current_session(kit, files, self.flow.log)
             self.flow.log(f'netplay: HOST: the session for {what} is ready ({Path(files.overlay).parent.name})')
@@ -1486,16 +1494,22 @@ class HostHandOver(netplay.Job):
         why = helper.beside_refusal()
         if why is None:
             self.step('preparing a new session beside X4')
+            self.flow.log(f'host: kept session missing: made now (about {int(netkit.capture_seconds(kit))} s on this PC)')
             self.show('preparing', netkit.second_x4_text(f'a new game for {what}'),
                       'It closes itself when the game is saved. X4 stays here meanwhile, then restarts once, straight '
-                      'into the game.', 'Cancel stops it.', progress={'what': 'session', 'done': 0.0})
+                      'into the game.', 'Cancel stops it.', netkit.miss_text(kit), progress={'what': 'session', 'done': 0.0})
             try:
                 helper.make_session_beside(total, opened, self.session_progress, self.cancelled, start, story, mode)
             except netkit.KitError as error:
                 self.check()   # cancelled: nothing more to do
+                if not netkit.retry_alone(error):   # refused before its capture X4 started: X4 closed changes nothing
+                    self.flow.log(f'netplay: the session could not be made beside this X4: {error} (its capture X4 never '
+                                  'started: X4 stays open)')
+                    raise
                 self.flow.log(f'netplay: the session could not be made beside this X4: {error}')
                 why = 'preparing it beside X4 did not work'
             else:
+                netprep.note_hosted(kit, total, mode, start, opened, story)
                 self.flow.hand_over_ready(self, text, ready_lines(helper, (
                     netkit.GAME_READY_TEXT, *restart_lines('host', game, RESTART_AFTER))), kind='host', game=game)
                 return
@@ -1559,6 +1573,7 @@ class JoinHandOver(netjoin.JoinJob):
 
     def run(self):
         self.step('reading what the join names')
+        getattr(self.flow.backend.helper, 'read_x4_build', lambda: None)()   # said to the master (reports R, S)
         netprep.stop(self.config.kit, 'a game is joined', log=self.flow.log, check=self.check)
         plan = self.flow.join_plan(self.request)
         kind, value, entry = plan
@@ -1590,6 +1605,22 @@ class JoinHandOver(netjoin.JoinJob):
 
 STEAM_STEP_S = 10   # how often the helper looks whether Steam is closed (its files can be written then)
 X4S_EVERY_S = 30    # how often the background preparation asks which X4s run (PowerShell, WMI)
+
+
+def read_build(install, verify=None):
+    """game.verify_exe(install) (game.local_build then names it to the master and the host), or netplay.JobFailed with
+    a line for the player: their X4 is not a build X4 Online plays, or its X4.exe could not be read."""
+    exe = Path(install) / 'X4.exe'
+    try:
+        return (verify or game.verify_exe)(install)
+    except OSError as error:
+        raise netplay.JobFailed(f"X4 Online could not read this PC's X4 ({exe}: {error.strerror or error}). Check in Steam "
+                                "that X4 is installed completely (Properties, Installed Files, Verify integrity of game "
+                                "files), then try again.") from None
+    except SystemExit:
+        builds = ', '.join(f"{b['name']} (Steam build {b['steam']})" for b in game.BUILDS)
+        raise netplay.JobFailed(f"This PC's X4 ({exe}) is a version X4 Online does not play: it plays {builds}. Let Steam "
+                                "update X4 (or verify its files in Steam), then try again.") from None
 
 
 class NetHelper:
@@ -1660,6 +1691,16 @@ class NetHelper:
         """This PC's X4 folder: the one the helper's start found (main: game.find_install, Steam's libraries, then the
         folder the player chose), else looked for now with that finder (a helper that did not start through main)."""
         return self.install or game.find_install()
+
+    def read_x4_build(self):
+        """This PC's X4.exe read in the helper's own process before a Host or a join from X4's Multiplayer page (18 Dec,
+        reports R, S: the helper never read it, so its join told the master no X4 build and the master refused it: 'this
+        PC did not say its X4 build'; its Host said none either). Read again at every Host and join (Steam may have
+        updated X4 since the helper started). Only the X4 folder the helper's start found (main): a helper without one
+        (a test) reads nothing here. A refusal says plainly what is wrong with this PC's X4 (netplay.JobFailed)."""
+        if not self.install:
+            return None
+        return read_build(self.install)
 
     def workshop_sync(self, install, items, say, start=None, wait=None, clock=time.time, sleep=time.sleep):
         """X4 fetches the game's Workshop items itself (workshop.py's text): the page's X4 (if one runs) closes after a
@@ -1766,8 +1807,13 @@ class NetHelper:
             return check.returncode, (check.stdout + check.stderr).strip()
         out = self.local / 'helper-lobby.log'
         out.parent.mkdir(parents=True, exist_ok=True)
-        command = [*base, 'lobby', '--kit', str(self.kit_dir), '--request', request, '--show', '--close-when-over', '--player-closes',
-                   '--state-mirror', str(self.mirror)]
+        if request == 'MPPROFILE':
+            # the page's 'Restart in the multiplayer profile': X4 on its Multiplayer page with no request, and it stays
+            # there after a game (no --close-when-over): the next Host or Join needs no restart (host-norestart)
+            command = [*base, 'lobby', '--kit', str(self.kit_dir), '--show', '--state-mirror', str(self.mirror)]
+        else:
+            command = [*base, 'lobby', '--kit', str(self.kit_dir), '--request', request, '--show', '--close-when-over',
+                       '--player-closes', '--state-mirror', str(self.mirror)]
         if game:
             command += ['--restarted', game]
         stage = getattr(self, 'stage', None)

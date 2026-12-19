@@ -43,6 +43,10 @@ volatile int64_t *x4uimis_state_uimis_unmapped(void);
 #define uimis_unmapped (*x4uimis_state_uimis_unmapped())
 volatile int64_t *x4uimis_state_uimis_rows_lost(void);
 #define uimis_rows_lost (*x4uimis_state_uimis_rows_lost())
+volatile int64_t *x4uimis_state_uimis_offer_talks(void);
+#define uimis_offer_talks (*x4uimis_state_uimis_offer_talks())
+int *x4uimis_state_uimis_offer_monitor(void);
+#define uimis_offer_monitor (*x4uimis_state_uimis_offer_monitor())
 
 /* ---- Functions ---- */
 

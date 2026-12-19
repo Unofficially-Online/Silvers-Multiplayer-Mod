@@ -322,6 +322,18 @@ def main(argv=None):
     ns.add_argument('--start', action='append', default=[], metavar='K=GAMESTART',
                     help="slot K's own start (x4ls starts: player-start=yes); every other slot starts in the session start's "
                          'own ship beside slot 1 (its ship, place and kit)')
+    ns.add_argument('--card', action='append', default=[], metavar='K=FILE',
+                    help="slot K starts with a player's own custom start (X4's Custom Game Start editor save, "
+                         '<profile>/customgamestart/NAME.xml, or its start card JSON): its ship, loadout, money, inventory, '
+                         "blueprints and place; the universe stays the host's (docs/NETPLAY.md 'Your own custom start')")
+    ns.add_argument('--card-budget', type=int, metavar='CR',
+                    help='refuse a card worth more than this (money + X4 average prices of its ship, equipment, wares)')
+    ns.add_argument('--no-creative-cards', action='store_true', help='refuse cards made in the creative editor')
+    ns.add_argument('--no-card-relations', action='store_true',
+                    help="own companies: a card's own faction relations are not applied (the host's are; its ship, money "
+                         'and place are); one shared company always takes the host\'s')
+    ns.add_argument('--card-relation-points', type=int, metavar='N',
+                    help="refuse a budgeted card whose faction relations cost more than N of X4's budgeted editor's points")
     ns.add_argument('--fixture-ships', action='store_true',
                     help="slots without --start fly the capture fixture's fighters (the form before 24 Nov, for tests of it)")
     ns.add_argument('--omit', action='append', default=[], metavar='K=PART[,PART]',
@@ -492,7 +504,9 @@ def main(argv=None):
             hulls={k: tuple(v.split('@', 1)) for k, v in slots(args.hull, '--hull').items()},
             sets=args.set, game=args.game, lanes=args.lanes, timeout=args.timeout, steam_fix=args.steam_fix,
             display=args.display, focus=not args.no_focus, fixture_ships=args.fixture_ships, seta=args.seta or '',
-            relations=args.relations or ''))
+            relations=args.relations or '', cards=slots(args.card, '--card'),
+            card_rules={'cards': True, 'creative': not args.no_creative_cards, 'budget': args.card_budget,
+                        'relations': not args.no_card_relations, 'relation_points': args.card_relation_points}))
         print(json.dumps(result, indent=2))
         return 0
     if args.command == 'snapshot':

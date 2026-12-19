@@ -46,7 +46,9 @@
     X(anim_listeners_status)          \
     X(undock_screen_status)           \
     X(faction_present_status)         \
+    X(company_vision_status)          \
     X(company_accounts_status)        \
+    X(price_owner_status)             \
     X(escort_present_status)          \
     X(player_colours_status)          \
     X(hud_boxes_status)               \

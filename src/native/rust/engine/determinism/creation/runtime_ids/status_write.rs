@@ -116,6 +116,13 @@ pub fn status(row: &mut Row<'_>) {
     row.append_text("/used:").append_uint(STATE.again_used.get());
     row.append_text("/kept:").append_uint(STATE.again_blocks.get());
     row.append_text("/evicted:").append_uint(STATE.again_evicted.get());
+    if STATE.again_foreign.get() != 0 {
+        // Path 1 head, 2 floor (0: not looked yet); the free-list head before -> after.
+        let heads = STATE.floor_heads.get();
+        row.append_text("/foreign:").append_int(STATE.again_foreign.get() - 1);
+        row.append_text(":").append_uint((heads >> 32) as u32);
+        row.append_text("->").append_uint(heads as u32);
+    }
     row.key("caller_late");
     row.append_uint(STATE.caller_late_count.get());
     row.append_text("/");

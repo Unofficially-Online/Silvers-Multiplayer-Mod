@@ -282,6 +282,10 @@ x4::c_api! {
         fn count_quiet() = "++mt_quiet_holds";
         fn count_skip() = "++mt_stride_skips";
         fn count_quit_wait() = "++mt_quit_waits";
+        fn quit_owed() -> c_int = "rf_quit_owed()";
+        fn quit_pay() -> c_int = "rf_quit_pay()";
+        fn quit_save(held: c_int) -> c_int = "psave_quit(held, stats.completed)";
+        fn end_process() = "(void)TerminateProcess(GetCurrentProcess(), 0)";
         fn worker_waits() -> i64 = "mt_worker_waits";
         fn worker_wakes() -> i64 = "mt_worker_wakes";
         fn try_total() -> i64 = "mt_try_total";
@@ -342,6 +346,14 @@ x4::c_api! {
         MT_QUIET_BEFORE = BEFORE;
         MT_QUIET_AFTER = AFTER;
         MT_QUIT_SLICE_MS = QUIT_MS;
+        MT_QUIT_NOTE_MS = NOTE_MS;
+        MT_QUIT_GIVE_UP_MS = GIVE_UP_MS;
+        MT_QUIT_WAIT = ACT_WAIT;
+        MT_QUIT_SAVE_HELD = ACT_SAVE_HELD;
+        MT_QUIT_SAVE_GOING = ACT_SAVE_GOING;
+        MT_QUIT_PAY = ACT_PAY;
+        MT_QUIT_NOTE = ACT_NOTE;
+        MT_QUIT_GIVE_UP = ACT_GIVE_UP;
         MT_TASK = mass_traffic_update_task::global::INSTANCE.rva;
         MT_TASK_LOCK = mass_traffic_update_task::WAKE_LOCK;
         MT_READY = mass_traffic_update_task::READY;

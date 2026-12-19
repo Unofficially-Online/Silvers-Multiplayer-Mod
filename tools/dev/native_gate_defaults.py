@@ -81,9 +81,10 @@ UI_FILES = ('ui/native_gate_defaults.lua', 'ui/native_gate_inputs_core.lua', 'ui
             'ui/native_gate_player_identity.lua', 'ui/native_gate_ui_replay_core.lua') + BOT_FILES + (
             'ui/native_gate_ui_build_core.lua', 'ui/native_gate_ui_inventory_core.lua',
             'ui/native_gate_fleet.lua', 'ui/native_gate_orders.lua', 'ui/native_gate_chat_core.lua', 'ui/native_gate_chat.lua',
-            'ui/native_gate_syncview.lua', 'ui/native_gate_timelines.lua')
+            'ui/native_gate_syncview.lua', 'ui/native_gate_timelines.lua', 'ui/native_gate_transfer_core.lua',
+            'ui/native_gate_transfer.lua')
 MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', 'md/native_gate_ui_replay.xml',
-            'md/native_gate_pilot_respawn.xml') + BOT_MD_FILES
+            'md/native_gate_pilot_respawn.xml', 'md/native_gate_transfer.xml') + BOT_MD_FILES
 # Patches of stock MD scripts (X4's own diff loading: the overlay's file has the stock file's name; our lines only):
 # a start's standings arrive quietly (native_gate_player_identity.xml's relation steps) and no autosave runs in a session
 # (native_gate_quiet_notifications.xml: each PC's own option, issue 120's audit); the new-game hint box leaves
@@ -114,6 +115,8 @@ MD_FILES = ('md/native_gate_battle.xml', 'md/native_gate_player_identity.xml', '
 # world (the DLC preludes' gate scenes, begun at the game's start on player 1's object) count every player, the scene
 # then player k's (native_gate_approach_players.xml, with the player groups' naming and md/x4lan_approach_p<k>.xml).
 # And md/rml_barterwares.xml's transfer check reads the ship's speed, not this PC's throttle input (native_gate_barter_throttle.xml).
+# And aiscripts/order.wait.xml's Stay docked default holds for every player's company ship in own companies, as for player 1's
+# (native_gate_player_staydocked.xml, the companies listed by native_gate_player_identity.xml).
 # And md/story_hyperion.xml's sighting call (the Hyperion Pack's only way into its story) waits 300 s after the ENTERING
 # player's own mentors spoke, not after any player's (native_gate_hyperion_quiet.xml, with native_gate_player_groups.xml's
 # time per slot in md/setup.xml); a patch of another extension's file, under extensions/<that extension>/ of ours.
@@ -131,6 +134,7 @@ MD_PATCHES = {'md/playerreputation.xml': 'native_gate_quiet_playerreputation.xml
               'aiscripts/masstraffic.generic.xml': 'native_gate_player_masstraffic.xml',
               'aiscripts/masstraffic.watchdog.xml': 'native_gate_player_watchdog.xml',
               'aiscripts/masstraffic.police.xml': 'native_gate_player_police.xml',
+              'aiscripts/order.wait.xml': 'native_gate_player_staydocked.xml',
               'md/cover.xml': 'native_gate_player_cover_manager.xml',
               'md/genericmissions.xml': 'native_gate_generic_offers.xml',
               'md/npc_instantiation.xml': 'native_gate_npc_spaces.xml',

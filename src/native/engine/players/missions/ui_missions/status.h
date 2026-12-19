@@ -89,5 +89,11 @@ static int uimis_status(char *out, size_t capacity) {
     status_i64(&row, "gone", uimis_gone);
     status_i64(&row, "unmapped", uimis_unmapped);
     status_i64(&row, "lost", uimis_rows_lost);
+    /* native_gate_offer_monitor: the target monitor's offer clicks that travelled, or off */
+    if (uimis_offer_monitor) {
+        status_i64(&row, "offer_talks", uimis_offer_talks);
+    } else {
+        status_text(&row, "offer_talks", "off");
+    }
     return status_end(&row);
 }

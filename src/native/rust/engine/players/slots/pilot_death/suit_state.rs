@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_uint};
 
 use x4::data::{
     component, component_filter, inventory, linear_velocity_controller, r#macro, memory, player, s_mem, ship,
-    ware_filter, ware_filter_by_equipment, weapon,
+    suit_exit, ware_filter, ware_filter_by_equipment, weapon,
 };
 use x4::{Address, CText, Cell, image};
 
@@ -53,6 +53,35 @@ pub struct LaunchFunctions {
     pub linear: Option<LinearFn>,
     /// SMem::Allocate(size, -, -, -, alignment).
     pub allocate: Option<AllocateFn>,
+}
+
+/// X4's cached child filter of a class (object, &class id, then the eject's 13 flags and words).
+pub type ChildFilterFn =
+    extern "C" fn(Address, *const u32, u8, u8, u64, u8, u8, u8, u8, u8, u8, u8, u8, u8, u64) -> Address;
+
+/// C's pvehk_exit_state: X4's functions of the eject's later steps (the suit's path, the ship's suit hatch) and
+/// their counts.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ExitState {
+    /// An object's path: (object, 1), NULL none.
+    pub path_of: Option<extern "C" fn(Address, u8) -> Address>,
+    /// A flight assist order on an object's path: (object, on).
+    pub assist: Option<extern "C" fn(Address, u8)>,
+    /// A forced reference order on a path: (path, component id).
+    pub reference: Option<extern "C" fn(Address, u64)>,
+    /// The hatch filter: see ChildFilterFn.
+    pub filter: Option<ChildFilterFn>,
+    /// An object's first child through a filter: (object, &out, filter).
+    pub first: Option<extern "C" fn(Address, *mut Address, Address)>,
+    /// A hatch takes a suit: (hatch, suit).
+    pub admit: Option<extern "C" fn(Address, Address)>,
+    /// A hatch opens with its door animation: (hatch).
+    pub open: Option<extern "C" fn(Address)>,
+    /// The hatch's class id (a u32 of X4's).
+    pub hatch_class: Address,
+    /// The later steps given, hatches opened, ships without one.
+    pub counts: [u64; 3],
 }
 
 /// C's psuit_functions: X4's functions and the eject's operands that list a suit's wares and load its bombs.
@@ -137,6 +166,8 @@ pub struct State {
     pub launch_why: Cell<CText>,
     /// C's pvehk_watch: per slot, its suit's first second.
     pub watch: Cell<[WatchRow; PLAYER_SLOTS as usize]>,
+    /// C's pvehk_x.
+    pub exit: Cell<ExitState>,
 }
 
 /// The one state.
@@ -175,6 +206,17 @@ pub static STATE: State = State {
     launch_velocity: Cell::new([0.0; 3]),
     launch_why: Cell::new(CText::of(c"-")),
     watch: Cell::new([WatchRow::NONE; PLAYER_SLOTS as usize]),
+    exit: Cell::new(ExitState {
+        path_of: None,
+        assist: None,
+        reference: None,
+        filter: None,
+        first: None,
+        admit: None,
+        open: None,
+        hatch_class: Address::NULL,
+        counts: [0; 3],
+    }),
 };
 
 /// The running address a rip-relative operand of the eject reaches (C's psuit_operand): the instruction at the
@@ -209,6 +251,17 @@ pub fn kit_use_image() {
         velocity: Some(component::proposed::function::VELOCITY.as_c_fn()),
         linear: Some(linear_velocity_controller::proposed::function::CONSTRUCT.as_c_fn()),
         allocate: Some(memory::function::ALLOCATE.as_c_fn()),
+    });
+    STATE.exit.set(ExitState {
+        path_of: Some(suit_exit::proposed::function::PATH_OF.as_c_fn()),
+        assist: Some(suit_exit::proposed::function::PATH_FLIGHT_ASSIST.as_c_fn()),
+        reference: Some(suit_exit::proposed::function::PATH_FORCED_REFERENCE.as_c_fn()),
+        filter: Some(suit_exit::proposed::function::CHILD_FILTER.as_c_fn()),
+        first: Some(suit_exit::proposed::function::FIRST_CHILD.as_c_fn()),
+        admit: Some(suit_exit::proposed::function::HATCH_ADMIT.as_c_fn()),
+        open: Some(suit_exit::proposed::function::HATCH_OPEN.as_c_fn()),
+        hatch_class: image::address(suit_exit::proposed::global::HATCH_CLASS.rva),
+        ..STATE.exit.get()
     });
 }
 
@@ -459,6 +512,65 @@ pub fn launch_velocity_set(v: [f32; 3]) {
 pub fn launch_count() {
     STATE.launch_why.set(CText::of(c"-"));
     STATE.launches.bump();
+}
+
+/// The eject's later steps' functions are there.
+pub fn exit_ready() -> bool {
+    let exit = STATE.exit.get();
+    exit.path_of.is_some()
+        && exit.assist.is_some()
+        && exit.reference.is_some()
+        && exit.filter.is_some()
+        && exit.first.is_some()
+        && exit.admit.is_some()
+        && exit.open.is_some()
+        && !exit.hatch_class.is_null()
+}
+
+/// The suit's path as the eject leaves it: its mode, no flight assist, the ship left as its forced reference.
+pub fn exit_path(suit: Address, ship_id: u64) {
+    let exit = STATE.exit.get();
+    let (Some(path_of), Some(assist), Some(reference)) = (exit.path_of, exit.assist, exit.reference) else {
+        return;
+    };
+    let path = path_of(suit, 1);
+    if !path.is_null() {
+        x4_needs::path_mode(path);
+    }
+    assist(suit, 0);
+    let path = path_of(suit, 1);
+    if !path.is_null() {
+        reference(path, ship_id);
+    }
+}
+
+/// The ship's suit hatch (the eject's filter: its first child of the hatch class), NULL none.
+pub fn find_hatch(ship: Address) -> Address {
+    let exit = STATE.exit.get();
+    let (Some(filter), Some(first)) = (exit.filter, exit.first) else {
+        return Address::NULL;
+    };
+    let class = exit.hatch_class.as_c().cast::<u32>().cast_const();
+    let chosen = filter(ship, class, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+    let mut hatch = Address::NULL;
+    first(ship, &raw mut hatch, chosen);
+    hatch
+}
+
+/// The hatch takes the suit and opens with its door animation.
+pub fn open_hatch(hatch: Address, suit: Address) {
+    let exit = STATE.exit.get();
+    if let (Some(admit), Some(open)) = (exit.admit, exit.open) {
+        admit(hatch, suit);
+        open(hatch);
+    }
+}
+
+/// Count `i` of the exits (0 steps given, 1 hatch opened, 2 no hatch).
+pub fn exit_count(i: usize) {
+    let mut exit = STATE.exit.get();
+    exit.counts[i] = exit.counts[i].wrapping_add(1);
+    STATE.exit.set(exit);
 }
 
 /// Watch row `i`: its suit, id and last tick.

@@ -51,6 +51,24 @@ typedef unsigned char (*fpres_info_fn)(void *manager, int kind, unsigned char *c
 typedef void *(*fpres_cast_fn)(void *definitions, void *tags, void *a3, unsigned char *factions,
                                unsigned char flag, void *a6);
 
+/* ---- X4's UI player faction: its tail jump to the player object's owner ---- */
+
+#define FPRES_UI_OWNER_STUB 0x9a0u /* on the slots' near page, after the media conversation's stub */
+typedef unsigned char *(*fpres_owner_slot_fn)(unsigned char *object);
+
+/* ---- X4's UI hostility test toward the player object (the relation colours) ---- */
+
+#define FPRES_HOSTILE_STUB 0x160u /* on the slots' near page, after the fade trampoline */
+#define FPRES_HOSTILE_TRAMPOLINE 0xa20u /* its first instruction, then on at +5 (after the speech walk) */
+typedef unsigned char (*fpres_hostile_fn)(unsigned char *faction, unsigned char *object, unsigned char flag);
+
+/* ---- X4's relation answer of an object (the target monitor's faction ladder) ---- */
+
+#define FPRES_TARGET_STUB 0u /* on faction present's own near page (the slots' page has no room left) */
+#define FPRES_TARGET_TRAMPOLINE 32u /* its first instructions (FPRES_TARGET_HEAD bytes), then on */
+#define FPRES_TARGET_HEAD 6u /* push rbp; push rsi; push rdi; push r14: the entry jump takes 5 of them */
+typedef unsigned char *(*fpres_target_fn)(unsigned char *out, uint64_t component, const char *connection);
+
 /* ---- Discoveries: X4's SetKnown and IsClass slots ---- */
 
 #define FPRES_SET_KNOWN_SLOT 758u

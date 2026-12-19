@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from . import chatlog, extension, game, hangstacks, instance, ownsettings, priority, profile, steam, timelines
+from . import chatlog, exitwhy, extension, game, hangstacks, instance, ownsettings, priority, profile, savetext, steam, timelines
 from . import saves as periodic
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -63,6 +63,8 @@ PLAY_NOTICE = re.compile(r'NATIVE_GATE (DESYNC|RESYNC|CLOCK_SPLIT|STALL|BUSY|DRO
 # stall drop ended the game). The gate answers the relay's pings on X4's main thread, so a long step is silence there;
 # this launcher says every ALIVE_EVERY_S that its X4 lives (Alive: NGALIVE), and the relay then waits up to its
 # --stall-busy-ms for it. An X4 that exited, whose gate stopped or whose crash note names a crash is no longer said alive.
+# An X4 that exited with neither its gate's stop row nor its session's end (End task, a crash: its gate sent no NGLEAVE)
+# is said gone (Alive.gone: NGALIVE with 0): the relay drops it at once, not after its stall bound (18 Dec, ch1b: 15 s).
 ALIVE_EVERY_S = 2.0
 BUSY_NOTICE = re.compile(r'NATIVE_GATE BUSY slot=(\d+) .*? drop_after_s=(\S+)')
 CRASH_ROW = re.compile(rb'NATIVE_GATE CRASH ')   # the crash note's last-chance line (lockstep_crash_note.h): X4 is ending
@@ -350,6 +352,45 @@ def forward_switch(environ):
 
 ADAPTIVE_FORWARD = forward_switch(os.environ)
 
+# Peer-to-peer input paths (protocol 5 extension 3, docs/LOCKSTEP-NSLOT-WIRE.txt P2P): every proposal also goes direct to
+# every other player, and the relay sizes the delay from each pair's best path. Off until its live proof (X4LS_P2P=1: on,
+# relay and clients; only with forwarding). Test only: X4LS_P2P_PAIR_MS (relay --p2p-pair-ms, emulated direct links on one
+# PC), X4LS_P2P_CUT_AT_S (relay --p2p-cut-at-s) and X4LS_P2P_RELAY_CUT (relay --p2p-relay-cut SLOT@S).
+
+
+def p2p_switch(environ):
+    """Peer-to-peer paths for this launcher's sessions: on with X4LS_P2P=1 and forwarding."""
+    return environ.get('X4LS_P2P', '0') == '1' and forward_switch(environ)
+
+
+ADAPTIVE_P2P = p2p_switch(os.environ)
+
+
+def overlay_p2p(overlay):
+    """Whether a session's own settings turn the direct connections on (the host page's switch: its recipe's
+    native_gate_p2p=true in the overlay's config, netkit.session_with_p2p); False for no overlay folder."""
+    try:
+        text = (Path(overlay) / 'ui/config.lua.append').read_text()
+    except (OSError, TypeError):
+        return False
+    found = re.findall(r'native_gate_p2p\s*=\s*(true|false)', text)
+    return bool(found) and found[-1] == 'true'
+
+
+def p2p_relay_args(environ, overlay=None):
+    """The relay's peer-to-peer options (none when the switch is off): this PC's X4LS_P2P=1, or the session's own
+    setting (the host page's switch), always with forwarding."""
+    if not forward_switch(environ) or not (p2p_switch(environ) or (overlay is not None and overlay_p2p(overlay))):
+        return []
+    out = ['--adaptive-p2p']
+    if environ.get('X4LS_P2P_PAIR_MS'):
+        out += ['--p2p-pair-ms', environ['X4LS_P2P_PAIR_MS']]
+    if environ.get('X4LS_P2P_CUT_AT_S'):
+        out += ['--p2p-cut-at-s', environ['X4LS_P2P_CUT_AT_S']]
+    if environ.get('X4LS_P2P_RELAY_CUT'):
+        out += ['--p2p-relay-cut', environ['X4LS_P2P_RELAY_CUT']]
+    return out
+
 
 def early_switch(environ):
     """Inputs applied in the step they arrive in (one step less input delay): on unless X4LS_PILOT_EARLY=0."""
@@ -439,15 +480,17 @@ def adaptive_tail():
     return (f"X4LAN_CONFIG.native_gate_lookahead = 'adaptive'\n"
             f'X4LAN_CONFIG.native_gate_lookahead_max = {ADAPTIVE_KMAX}\n'
             + ('X4LAN_CONFIG.native_gate_adaptive_forward = true\n' if ADAPTIVE_FORWARD else '')
+            + ('X4LAN_CONFIG.native_gate_p2p = true\n' if ADAPTIVE_P2P else '')
             + ('X4LAN_CONFIG.native_gate_pilot_early = true\n' if PILOT_EARLY else ''))
 
 
-def adaptive_relay_args():
+def adaptive_relay_args(overlay=None):
     """The relay's protocol 5 options of an adaptive session: the plan at tick 0, raises during the session (pilot records
     refuse lowering), and the slack only where the link needs more than the LAN window."""
     return (['--lookahead', str(ADAPTIVE_KMAX), '--adaptive', '--adaptive-changes', '--adaptive-raise-settle', '2',
              '--adaptive-slack', str(ADAPTIVE_SLACK), '--adaptive-pilot-max', str(ADAPTIVE_PILOT_MAX)]
             + (['--adaptive-forward'] if ADAPTIVE_FORWARD else [])
+            + p2p_relay_args(os.environ, overlay)
             + (['--adaptive-early'] if PILOT_EARLY else [])
             + (['--adaptive-delay'] if PILOT_EARLY and os.environ.get('X4LS_DELAY_FOLLOWS', '1') != '0' else [])
             # The short delay (one step less where the median path allows the rate) is the relay's default; X4LS_DELAY_SHORT=0: off.
@@ -544,7 +587,7 @@ def relay_command(o, port, token, run):
     if o.play:
         cmd.append('--keep-going')  # a clock split is a notice too
     if o.adaptive:
-        cmd += adaptive_relay_args()
+        cmd += adaptive_relay_args(o.overlay)
     elif o.lookahead:
         cmd += ['--lookahead', str(o.lookahead)]
     if o.adaptive or o.lookahead:
@@ -1209,6 +1252,60 @@ def clean(state_dir, keep_views=False):
     return f"cleaned session {data.get('run')}"
 
 
+# What a player reads when a session of theirs still runs: the app's page shows it as it is (never a tool to run).
+STILL_RUNNING = game.STILL_RUNNING
+
+
+def recorded_alive(data, recorded_at, table=None):
+    """The pids of a record (its launcher, X4s, relay) that still run as that record's own processes (proctree.owned
+    with recorded_at: a newer process of a reused pid is not), or None when the process list could not be read."""
+    from . import proctree
+    table = proctree.snapshot() if table is None else table
+    if not table:
+        return None
+    pids = [data.get('launcher'), *(data.get('pids') or []), data.get('relay_pid')]
+    return [pid for pid in pids if isinstance(pid, int) and not isinstance(pid, bool) and pid != os.getpid()
+            and proctree.owned(table, pid, recorded_at) is None]
+
+
+def clear_stale(state_dir, log=None, table=None):
+    """Before a session, a join or a capture (18 Dec, reports AJ..AP: a capture killed with its app or PC on 9 Dec left
+    its record behind, and every Host after it was refused for 9 days). A record none of whose processes still runs is
+    an ended session's (a crash, a killed app, a PC switched off): its game views and the record go, nothing is ended,
+    and the caller goes on. A record with a process that still runs (or that cannot be checked) refuses with
+    STILL_RUNNING. An unreadable record (a zero-filled file after a power cut) names no process: it goes. Returns what
+    was cleaned, or None when no record was there."""
+    path = Path(state_dir) / 'session.json'
+    if not path.exists():
+        return None
+    try:
+        recorded_at = path.stat().st_mtime
+        data = json.loads(path.read_text(encoding='utf-8', errors='replace'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    alive = recorded_alive(data, recorded_at, table)
+    if alive is None or alive:
+        raise SystemExit(STILL_RUNNING)
+    for view in data.get('views') or []:
+        try:
+            if Path(view).exists():
+                game.remove_view(view)
+        except (OSError, SystemExit) as error:   # held, or not a view of ours: it stays; the record still goes
+            if log:
+                log(f'the ended session\'s view {view} stays: {error}')
+    path.unlink(missing_ok=True)
+    if (Path(state_dir) / 'steam-fix.json').exists():
+        steam.restore(Path(state_dir) / 'steam-fix.json')
+    done = f"cleaned the record of an ended session {data.get('run') or '(unreadable record)'}"
+    if log:
+        log(done)
+    return done
+
+
 def run(o: Options, log=print):
     if not 2 <= o.clients <= len(profile.PROFILES):
         raise SystemExit(f'clients must be 2..{len(profile.PROFILES)}')
@@ -1233,8 +1330,7 @@ def run(o: Options, log=print):
             raise SystemExit('--open needs a protocol 4 overlay (a lookahead): the join and the drop of a joiner use it')
         if o.bind != '127.0.0.1' and (not IPV4.fullmatch(o.bind) or not o.allow_from or not all(IPV4.fullmatch(a) for a in o.allow_from)):
             raise SystemExit('--open with --bind needs --allow-from (the joiners\' addresses) as dotted IPv4')
-    if (o.state / 'session.json').exists():
-        raise SystemExit('a previous session is still recorded; run x4ls clean first')
+    clear_stale(o.state, log)   # an ended session's record goes; a running one refuses (STILL_RUNNING)
     # A second session beside a running one has its own profiles (X4LS_FIRST_PROFILE, profile.py), or is told that the
     # running clients are another session's with other profiles (X4LS_BESIDE=1): the other X4s are not its own, but they
     # must be launcher clients (never the person's own game), and the last of them still holds X4's instance mutex,
@@ -1348,7 +1444,7 @@ def run(o: Options, log=print):
             start_placer(o, clients, placed)
         for k in local:
             view = lanes / f'c{k}'
-            game.create_view(install, view, leave_out=leave)
+            game.create_view(install, view, leave_out=leave, log=log)
             state['views'].append(str(view))
             save_state(o, state)
             profile_id = profile.PROFILES[k - 1]
@@ -1369,7 +1465,10 @@ def run(o: Options, log=print):
                 log(f'client {k}: own X4 settings (X4LS_CLIENT_CONFIG, test) ' + ' '.join(f'{a}={b}' for a, b in settings))
             own = profile.test_own_profile(os.environ.get('X4LS_TEST_OWN_PROFILE'), k)
             profile.prepare(profile_id, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height, o.snapshot, fast=o.fast,
-                            borderless=o.borderless, settings=settings, own=own, game=view)
+                            borderless=o.borderless, settings=settings, own=own, game=view,
+                            language=savetext.own_language(view, k))
+            if o.snapshot:
+                log(f'client {k}: save texts {profile.save_text}')
             if own:
                 log(f'client {k}: {profile.last_note} (X4LS_TEST_OWN_PROFILE, test)')
             if o.steam_fix:
@@ -1494,8 +1593,7 @@ def join(o: JoinOptions, log=print):
         raise SystemExit('--token must be the 32 hex digits the host printed')
     if not 2 <= o.slot <= o.clients <= len(profile.PROFILES):
         raise SystemExit(f'--slot must be 2..clients and clients at most {len(profile.PROFILES)}')
-    if (o.state / 'session.json').exists():
-        raise SystemExit('a previous session is still recorded; run x4ls clean first')
+    clear_stale(o.state, log)   # an ended session's record goes; a running one refuses (STILL_RUNNING)
     if x4_running() and not o.same_pc:
         raise SystemExit('X4 is running; close it first')
     ok, message = steam.status()
@@ -1537,7 +1635,7 @@ def join(o: JoinOptions, log=print):
     if play.display or not play.focus:
         start_placer(play, started, placed)   # the window goes to its monitor as soon as it exists, without the focus
     try:
-        game.create_view(install, view, leave_out=leave)
+        game.create_view(install, view, leave_out=leave, log=log)
         state['views'].append(str(view))
         save_state(o, state)
         # A player's own join (own settings: a drop-in or hot join from the lobby) tells its own Timelines progress; a
@@ -1670,7 +1768,7 @@ CAPTURE_SAID = ('NATIVE_SNAPSHOT SAVE_WAIT', 'NATIVE_SNAPSHOT SAVE_REFUSED', 'NA
 
 def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None, timeout=900,
                      runs=ROOT / '.local/runs', state_dir=ROOT / '.local/x4ls', log=print, seed=SESSION_SEED, steam_fix=False,
-                     overlay=None, from_save=None, display=None, focus=True, tries=CAPTURE_TRIES):
+                     overlay=None, from_save=None, display=None, focus=True, tries=CAPTURE_TRIES, import_start=None):
     """One client starts `gamestart` with session seed `seed`, spawns the 12-ship gate fixture and saves
     save_009; copied to `out`. The save header carries the seed, so sessions from it use the same one.
     overlay: a capture overlay built elsewhere (x4ls new-session: native_gate_session_start.build_capture, with the
@@ -1678,13 +1776,57 @@ def capture_snapshot(out, gamestart='custom_creative', game_dir=None, lanes=None
     from_save (x4ls resume): the client loads this save instead of starting a new game (the overlay's capture script in its
     from-save mode: a fresh fixture and hulls in the loaded world) and the result is its save_010.
     display, focus: the capture window on that monitor, and (focus False) never with the keyboard focus or the cursor.
-    A capture X4 refused to save (CAPTURE_SAVE_REFUSED) is made again, up to `tries` captures; any other outcome stands."""
+    A capture X4 refused to save (CAPTURE_SAVE_REFUSED) is made again, up to `tries` captures; any other outcome stands.
+    import_start: (name, editor XML) of slot 1's own custom start (customstarts.py, the host's card): written into the
+    capture profile's customgamestart folder, and the new game is X4's own for it (autostart.lua: the editor's import of
+    that file, then NewGame of `gamestart`, the card's custom_budgeted / custom_creative), as X4's editor does."""
     for attempt in range(1, tries + 1):
         outcome = capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log, seed, steam_fix, overlay,
-                               from_save, display, focus)
+                               from_save, display, focus, import_start)
         if outcome != 'refused' or attempt == tries:
             return 'failed' if outcome == 'refused' else outcome
         log(f'X4 allowed the capture no save (capture {attempt} of {tries}): a fresh capture X4 starts')
+
+
+# X4MP_HOST_SAME_X4 (host-norestart-1, 18 Dec): x4ls new-session started by a lobby whose X4 waits on the Multiplayer
+# page hands its capture to that X4 instead of starting a second one: capture_once writes HANDOFF_REQUEST (the capture
+# overlay, the start, the seed, the save wait) into this folder and waits for HANDOFF_DONE ({'outcome': 'saved' | 'failed'
+# | 'refused' | 'declined', 'save': <the save it made>}); 'declined' (that X4 cannot take it) = the capture X4 of before.
+CAPTURE_HANDOFF_ENV = 'X4LS_CAPTURE_HANDOFF'
+HANDOFF_REQUEST, HANDOFF_DONE = 'capture-request.json', 'capture-done.json'
+
+
+def capture_handed_off(folder, out, overlay, gamestart, seed, timeout, log, poll_s=0.5):
+    """capture_once by the host's own X4 (CAPTURE_HANDOFF_ENV): 'saved' (the save copied to out), 'failed', 'refused',
+    'timeout' or 'declined'."""
+    folder.mkdir(parents=True, exist_ok=True)
+    done = folder / HANDOFF_DONE
+    done.unlink(missing_ok=True)
+    request = {'overlay': str(overlay.resolve()), 'gamestart': gamestart, 'seed': int(seed),
+               'tail': capture_save_wait_tail(), 'asked': time.time()}
+    part = folder / (HANDOFF_REQUEST + '.part')
+    part.write_text(json.dumps(request), encoding='utf-8')
+    part.replace(folder / HANDOFF_REQUEST)
+    log(f'capture client pid 0: the host\'s own X4 starts {gamestart}, waiting for the fixture save')
+    started = time.time()
+    while time.time() - started < timeout + 60:   # the X4 side has its own timeout; this one only if it went away
+        if done.is_file():
+            try:
+                answer = json.loads(done.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                time.sleep(poll_s)
+                continue
+            outcome = str(answer.get('outcome') or 'failed')
+            if outcome == 'saved':
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(answer['save'], out)
+            for row in answer.get('rows') or ():
+                log('capture: ' + str(row))
+            log(f'{outcome}: {out if outcome == "saved" else "the host X4"}')
+            return outcome
+        time.sleep(poll_s)
+    log('timeout: the host\'s X4 did not answer the capture')
+    return 'timeout'
 
 
 def capture_save_wait_tail():
@@ -1713,15 +1855,20 @@ def say_capture_rows(text, said, log):
 
 
 def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log, seed, steam_fix, overlay, from_save,
-                 display, focus):
+                 display, focus, import_start=None):
     """One capture X4 (capture_snapshot): 'saved', 'failed', 'timeout', or 'refused' (X4 allowed it no save)."""
     sys.path.insert(0, str(ROOT / 'tools/dev'))
     from native_gate_scenarios import build_capture_overlay
     out = Path(out)
     if out.exists():
         raise SystemExit(f'{out} exists')
-    if (Path(state_dir) / 'session.json').exists():
-        raise SystemExit('a previous session is still recorded; run x4ls clean first')
+    handoff = os.environ.get(CAPTURE_HANDOFF_ENV, '').strip()
+    if handoff and overlay and not from_save:   # the host's own X4 makes it (X4MP_HOST_SAME_X4: netlobby.SameX4Capture)
+        outcome = capture_handed_off(Path(handoff), out, Path(overlay), gamestart, seed, timeout, log)
+        if outcome != 'declined':
+            return outcome
+        log('the host\'s X4 did not take the capture: a capture X4 of its own makes it')
+    clear_stale(state_dir, log)   # an ended session's record goes; a running one refuses (STILL_RUNNING)
     if x4_running() and not os.environ.get('X4LS_BESIDE'):   # X4LS_BESIDE=1: another local session's clients are running (their own
         raise SystemExit('X4 is running; close it first')    # profiles, lanes, port and state directory)
     ok, message = steam.status()
@@ -1735,10 +1882,11 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
     run_dir.mkdir(parents=True, exist_ok=True)
     o = Options(clients=1, overlay=overlay, state=Path(state_dir))
     view, proc, log_name = lanes / 'capture', None, 'x4ls-capture.log'
+    game.clear_view_path(view, log)   # an ended capture's view no record names (killed, its record deleted by hand)
     state = {'run': str(run_dir), 'views': [], 'pids': [], 'relay_pid': None, 'launcher': os.getpid()}   # live while it runs
     save_state(o, state)
     try:
-        game.create_view(install, view)
+        game.create_view(install, view, log=log)
         state['views'].append(str(view))
         save_state(o, state)
         wait = capture_save_wait_tail()
@@ -1749,9 +1897,15 @@ def capture_once(out, gamestart, game_dir, lanes, timeout, runs, state_dir, log,
         else:
             extension.compose(overlay, view / 'extensions', 1, 0, '0' * 32, 1,
                               extra={'ui/x4ls_autostart.lua': Path(__file__).with_name('autostart.lua')},
-                              config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait)
+                              config_tail=f'X4LAN_CONFIG.x4ls_autostart = "{gamestart}"\n' + wait
+                              + (f'X4LAN_CONFIG.x4ls_autostart_import = "{import_start[0]}"\n' if import_start else ''))
         profile.prepare(profile.CAPTURE_PROFILE, [*game.dlc_ids(view), extension.EXTENSION_ID], o.width, o.height,
                         snapshot=from_save, game=view)
+        if import_start and not from_save:   # slot 1's own custom start: the editor's file in the capture profile
+            folder = profile.profile_dir(profile.CAPTURE_PROFILE) / 'customgamestart'
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f'{import_start[0]}.xml').write_text(import_start[1], encoding='utf-8')
+            log(f'capture: slot 1 starts as its own custom start ({import_start[0]}.xml, imported by X4\'s editor)')
         if steam_fix:
             steam.fix(Path(state_dir) / 'steam-fix.json')
         args = client_command(view, profile.CAPTURE_PROFILE, 1, seed)[:-1] + [log_name]
@@ -1875,7 +2029,7 @@ class Alive:
 
     def __init__(self, host, port, token, slots, live, notes=None, every=ALIVE_EVERY_S):
         self.address, self.token, self.slots, self.live, self.every = (host, int(port)), token, dict(slots), live, every
-        self.notes, self.read_to, self.crashed, self.sent = dict(notes or {}), {}, set(), 0
+        self.notes, self.read_to, self.crashed, self.sent, self.said_gone = dict(notes or {}), {}, set(), 0, set()
         for k, path in self.notes.items():   # a note's older lines (an earlier game of this profile) say nothing of this one
             try:
                 self.read_to[k] = Path(path).stat().st_size
@@ -1924,6 +2078,24 @@ class Alive:
                 self.sent += 1
             except Exception:   # noqa: BLE001 - a word not said is a beat missed, never the session's end
                 pass
+
+    def gone(self, k, times=3, pause=0.05):
+        """NGALIVE|5|<token>|<slot>|0 (`times` datagrams: UDP may lose one): client k's X4 exited without its gate's stop
+        row and without its session's end (End task, taskkill, a crash, a quit hung until someone ended it), so its gate
+        sent no NGLEAVE; the relay drops the slot at once (the host: HOST_LEFT at once) instead of after its stall bound.
+        Said once per client; False when nothing was sent (no such slot, said before, no socket)."""
+        slot = self.slots.get(k)
+        if slot is None or self.sock is None or k in self.said_gone:
+            return False
+        self.said_gone.add(k)
+        for i in range(times):
+            try:
+                self.sock.sendto(f'NGALIVE|5|{self.token}|{slot}|0'.encode('ascii'), self.address)
+            except Exception:   # noqa: BLE001 - a word not said leaves the stall bound, never the session's end
+                pass
+            if i+1 < times:
+                self.done.wait(pause)
+        return True
 
     def run(self):
         while not self.done.is_set():
@@ -2002,6 +2174,9 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None)
         if k in tails:
             tails[k].offset = int(offset)
     counts, seen, stopped, exited, over, armed = {}, set(), {}, {}, False, set()
+    refused_why = {}   # the probe's refusal text per client (netlobby.note_ids_refused reads it)
+    exit_why = {}   # who ended each exited X4 and why (exitwhy.reason: its exit code and its crash note)
+    crash_notes = {k: profile.profile_dir(profile_id) / 'x4lan-crash.txt' for k, profile_id, _ in clients}
     ended, to_page = {}, set()   # the probe's session end per client (its cause), and who asked for the Multiplayer page
     # Periodic saves (the overlay's native_gate_save_every): each client's saves go from its profile to RUN/saves.
     save_folders = {k: profile.profile_dir(profile_id) / 'save' for k, profile_id, _ in clients}
@@ -2065,7 +2240,9 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None)
                 'first_desync': status.get('first_mismatch'), 'desync_ticks': status.get('mismatches'),
                 'clock_splits': status.get('clock_splits'), 'errors': counts.get('error', 0), 'drops': counts.get('drop', 0),
                 'stopped': {f'client{k}': reason for k, reason in sorted(stopped.items())},
+                'refused_why': {f'client{k}': why for k, why in sorted(refused_why.items())},
                 'exited': {f'client{k}': code for k, code in sorted(exited.items())},
+                'exit_why': {f'client{k}': why for k, why in sorted(exit_why.items())},
                 'errors_log': str(run_dir / 'errors.log'), 'desyncs_log': str(run_dir / 'desyncs.log'),
                 'chat_lines': chat.lines, 'chat_log': str(chat.path)}
 
@@ -2146,6 +2323,7 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None)
                         refused = PROBE_REFUSED.search(line)
                         if refused and k not in armed and k not in stopped:
                             stopped[k] = 'refused'
+                            refused_why[k] = refused.group(1).strip()[:240]
                             log(f'client {k}: the probe refused the overlay before its gate armed, so it cannot play: '
                                 f'{refused.group(1).strip()[:240]}')
                         stop = STOP_ANY.search(line)
@@ -2157,9 +2335,15 @@ def monitor_play(o, run_dir, relay, clients, log, from_end=False, log_from=None)
                         scan(k, line)
                     if proc.poll() is not None and k not in exited:
                         exited[k] = proc.returncode
+                        exit_why[k] = exitwhy.reason(proc.returncode, exitwhy.note_text(crash_notes[k]))
+                        # (tools match this errors.log row whole: the reason goes to the launcher's log)
                         errors.write(f'{stamp} client{k} X4 exited with {proc.returncode}\n')
                         errors.flush()
                         log(f'client {k}: X4 exited ({proc.returncode})' + ('' if over else '; the others play on'))
+                        log(f'client {k}: why: {exit_why[k]}')
+                        if alive is not None and k not in stopped and k not in ended and alive.gone(k):
+                            # no stop row, no session end: its gate said no NGLEAVE; the relay drops it at once
+                            log(f'client {k}: told the relay its X4 is gone (no stop row): the others hear it at once')
                 if keeper.pending or keeper.milestone_pending or keeper.zipping() or (counts.get('desync') and keeper.frozen_before is None and keeper.kept):
                     keeper.poll(first_desync())
                 after_stop = getattr(o.rejoin, 'after_stop', None) if o.rejoin is not None else None

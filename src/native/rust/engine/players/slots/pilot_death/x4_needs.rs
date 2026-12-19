@@ -1,7 +1,9 @@
 //! X4 record layouts and live virtual calls used by the suit, and the X4 code pilot death pins.
 use core::ffi::CStr;
 
-use x4::data::{component, component_filter_by_template, linear_velocity_controller, weapon};
+use x4::data::{
+    component, component_filter_by_template, container, linear_velocity_controller, suit_exit, weapon,
+};
 use x4::{Address, guard, image};
 
 use super::{c_api, suit_state};
@@ -110,6 +112,41 @@ pub fn set_motion(table: Address, suit: Address, controller: Address) {
     set(suit, controller, 1, 0);
 }
 
+/// The eject's call on the suit's new path (its vtable slot with the mode), right after the controller.
+pub fn path_mode(path: Address) {
+    let Some(table) = path.read::<Address>().filter(|p| !p.is_null()) else {
+        return;
+    };
+    let entry = table.offset(suit_exit::proposed::PATH_MODE_SLOT as usize * 8).load_plain::<Address>();
+    let Some(call) = entry.as_c_fn::<extern "C" fn(Address, u32)>() else {
+        null_call();
+        return;
+    };
+    call(path, suit_exit::proposed::PATH_MODE);
+}
+
+/// A ship without a suit hatch: its own entry time raised to `until` (Container slot 1103), as the eject does.
+pub fn raise_entry_time(ship: Address, until: f64) {
+    let Some(table) = ship.read::<Address>().filter(|p| !p.is_null()) else {
+        return;
+    };
+    let entry =
+        table.offset(container::slot::RAISE_OWN_ENTRY_TIME_TO_AT_LEAST.offset()).load_plain::<Address>();
+    let Some(raise) = entry.as_c_fn::<extern "C" fn(Address, f64)>() else {
+        null_call();
+        return;
+    };
+    raise(ship, until);
+}
+
+/// The ship left and the time on the suit, when its body word is set (the eject's last step).
+pub fn note_left(suit: Address, ship_id: u64, now: f64) {
+    if suit.offset(suit_exit::proposed::SUIT_BODY as usize).read::<u64>().is_some_and(|body| body != 0) {
+        suit.offset(suit_exit::proposed::SUIT_LEFT_SHIP as usize).store_plain(ship_id);
+        suit.offset(suit_exit::proposed::SUIT_LEFT_TIME as usize).store_plain(now);
+    }
+}
+
 /// An in-image movement vtable in the original build's numbering.
 pub fn movement_rva(table: Address) -> Option<u32> {
     let base = image::base() as usize;
@@ -215,7 +252,7 @@ pub const fn filter_test_slot() -> usize {
 pub struct Pin(pub u32, pub u32, pub &'static CStr);
 
 /// X4's code pilot death relies on, each range hashed at the arming (C's pdeath_pin_table), in C's order.
-pub static PINS: [Pin; 30] = [
+pub static PINS: [Pin; 37] = [
     // the hull at zero
     Pin(0x518210, 1396, c"521c1f3b8aee2f13c5ca701477cc2c8c7061ed928f17bb9774072cdf28734906"),
     // eject active
@@ -276,6 +313,20 @@ pub static PINS: [Pin; 30] = [
     Pin(0xe23440, 0xd1, c"cf11e81a5bf496f1284f98c9b34a8245df44a27e304640186309244cc0d2dcf0"),
     // the suit's slot 829 (its setter)
     Pin(0x6cd8b0, 0x27, c"9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32"),
+    // the eject's later steps: an object's path
+    Pin(0x6e0160, 0x1a4, c"9b441ecf2bc85e16441f507cb8fed2de86b36a7a7fe3e9132c81ad224f281471"),
+    // ...its flight assist order
+    Pin(0x6e1ac0, 0x75, c"593df90ff1c393c4b455fa4cad8f2fdf27248620afdbaf798eac91ed45e7c4b4"),
+    // ...a path's forced reference order
+    Pin(0xea3b70, 0x6f, c"2a0e2ad42e0f4db66820c7c0e24b39147ebf585295a0987eeca5eda6ad4452fd"),
+    // ...the hatch's child filter
+    Pin(0x417160, 0x184, c"a1a6c7785213ab0edba3d20c5404478ff008ed8b3946c2f8a4c4d713af1fdcaf"),
+    // ...the first child through it
+    Pin(0x3f6ec0, 0x184, c"448e99ed0d8105268365c607067145dad6f8aeb5afa5dc50cb17c59b55630995"),
+    // ...the hatch takes the suit
+    Pin(0x53d530, 0x551, c"ad34fed9164b9f6b3ee7382cc739ed754b1c976846829087c960c662cae5fccf"),
+    // ...the hatch opens with its door animation
+    Pin(0x53e2f0, 0x106, c"62250a393dcee1e74299c16230dd512b0112fd37a250a439a66ca079bf879bd1"),
 ];
 
 /// U::PlayerOwnedObjectAttackedObjectEvent's vtable: MD's handler takes the player's answer from any source.

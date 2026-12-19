@@ -129,8 +129,8 @@ fn connect_rule_on(object: Option<Component>, level: c_int) -> bool {
         && object.is_some()
 }
 
-/// X4's ConnectTo calls SetAttention(object, level) after a re-parent; redirected here through the stub: a view
-/// point's new parent chain is raised first. The object goes on to SetAttention as X4 passed it, null included.
+/// X4's SetAttention after a re-parent (ConnectTo), via the stub: a view point's new parent chain raised
+/// first; with company vision every re-parented object seen; then X4's call as passed, null included.
 pub fn connect_hook(object: Option<Component>, level: c_int) {
     STATE.sites.connect_calls.fetch_add(1, Ordering::SeqCst);
     if connect_rule_on(object, level)
@@ -144,7 +144,7 @@ pub fn connect_hook(object: Option<Component>, level: c_int) {
     if level == LEVEL_COMPUTE
         && STATE.after_connect.get().is_some()
         && connect_rule_on(object, level)
-        && chain_find(object)
+        && (chain_find(object) || super::c_api::company_vision_all() != 0)
         && let Some(after) = STATE.after_connect.get()
     {
         after(Opaque::of_value(super::attention_compute::address_of(object).value()));

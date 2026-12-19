@@ -45,11 +45,38 @@ fn live_count(flags: u32) -> u32 {
     ((flags >> universe_id_map_bucket::proposed::FLAGS_FIRST_BIT) & 0x111).count_ones()
 }
 
+/// The head the rebuild starts from (0 with the stage: refused): today's, or after a foreign universe its
+/// floor, 1 + the highest used slot below the base (1 when none). C's rid_again_from.
+fn again_from(map: Address, base: u32) -> u32 {
+    let mut head = map_read::counts(map).head;
+    let foreign = STATE.again_foreign.get();
+    if foreign != 0 {
+        STATE.floor_heads.set(u64::from(head) << 32);
+        STATE.again_foreign.set(if (head == 0 || head > base) && base != 0 { 3 } else { 2 });
+    }
+    if STATE.again_foreign.get() == 3 {
+        STATE.stage.set(CText::of(c"again_floor"));
+        let top = (base - 1).min(BLOCK_LAST);
+        head = (1..=top).rev().find(|&slot| map_read::slot_used(map, slot)).map_or(1, |slot| slot + 1);
+    }
+    STATE.stage.set(CText::of(c"again_head"));
+    if head == 0 || head > base || map_read::slot(map, head).is_none() { 0 } else { head }
+}
+
+/// No refusal left: the heads for the status row; a floor becomes the head (C's rid_again_mark).
+fn again_mark(map: Address, head: u32) {
+    if STATE.again_foreign.get() > 1 {
+        STATE.floor_heads.set(STATE.floor_heads.get() | u64::from(head));
+    }
+    if STATE.again_foreign.get() == 3 {
+        map_read::set_field(map, layout::HEAD, head);
+    }
+}
+
 /// Check every later bank before writing anything. Detach those banks without freeing the old allocations.
 pub fn rebuild(map: Address, base: u32) -> bool {
-    let head = map_read::counts(map).head;
-    STATE.stage.set(CText::of(c"again_head"));
-    if head == 0 || head > base || map_read::slot(map, head).is_none() {
+    let head = again_from(map, base);
+    if head == 0 {
         return false;
     }
     STATE.stage.set(CText::of(c"again_used"));
@@ -72,9 +99,15 @@ pub fn rebuild(map: Address, base: u32) -> bool {
         }
     }
     STATE.again_used.set(used);
-    if used != 0 && STATE.again_evict.get() == 0 {
+    let floored = STATE.again_foreign.get() == 3;
+    if used != 0 && (STATE.again_evict.get() == 0 || floored) {
+        // Past a floor: never evicted.
+        if floored {
+            STATE.stage.set(CText::of(c"again_foreign_used"));
+        }
         return false;
     }
+    again_mark(map, head);
     if used != 0 {
         for slot in head..=BLOCK_LAST {
             if map_read::slot_used(map, slot) {

@@ -299,12 +299,39 @@ class DirectHostTellsTheMasterToo(unittest.TestCase):
         written, logs = [], []
         tell = netlobby.also_tell(lambda word: written.append(word) or True, info['master_tell'], logs.append)
         self.assertTrue(tell('2:abc'))
+        tell.settle(5)   # resync-net: the master's copy goes beside the restart
         self.assertEqual((written, told), (['2:abc'], ['2:abc']))
 
         def broken(word):
             raise OSError('master down')
-        self.assertTrue(netlobby.also_tell(lambda word: True, broken, logs.append)('1'))   # the relay's answer counts
+        failing = netlobby.also_tell(lambda word: True, broken, logs.append)
+        self.assertTrue(failing('1'))   # the relay's answer counts
+        failing.settle(5)
         self.assertIn('rejoin: the master was not told 1: OSError: master down', logs)
+
+    def test_master_word_beside_the_restart(self):
+        """resync-net: the relay's word returns at once while the master's copy waits; the words reach the master in
+        their order; X4MP_RESYNC_NET=0 sends it on the restart's path as before."""
+        import threading
+        from unittest import mock
+        gate, told, logs = threading.Event(), [], []
+
+        def slow(word):
+            gate.wait(5)
+            told.append(word)
+        tell = netlobby.also_tell(lambda word: True, slow, logs.append)
+        self.assertTrue(tell('1'))
+        self.assertTrue(tell('2:abc'))
+        self.assertEqual(told, [])          # the restart did not wait for the master
+        gate.set()
+        tell.settle(5)
+        self.assertEqual(told, ['1', '2:abc'])
+        self.assertTrue(any(line.startswith("resync net: master word '1' ") and line.endswith('sent (beside the restart)')
+                            for line in logs), logs)
+        with mock.patch.dict('os.environ', {'X4MP_RESYNC_NET': '0'}):
+            told.clear()
+            netlobby.also_tell(lambda word: True, lambda word: told.append(word), logs.append)('1')
+            self.assertEqual(told, ['1'])   # synchronous, as before
 
     def test_relay_mode_as_before(self):
         info, told = self.info(relay=None)

@@ -176,6 +176,12 @@ static int pdeath_lose(unsigned k, uint64_t tick) {
         d->create_tick = tick + pdeath_delay;
         d->seat_tick = d->create_tick + PDEATH_SEAT_LAG;
     }
+    if (pdeath_suit & PDEATH_SUIT_STAY) { /* the stay: into a suit at the place of the loss, as a death's */
+        d->suit_tick = tick + PDEATH_SUIT_LAG;
+        d->suit = 0;
+        d->in_suit = 0;
+        pdeath_event("suit", k);
+    }
     return 1;
 }
 
@@ -212,6 +218,29 @@ static int pdeath_suit_pass(unsigned k, uint64_t tick) {
     }
     d->in_suit = 1;
     pdeath_event("insuit", k);
+    if (pdeath_suit & PDEATH_SUIT_STAY) {
+        /* The stay: the suit is the slot's own vehicle now, as after its airlock: alive in it, out of a ship
+         * with no
+         * home, its controls MD's. The respawn's scheduled ticks then never come (a living slot has none). */
+        pilot_slot *s = &pilot_slots[k - 1];
+        s->runtime = d->suit;
+        s->reversed = 1;
+        s->renewed = 1;
+        s->dead = 0;
+        s->seen = 0;
+        if (!pilot_resolve(s, pdeath_find, pdeath_map, pdeath_player)) {
+            return pdeath_fail("stay_unresolved");
+        }
+        pdeath_dead &= ~(1u << (k - 1));
+        d->state = PDEATH_ALIVE;
+        d->lost = 0;
+        d->in_suit = 0;
+        d->home = 0;
+        d->out = 2;
+        ++d->stays;
+        pvehk_control(k, 1);
+        pdeath_event("stay", k);
+    }
     return 1;
 }
 /* create+lag: the ship MD built is the slot's now. */

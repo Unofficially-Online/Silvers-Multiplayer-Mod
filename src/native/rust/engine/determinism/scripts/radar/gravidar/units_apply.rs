@@ -4,10 +4,11 @@
 use x4::c::{Opaque, Word};
 use x4::data::{active_gravidar_unit, component, gravidar_unit, thread_state};
 use x4::guard::{self, Flow};
+use x4::sync::X4Lock;
 use x4::{Address, Ordering, gate, os, tls};
 
 use super::c_api;
-use super::contacts_read::snapshot_contacts;
+use super::contacts_read::{contact_span, snapshot_contacts};
 use super::passes_apply::failure_count;
 use super::state::STATE;
 use super::types::{ACTOR_CAPACITY, FIXTURE_DOMAIN, SampleCells, UNIT_DOMAIN, UnitFn, world_key};
@@ -92,8 +93,8 @@ pub fn unit_key(runtime: u64, klass: &mut u32) -> u64 {
     c_api::world_identity_key(runtime, klass)
 }
 
-/// A gated pass's unit apply on a word keyed by tick and portable ID (none: the natural stream), a watched
-/// unit's sets recorded and the post rows noted (C's gravidar_key_unit).
+/// A gated pass's unit apply on a word keyed by tick and portable ID (none: natural stream): a watched unit's
+/// sets recorded, post rows noted, contacts stamped for faction present (C's gravidar_key_unit).
 pub fn key_unit(original: UnitFn, unit: Opaque, queue: Opaque, result: Opaque) {
     let keys = &STATE.keys;
     let mut klass = world_key::NONE;
@@ -148,11 +149,25 @@ pub fn key_unit(original: UnitFn, unit: Opaque, queue: Opaque, result: Opaque) {
     );
     // has_scanned contact changes for the post rows (gravidar_posts).
     c_api::post_note(unit, result, saved, klass);
+    vision_stamp(address(unit), runtime.unwrap_or(0));
     if watch {
         watch_ok = watch_ok && snapshot_contacts(&STATE.watch.scratch, address(unit), address(result), true);
         watch_record(saved, watch_ok);
         STATE.watch.busy.swap(0, Ordering::SeqCst);
     }
+}
+
+/// The unit's contacts after its apply, read in place under its lock (left on a throw too), told to faction
+/// present as what `observer` (runtime ID; 0: none) sees; read-only (C's gravidar_vision_stamp).
+fn vision_stamp(unit: Address, observer: u64) {
+    if observer == 0 {
+        return;
+    }
+    X4Lock::at(unit.offset(gravidar_unit::LOCK)).with(|| {
+        if let Some((first, count)) = contact_span(unit.offset(active_gravidar_unit::CONTACTS)) {
+            c_api::vision_stamp(observer, first, count);
+        }
+    });
 }
 
 /// X4's call of slot 7 (the hook; C's gravidar_unit): the shadow copy, the registry, then a fixture

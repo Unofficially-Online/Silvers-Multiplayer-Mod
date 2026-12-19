@@ -114,7 +114,7 @@ static int pnat_install_on(unsigned char *controller, unsigned char *post_ship) 
     pnat_req_tick = 0;
     pnat_req_mask = 0;
     memset(pnat_range_active, 0, sizeof(pnat_range_active));
-    memset(pnat_fire_held, 0, sizeof(pnat_fire_held));
+    memset(pnat_fire.held, 0, sizeof(pnat_fire.held));
     if (pnat_mode != PNAT_MODE_STOCK) {
         pnat_route_controller = controller;
     }

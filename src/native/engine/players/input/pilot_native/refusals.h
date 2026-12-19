@@ -74,12 +74,39 @@ static int pnat_refusals_text(char *out, size_t capacity) {
 
 /* ---- Fire inputs kept for the record ---- */
 
+/* X4's trigger handler restated for this PC's own fire source (it never runs for a refused state), by
+ * the latch of a fire state (0 FIRE_PRIMARY, 1 its AT_CURSOR form, 4 FIRE_SECONDARY, 5 its AT_CURSOR
+ * form): a primary state sets the primary trigger and, pressed, aims straight or at the cursor;
+ * FIRE_SECONDARY aims straight unless the primary is held, its AT_CURSOR form pressed at the cursor
+ * unless the primary is held; nothing while X4's fire lock of that trigger (primary, secondary) is set. */
+static void pnat_fire_source_note(unsigned latch, int held) {
+    const unsigned char was = pnat_fire.cursor, at_cursor = (unsigned char)(latch & 1u);
+    const int primary = latch < 4u;
+    if (!pnat_base || PNAT_U8(X4_RVA_MD_PLAYER_FIRE_LOCKS)[primary ? 0 : 1]) {
+        return;
+    }
+    if (primary) {
+        pnat_fire.primary = (unsigned char)(held != 0);
+        if (held) {
+            pnat_fire.cursor = at_cursor;
+        }
+    } else if (!pnat_fire.primary && (!at_cursor || held)) {
+        pnat_fire.cursor = at_cursor;
+    }
+    if (pnat_fire.cursor != was) {
+        InterlockedIncrement64(pnat_fire.cursor ? &pnat_fire.at_cursor : &pnat_fire.straight);
+    }
+}
+
 static void pnat_fire_input(unsigned kind, int id, int held) {
     static const int states[8] = {0x18, 0x30, -1, -1, 0x19, 0x31, -1, -1},
                      ranges[8] = {-1, -1, 0x11, 0x13, -1, -1, 0x12, 0x14};
     for (unsigned i = 0; i < 8; i++) {
         if (id == (kind == PNAT_STATE ? states[i] : kind == PNAT_RANGE ? ranges[i] : -1)) {
-            pnat_fire_held[i] = (unsigned char)(held != 0);
+            pnat_fire.held[i] = (unsigned char)(held != 0);
+            if (kind == PNAT_STATE) {
+                pnat_fire_source_note(i, held != 0);
+            }
         }
     }
 }
@@ -87,12 +114,12 @@ static void pnat_fire_input(unsigned kind, int id, int held) {
 static unsigned char pnat_fire_buttons(void) {
     unsigned char b = 0;
     for (unsigned i = 0; i < 4; i++) {
-        if (pnat_fire_held[i]) {
+        if (pnat_fire.held[i]) {
             b |= 1;
         }
     }
     for (unsigned i = 4; i < 8; i++) {
-        if (pnat_fire_held[i]) {
+        if (pnat_fire.held[i]) {
             b |= 4;
         }
     }

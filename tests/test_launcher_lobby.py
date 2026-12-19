@@ -641,6 +641,69 @@ class Game(unittest.TestCase):
         self.assertEqual(len(self.notes(g, 'LOBBY SHOW')), 1)
         self.assertEqual(g.PROBE_RAN, 'p2')
 
+    # The options menu's own Back, modelled on what X4 9.00's menu does (no game code): openSubmenu files the page it
+    # leaves, Back takes the newest filed page again; a nameless one is refused with an 'Invalid call' row; nothing
+    # filed: the start menu's main page.
+    BACK = '''
+CONFIG = config
+options.history = {}
+function options.openSubmenu(p, selected)
+  table.insert(options.history, 1, {optionParameter = options.currentOption, selectedOption = selected})
+  options.submenuHandler(p)
+end
+local handle = options.submenuHandler
+options.submenuHandler = function(p)
+  if p == nil then DebugError('Invalid call to menu.submenuHandler(): ') return end
+  return handle(p)
+end
+function options.onCloseElement(why)
+  local last = options.history[1]
+  if last then table.remove(options.history, 1) options.submenuHandler(last.optionParameter)
+  else options.submenuHandler('main') end
+end
+'''
+
+    def test_back_from_the_page_that_opened_by_itself_leaves_the_menu_as_x4_does(self):
+        """18 Dec, two player reports of one PC: the page opened by itself before the menu drew any page; Back from it
+        called the menu's submenuHandler with no name ('Invalid call' rows) and the graphics settings would not change
+        after. Now Back goes to the main page, nothing nameless is filed, and Settings opens as without the mod."""
+        self.state(1, 'idle', '2 players, coop')
+        lua, g = self.start(self.BACK + 'X4LAN_CONFIG = {lobby = {files = ' + self.FILES + ', show = true}}')
+        self.assertIsNone(g.menu.currentOption)                                # X4 drew no page yet
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'x4lan_lobby')
+        self.assertEqual(len(g.menu.history), 0)                               # no nameless entry filed
+        g.menu.onCloseElement('back')
+        self.assertEqual(g.menu.currentOption, 'main')
+        lua.execute("CONFIG.optionDefinitions.settings = {{id='gfx'}}\nCONFIG.optionDefinitions.gfx = {{id='resolution'}}")
+        g.menu.openSubmenu('settings', 'settings')
+        g.menu.openSubmenu('gfx', 'gfx')
+        g.menu.onCloseElement('back')
+        g.menu.onCloseElement('back')
+        self.assertEqual(g.menu.currentOption, 'main')
+        self.assertEqual([g.logs[i] for i in range(1, len(g.logs) + 1) if 'Invalid call' in str(g.logs[i])], [])
+
+    def test_back_to_a_nameless_entry_goes_to_the_main_page(self):
+        """Whatever filed a nameless entry under the page: Back from the page goes where Back goes from a first page."""
+        self.state(1, 'idle', '2 players, coop')
+        lua, g = self.start(self.BACK + 'X4LAN_CONFIG = {lobby = {files = ' + self.FILES + '}}')
+        self.frames(g, 1)
+        lua.execute('table.insert(menu.history, 1, {})')
+        lua.execute("menu.submenuHandler('x4lan_lobby')")
+        g.menu.onCloseElement('back')
+        self.assertEqual(g.menu.currentOption, 'main')
+        self.assertTrue(self.notes(g, 'BACK_UNNAMED'))
+
+    def test_the_page_opened_by_itself_from_a_drawn_page_files_that_page(self):
+        lua, g = self.start(self.BACK + 'X4LAN_CONFIG = {lobby = {files = ' + self.FILES + ', show = true}}')
+        self.state(1, 'idle', '2 players, coop')
+        g.menu.displayOptions('main')
+        self.frames(g)
+        self.assertEqual(g.menu.currentOption, 'x4lan_lobby')
+        self.assertEqual(g.menu.history[1].optionParameter, 'main')
+        g.menu.onCloseElement('back')
+        self.assertEqual(g.menu.currentOption, 'main')
+
     def test_without_show_the_page_waits_for_the_player(self):
         self.state(1, 'session', 'You are player 2 of 2.')
         (self.ext / 'ui/config.lua').write_text('X4LAN_CONFIG = {enabled = false}\nX4LAN_CONFIG.slot = "p2"\n'

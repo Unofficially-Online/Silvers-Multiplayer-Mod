@@ -1305,6 +1305,10 @@ pub(crate) unsafe extern "C" fn MapVirtualKeyW(_code: u32, _map: u32) -> u32 {
     0
 }
 
+pub(crate) unsafe extern "C" fn VkKeyScanW(_ch: u16) -> i16 {
+    -1
+}
+
 // ---- memory ----
 
 static HEAP: u8 = 0;

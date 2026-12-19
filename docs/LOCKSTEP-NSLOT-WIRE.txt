@@ -486,6 +486,50 @@ The input delay may follow the rate (relay --adaptive-delay with --adaptive-earl
 Then every schedule entry's pilot delay is its lag, and an entry may change both, also while the clients forward; its first
 changed tick lies 20 steps past the newest permit (players/input/pilot_early.h, "follows").
 
+P2P: EXTENSION 3 OVER PROTOCOL 5 (18 DECEMBER 2026, OPT-IN: native_gate_p2p, relay --adaptive-p2p, X4LS_P2P=1)
+Why: with forwarding a step waits for the slowest other player's proposal through the relay, so the delay covers the
+slowest pair's path i -> relay -> j: two joiners of a game whose relay runs on the host's PC pay both their legs.
+A second ordinary UDP socket of each client (the relay socket is connected to the relay: nothing else reaches it):
+  NGP2PHELLO|5|<token>|<slot>|<LAN ip>|<LAN port>   P2P socket -> relay, again each second until answered; kept from
+                                                    the IP of the slot's reports (the relay sees the socket's mapping)
+  NGP2PADDR|5|<token>|<to>|<n>|<slot>,<ip>,<port>,<ip 2>,<port 2>|...   relay -> report address: the other active
+                                                    slots' candidates (ip: host-order decimal; 0,0: no second one); a
+                                                    loopback one only for a loopback client; again at every change
+  NGP2PPING|5|<token>|<to>|<from>|<nonce>           P2P socket -> each candidate (the route once one answered), 2 a second
+  NGP2PPONG|5|<token>|<to>|<from>|<nonce>|<held us> the answer, to the probe's source: one round-trip sample
+  NGDIR|5|<token>|<to>|<from>|<tick>|<blob>         P2P socket -> every peer that answered within 2 s, after each report:
+                                                    NGFWD's fields, the same bytes
+  NGP2PRTT|5|<token>|<slot>|<direct first>|<relay first>|<mismatched>|<refused>|<sent>|<n>|<peer>,<rtt us>,<held us>,
+           <direct 0/1>|...                         client -> relay twice a second: the newest round trips and counters
+  NGP2PHAVE|5|<token>|<to>|<s>|<from>              relay -> each other client that said hello, before it drops s at
+                                                    proposal tick <from> (again every 0.5 s until the answer is in)
+  NGP2PHAD|5|<token>|<slot>|<s>|<from>|<count>|<index>|<blob>
+                                                    client -> relay (report socket): copy <index> of the <count> copies
+                                                    of s from <from> on it holds, run or not, without a gap (count 0:
+                                                    one row, index 0, no blob)
+A P2P datagram is taken only with the session token, for this slot, from an address the relay named for its sender
+(or the one that sender's answers came from); anything else is counted (refused) and dropped, never fatal.
+Client: a direct copy is kept in the forwarded copies' ring like the relay's; the first copy wins; the relay's copy
+replaces a different direct one while no tick ran on it, a direct one never replaces a held copy (both counted as
+mismatched, never a stop); two different copies from the relay still stop (115). The run rule is forwarding's: a tick
+runs on copies only with every other slot's copy and at most m ticks past F, and every permit still confirms it (114).
+The wait wakes for either socket. A dropped slot's ticks run on permits only, as before.
+Relay: each pair's path for the delay rule is the shorter of half the pair's direct round trip (p90 over the rule's
+window, at least 3 samples, the newest younger than 3 s) and the path through the relay; a pair whose direct path went
+quiet is back on the relayed path within 3 s (the delay rule then raises the delay). Row NATIVE_GATE P2P pairs=<direct>/
+<all> <i>-<j>=<direct ms or ->/<relayed ms> ... first=<direct>/<relay> mismatched= refused= sent= hellos= at every change
+and every 30 s. A journal replay serves no candidates. Test only: --p2p-pair-ms I-J=MS (emulated direct links on one PC
+through a loopback proxy; the other pairs get no candidate), --p2p-cut-at-s S and the control file's 'p2pcut'.
+A drop's harvest (18 Dec; until then a known limit: a slot dropped while its direct copies still reached the others,
+its link to the relay alone lost, could have had ticks run on its direct copies past its drop tick, and the permits then
+stopped the session, 114): before the relay drops s at proposal tick D it asks the others (NGP2PHAVE) for the copies of
+s they hold from D on, for at most one drop bound; the union, one tick after another while every answer agrees, becomes
+s's reports of those ticks (no state of its own: the desync check leaves them out) and is forwarded as the relay's own
+copies; s is dropped at the first tick past them. Every tick a client ran on a direct copy is then confirmed. Two
+different copies of one tick end the union before it (a client that ran on either: 114, as before); a missing answer
+counts for nothing after the bound; a slot heard again before the end is not dropped. Row NATIVE_GATE P2P_HARVEST
+slot= tick= copies= asked= answered= differ=, the DROP row's harvested=, the summary's p2p.harvests.
+
 PEER LINKS: EXTENSION 1 OVER PROTOCOL 4 (1 NOVEMBER 2026, OPT-IN)
 Why: with the relay alone, every client's own report makes the relay round
 trip before the permit that carries it comes back, so the round trip r to the

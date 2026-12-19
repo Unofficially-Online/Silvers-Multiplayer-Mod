@@ -170,3 +170,8 @@ static uint64_t mdv_question_actor(unsigned seq) {
     }
     return 0;
 }
+/* The offer cue's ID when interaction `id` is a mission offer's on this client (the target monitor's
+ * click: 'missionoffer interaction' with the offer's cue), checked against X4's handle table; else 0. */
+static uint64_t mdv_offer_interaction(int id) {
+    return id > 0 && mdv_fn.interaction ? mdv_offer_parameter(mdv_fn.interaction(id), id) : 0;
+}

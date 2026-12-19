@@ -730,7 +730,7 @@ class SessionTests(unittest.TestCase):
                                 'UI_REPLAY_SCRIPT tick=42 op=target_none ok=true result=nil scope=1',
                                 'UI_REPLAY_SCRIPT tick=43 op=target_slot ok=true result=false scope=0',
                                 'UI_REPLAY_SCRIPT tick=50 op=target_slot ok=true result=false scope=0'])
-        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'body_look': True, 'body_here': True, 'body_tree': True, 'body_census': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
+        self.assertEqual(dict(g.X4LAN_UI_REPLAY_CORE.SCOPED), {'obj_dist': True, 'body_look': True, 'body_here': True, 'body_tree': True, 'body_census': True, 'interact_on': True, 'interact_rows': True, 'interact_click': True, 'company_look': True, 'diplo_look': True, 'fleet_look': True, 'build_look': True, 'account': True, 'ap_toggle': True, 'seat_take': True, 'hud_weapons': True, 'target_slot': True, 'target_obj': True, 'target_none': True, 'target_home': True, 'dock_home': True, 'suit_home': True, 'suit_to': True, 'dock_named': True, 'guidance_slot': True, 'guidance_end': True, 'guidance_set': True, 'guidance_look': True, 'guidance_pos': True, 'guidance_asteroid': True, 'course_look': True, 'inv_read': True, 'inv_drop': True,
                                                                   'foot_where': True, 'transport_list': True, 'transport_to': True, 'transport_named': True, 'inv_research_seen': True, 'inv_research_hqs': True,
                                                                   # the shops' and the control panels' clicks (reps, itemtrader, hack)
                                                                   'trader_pick': True, 'trader_look': True, 'itemtrader_buy': True, 'itemtrader_sell': True, 'suit_launcher': True, 'suit_weapon': True, 'bombs_look': True, 'inv_total': True,
@@ -754,7 +754,7 @@ class SessionTests(unittest.TestCase):
                                                                   # the cover's reading and clicks of this client's own docked menu
                                                                   'cover_ui': True, 'cover_button': True, 'stance_set': True,
                                                                   # the mission sweep's look at this client's own player
-                                                                  'own_look': True, 'mis_mine': True, 'mode_look': True, 'hud_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
+                                                                  'own_look': True, 'transfer_look': True, 'mis_mine': True, 'mode_look': True, 'hud_look': True, 'seta_look': True, 'seta_set': True, 'ap_named': True,
                                                                   # this client's own flight input (the apsteer test)
                                                                   'steer_look': True, 'steer_set': True,
                                                                   # the own player's body in its sector (tele-4) and this client's zone and view points (view-9)
@@ -770,6 +770,8 @@ class SessionTests(unittest.TestCase):
                                                                   'person_look': True,
                                                                   # teleportation as this client's own player asks it (the teleport and fasttravel scenarios)
                                                                   'tp_why': True, 'picker_pick': True, 'interact_n': True, 'interact_do': True,
+                                                                  # this client's own map (the mapvis scenario: the owner's map-vision reports)
+                                                                  'mapvis_look': True, 'mapvis_sec': True, 'mapvis_obj': True,
                                                                   'walk_trail': True, 'part_press': True, 'walk_to': True, 'walk_route': True, 'room_mark': True, 'room_changed': True, 'dock_look': True, 'crew_board': True})
 
     def test_the_autopilot_toggle_runs_where_the_huds_click_runs(self):
@@ -3642,6 +3644,28 @@ class OtherShipMenuTests(unittest.TestCase):
         self.assertEqual(list(lua.eval('INNER').values()), [False])
         lua.execute('menv.GetComponentData(5003,"isplayerowned")')   # outside the tabs: the stock answer
         self.assertEqual(lua.eval('menv.GetComponentData(5003,"isplayerowned")'), True)
+
+    def test_coop_the_crew_page_of_a_ship_its_player_left_is_open(self):
+        """bug-captain: a player on foot holds no post on the ship it left; the crew claims' held-post rule allows a
+        captain there, so the map's crew page keeps X4's own buttons; its other tabs stay read-only; a seated player's
+        ship stays read-only also on the crew page."""
+        lua, g = client()
+        lua.execute(OTHER_SHIP)
+        lua.execute('''FOOT={[2]=true}
+          M3={name='MapMenu'}
+          function M3.setupInfoSubmenuRows(mode,t,obj) INFO={menv.GetComponentData(obj,'isplayerowned')} end
+          function M3.setupCrewInfoSubmenuRows(mode,t,obj) CREW={menv.GetComponentData(obj,'isplayerowned','isreallyplayerowned')} end
+          O3=X4LAN_UI_REPLAY_CORE.other_ship_menus{env=menv,menus=function() return {M3} end,log=log,
+            crew_free=function(slot) return FOOT[slot]==true end,
+            other=function(id) local s=SHIPS[tonumber(id)];if s and s~=OWN then return s end end}
+          O3.wrap()''')
+        lua.execute("M3.setupCrewInfoSubmenuRows('ship',{},5002);M3.setupInfoSubmenuRows('ship',{},5002)")
+        self.assertEqual((list(lua.eval('CREW').values()), list(lua.eval('INFO').values())), ([True, True], [False]))
+        lua.execute("M3.setupCrewInfoSubmenuRows('ship',{},5003)")   # slot 3 sits at its helm
+        self.assertEqual(list(lua.eval('CREW').values()), [False, False])
+        lua.execute("FOOT[2]=false;M3.setupCrewInfoSubmenuRows('ship',{},5002)")
+        self.assertEqual(list(lua.eval('CREW').values()), [False, False])
+        self.assertTrue(lua.eval('menv.GetComponentData==STOCK_GCD'))
 
     def test_wrapped_once_and_without_the_menus_nothing(self):
         lua, g = client()

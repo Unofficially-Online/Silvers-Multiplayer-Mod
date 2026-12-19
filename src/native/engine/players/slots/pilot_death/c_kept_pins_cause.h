@@ -74,8 +74,23 @@ static const struct {
         {0xe23440, 0xd1,
          "cf11e81a5bf496f1284f98c9b34a8245df44a27e304640186309244cc0d2dcf0"}, /* U::LinearVelocityController's constructor */
         {0x6cd8b0, 0x27,
-         "9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32"}}; /* the suit's slot 829 (its setter
-                                          0x745e00 not: the creation trace hooks that entry) */
+         "9317be9e33cdf30695ab01f4dfb062d85b836a872a3019c103cf9279c4ff2a32"}, /* the suit's slot 829 (its
+                                          setter 0x745e00 not: the creation trace hooks that entry) */
+        /* the eject's later steps (pvehk_exit) */
+        {0x6e0160, 420,
+         "9b441ecf2bc85e16441f507cb8fed2de86b36a7a7fe3e9132c81ad224f281471"}, /* an object's path */
+        {0x6e1ac0, 117,
+         "593df90ff1c393c4b455fa4cad8f2fdf27248620afdbaf798eac91ed45e7c4b4"}, /* ...its flight assist */
+        {0xea3b70, 111,
+         "2a0e2ad42e0f4db66820c7c0e24b39147ebf585295a0987eeca5eda6ad4452fd"}, /* ...a forced reference */
+        {0x417160, 388,
+         "a1a6c7785213ab0edba3d20c5404478ff008ed8b3946c2f8a4c4d713af1fdcaf"}, /* ...the hatch filter */
+        {0x3f6ec0, 388,
+         "448e99ed0d8105268365c607067145dad6f8aeb5afa5dc50cb17c59b55630995"}, /* ...its first child */
+        {0x53d530, 1361,
+         "ad34fed9164b9f6b3ee7382cc739ed754b1c976846829087c960c662cae5fccf"}, /* ...the hatch admits */
+        {0x53e2f0, 262,
+         "62250a393dcee1e74299c16230dd512b0112fd37a250a439a66ca079bf879bd1"}}; /* ...and opens */
 #endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (pins_verify) */
 /* Once, at the arming: every function of the table, X4's player-killed slot and the suit's movement

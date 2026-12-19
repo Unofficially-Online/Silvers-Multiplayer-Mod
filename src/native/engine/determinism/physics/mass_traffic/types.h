@@ -84,6 +84,11 @@ typedef struct {
 #define MT_QUIT_SITE 0x1226a0au
 #define MT_QUIT_SHAPE 0x12269f4u
 #define MT_QUIT_SLICE_MS 16u
+#define MT_QUIT_NOTE_MS 5000u /* the shutdown's endless wait: one row this often while the MoveWorker lives */
+#define MT_QUIT_GIVE_UP_MS 30000u /* the shutdown's endless wait ends X4 itself after this long (row first) */
+/* mt_quit_next's acts: wait a slice; the armed save with the world held, then the owed pass; the save's
+ * cancel (the world going) and its jobs; the owed pass alone; the long-wait row; the end of X4 */
+enum { MT_QUIT_WAIT, MT_QUIT_SAVE_HELD, MT_QUIT_SAVE_GOING, MT_QUIT_PAY, MT_QUIT_NOTE, MT_QUIT_GIVE_UP };
 #define MT_QUIET_BEFORE 6u
 #define MT_QUIET_AFTER 2u
 #define MT_POSE_SITE 0xef4771u

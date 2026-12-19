@@ -9,9 +9,13 @@ use super::state::STATE;
 use super::status_write::status;
 use super::types::STATUS_TEXT_BYTES;
 
-/// gate.pilot_aim(1[, assist]): arm; assist 1 = the aim assist on the slot's target as well. Answers (ok, why).
+/// gate.pilot_aim(1[, assist[, source]]): arm (assist 1: the aim assist on the slot's target as well; source 1:
+/// the cursor aims only after a mouse fire, as in X4: native_gate_pilot_aim_source). Answers (ok, why).
 pub fn pilot_aim(lua: &mut Lua) -> i32 {
     let ok = c_api::accept_ui() != 0 && lua.number(1) == 1.0 && arm(lua.number(2) == 1.0);
+    if ok {
+        c_api::set_fire_source(i32::from(lua.number(3) == 1.0));
+    }
     lua.push_flag(ok);
     let why = STATE.why.get().bytes().expect("paim_why");
     lua.push_text(why);

@@ -376,4 +376,16 @@ The suit's slot 2..N counter `pvehk_far` counted dock keys from too far away whi
 since 13 Nov it counts the dock keys a suited slot gives to X4's own handlers. `PVEHK_HOME_RANGE` (1000 m) is left
 from that way and no longer read.
 
+The suit's start for slots 2..N (since 17 Dec, the owner's report that the doors did not open): X4's eject, after
+the push's controller, also asks the suit's path for its mode, queues no flight assist and the ship left as the
+path's forced reference, then finds the ship's suit hatch through its child filter and lets the hatch admit the suit
+and open with its door animation (a ship without one raises its own entry time by 5 s), and notes the ship left on a
+suit with a body. The start had copied only the pose and the push, so the suit met the shut hatch one tick later
+(0.1-0.2 m/s, the hull's inside in the mover's window) while X4's own player kept its 1.9 m/s. The start now runs
+those steps too, by X4's own functions (pinned whole, the same in both builds), in the same pass on every client.
+The seat then puts the slot's own controller on the suit as before (a first try that gave the eject's controller
+again after the seat lost the slot's controller: stop 161 controller_lost). `native_gate_pilot_death_suit_hatch`
+(default on; false: the arming's suit value 3) keeps the old start. Counted in the status row's `exit=`
+(given/hatches/none), events `hatch:k`, `nohatch:k`.
+
 Not yet: a hot join while a slot is out, a suit that can die, oxygen.

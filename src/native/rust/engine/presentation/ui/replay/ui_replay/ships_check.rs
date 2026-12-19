@@ -46,21 +46,36 @@ fn post_ship(k: u32) -> Option<Address> {
     Some(if !aboard.is_null() { aboard } else { c_api::slot_ship(k) })
 }
 
-/// A player of any slot holds a post on this ship (uirep_ship_held). Slot 1 unknown: its own ship counts as
-/// held (the rule before).
-fn ship_held(object: Address) -> bool {
+/// A player of any slot but `except` (0: of any slot) holds a post on this ship (uirep_ship_held). Slot 1
+/// unknown: its own ship counts as held (the rule before).
+fn ship_held_except(object: Address, except: u32) -> bool {
     let mut k = 1;
     while !object.is_null() && k <= c_api::slot_count() && k as usize <= PILOT_SLOTS {
-        let held = match post_ship(k) {
-            Some(ship) => ship == object,
-            None => c_api::slot_object(k - 1) == object,
-        };
+        let held = k != except
+            && match post_ship(k) {
+                Some(ship) => ship == object,
+                None => c_api::slot_object(k - 1) == object,
+            };
         if held {
             return true;
         }
         k += 1;
     }
     false
+}
+
+/// A player of any slot holds a post on this ship (uirep_ship_held).
+fn ship_held(object: Address) -> bool {
+    ship_held_except(object, 0)
+}
+
+// Coop crew claims are refused by this rule alone: the ship a player flew earlier and left is the shared
+// company's ship to crew for everyone.
+/// Another player than slot `slot`'s holds a post on the component of `runtime` now: at its helm or another
+/// control post (uirep_ship_held_other).
+pub fn held_by_other(runtime: u64, slot: u32) -> bool {
+    let object = if runtime != 0 { c_api::component_of(runtime) } else { Address::NULL };
+    !object.is_null() && ship_held_except(object, slot)
 }
 
 /// A ship whose orders no click of slot `slot` may change: another player's ship, or any ship a player holds a

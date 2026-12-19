@@ -111,6 +111,11 @@ fn plan_c(input: *const PlanIn, at: *mut i64, late: *mut c_int) -> c_int {
     choice.value()
 }
 
+/// ReleaseSemaphore of `semaphore` by `count` (the quit's owed pathing token): nonzero when released.
+pub fn release_semaphore(semaphore: Opaque, count: c_long, previous: &mut c_long) -> c_int {
+    release_semaphore_c(semaphore, count, previous)
+}
+
 /// rf_path_release's C form: our kick answers TRUE; anything else is released as asked after the stop.
 fn path_release_c(semaphore: Opaque, count: c_long, previous: *mut c_long) -> c_int {
     if worker_track::path_release(semaphore, count, !previous.is_null()) {
@@ -213,6 +218,8 @@ x4::c_api! {
             thread_time::previous(now, previous, last, set != 0);
         fn rf_tls_step_at(tls: Address) = thread_time::step_at(tls);
         fn rf_tls_step() = thread_time::step();
+        fn rf_quit_owed() -> c_int = flag(worker_track::quit_owed());
+        fn rf_quit_pay() -> c_int = worker_track::quit_pay();
         fn rf_worker_end() = worker_track::worker_end();
         fn rf_slot10_done(ticks: i64) = worker_track::slot10_done(ticks);
         fn rf_render(original: Option<extern "C" fn(Opaque, u8)>, frame: Opaque, loading: u8, late: c_int,
@@ -317,6 +324,9 @@ x4::c_api! {
     }
     constants {
         RF_STOP_REASON = STOP_REASON;
+        RF_QUIT_UNOWED = QUIT_UNOWED;
+        RF_QUIT_PAID = QUIT_PAID;
+        RF_QUIT_PAY_FAILED = QUIT_PAY_FAILED;
         RF_SLOTS = SLOTS;
         RF_RENDER_SLOT = RENDER_SLOT;
         RF_FPS_MAX = FPS_MAX;

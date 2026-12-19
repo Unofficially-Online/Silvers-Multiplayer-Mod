@@ -17,6 +17,26 @@ static uint32_t pstk_one_way_bits(uint32_t value) {
 static const unsigned pstk_options[] = {0x2f4b9be, 0x2f4b9bf, 0x2f4b9c0, 0x2f4b9c1, 0x2f4b9c2,
                                         0x2f4b9c3, 0x2f4b9c4, 0x2f4b9c5, 0x2f4b9c6, 0x2f4b9c7,
                                         0x2f4b9cc, 0x38f52d7, 0x38f52d8};
+/* With pstk_own_options: a player's own option, neither held nor in the receipt: the aim assist
+ * words (X4's only simulation reader, the player aim, runs on the record's bits: pstk_aim) and
+ * "shoot at the cursor" (read by the capture on its own PC). */
+static int pstk_own_option(unsigned rva) {
+    const unsigned assist = X4_RVA_OPTIONS_OPTION_AIM_ASSIST;
+    return pstk_own_options &&
+           ((rva >= assist && rva < assist + 8u) || rva == X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR);
+}
+/* This PC's aim assist mode, the other aim assist word and "shoot at the cursor" (one byte each;
+ * 0 unread) for the status row's own=. */
+static void pstk_own_values(unsigned char values[3]) {
+    const unsigned rvas[3] = {X4_RVA_OPTIONS_OPTION_AIM_ASSIST_MODE, X4_RVA_OPTIONS_OPTION_AIM_ASSIST,
+                              X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR};
+    for (unsigned i = 0; i < 3; i++) {
+        values[i] = 0;
+        if (!pnat_base || !sample_read(X4B(pnat_base, rvas[i]), &values[i], 1)) {
+            values[i] = 0;
+        }
+    }
+}
 /* Input object fields: inverted steering (two), yaw into roll (four). */
 static const unsigned pstk_input_fields[] = {0x905b, 0x905c, 0x912c, 0x912d, 0x912e, 0x912f};
 /* Input configuration fields (offset, size): the control settings, then aim assist angle and range. */
@@ -61,6 +81,9 @@ static void pstk_settings_hold(unsigned char *base) {
         return;
     }
     for (unsigned i = 0; i < PSTK_HELD; i++) {
+        if (i < PSTK_COUNT(pstk_options) && pstk_own_option(pstk_options[i])) {
+            continue;
+        }
         const unsigned size = pstk_held_field(base, input, config, i, &at);
         if (!sample_read(at, now, size)) {
             if (!pstk_held_set) {
@@ -106,7 +129,9 @@ static uint64_t pstk_settings_using(unsigned char *base) {
     unsigned n = 0;
     uint64_t h = 0xcbf29ce484222325ULL;
     for (unsigned i = 0; i < PSTK_COUNT(pstk_options); i++) {
-        if (!sample_read(X4B(base, pstk_options[i]), &bytes[n++], 1)) {
+        if (pstk_own_option(pstk_options[i])) {
+            bytes[n++] = 0;
+        } else if (!sample_read(X4B(base, pstk_options[i]), &bytes[n++], 1)) {
             return 0;
         }
     }

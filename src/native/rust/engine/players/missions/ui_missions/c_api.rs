@@ -205,6 +205,8 @@ x4::c_api! {
         uimis_gone: Volatile<i64> = STATE.counts.gone;
         uimis_unmapped: Volatile<i64> = STATE.counts.unmapped;
         uimis_rows_lost: Volatile<i64> = STATE.counts.rows_lost;
+        uimis_offer_talks: Volatile<i64> = STATE.counts.offer_talks;
+        uimis_offer_monitor: c_int = STATE.offer_monitor;
     }
     functions {
         fn uimis_send_dialog(kind: c_uint) -> c_int = flag(calls_encode::send_dialog(kind));
@@ -279,6 +281,7 @@ x4::c_api! {
         fn conversation_owners() -> c_int = "cvo_armed";
         fn owner_may(slot: c_uint) -> c_int = "cvo_may(slot)";
         fn interaction_seq(id: c_int) -> c_uint = "mdv_interaction_seq(id)";
+        fn offer_interaction(id: c_int) -> u64 = "mdv_offer_interaction(id)";
         fn module_name_raw(at: usize, out: *mut c_char, capacity: usize) -> c_int = "npc_string_with(uimis_read, at, out, capacity)";
         fn mix(x: u64) -> u64 = "lockstep_mix(x)";
         fn issued() -> u64 = "(uint64_t)stats.issued";
@@ -307,6 +310,7 @@ x4::c_api! {
         UIMIS_CONV_GLOBALS = CONV_GLOBALS;
         UIMIS_C_ANSWER = C_ANSWER;
         UIMIS_C_SKIPLINE = types::C_SKIPLINE;
+        UIMIS_C_OFFER = types::C_OFFER;
         UIMIS_C_HIRE_MONEY = C_HIRE_MONEY;
         UIMIS_REF = REF;
         UIMIS_TEXTURE_MAX = TEXTURE_MAX;

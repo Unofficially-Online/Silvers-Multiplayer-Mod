@@ -248,6 +248,7 @@ x4::c_api! {
         fn reuse_on_c() -> c_int = "rid_again_on";
         fn enable_reuse_c() = "rid_again_on = 1";
         fn evict_reused_c(on: c_int) = "rid_again_evict = on";
+        fn foreign_reused_c(on: c_int) = "rid_again_foreign = on";
         fn take_image_c(base: Address) -> c_int = "imr_take(base)";
         fn reuse_menu_c() -> c_int = "imr_at_start_menu()";
         fn unhook_image_c(used_now: c_int, active: c_int, menu: c_int) -> c_int =
@@ -597,6 +598,7 @@ x4::c_api! {
         fn gravidar_initial_c() -> c_int = "gravidar_initial != 0";
         fn gravidar_register_c(a: c_uint) -> c_int = "gravidar_register(a)";
         fn leave_tell_c(reason: c_uint) = "leave_tell(reason)";
+        fn psave_quit_c(held: c_int) -> c_int = "psave_quit(held, stats.completed)";
         fn stats_reason_c() -> c_uint = "stats.reason";
         fn stats_reason_set_c(reason: c_uint) = "stats.reason = reason";
         fn stats_deactivate_c() = "InterlockedExchange((volatile LONG *)&stats.active, 0)";

@@ -10,6 +10,7 @@ and hitches before the split (the relay's PACE / HITCH rows, the probe's PACE ro
 which files it carries and which were left out.
 
 `builds_line` / `differences` compare the summaries of one game's slots (BUILDS DIFFER, DLCS DIFFER, ...)."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -24,8 +25,15 @@ RESYNC_LINE = re.compile(r'[^\n]{0,40}\bresync\b[^\n]{0,200}', re.IGNORECASE)
 PACE_ROW = re.compile(r'NATIVE_GATE PACE ticks=(\d+) from=(\d+)[^\n]{0,400}')
 PROBE_PACE = re.compile(r'\bPACE tick=(\d+)[^\n]{0,300}')
 HITCH_ROW = re.compile(r'NATIVE_GATE HITCH tick=(\d+)[^\n]{0,300}')
+# The probe's PHASES rows (native_gate_phase_summary): where a step's time went on this PC, one row a window.
+PHASES_ROW = re.compile(rb'NATIVE_GATE PHASES (tick=(\d+)[^\r\n]{0,400})')
 TIMING_BEFORE = 1800                       # ticks before the first desync whose hitches the summary names
+# the extensions the game's X4 loaded (netlobby.GAME_EXTENSIONS_ROW: its view's folders), the last row of the launcher's
+# log; the X4 folder's own list (machine.x4_facts) holds every installed mod, also the ones a game never loads
+GAME_EXTENSIONS = re.compile(r"lobby: X4's extensions for this game: ([^\n]{0,2000})")
 ROWS_KEPT = 12
+PHASES_KEPT = 30                           # the last PHASES rows a summary keeps (half an hour at 1800 steps a row)
+PHASES_CHUNK = 4 << 20                     # bytes read at a time when the X4 log is searched for them
 
 
 def read_ends(path, limit=ROWS_READ):
@@ -80,15 +88,20 @@ def joins_and_resyncs(run):
         found['joins'] = [m.group(0) for m in JOIN_ROW.finditer(safe(read_ends, relay, default='') or '')][:ROWS_KEPT]
     launcher = Path(run) / 'launcher.log'
     if launcher.is_file():
-        lines = [m.group(0).strip() for m in RESYNC_LINE.finditer(safe(read_ends, launcher, default='') or '')]
+        text = safe(read_ends, launcher, default='') or ''
+        lines = [m.group(0).strip() for m in RESYNC_LINE.finditer(text)]
         found['resyncs'] = lines[:ROWS_KEPT]
         found['resync_lines'] = len(lines)
+        loaded = [m.group(1).strip() for m in GAME_EXTENSIONS.finditer(text)]
+        if loaded:
+            found['extensions'] = [name.strip() for name in loaded[-1].split(',') if name.strip()]
     return found
 
 
 def timing(run, log, tick):
     """The step rate and the hitches before the first desync: the relay's last PACE rows and its HITCH rows within
-    TIMING_BEFORE ticks before `tick` (relay.log, the relay's PC), and this X4's last PACE row before it."""
+    TIMING_BEFORE ticks before `tick` (relay.log, the relay's PC), this X4's last PACE row before it and its last PHASES_KEPT
+    PHASES rows up to it (the text after 'PHASES ': tick= n= sampled= sps_x10= fps_x10= <phase>=<mean us>/<max us> ...)."""
     found = {}
     relay = Path(run) / 'relay.log' if run is not None else None
     if relay is not None and relay.is_file():
@@ -102,7 +115,27 @@ def timing(run, log, tick):
                  if tick is None or int(m.group(1)) <= tick]
         if paces:
             found['client_pace'] = paces[-1].group(0)
+        phases = safe(phases_rows, log, tick, default=[]) or []
+        if phases:
+            found['phases'] = phases
     return found
+
+
+def phases_rows(log, tick=None, chunk=PHASES_CHUNK):
+    """The last PHASES_KEPT PHASES rows of the whole X4 log up to `tick` (one row a minute: the middle of a long log
+    holds them, so the file is read through in chunks, only the rows kept)."""
+    kept, tail = deque(maxlen=PHASES_KEPT), b''
+    with open(log, 'rb') as handle:
+        while True:
+            block = handle.read(chunk)
+            text = tail + block
+            cut = text.rfind(b'\n') + 1 if block else len(text)
+            for m in PHASES_ROW.finditer(text, 0, cut):
+                if tick is None or int(m.group(2)) <= tick:
+                    kept.append(m.group(1).decode('ascii', 'replace'))
+            tail = text[cut:]
+            if not block:
+                return list(kept)
 
 
 def x4_of(machine):
@@ -147,7 +180,9 @@ COMPARED = (('BUILDS DIFFER', lambda s: (s['x4'].get('build'), s['x4'].get('buil
                                          s['x4'].get('exe_sha256'))),
             ('X4 VERSIONS DIFFER', lambda s: s['x4'].get('version')),
             ('DLCS DIFFER', lambda s: sorted((s['x4'].get('dlcs') or {}).items())),
-            ('EXTENSIONS DIFFER', lambda s: sorted((s['x4'].get('extensions') or {}).items())),
+            # what the game's X4 loaded (its view) vs. what the X4 folder holds (a game runs only its listed mods)
+            ('GAME EXTENSIONS DIFFER', lambda s: (s.get('session') or {}).get('extensions')),
+            ('INSTALLED EXTENSIONS DIFFER', lambda s: sorted((s['x4'].get('extensions') or {}).items())),
             ('LANGUAGES DIFFER', lambda s: s['x4'].get('language')),
             ('RELEASES DIFFER', lambda s: s.get('release')),
             ('GATES DIFFER', lambda s: s['mod'].get('gate_sha256')),

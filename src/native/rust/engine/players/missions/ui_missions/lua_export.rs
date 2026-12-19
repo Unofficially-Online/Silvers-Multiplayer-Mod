@@ -27,9 +27,10 @@ const WHAT_BYTES: usize = 128;
 /// The longest decimal ID gate.ui_missions_cue_ref parses (C's `length < 21`).
 const DECIMAL_MAX: usize = 20;
 
-/// gate.ui_missions(): 1, or 0 and the reason. After gate.ui_replay and gate.ui_guard with the families' groups,
-/// before the first step.
+/// gate.ui_missions([offers]): 1, or 0 and the reason. After gate.ui_replay and gate.ui_guard with the families'
+/// groups, before the first step. `offers` 1: a mission offer's interaction travels (native_gate_offer_monitor).
 pub fn ui_missions(lua: &mut Lua) -> i32 {
+    STATE.offer_monitor.set(i32::from(lua.number(1) == 1.0));
     let ok = c_api::accept_ui() != 0 && missions_arm::arm(Some(c_api::lua_tonumber));
     lua.push_flag(ok);
     if ok {

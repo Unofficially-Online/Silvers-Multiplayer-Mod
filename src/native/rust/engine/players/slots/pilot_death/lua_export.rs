@@ -5,7 +5,7 @@
 use core::ptr;
 
 use x4::CText;
-use x4::float::to_u32_c;
+use x4::float::{to_i32_c, to_u32_c};
 use x4::lua::Lua;
 use x4::math::floor;
 
@@ -70,19 +70,22 @@ pub fn computer_forward(lua: &mut Lua) -> i32 {
     1
 }
 
-/// gate.pilot_death(delay, suit): a slot ship's death does not end the session (delay ticks to the new ship,
-/// 0 none; suit 1: slot 2..N waits in a spacesuit). 1, or 0 and the reason.
+/// gate.pilot_death(delay, suit): a ship's death does not end the session (delay: ticks to a new ship, 0 none;
+/// suit 1 a suit, 3 without the eject's later steps, + 4 the stay: no new ship). 1, or 0 and the reason.
 pub fn pilot_death(lua: &mut Lua) -> i32 {
     let (delay, suit) = (lua.number(1), lua.number(2));
     c_api::arm_refuse(CText::of(c"arguments"));
-    if !delay.is_finite() || delay < 0.0 || floor(delay) != delay || (suit != 0.0 && suit != 1.0) {
+    let known = [0.0, 1.0, 3.0, 5.0, 7.0].contains(&suit);
+    if !delay.is_finite() || delay < 0.0 || floor(delay) != delay || !known {
         lua.push_number(0.0);
         lua.push_text(c_api::arm_why().bytes().unwrap_or_default());
         return 2;
     }
     c_api::arm_refuse(CText::of(c"thread"));
+    // The third argument: native_gate_pilot_scan_own_view (1 on; absent or 0 off), kept for the first pass's installs.
+    super::scan_view::set_on(lua.number(3) > 0.5);
     let ticks = if delay > f64::from(TICK_MAX) { TICK_MAX + 1 } else { to_u32_c(delay) };
-    let ok = c_api::accept_ui() != 0 && arm::arm(ticks, i32::from(suit == 1.0));
+    let ok = c_api::accept_ui() != 0 && arm::arm(ticks, to_i32_c(suit));
     lua.push_flag(ok);
     if ok {
         return 1;

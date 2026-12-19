@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gamestarts>
+  <gamestart id="custom_budgeted" name="sce_host">
+    <location galaxy="" sector="cluster_29_sector001_macro"/>
+    <player macro="character_player_custom_f_asi_macro" female="1" name="{1021,102}" money="345678">
+      <inventory>
+        <ware ware="inv_algaescrubber" amount="2"/>
+      </inventory>
+      <blueprints>
+        <ware ware="weapon_gen_s_laser_01_mk1"/>
+      </blueprints>
+      <knownspace>
+        <space sector="cluster_14_sector001_macro"/>
+      </knownspace>
+      <theme paint="painttheme_player_01"/>
+      <ship>
+        <loadout>
+          <macros>
+            <engine macro="engine_arg_s_travel_01_mk2_macro" path="../con_engine_01"/>
+            <engine macro="engine_arg_s_travel_01_mk2_macro" path="../con_engine_02"/>
+            <weapon macro="weapon_gen_s_laser_01_mk1_macro" path="../con_primaryweapon_01" optional="1"/>
+            <weapon macro="weapon_gen_s_laser_01_mk1_macro" path="../con_primaryweapon_02" optional="1"/>
+            <shield macro="shield_arg_s_standard_01_mk1_macro" path="../con_shield_01" optional="1"/>
+          </macros>
+          <ammunition>
+            <ammunition macro="countermeasure_flares_01_macro" exact="4" optional="false"/>
+            <ammunition macro="eq_arg_satellite_01_macro" exact="10" optional="true"/>
+          </ammunition>
+          <software>
+            <software ware="software_trademk1"/>
+            <software ware="software_scannerlongrangemk2"/>
+          </software>
+          <virtualmacros>
+            <thruster macro="thruster_gen_s_allround_01_mk1_macro"/>
+          </virtualmacros>
+        </loadout>
+      </ship>
+    </player>
+    <universe>
+      <factions>
+        <relations>
+          <relation faction="player" otherfaction="teladi" relation="-0.32"/>
+          <relation faction="player" otherfaction="paranid" relation="0.32"/>
+        </relations>
+      </factions>
+    </universe>
+  </gamestart>
+</gamestarts>

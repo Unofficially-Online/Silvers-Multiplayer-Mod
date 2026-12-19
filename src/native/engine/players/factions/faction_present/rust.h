@@ -13,6 +13,12 @@
 #include "players/factions/faction_present/types.h"
 #include "players/factions/faction_present/c_shared.h"
 
+/* ---- Constants C neighbours and tests read by name (#[c_define]; rust_checks.h checks them) */
+
+#ifndef FPRES_KNOWN_SET_COMPONENT
+#define FPRES_KNOWN_SET_COMPONENT 0x60ull
+#endif
+
 /* ---- State: the Rust fields under the C names ---- */
 
 unsigned char *(*(*x4fpres_state_fpres_anchor_test(void)))(void);
@@ -31,6 +37,18 @@ int *x4fpres_state_fpres_discover_on(void);
 #define fpres_discover_on (*x4fpres_state_fpres_discover_on())
 volatile int64_t *x4fpres_state_fpres_discovered(void);
 #define fpres_discovered (*x4fpres_state_fpres_discovered())
+volatile int64_t *x4fpres_state_fpres_hostile_answers(void);
+#define fpres_hostile_answers (*x4fpres_state_fpres_hostile_answers())
+volatile int64_t *x4fpres_state_fpres_hostile_scoped(void);
+#define fpres_hostile_scoped (*x4fpres_state_fpres_hostile_scoped())
+uint8_t (*(*x4fpres_state_fpres_hostile_test(void)))(uint8_t *, uint8_t *, uint8_t);
+#define fpres_hostile_test (*x4fpres_state_fpres_hostile_test())
+volatile int64_t *x4fpres_state_fpres_target_answers(void);
+#define fpres_target_answers (*x4fpres_state_fpres_target_answers())
+uint8_t *(*(*x4fpres_state_fpres_target_player_test(void)))(void);
+#define fpres_target_player_test (*x4fpres_state_fpres_target_player_test())
+uint8_t *(*(*x4fpres_state_fpres_target_test(void)))(uint8_t *, uint64_t, const char *);
+#define fpres_target_test (*x4fpres_state_fpres_target_test())
 volatile int64_t *x4fpres_state_fpres_info_own(void);
 #define fpres_info_own (*x4fpres_state_fpres_info_own())
 uint8_t (*(*x4fpres_state_fpres_info_test(void)))(void *, int, uint8_t *);
@@ -53,8 +71,24 @@ unsigned *x4fpres_state_fpres_slot_last(void);
 #define fpres_slot_last (*x4fpres_state_fpres_slot_last())
 volatile int64_t *x4fpres_state_fpres_swaps(void);
 #define fpres_swaps (*x4fpres_state_fpres_swaps())
+volatile int64_t *x4fpres_state_fpres_ui_owner_answers(void);
+#define fpres_ui_owner_answers (*x4fpres_state_fpres_ui_owner_answers())
 const char **x4fpres_state_fpres_why(void);
 #define fpres_why (*x4fpres_state_fpres_why())
+int *x4fpres_state_fpres_vision_on(void);
+#define fpres_vision_on (*x4fpres_state_fpres_vision_on())
+int *x4fpres_state_fpres_vision_installed(void);
+#define fpres_vision_installed (*x4fpres_state_fpres_vision_installed())
+unsigned *x4fpres_state_fpres_view_slot(void);
+#define fpres_view_slot (*x4fpres_state_fpres_view_slot())
+volatile int64_t *x4fpres_state_fpres_view_company(void);
+#define fpres_view_company (*x4fpres_state_fpres_view_company())
+volatile int64_t *x4fpres_state_fpres_view_shared(void);
+#define fpres_view_shared (*x4fpres_state_fpres_view_shared())
+uint8_t (*(*x4fpres_state_fpres_source_test(void)))(void *);
+#define fpres_source_test (*x4fpres_state_fpres_source_test())
+uint8_t (*(*x4fpres_state_fpres_live_test(void)))(void *);
+#define fpres_live_test (*x4fpres_state_fpres_live_test())
 
 /* ---- Functions ---- */
 
@@ -64,6 +98,42 @@ uint8_t x4fpres_fpres_info(void *manager, int kind, uint8_t *component);
 #define fpres_info x4fpres_fpres_info
 void *x4fpres_fpres_cast(void *definitions, void *tags, void *a3, uint8_t *factions, uint8_t flag, void *a6);
 #define fpres_cast x4fpres_fpres_cast
+uint8_t *x4fpres_fpres_ui_owner(uint8_t *player);
+#define fpres_ui_owner x4fpres_fpres_ui_owner
+uint8_t x4fpres_fpres_hostile(uint8_t *faction, uint8_t *object, uint8_t flag);
+#define fpres_hostile x4fpres_fpres_hostile
+uint8_t *x4fpres_fpres_target(uint8_t *out, uint64_t component, const char *connection);
+#define fpres_target x4fpres_fpres_target
+uint8_t x4fpres_fpres_source(void *object);
+#define fpres_source x4fpres_fpres_source
+void x4fpres_fpres_credit(void *object, void *faction, uint8_t flag);
+#define fpres_credit x4fpres_fpres_credit
+uint8_t x4fpres_fpres_live(void *object);
+#define fpres_live x4fpres_fpres_live
+void x4fpres_fpres_vision_stamp(uint64_t observer, const uint64_t *ids, size_t count);
+static inline void fpres_vision_stamp(uint64_t observer, const uint64_t *ids, size_t count) {
+    x4fpres_fpres_vision_stamp(observer, ids, count);
+}
+int x4fpres_fpres_vision_all(void);
+static inline int fpres_vision_all(void) {
+    return x4fpres_fpres_vision_all();
+}
+void x4fpres_fpres_vision_clear(void);
+static inline void fpres_vision_clear(void) {
+    x4fpres_fpres_vision_clear();
+}
+int64_t x4fpres_fpres_vision_seen(unsigned company);
+static inline int64_t fpres_vision_seen(unsigned company) {
+    return x4fpres_fpres_vision_seen(company);
+}
+int64_t x4fpres_fpres_vision_credited(unsigned company);
+static inline int64_t fpres_vision_credited(unsigned company) {
+    return x4fpres_fpres_vision_credited(company);
+}
+int64_t x4fpres_fpres_vision_sources(unsigned company);
+static inline int64_t fpres_vision_sources(unsigned company) {
+    return x4fpres_fpres_vision_sources(company);
+}
 int x4fpres_fpres_arm(void);
 static inline int fpres_arm(void) {
     return x4fpres_fpres_arm();

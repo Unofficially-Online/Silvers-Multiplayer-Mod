@@ -107,6 +107,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_question_of), int (in
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_question), int (void)), "c_api.rs function mdv_question: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_answer_as), int (unsigned seq, unsigned slot)), "c_api.rs function mdv_answer_as: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_question_actor), uint64_t (unsigned seq)), "c_api.rs function mdv_question_actor: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(mdv_offer_interaction), uint64_t (int id)), "c_api.rs function mdv_offer_interaction: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_pins), int (void)), "c_api.rs function mdv_pins: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_arm), int (void)), "c_api.rs function mdv_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(mdv_frame), int (void)), "c_api.rs function mdv_frame: not the C prototype");

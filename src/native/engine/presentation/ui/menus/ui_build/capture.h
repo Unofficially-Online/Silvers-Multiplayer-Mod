@@ -243,10 +243,16 @@ static int uibuild_slot_refusal(const uibuild_claim *c, unsigned slot, uint64_t 
 }
 /* A component argument (I, i) that is another player's ship, as slot `slot` sees it (presentation/ui/replay/
  * ui_replay.h uirep_other_slot_ship): such a claim is refused at capture and skipped at the apply by every
- * client. Another player's ship is never this player's to rename, crew, sell, store, upgrade or mod. */
+ * client. Another player's ship is never this player's to rename, crew, sell, store, upgrade or mod. A crew
+ * claim (uibuild_claim_crew) in coop is refused only on a ship another player holds a post on now. */
 static int uibuild_other_ship(const uibuild_claim *c, const uint64_t *a, unsigned slot) {
+    const int crew = uibuild_claim_crew(c);
     for (unsigned i = 0; c->spec[i] && i < UIBUILD_ARGS; i++) {
-        if ((c->spec[i] == 'I' || c->spec[i] == 'i') && a[i] && uirep_other_slot_ship(a[i], slot)) {
+        if ((c->spec[i] != 'I' && c->spec[i] != 'i') || !a[i]) {
+            continue;
+        }
+        const int other = uirep_other_slot_ship(a[i], slot);
+        if (crew ? uirep_ship_held_other(a[i], slot) || (uibuild_factions && other) : other) {
             return 1;
         }
     }

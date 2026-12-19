@@ -1,0 +1,105 @@
+"""Who ended a client's X4, and why: one plain sentence from its exit code and its crash note (x4lan-crash.txt).
+
+Why (18 Dec, reports I, N, Q, W, AI): one host's X4 ended seven times with exit code 1 in the middle of a session.
+Each time the launcher logged only "X4 exited (1)", and the crash note had no fault row and no exit row. Every
+normal end writes `EXIT_NOTE what=process_exit` from the gate's DllMain, and a crash writes a `CRASH` row. When both
+are missing, X4 never reached ExitProcess: TerminateProcess ended it from outside. Code 1 is the code that Task
+Manager's End task, the taskbar's End task and `taskkill /F` give. This launcher's own ends (proctree.end:
+os.kill(pid, 9)) give 9.
+
+reason(code, note) reads only the text given to it, so the tests can pass synthetic notes. note_text(path) reads
+the file, keeping at most its last NOTE_TAIL bytes."""
+import re
+from pathlib import Path
+
+NOTE_TAIL = 256 * 1024
+
+PROCESS_EXIT = re.compile(r'EXIT_NOTE what=process_exit exit_code=(\d+) teardown=(\d)')
+LEFT = 'EXIT_NOTE what=left'
+CRASH = re.compile(r'NATIVE_GATE CRASH (?:.*?\bcode=(?:0x)?([0-9a-fA-F]+))?(?:.*?\bat=(\S+))?')
+TEARDOWN = re.compile(r'NATIVE_GATE TEARDOWN_SAMPLE n=(\d+) ms=(\d+)')
+
+# NTSTATUS codes an X4 that crashed ends with (the process's exit code is the exception's code).
+EXCEPTIONS = {
+    0xC0000005: 'an access violation',
+    0xC0000409: 'a fail-fast (a stack buffer overrun or __fastfail)',
+    0xC0000374: 'a heap corruption',
+    0xC00000FD: 'a stack overflow',
+    0xC0000017: 'no memory left',
+    0xC000001D: 'an illegal instruction',
+    0xC0000094: 'an integer division by zero',
+    0xE06D7363: 'an uncaught C++ exception',
+    0x80000003: 'a breakpoint',
+}
+OUTSIDE_ONE = ("Task Manager's or the taskbar's End task, taskkill /F, or another program that ended it")
+OURS = 9   # proctree.end: os.kill(pid, 9) is TerminateProcess(pid, 9) on Windows
+
+
+def note_text(path):
+    """The crash note's text (its last NOTE_TAIL bytes), '' when there is none."""
+    try:
+        with Path(path).open('rb') as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            handle.seek(max(0, size - NOTE_TAIL))
+            return handle.read().decode('utf-8', errors='replace')
+    except OSError:
+        return ''
+
+
+def unsigned(code):
+    """Python's returncode of a Windows process as the 32-bit exit code."""
+    return code & 0xFFFFFFFF if code is not None and code < 0 else code
+
+
+def quit_begun(note):
+    """(samples, ms) of the step watch's TEARDOWN_SAMPLE rows: X4's own quit or Exit to main menu had begun."""
+    rows = TEARDOWN.findall(note)
+    if not rows:
+        return None
+    n, ms = rows[-1]
+    return int(n), int(ms)
+
+
+def reason(code, note):
+    """One plain sentence: who ended X4 (X4 itself, a crash, this launcher, or something outside) and why."""
+    code = unsigned(code)
+    note = note or ''
+    exit_row = PROCESS_EXIT.search(note)
+    crash = CRASH.search(note)
+    begun = quit_begun(note)
+    left = LEFT in note
+    if code is None:
+        return 'X4 ended; its exit code is not known'
+    if crash:
+        fault, at = crash.group(1), crash.group(2)
+        named = EXCEPTIONS.get(int(fault, 16), f'exception {fault}') if fault else 'a fault'
+        return (f'X4 crashed (exit code {code:#x}): {named}' + (f' at {at}' if at else '') +
+                '; the crash note has its CRASH row')
+    if code in EXCEPTIONS:
+        return (f'X4 crashed with {EXCEPTIONS[code]} (exit code {code:#x}); the gate wrote no CRASH row (its filter '
+                'was not the one that ran, or the end was a fail-fast)')
+    if exit_row:
+        how = (' after the player quit (Quit or Exit to main menu)' if left else
+               ' after its own quit (its window was closed, Alt+F4 or Quit)' if exit_row.group(2) == '1' else '')
+        return f'X4 ended itself{how}, exit code {code}'
+    if not note.strip():
+        return (f'X4 ended with exit code {code} and wrote no crash note (the gate never armed, or the note is '
+                'gone)')
+    if code == 0:
+        return 'X4 ended with exit code 0; its crash note has no exit row (the gate was no longer armed)'
+    if code == OURS:
+        return ('X4 was ended from outside with code 9: this launcher ends a process so (os.kill), or another '
+                'program did; no crash row, no exit row')
+    if code == 1:
+        text = ('X4 was ended from outside without a fault: TerminateProcess with code 1 (' + OUTSIDE_ONE +
+                '); no crash row, and no exit row, so X4 never reached its own end')
+    else:
+        text = (f'X4 was ended from outside without a fault: TerminateProcess with code {code}; no crash row, no '
+                'exit row')
+    if begun is not None:
+        samples, ms = begun
+        quick = 'within 250 ms' if samples <= 1 else f'about {ms} ms later'
+        text += (f'. X4\'s own quit had begun (its window was closed, Alt+F4 or Quit), and the end came {quick}; '
+                 'a normal quit takes several seconds and ends with code 0')
+    return text

@@ -134,6 +134,12 @@ pub fn post_note(unit: Opaque, result: Opaque, saved: u64, klass: u32) {
     post_note_c(unit, result, saved, klass);
 }
 
+/// faction_present's fpres_vision_stamp: `observer` sees the `count` sorted contact IDs from `ids` on (the
+/// active unit's vector, read in place under the unit's lock for the call).
+pub fn vision_stamp(observer: u64, ids: Address, count: usize) {
+    vision_stamp_c(observer, ids.as_c().cast_const().cast::<u64>(), count);
+}
+
 /// An X4 pointer argument as an address.
 fn address(value: Opaque) -> Address {
     Address::new(value.value())
@@ -309,6 +315,8 @@ x4::c_api! {
         fn players_restore_c() = "gplay_restore()";
         fn post_note_c(unit: Opaque, result: Opaque, saved: u64, klass: c_uint) =
             "gpost_note(unit, result, saved, klass)";
+        fn vision_stamp_c(observer: u64, ids: *const u64, count: usize) =
+            "fpres_vision_stamp(observer, ids, count)";
     }
     constants {
         GRAVIDAR_WORD = move_worker::proposed::site::RUN_PUBLISH_CALL_WORD.rva;

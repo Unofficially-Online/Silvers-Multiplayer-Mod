@@ -7,6 +7,7 @@ no X4 runs here."""
 import difflib
 import io
 import json
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -69,6 +70,11 @@ class NoModPicked(unittest.TestCase):
             # classify's class '-') greyed with the reason, where the base left them out
             greyed = {sid for sid, why in mine.get('host_refused', {}).items() if why.startswith(GREYED)}
             mine['host_refused'] = {sid: why for sid, why in mine.get('host_refused', {}).items() if sid not in greyed}
+            # a second one (host-fast, 18 Dec): one load order, every session's content.xml names the DLCs (optional)
+            dlc_rows = re.compile(r'  <dependency id="ego_dlc_[a-z0-9_]+" version="100" optional="true" />\n')
+            for key in base:
+                if isinstance(mine.get(key), str) and isinstance(base[key], str) and not dlc_rows.search(base[key]):
+                    mine[key] = dlc_rows.sub('', mine[key])
             for key in sorted(base):
                 with self.subTest(part=key):
                     self.assertEqual(mine[key], base[key])
@@ -236,6 +242,29 @@ class StubBesideHandCopy(unittest.TestCase):
             self.assertEqual(sorted(found), ['after_the_fall', 'ws_77'])
             self.assertEqual(found['after_the_fall']['version'], '315')
             self.assertEqual(Path(found['ws_77']['path']).name, '77')
+
+
+# host-fast (18 Dec): these tests keep the older behaviour they were written for: two load orders (a story session's
+# and the plain one: X4MP_HOST_ONE_ORDER=0) and a capture beside X4 tried once more with X4 closed after any failure
+# (X4MP_HOST_KEEP_OPEN=0). The new defaults are tests/test_launcher_host_fast.py's.
+_HOST_FAST_ENV = {'X4MP_HOST_ONE_ORDER': '0', 'X4MP_HOST_KEEP_OPEN': '0', 'X4MP_HOST_PREPARE_LAST': '0'}
+_HOST_FAST_SAVED = {}
+
+
+def setUpModule():
+    import os
+    for name, value in _HOST_FAST_ENV.items():
+        _HOST_FAST_SAVED[name] = os.environ.get(name)
+        os.environ[name] = value
+
+
+def tearDownModule():
+    import os
+    for name, value in _HOST_FAST_SAVED.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
 
 if __name__ == '__main__':

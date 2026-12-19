@@ -25,6 +25,8 @@ pub struct Counts {
     pub unmapped: AtomicI64,
     /// Captured rows dropped because the ring was full (uimis_rows_lost).
     pub rows_lost: AtomicI64,
+    /// Mission offers' interactions captured: the target monitor's clicks on an offer (uimis_offer_talks).
+    pub offer_talks: AtomicI64,
 }
 
 /// The module's state.
@@ -46,6 +48,8 @@ pub struct State {
     pub row_tail: Cell<u32>,
     /// The pins: 0 not checked yet, 1 held, -1 failed (uimis_pins_checked).
     pub pins_checked: Cell<i32>,
+    /// A mission offer's interaction travels (native_gate_offer_monitor, set by gate.ui_missions; uimis_offer_monitor).
+    pub offer_monitor: Cell<i32>,
     /// The claim refusal's text (C's static in uimis_claim_entries).
     pub claim_why_text: Cell<[u8; CLAIM_WHY_BYTES]>,
     /// The pin refusal's text (C's static in uimis_arm).
@@ -70,6 +74,7 @@ pub static STATE: State = State {
     row_head: Cell::new(0),
     row_tail: Cell::new(0),
     pins_checked: Cell::new(0),
+    offer_monitor: Cell::new(0),
     claim_why_text: Cell::new([0; CLAIM_WHY_BYTES]),
     pin_why_text: Cell::new([0; PIN_WHY_BYTES]),
     texture: Cell::new([0; TEXTURE_BYTES]),
@@ -81,6 +86,7 @@ pub static STATE: State = State {
         gone: ZERO,
         unmapped: ZERO,
         rows_lost: ZERO,
+        offer_talks: ZERO,
     },
 };
 

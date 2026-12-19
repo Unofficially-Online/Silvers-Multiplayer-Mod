@@ -27,6 +27,10 @@ int *x4rid_state_rid_again_evict(void);
 #define rid_again_evict (*x4rid_state_rid_again_evict())
 uint32_t *x4rid_state_rid_again_evicted(void);
 #define rid_again_evicted (*x4rid_state_rid_again_evicted())
+int *x4rid_state_rid_again_foreign(void);
+#define rid_again_foreign (*x4rid_state_rid_again_foreign())
+uint64_t *x4rid_state_rid_floor_heads(void);
+#define rid_floor_heads (*x4rid_state_rid_floor_heads())
 int *x4rid_state_rid_mode(void);
 #define rid_mode (*x4rid_state_rid_mode())
 int *x4rid_state_rid_installed(void);

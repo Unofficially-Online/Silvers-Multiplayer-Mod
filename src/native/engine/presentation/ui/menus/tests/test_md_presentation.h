@@ -208,13 +208,16 @@ static void test_md_presentation(void) {
         memcpy(node + 8, &type, 4);
         mdp_wrappers[6](node, NULL, NULL);
         assert(tmdp.ran[6] == 3 && mdp_menu_kept == 3); /* the conversation's own menu: as before */
+        stats.slot = 1;
+        mdp_wrappers[6](node, NULL, NULL);
+        assert(tmdp.ran[6] == 4 && mdp_menu_kept == 3); /* and on client 1: its manager mark is simulation */
         type = named_menu;
         memcpy(node + 8, &type, 4);
         mpp_depth = 0;
         pstk_scope_slot = 0;
         stats.slot = 1;
         mdp_wrappers[6](node, NULL, NULL);
-        assert(tmdp.ran[6] == 4 && mdp_menu_kept == 3 && tmdp.cancels == 1); /* nobody's frame: as before */
+        assert(tmdp.ran[6] == 5 && mdp_menu_kept == 3 && tmdp.cancels == 1); /* nobody's frame: as before */
         {
             char status[512];
             assert(mdp_status(status, sizeof(status)) > 0 && strstr(status, " menu=1:3:1 "));

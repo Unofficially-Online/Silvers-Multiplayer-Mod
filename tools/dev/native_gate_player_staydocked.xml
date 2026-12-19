@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Own companies: every player's company ships stay docked in their Wait order as player 1's ships do
+     (native_gate_slot_ship_stay_docked, a session default; the companies are named by tools/dev/native_gate_player_identity.xml).
+
+     X4's Wait order keeps a docked ship at its pad only when its 'allowdocked' parameter is true (the order library
+     aiscripts/orders.base gives any other docked ship an immediate Undock when the order starts). Its default is true for
+     a ship of the player faction that is not a capital ship. In own companies a player 2..N's ships belong to that
+     player's company, which the simulation never reads as the player faction: a Wait given to one of them without the
+     parameter (a ship of the company sent to wait at a station; its pilot resuming its default order) undocked it.
+     Here the default also holds for a ship of a company the identity step listed in global.$X4LAN_Companies (the slot
+     factions' ids, set at the same tick on every client; the stock AI scripts read global values too). Nothing listed
+     (coop, the setting off, a game without the gate): the stock value. Our own expression only; X4's diff loading
+     patches the stock script in memory, never on disk. -->
+<diff>
+ <replace sel="/aiscript/order/params/param[@name='allowdocked']/@default">(this.ship.isplayerowned or (@global.$X4LAN_Companies.{'$' + this.ship.owner.id} == true)) and not this.ship.iscapitalship</replace>
+</diff>

@@ -129,6 +129,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_aim_installed), int)
 _Static_assert(_Generic(&(pstk_aim_installed), volatile int *: 1, default: 0) == 0, "c_api.rs state pstk_aim_installed: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_aim_tick), uint64_t), "c_api.rs state pstk_aim_tick: not the C type");
 _Static_assert(_Generic(&(pstk_aim_tick), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state pstk_aim_tick: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pstk_own_options), int), "c_api.rs state pstk_own_options: not the C type");
+_Static_assert(_Generic(&(pstk_own_options), volatile int *: 1, default: 0) == 0, "c_api.rs state pstk_own_options: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_aim_on), volatile long), "c_api.rs state pstk_aim_on: not the C type");
 _Static_assert(_Generic(&(pstk_aim_on), volatile long *: 1, default: 0) == 1, "c_api.rs state pstk_aim_on: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pstk_aim_calls), volatile int64_t), "c_api.rs state pstk_aim_calls: not the C type");

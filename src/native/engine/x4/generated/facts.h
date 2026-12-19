@@ -1342,6 +1342,8 @@ static const x4_function x4_fn_component_common_ancestor = {0xf231e0u, 0x0u, "",
 #define X4_OFF_COMPONENT_CREATION_MODE 0x68u /* checked: dword hashed into topology (stored by Create) */
 #define X4_COMPONENT_CLASS_CONTAINER 0x6fu /* unverified: class id 0x6f: container */
 #define X4_COMPONENT_CLASS_SHIP 0x70u /* unverified: class id 0x70: a ship (diagnosis) */
+/* audited: the parent's template connection the component hangs on (change_parent 0x3d7010 stores its third argument here); a U::Connection record, its name at +0x10 */
+#define X4_OFF_COMPONENT_PARENT_CONNECTION 0x78u
 /* unverified: HUDW_SHIP_CLASS: the readers' occupied ship is the player's first parent of class 0x75 */
 #define X4_COMPONENT_CLASS_OCCUPIABLE_SHIP 0x75u
 #define X4_COMPONENT_CLASS_NONE 0x79u /* unverified: class id X4 writes for none in a control event */
@@ -1550,6 +1552,9 @@ static const x4_function x4_fn_positional_nav_octree_lookup_without_trigger_part
 /* U::Object: a positional with a body */
 #define X4_RVA_OBJECT_COMPUTE_ATTENTION 0x6d20b0u /* its slot 703 */
 static const x4_function x4_fn_object_compute_attention = {0x6d20b0u, 0x46eu, "9ab119383352cb4b29bc05993a4663eda0f6511aa5b9edaa8a8b950a957b8966", "object.compute_attention"};
+/* IsInLiveView, slot 799: whether the object is in the live view; pin: its .pdata extent */
+#define X4_RVA_OBJECT_IN_LIVE_VIEW 0x6d5900u
+static const x4_function x4_fn_object_in_live_view = {0x6d5900u, 0x5cu, "1ecd9884dde61ec4e68f6dd5b5e51bb68fde6164768805ecc92eb94210c66acd", "object.in_live_view"};
 #define X4_RVA_OBJECT_GET_TRUE_OWNER 0x352b10u /* unverified: pin of GetTrueOwner */
 static const x4_function x4_pin_object_get_true_owner = {0x352b10u, 0x8u, "7900022f876803a52ef0ebfca5f0f9ae79603c127b6ad4a32bc834758e27be53", "object.get_true_owner"};
 /* unverified: pin of the distance of two objects at a time */
@@ -5986,6 +5991,18 @@ static const x4_function x4_fn_multi_action_container_perform = {0x350d60u, 0x0u
 /* checked: U::FirstPersonAction vtable: a person's one action on foot (UICS_CLASS_PERSON) */
 #define X4_RVA_FIRST_PERSON_ACTION_VTABLE 0x2ae9150u
 
+/* ---- ui_player ---- */
+
+/* unverified: the UI's player faction: the owner of the universe's player object through its slot 706 (a cover's owner when covered), else g_PlayerFaction; the relation names and statuses ask it for a side that is g_PlayerFaction (no .pdata start: a leaf) */
+#define X4_RVA_UI_PLAYER_FACTION_OF_PLAYER_ENTITY 0x9f7ef0u
+static const x4_function x4_pin_ui_player_faction_of_player_entity = {0x9f7ef0u, 0x35u, "2b2a73ae8e5237644d07124a5e0d4efcf4741dbf16d46427734adc66b1441b56", "ui_player.faction_of_player_entity"};
+/* unverified: the UI's hostility test of a faction toward the player object (rcx faction, rdx object, r8b the cover flag): the owner relation (slots 706 / 708, true owner +0x348), else the object's own relation; called only by the Lua faction data (two keys) and the faction relation status of objects */
+#define X4_RVA_UI_PLAYER_HOSTILE_TO_PLAYER 0x9de120u
+static const x4_function x4_pin_ui_player_hostile_to_player = {0x9de120u, 0x5eu, "04f3f7e4e7b9ed935a74f2e8cd5c9aa240d781310e99a13965702607a6671939", "ui_player.hostile_to_player"};
+/* unverified: the Lua FFI GetRelationStatus3 (rcx the answer, rdx the component, r8 the connection name), the target monitor's relation of the selected object: its value, LED and boost through the universe's player object's slot 706 called directly (not through faction_of_player_entity); its first 0x40 bytes */
+#define X4_RVA_UI_PLAYER_RELATION_OF_COMPONENT 0xb062b0u
+static const x4_function x4_pin_ui_player_relation_of_component = {0xb062b0u, 0x40u, "a234f4755255dffaf2b2a9547f107073e3ac957e70a7efbafdd72c2f68385b40", "ui_player.relation_of_component"};
+
 /* ---- input ---- */
 
 /* unverified: input state FP_MOVE_BACKWARD (X4's state name table at 0x22b97c0) */
@@ -8435,6 +8452,39 @@ static const x4_function x4_fn_defensible_generate_ammo_loadout = {0x505730u, 0x
 #define X4_CONTROL_POST_ENTRY_SIZE 0x10u
 /* unverified: the entity at the post (the pilot post's: the ship's pilot) */
 #define X4_OFF_CONTROL_POST_ENTRY_ENTITY 0x8u
+
+/* ---- suit_exit ---- */
+
+/* unverified: an object's path (object, 1): none when it has none; the eject asks for the new suit's (pinned 0x1a4) */
+#define X4_RVA_SUIT_EXIT_PATH_OF 0x6e0160u
+static const x4_function x4_fn_suit_exit_path_of = {0x6e0160u, 0x0u, "", "suit_exit.path_of"};
+/* unverified: queues a flight assist order on an object's path (object, on): the eject's (object, 0) (pinned 0x75) */
+#define X4_RVA_SUIT_EXIT_PATH_FLIGHT_ASSIST 0x6e1ac0u
+static const x4_function x4_fn_suit_exit_path_flight_assist = {0x6e1ac0u, 0x0u, "", "suit_exit.path_flight_assist"};
+/* unverified: queues a forced reference component order on a path (path, component id): the eject names the ship left (pinned 0x6f) */
+#define X4_RVA_SUIT_EXIT_PATH_FORCED_REFERENCE 0xea3b70u
+static const x4_function x4_fn_suit_exit_path_forced_reference = {0xea3b70u, 0x0u, "", "suit_exit.path_forced_reference"};
+/* unverified: a cached child filter of a class (object, &class id, 13 flags): the eject's filter for the ship's suit hatch (pinned 0x184) */
+#define X4_RVA_SUIT_EXIT_CHILD_FILTER 0x417160u
+static const x4_function x4_fn_suit_exit_child_filter = {0x417160u, 0x0u, "", "suit_exit.child_filter"};
+/* unverified: an object's first child through a filter (object, &out, filter) (pinned 0x184) */
+#define X4_RVA_SUIT_EXIT_FIRST_CHILD 0x3f6ec0u
+static const x4_function x4_fn_suit_exit_first_child = {0x3f6ec0u, 0x0u, "", "suit_exit.first_child"};
+/* unverified: a hatch takes a suit (hatch, suit): the eject's and the dock grant's (pinned 0x551) */
+#define X4_RVA_SUIT_EXIT_HATCH_ADMIT 0x53d530u
+static const x4_function x4_fn_suit_exit_hatch_admit = {0x53d530u, 0x0u, "", "suit_exit.hatch_admit"};
+/* unverified: a hatch opens: its state 6 and its door animation at the game time (hatch) (pinned 0x106) */
+#define X4_RVA_SUIT_EXIT_HATCH_OPEN 0x53e2f0u
+static const x4_function x4_fn_suit_exit_hatch_open = {0x53e2f0u, 0x0u, "", "suit_exit.hatch_open"};
+/* unverified: the class id the eject's hatch filter names (a u32 set at the start) */
+#define X4_RVA_SUIT_EXIT_HATCH_CLASS 0x395cbc0u
+/* unverified: the path's vtable slot the eject calls with path_mode right after the suit's controller (+0x198) */
+#define X4_SUIT_EXIT_PATH_MODE_SLOT 51u
+#define X4_SUIT_EXIT_PATH_MODE 6u /* unverified: ...that call's value */
+/* unverified: a suit's word the eject tests (not 0) before it notes the ship left in the two below */
+#define X4_SUIT_EXIT_SUIT_BODY 0x260u
+#define X4_SUIT_EXIT_SUIT_LEFT_SHIP 0xc70u /* unverified: the component id of the ship the suit left (u64) */
+#define X4_SUIT_EXIT_SUIT_LEFT_TIME 0xc78u /* unverified: the game time it was left (f64) */
 
 /* ---- component_children ---- */
 
@@ -18149,6 +18199,8 @@ static inline int x4_component_is_handle(x4_component handle) {
 #define x4_component_read_macro_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_MACRO, (out), (size))
 #define x4_component_read_creation_mode(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_CREATION_MODE), (out), (size)))
 #define x4_component_read_creation_mode_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_CREATION_MODE, (out), (size))
+#define x4_component_read_parent_connection(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_PARENT_CONNECTION), (out), (size)))
+#define x4_component_read_parent_connection_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_PARENT_CONNECTION, (out), (size))
 #define x4_component_read_view_cache_stride(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_VIEW_CACHE_STRIDE), (out), (size)))
 #define x4_component_read_view_cache_stride_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_COMPONENT_VIEW_CACHE_STRIDE, (out), (size))
 #define x4_component_read_attachments(handle, out, size) ((void)sizeof(x4_component_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_COMPONENT_ATTACHMENTS), (out), (size)))
@@ -18272,6 +18324,21 @@ static inline int x4_positional_is_handle(x4_positional handle) {
 
 /* ---- object: sites, tables and accessors ---- */
 
+/* push rbx; sub rsp,0x20: 6 position-free bytes, inside one 16-byte block */
+#define X4_RVA_OBJECT_IN_LIVE_VIEW_ENTRY 0x6d5900u
+#define X4_OBJECT_IN_LIVE_VIEW_ENTRY_LENGTH 6u
+static const unsigned char x4_object_in_live_view_entry_original[X4_OBJECT_IN_LIVE_VIEW_ENTRY_LENGTH] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20};
+static const x4_site x4_site_object_in_live_view_entry = {0x6d5900u, 6u, x4_object_in_live_view_entry_original, &x4_fn_object_in_live_view, 0x0u, X4_SITE_ENTRY, 0x00};
+/* call [rax+0x17b0]: the base handler's call of slot 758 (SetKnown) */
+#define X4_RVA_OBJECT_ENTERED_LIVE_VIEW_SET_KNOWN_CALL 0x6d1084u
+#define X4_OBJECT_ENTERED_LIVE_VIEW_SET_KNOWN_CALL_LENGTH 6u
+static const unsigned char x4_object_entered_live_view_set_known_call_original[X4_OBJECT_ENTERED_LIVE_VIEW_SET_KNOWN_CALL_LENGTH] = {0xff, 0x90, 0xb0, 0x17, 0x00, 0x00};
+static const x4_site x4_site_object_entered_live_view_set_known_call = {0x6d1084u, 6u, x4_object_entered_live_view_set_known_call_original, &x4_fn_object_entered_live_view, 0x0u, X4_SITE_CALL_THROUGH, 0x00};
+/* call owned_by_player_faction(object): the test that makes the spaces known */
+#define X4_RVA_OBJECT_MAKE_SPACES_KNOWN_SOURCE_CALL 0x6df0a9u
+#define X4_OBJECT_MAKE_SPACES_KNOWN_SOURCE_CALL_LENGTH 5u
+static const unsigned char x4_object_make_spaces_known_source_call_original[X4_OBJECT_MAKE_SPACES_KNOWN_SOURCE_CALL_LENGTH] = {0xe8, 0xf2, 0xfe, 0xff, 0xff};
+static const x4_site x4_site_object_make_spaces_known_source_call = {0x6df0a9u, 5u, x4_object_make_spaces_known_source_call_original, &x4_fn_object_make_spaces_known, 0x6defa0u, X4_SITE_CALL, 0x00};
 /* unverified: mov r64,[rip+d32] load of g_Universe 0x3d198f8 (group context) */
 #define X4_RVA_OBJECT_SET_PARENT_UNIVERSE_LOAD_SITE 0x6ce5ccu
 static const x4_site x4_site_object_set_parent_universe_load_site = {0x6ce5ccu, 0u, NULL, &x4_fn_object_set_parent, 0x3d198f8u, X4_SITE_LOAD, 0x05};
@@ -21911,6 +21978,24 @@ static inline int x4_first_person_action_is_handle(x4_first_person_action handle
 }
 #define x4_first_person_action_read_inner_action(handle, out, size) ((void)sizeof(x4_first_person_action_is_handle(handle)), read_local((const void *)((handle).raw + X4_OFF_FIRST_PERSON_ACTION_INNER_ACTION), (out), (size)))
 #define x4_first_person_action_read_inner_action_at(object, out, size) read_local((const unsigned char *)(object) + X4_OFF_FIRST_PERSON_ACTION_INNER_ACTION, (out), (size))
+
+/* ---- ui_player: sites and tables ---- */
+
+/* unverified: its tail jump through the player object's slot 706 (jmp [rax+0x1610]); rcx is the player object */
+#define X4_RVA_UI_PLAYER_FACTION_OF_PLAYER_ENTITY_OWNER_JUMP 0x9f7f16u
+#define X4_UI_PLAYER_FACTION_OF_PLAYER_ENTITY_OWNER_JUMP_LENGTH 7u
+static const unsigned char x4_ui_player_faction_of_player_entity_owner_jump_original[X4_UI_PLAYER_FACTION_OF_PLAYER_ENTITY_OWNER_JUMP_LENGTH] = {0x48, 0xff, 0xa0, 0x10, 0x16, 0x00, 0x00};
+static const x4_site x4_site_ui_player_faction_of_player_entity_owner_jump = {0x9f7f16u, 7u, x4_ui_player_faction_of_player_entity_owner_jump_original, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: its first instruction (mov [rsp+8],rbx), whole in the 5 bytes of an entry jump */
+#define X4_RVA_UI_PLAYER_HOSTILE_TO_PLAYER_ENTRY 0x9de120u
+#define X4_UI_PLAYER_HOSTILE_TO_PLAYER_ENTRY_LENGTH 5u
+static const unsigned char x4_ui_player_hostile_to_player_entry_original[X4_UI_PLAYER_HOSTILE_TO_PLAYER_ENTRY_LENGTH] = {0x48, 0x89, 0x5c, 0x24, 0x08};
+static const x4_site x4_site_ui_player_hostile_to_player_entry = {0x9de120u, 5u, x4_ui_player_hostile_to_player_entry_original, NULL, 0x0u, X4_SITE_OTHER, 0x00};
+/* unverified: its first instructions (push rbp; push rsi; push rdi; push r14), 6 bytes for a trampoline; the entry jump takes the first 5 */
+#define X4_RVA_UI_PLAYER_RELATION_OF_COMPONENT_ENTRY 0xb062b0u
+#define X4_UI_PLAYER_RELATION_OF_COMPONENT_ENTRY_LENGTH 6u
+static const unsigned char x4_ui_player_relation_of_component_entry_original[X4_UI_PLAYER_RELATION_OF_COMPONENT_ENTRY_LENGTH] = {0x40, 0x55, 0x56, 0x57, 0x41, 0x56};
+static const x4_site x4_site_ui_player_relation_of_component_entry = {0xb062b0u, 6u, x4_ui_player_relation_of_component_entry_original, NULL, 0x0u, X4_SITE_OTHER, 0x00};
 
 /* ---- input: sites, tables and accessors ---- */
 

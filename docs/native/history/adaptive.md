@@ -53,3 +53,17 @@ apply ticks would have no record). With native_gate_pilot_early the delay may eq
 and an entry may change the delay with the lag ("follows"): from then on every record applies in the step its inputs
 arrive in, and a record's delay is its proposal's lag. The client tells the relay so beside its tick 0 report
 (NGEARLY, NGDELAY), also before the plan.
+
+## 2026-12-18: peer-to-peer input paths (extension 3)
+Owner, watching a three-player game whose relay ran on the host's PC: round trips 0.4, 179 and 114 ms, and the delay
+covered the two joiners' pair through the host, (179+114)/2 = 147 ms. With gate.adaptive_forward(2) a client also sends
+each sealed proposal straight to every other player that answers its probes, from a second UDP socket (the relay socket
+is connected to the relay, so the system drops anything else sent to it), and keeps a direct copy as a forwarded one:
+the first copy wins, the relay's wins a difference while no tick ran on it. Nothing else changes: a tick still runs on
+copies only with every slot's copy within m ticks of F, and the permits confirm it. The relay plans from each pair's
+best path, so the joiners' pair costs its direct path and the delay is then set by the slower joiner's leg to the host.
+Wire: docs/LOCKSTEP-NSLOT-WIRE.txt P2P; relay part tools/dev/native_gate_p2p.py.
+Later the same day, a drop's harvest (haves_answer.rs): a player whose link to the host alone was lost while its direct
+links lived could have had ticks run on its direct copies past the relay's drop tick, and the permits then stopped the
+session (114). Now the relay first asks the others for the copies of that player they hold (NGP2PHAVE / NGP2PHAD; the
+gate answers from its run ring and its copies ring), forwards their union as its own and drops the player past it.

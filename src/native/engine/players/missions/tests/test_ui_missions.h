@@ -94,6 +94,17 @@ static double test_uimis_number(void *L, int index) {
     const test_uimis_lua_t *s = (const test_uimis_lua_t *)L;
     return index == 1 && !s->none ? s->button : 0.0;
 }
+/* A mission offer's interaction (x4/md_media/test_offer.h) naming a test cue;
+ * X4's handle table answers it for its ID. */
+#include "x4/md_media/test_offer.h"
+#define TEST_UIMIS_OFFER_ID 24577
+static mdv_test_offer_t *test_uimis_offer(void) {
+    static mdv_test_offer_t offer;
+    return &offer;
+}
+static void *test_uimis_interaction(int id) {
+    return id == TEST_UIMIS_OFFER_ID ? test_uimis_offer()->descriptor : NULL;
+}
 /* The guard's saved block for a call: r10, r9, r8, rdx, rcx, return address, home space, then the stack arguments. */
 static void test_uimis_frame(uint64_t frame[12], uint64_t a, uint64_t b, uint64_t c) {
     memset(frame, 0, 12 * 8);
@@ -252,6 +263,37 @@ static void test_ui_missions(void) {
         assert(!uimis_guard("AddUITriggeredEvent", 1, frame, &ret));
     }
     assert(uirep_queue_count == 8);
+    /* A mission offer's interaction (the target monitor's click on an offer) travels as its cue's reference
+     * with the monitor's offers on; off, or for another interaction (no question), the guard refuses. */
+    {
+        const mdv_interaction_fn keep = mdv_fn.interaction;
+        const int keep_on = uimis_offer_monitor;
+        const LONG64 talks = uimis_offer_talks;
+        const uint64_t cue = TEST_UIMIS_BRIEFING_CUE - 1u;
+        unsigned char reference[UIMIS_REF];
+        test_uimis_lua_t L = {(double)TEST_UIMIS_OFFER_ID, 0};
+        mdv_test_offer(test_uimis_offer(), TEST_UIMIS_OFFER_ID, cue);
+        mdv_fn.interaction = test_uimis_interaction;
+        test_uimis_frame(frame, (uint64_t)(uintptr_t)&L, 0, 0);
+        uimis_offer_monitor = 0;
+        assert(!uimis_guard("RaisePlayerInteractionEvent", 1, frame, &ret) && uirep_queue_count == 8);
+        uimis_offer_monitor = 1;
+        assert(uimis_guard("RaisePlayerInteractionEvent", 1, frame, &ret) == 1 && ret == 0 &&
+               uirep_queue_count == 9 && uimis_offer_talks == talks + 1);
+        assert(uimis_put_cue(reference, cue) && test_uimis_queued(8, &op, data) == 1 + UIMIS_REF &&
+               op == UIREP_OP_CONVERSATION && data[0] == UIMIS_C_OFFER &&
+               !memcmp(data + 1, reference, UIMIS_REF));
+        L.button = (double)(TEST_UIMIS_OFFER_ID + 1); /* no offer's, no question's */
+        assert(!uimis_guard("RaisePlayerInteractionEvent", 1, frame, &ret) && uirep_queue_count == 9);
+        L.button = (double)TEST_UIMIS_OFFER_ID;
+        mdv_test_offer_component(test_uimis_offer(), 1); /* an actor's interaction, no offer's */
+        assert(!uimis_guard("RaisePlayerInteractionEvent", 1, frame, &ret) && uirep_queue_count == 9);
+        mdv_test_offer_component(test_uimis_offer(), 0);
+        mdv_test_offer_cue(test_uimis_offer(), 0x9100u); /* a cue that cannot travel */
+        assert(!uimis_guard("RaisePlayerInteractionEvent", 1, frame, &ret) && uirep_queue_count == 9);
+        mdv_fn.interaction = keep;
+        uimis_offer_monitor = keep_on;
+    }
     /* Not ours: unmapped IDs, a long texture, another slot, a family off, the replay off. Each is the guard's refusal then. */
     {
         unsigned before = uirep_queue_count;
@@ -386,6 +428,25 @@ static void test_ui_missions(void) {
             assert(!uimis_event_ok(1, UIREP_OP_CONVERSATION, answer, 11, &why));
             assert(uimis_conv_kind_of("RaisePlayerInteractionEvent") == UIMIS_C_ANSWER &&
                    UIMIS_C_ANSWER > UIMIS_CONV_GLOBALS);
+        }
+        /* A mission offer's interaction (UIMIS_C_OFFER, the monitor's click): the cue's reference only;
+         * slot 1's, any slot's with conversation owners. */
+        {
+            unsigned char offer[2 + UIMIS_REF] = {UIMIS_C_OFFER};
+            assert(UIMIS_C_OFFER > UIMIS_CONV_GLOBALS && UIMIS_C_OFFER != UIMIS_C_ANSWER &&
+                   UIMIS_C_OFFER != UIMIS_C_SKIPLINE);
+            assert(uimis_event_ok(1, UIREP_OP_CONVERSATION, offer, 1 + UIMIS_REF, &why) &&
+                   !uimis_event_ok(2, UIREP_OP_CONVERSATION, offer, 1 + UIMIS_REF, &why) &&
+                   !uimis_event_ok(1, UIREP_OP_CONVERSATION, offer, UIMIS_REF, &why) &&
+                   !uimis_event_ok(1, UIREP_OP_CONVERSATION, offer, 2 + UIMIS_REF, &why));
+            {
+                const int was = cvo_armed;
+                cvo_armed = 1;
+                assert(uimis_event_ok(2, UIREP_OP_CONVERSATION, offer, 1 + UIMIS_REF, &why));
+                cvo_armed = was;
+            }
+            offer[0] = UIMIS_C_OFFER + 1;
+            assert(!uimis_event_ok(1, UIREP_OP_CONVERSATION, offer, 1 + UIMIS_REF, &why));
         }
         assert(!uimis_event_ok(1, 0x4a, conv, 2, &why) && !strcmp(why, "ui_op"));
         uirep_families = UIREP_FAMILY_CONVERSATION;

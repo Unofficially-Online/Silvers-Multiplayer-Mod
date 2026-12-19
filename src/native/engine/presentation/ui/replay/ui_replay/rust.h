@@ -396,6 +396,10 @@ int x4uirep_uirep_slot_ship_for(uint64_t runtime, unsigned slot);
 static inline int uirep_slot_ship_for(uint64_t runtime, unsigned slot) {
     return x4uirep_uirep_slot_ship_for(runtime, slot);
 }
+int x4uirep_uirep_ship_held_other(uint64_t runtime, unsigned slot);
+static inline int uirep_ship_held_other(uint64_t runtime, unsigned slot) {
+    return x4uirep_uirep_ship_held_other(runtime, slot);
+}
 uint64_t x4uirep_uirep_queue_call(unsigned hook, uint64_t *a);
 static inline uint64_t uirep_queue_call(unsigned hook, uint64_t *a) {
     return x4uirep_uirep_queue_call(hook, a);

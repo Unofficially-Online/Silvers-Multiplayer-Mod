@@ -101,5 +101,11 @@ pub fn write_status(row: &mut Row<'_>) -> i32 {
     row.i64("gone", count(&counts.gone));
     row.i64("unmapped", count(&counts.unmapped));
     row.i64("lost", count(&counts.rows_lost));
+    // native_gate_offer_monitor: the target monitor's offer clicks that travelled, or off
+    if STATE.offer_monitor.get() != 0 {
+        row.i64("offer_talks", count(&counts.offer_talks));
+    } else {
+        row.text("offer_talks", "off");
+    }
     row.end()
 }

@@ -78,7 +78,8 @@ WORLD = r'''
     cargo_calls[#cargo_calls+1]=name..':'..tostring(amount)..':'..tostring(a4)..':'..tostring(a5)..':bypass='..tostring(BYPASS)
     if GUARD and BYPASS~=1 then return end                       -- the UI guard: a refused Lua function answers nothing
     return math.min(amount,CARGO_ROOM or amount) end end
-  env.GetComponentData=function(id,key) if key=='isplayerowned' then return OWN_STATION or dec(id)=='500' end end
+  env.GetComponentData=function(id,key) if key=='isplayerowned' then return OWN_STATION or dec(id)=='500' end
+    if key=='owner' then return dec(id)=='500' and 'x4lan_player2' or 'npc' end end   -- factions mode: 500 is slot 2's company's
   env.GetContextByClass=function(id,class) return 400ULL end
   C.GetPlayerOccupiedShipID=function() return SHIP or 0 end
   C.GetPlayerID=function() return PLAYER=='p2' and 4302ULL or 4301ULL end
@@ -1660,10 +1661,89 @@ class AssignTests(unittest.TestCase):
         lua.execute("crew_calls={}")
         self.assertIn('2:assign:skipped:factions', apply(lua, g, 2, events, tick=51, factions=True))   # no faction scope without the trade family
 
-    def test_with_an_old_pilot_the_stock_button_runs(self):
+    def test_factions_mode_a_ship_of_the_slots_own_company(self):
+        # cap2 (18 Dec): X4's isplayerowned names the player faction only; slot 2's own ship (owner x4lan_player2) was
+        # skipped not_owner. Its own company's ship runs; another company's (or the player faction's) does not.
+        for owner, want in (('x4lan_player2', '2:assign:ran'), ('x4lan_player3', '2:assign:skipped:not_owner'),
+                            ('player', '2:assign:skipped:not_owner')):
+            lua, g = alert_client(factions=True)
+            events = click(lua, g, 2, self.CLICK, factions=True, trade=True)
+            lua.execute(f"""pushed={{}};local get=env.GetComponentData
+              env.GetComponentData=function(id,key) if key=='owner' then return '{owner}' end
+                if key=='isplayerowned' then return {str(owner == 'player').lower()} end;return get(id,key) end""")
+            self.assertIn(want, apply(lua, g, 2, events, factions=True, trade=True), owner)
+
+    REPLACE = "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,9001ULL,77ULL)"
+    # the old pilot's post and the ship's pilot of the apply's tick; the stock button's MD signal, recorded
+    OLD_PILOT = """local get=env.GetComponentData
+      env.GetComponentData=function(id,key)
+        if key=='poststring' then return 'aipilot' end
+        if key=='assignedaipilot' then return PILOT_NOW end
+        return get(id,key) end
+      PILOT_NOW=9001ULL
+      local to64=env.ConvertIDTo64Bit
+      env.ConvertIDTo64Bit=function(id) if type(id)=='cdata' or not to64 then return id end;return to64(id) end
+      C.SignalObjectWithNPCSeed=function(id,param,seed,ship)
+        local function d(v) return (tostring(v):gsub('U?LL$','')) end
+        crew_calls[#crew_calls+1]='seed_signal:'..d(id)..':'..param..':'..d(seed)..':'..d(ship)..'@'..WALLET end"""
+
+    def test_with_an_old_pilot_the_promote_is_one_event_and_nothing_runs_here(self):
+        # the personnel page's "Promote to captain" on a ship with a pilot: X4's SignalObjectWithNPCSeed, refused by the
+        # guard for every slot before (the 18 Dec report "i cant reasign people to other ships as captains")
         lua, g = alert_client()
-        events = click(lua, g, 2, "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,9001ULL,77ULL)")
-        self.assertEqual((events, g.STOCK), ([], 'assign:9001ULL'))
+        lua.execute(self.OLD_PILOT)
+        events = click(lua, g, 2, self.REPLACE)
+        self.assertEqual([(op, h[:2]) for op, h in events], [(0x90, '0d')])
+        self.assertEqual((values(g.crew_calls), g.STOCK, g.CLOSED), ([], None, True))
+
+    def test_with_an_old_pilot_every_client_signals_the_ships_pilot(self):
+        for own in (1, 2, 3, 8):
+            lua, g = alert_client()
+            lua.execute(self.OLD_PILOT)
+            events = click(lua, g, 2, self.REPLACE)
+            lua.execute("pushed={}")
+            receipt = apply(lua, g, 2, events, own=own)
+            self.assertIn('2:assign:ran:replace aipilot 77', receipt)
+            self.assertEqual(values(g.crew_calls), ['seed_signal:9001:npc__control_dismissed:77:500@player'])
+
+    def test_a_seed_above_2_63_reaches_x4_whole(self):
+        # cap1 (18 Dec): the promote ran on both clients but nothing changed: the seed went through ConvertStringTo64Bit,
+        # a Lua number, which rounds a seed above 2^53, so MD found no such person on the ship; the seed is passed exact.
+        big = '10516273305562705375'
+        # X4's for a seed: lua_pushinteger, a Lua number (the mock's own answer kept for the small IDs)
+        as_x4 = ("local to64=env.ConvertStringTo64Bit\n"
+                 "env.ConvertStringTo64Bit=function(s) if #s>15 then return tonumber(s) end;return to64(s) end")
+        lua, g = alert_client()
+        lua.execute(self.OLD_PILOT + '\n' + as_x4)
+        events = click(lua, g, 2, f"menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,9001ULL,{big}ULL)")
+        lua.execute("pushed={}")
+        self.assertIn(f'2:assign:ran:replace aipilot {big}', apply(lua, g, 2, events))
+        self.assertEqual(values(g.crew_calls), [f'seed_signal:9001:npc__control_dismissed:{big}:500@player'])
+        lua, g = alert_client()
+        lua.execute(as_x4)
+        events = click(lua, g, 2, f"menu('PlayerInfoMenu').buttonPersonnelReplacePilot(500ULL,nil,{big}ULL)")
+        lua.execute("pushed={}")
+        self.assertIn(f'2:assign:ran:aipilot {big}', apply(lua, g, 2, events))
+        self.assertEqual(values(g.crew_calls)[0], f'npc:{big}:500@player')
+
+    def test_with_an_old_pilot_gone_or_another_factions_ship_nothing_runs(self):
+        lua, g = alert_client()
+        lua.execute(self.OLD_PILOT)
+        events = click(lua, g, 2, self.REPLACE)
+        lua.execute("pushed={};PILOT_NOW=nil")
+        self.assertIn('2:assign:skipped:no_pilot', apply(lua, g, 2, events))
+        events = click(lua, g, 2, "menu('PlayerInfoMenu').buttonPersonnelReplacePilot(400ULL,9001ULL,77ULL)")
+        lua.execute("pushed={};PILOT_NOW=9001ULL")
+        self.assertIn('2:assign:skipped:not_owner', apply(lua, g, 2, events, tick=51))
+        self.assertEqual(values(g.crew_calls), [])
+
+    def test_with_an_old_pilot_factions_mode_signals_in_the_slots_own_faction(self):
+        lua, g = alert_client(factions=True)
+        lua.execute(self.OLD_PILOT)
+        events = click(lua, g, 2, self.REPLACE, factions=True, trade=True)
+        lua.execute("pushed={}")
+        self.assertIn('2:assign:ran:replace', apply(lua, g, 2, events, factions=True, trade=True))
+        self.assertEqual(values(g.crew_calls), ['seed_signal:9001:npc__control_dismissed:77:500@x4lan_player2'])
 
     def test_the_gate_registers_the_kinds_function(self):
         gate_c = module(ENGINE/'core/gate.c')   # with its parts: the method list is core/gate/methods.h (generated)

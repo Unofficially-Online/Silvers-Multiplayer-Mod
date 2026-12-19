@@ -3,8 +3,14 @@
 /* ---- MoveWorker side (forward-declared for path_release, mt_wait and the render wrapper) ---- */
 
 /* The pathing kick of a render-only frame: no pass, no join, none of the per-step work. */
+/* X4's pathing manager (g_PathingManager), NULL before it exists. */
+static unsigned char *rf_manager(void) {
+    unsigned char *manager = NULL;
+    memcpy(&manager, X4P(0x6cf21c8), sizeof(manager));
+    return manager;
+}
 static BOOL rf_path_release(HANDLE semaphore, LONG count, LPLONG previous) {
-    unsigned char *manager = *(unsigned char **)(X4P(0x6cf21c8));
+    unsigned char *manager = rf_manager();
     if (GetCurrentThreadId() != ui_thread || !manager || count != 1 || previous ||
         semaphore != *(HANDLE *)(manager + 0x18)) {
         rf_fail("pathing_kick");
@@ -14,6 +20,34 @@ static BOOL rf_path_release(HANDLE semaphore, LONG count, LPLONG previous) {
     rf_mw_started = rf_qpc();
     ++rf_mw_frames;
     return TRUE;
+}
+/* X4's pathing manager while it says 'released', not joined (a render-only frame's kick released no pass:
+ * at X4's quit, once the world's teardown has begun, nothing else can be in flight); else NULL. */
+static unsigned char *rf_owed_manager(void) {
+    unsigned char *manager = rf_manager();
+    int state = 0;
+    unsigned char waited = 1;
+    if (!manager || !x4_pathing_manager_read_worker_thread_state_at(manager, &state, sizeof(state)) ||
+        !x4_pathing_manager_read_waited_at(manager, &waited, sizeof(waited))) {
+        return NULL;
+    }
+    return !waited && state >= 1 && state <= 2 ? manager : NULL;
+}
+/* 1 while X4's pathing manager waits for a pass it was told was released (read only). */
+static int rf_quit_owed(void) {
+    return rf_owed_manager() != NULL;
+}
+/* X4's quit (main thread, mass traffic's shutdown wait, the teardown under way): a render-only frame's kick
+ * released no pass, so the MoveWorker's world teardown would wait for its join for ever (WaitAndSwapBuffers:
+ * 'released', not joined). Its done token is given once, as the pass would have. */
+static int rf_quit_pay(void) {
+    unsigned char *manager = rf_owed_manager();
+    HANDLE done = NULL;
+    if (!manager || !x4_pathing_manager_read_done_semaphore_at(manager, &done, sizeof(done)) || !done) {
+        return RF_QUIT_UNOWED;
+    }
+    LONG prior = 0;
+    return ReleaseSemaphore(done, 1, &prior) ? RF_QUIT_PAID : RF_QUIT_PAY_FAILED;
 }
 /* The MoveWorker back in its frame-start wait (mt_wait): the render-only frame's own time. */
 static void rf_worker_end(void) {

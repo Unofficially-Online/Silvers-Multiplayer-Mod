@@ -3,16 +3,21 @@
 //! checks every permit against its own copy (stops 190-194). With forwarding a client may run up to m ticks past the
 //! newest confirmed tick on the relay's forwarded copies, which the permits confirm later (114, 115). It answers the
 //! relay's pings with the hold time. LOCKSTEP-CRITICAL: it decides which inputs a tick runs with.
-//! Turn on: native_gate_lookahead = 'adaptive', native_gate_adaptive_forward. History: docs/native/history/adaptive.md
+//! With peer-to-peer paths each proposal also goes direct to the other players (paths_punch.rs, directs_read.rs).
+//! Turn on: native_gate_lookahead = 'adaptive', native_gate_adaptive_forward, native_gate_p2p.
+//! History: docs/native/history/adaptive.md
 mod c_api;
 mod copies_decode;
 mod copies_resolve;
 mod datagrams_read;
+mod directs_read;
 mod entries_set;
 mod entries_verify;
+mod haves_answer;
 mod heads_encode;
 mod hellos_write;
 mod lua_export;
+mod paths_punch;
 mod permits_apply;
 mod permits_decode;
 mod protocol_arm;
@@ -60,6 +65,7 @@ pub fn reset() {
     STATE.copy_duplicates.set(0);
     STATE.copies_stale.set(0);
     STATE.hellos.set(0);
+    paths_punch::reset();
 }
 
 /// One gated frame (C's adapt_frame): a proposal at a quiet tick stops (192); else seal and send the report of the
@@ -74,6 +80,7 @@ pub fn frame(packet: Option<&[u8]>, reply: &mut [u8]) -> u32 {
     }
     mark_send_time(completed_tick());
     send_new_report(completed_tick(), x4::net::tick_count_ms());
+    paths_punch::send_copies(completed_tick(), x4::net::tick_count_ms()); // peer-to-peer paths: the same bytes direct
     if completed_tick() == 0 {
         hellos_write::send_hellos();
     }

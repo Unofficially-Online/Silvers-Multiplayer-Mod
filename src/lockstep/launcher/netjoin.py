@@ -20,7 +20,7 @@ from pathlib import Path
 import shutil
 
 from . import game as x4game   # "game" is the joined game in this module
-from . import loadview, lobby, netdropin, netfiles, netkit, netlan, netplay, netprep, session
+from . import customstarts, loadview, lobby, masterclient, netdropin, netfiles, netkit, netlan, netplay, netprep, session
 
 ANSWER_WAIT_S = 10            # the host's lobby answers a hello within this
 ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across the internet or a VPN
@@ -29,6 +29,9 @@ ONE_ADDRESS_TIMEOUT_S = 8     # a typed address or an invite code may be across 
 # (hs3, 7 Dec: the joiner gave up at once and the host waited alone); Cancel ends the wait. A host that does not answer at
 # all (no route, a firewall: a timeout) fails at once, as before.
 HOST_OPEN_WAIT_S = 300
+# A join box text that names a PC this PC cannot look up (report V, 18 Dec: a host PC's name typed in to rejoin)
+NAME_NOT_FOUND = ('No PC of that name answers on this network. To join or rejoin a game, copy the join code from the '
+                  'host\'s page (the host presses Copy), then press Join.')
 HOST_OPEN_EVERY_S = 5
 CHECK_IN_WAIT_S = 60          # direct mode: the host's lobby takes the check-in; asked again for this long
 # A join right after the host registered its game comes before its uploads: the master names the game but not yet all of
@@ -235,6 +238,7 @@ class JoinJob(netplay.Job):
             self.install(files)   # a drop-in joiner's X4 is started by the hot join, with the join save
         self.ready(game)
         start = self.wait_for_master_start(game, files, hint)
+        files = game.get('files') or files   # the host made the session again before the start (session_remade)
         self.flow.session_info['rejoin'] = self.rejoin_info(start, game, files)   # a restart after a desync (rejoin.py)
         self.flow.begin_session(start)
         self.in_session(start, game)
@@ -278,11 +282,13 @@ class JoinJob(netplay.Job):
                                               self.flow.log, state=lambda: (game['beat'], 0), interval=JOIN_BEAT_S)
         self.flow.copy_text = code or ''
         game['save_listed'] = str((joined['files'].get(netkit.SESSION_SAVE) or {}).get('sha256') or '')
+        game['files_now'] = listed_shas(joined['files'])   # what this PC fetched (session_remade: the host made it again)
         # the host's fingerprint, once the master passes it on (a master before it leaves it out: relay mode then checks
         # against the recipe only; direct mode gets it at the check-in)
         game['prepared'] = joined.get('prepared') if isinstance(joined.get('prepared'), dict) else None
         files = self.master_session(master, game, joined['files'])
         files = self.prepared_check(files, game, lambda: self.master_session(master, game, joined['files']))
+        resync_row(self.flow.log, 'overlay')
         # slot 1 too: a continued game hosted by another of its players gives its player 1 back by name (hostslot, 7 Dec)
         if not 1 <= game['slot'] <= files.players:
             raise netplay.JobFailed(f'The master server gave slot {game["slot"]}, which this session does not have.')
@@ -400,6 +406,7 @@ class JoinJob(netplay.Job):
             if whole and not stale:
                 if attempt > 1:
                     self.flow.log(f'netplay: the host\'s session is uploaded: joined after {int(time.monotonic() - began)} s')
+                resync_row(self.flow.log, 'joined')
                 return {'ticket': ticket, 'slot': slot, 'files': files, 'late': (joined or {}).get('late') is True,
                         'vlan': vlan_of(joined)}
             self.leave({'master': master, 'game_id': game_id, 'ticket': ticket})
@@ -739,6 +746,7 @@ class JoinJob(netplay.Job):
             raise netplay.JobFailed('The host\'s game cannot be joined:', why)
         if not wanted:
             mods.activate([])
+            self.flow.log('netplay: the host\'s game uses no mods: this PC\'s mods stay off for it (its view links none)')
             return
         self.flow.log('netplay: the host\'s game uses the mods ' + ', '.join(f"{m['folder']}={m['version']}" for m in wanted))
         local = getattr(self.flow.backend, 'installed_mods', lambda: None)()
@@ -774,18 +782,98 @@ class JoinJob(netplay.Job):
         self.page = self.page_up(netplay.PAGE_UP_WAIT_S)
         self.check()
 
+    def own_card(self):
+        """The custom start card this player brings (customstarts.my_card), or None; a card that cannot be made is
+        named in the log and the player plays the host's start."""
+        try:
+            card = customstarts.my_card()
+        except (customstarts.CardError, OSError, ValueError) as error:
+            self.flow.log(f'netjoin: custom start not sent: {error}')
+            return None
+        if card is not None:
+            self.flow.log(f'netjoin: custom start {card["name"]!r} sent with the ready (sha256 {card["sha256"][:12]})')
+            self.card_sent = card['sha256']
+        return card
+
+    def send_pick(self, game):
+        """The start this player brings changed while it waits in the lobby (the page's "Your custom start", a game start
+        pick or a card): said ready again with it, so the host's Start makes the game with it. The master refuses a change
+        once the host has started (409 'state'): the page then says what this player plays."""
+        if not getattr(self, 'ready_sent', False):
+            return   # not ready yet: it goes with the ready
+        try:
+            card = customstarts.my_card()
+        except (customstarts.CardError, OSError, ValueError) as error:
+            self.flow.log(f'netjoin: custom start not sent: {error}')
+            card = None
+        try:
+            game['master'].ready(game['game_id'], game['ticket'], page=bool(getattr(self, 'page', False)),
+                                 card=card if card is not None else masterclient.NO_CARD)
+        except netplay.master_error_types(self.net) as error:
+            if getattr(error, 'code', '') == 'state' or getattr(error, 'status', 0) == 409:
+                game['card_note'] = late_pick_note(getattr(self, 'start_sent', None))
+                self.flow.log('netjoin: ' + game['card_note'])
+                return
+            raise netplay.JobFailed('The master server did not take this player\'s start:', netplay.error_why(error)) from None
+        self.start_sent = card['name'] if card is not None else None
+        self.flow.log('netjoin: the start this player brings is now ' + (repr(card['name']) if card else "the host's"))
+
+    def lobby_cards_notice(self, answer):
+        """A card was sent but the master's lobby answer lacks 'cards' (an older master): the plain notice, once."""
+        if getattr(self, 'card_sent', None) and not answer.get('cards') and not getattr(self, 'card_notice', False):
+            self.card_notice = True
+            self.flow.log('netjoin: ' + customstarts.OLD_MASTER_NOTICE)
+            return customstarts.OLD_MASTER_NOTICE
+        return None
+
+    def session_remade(self, game, answer):
+        """The host made the session again before the start (the players' own custom starts, nethost.card_round): the
+        lobby answer's 'files' (a master since 17 Dec) differ from the ones this PC fetched. They are fetched and
+        installed again, and this player says ready again (the master made it unready). True when that happened."""
+        now = listed_shas(answer.get('files'))
+        # the recipe goes up last (netkit.upload_files' order): a new recipe means the whole session is there
+        if not now or game.get('late') or now[netkit.RECIPE] == (game.get('files_now') or {}).get(netkit.RECIPE):
+            return False
+        self.flow.log('netplay: the host made the session again (the players\' own custom starts): fetched again, '
+                      f'save SHA-256 {now.get(netkit.SESSION_SAVE, "")[:16]}')
+        self.show('preparing', 'The host made the game again with the players\' own starts: fetching it again...',
+                  progress={'what': 'download', 'done': 0.0})
+        files = self.master_session(game['master'], game, answer['files'])
+        game['files_now'] = now
+        game['save_listed'] = now.get(netkit.SESSION_SAVE, '')
+        self.install(files)
+        game['files'] = files
+        self.ready(game)
+        return True
+
     def ready(self, game):
         reacher = game.get('reacher')
         if reacher is not None and not reacher.reached():   # one more try first: the host's start then knows (vlan path)
             reacher.try_now()
         try:
             pings = netplay.site_pings(game['master'], self.net, self.flow.log)
-            if getattr(self, 'page', False):   # a master since 9 Dec sets the load second soon after the start
-                game['master'].ready(game['game_id'], game['ticket'], pings=pings, page=True)
-            else:
-                game['master'].ready(game['game_id'], game['ticket'], pings=pings)
+            extra = {}
+            card = self.own_card()
+            if card is not None:   # X4LS_CUSTOM_CARDS: the start this player brings goes with its ready
+                extra['card'] = card
+            def say_ready(**fields):
+                if getattr(self, 'page', False):   # a master since 9 Dec sets the load second soon after the start
+                    game['master'].ready(game['game_id'], game['ticket'], pings=pings, page=True, **fields)
+                else:
+                    game['master'].ready(game['game_id'], game['ticket'], pings=pings, **fields)
+            try:
+                say_ready(**extra)
+            except netplay.master_error_types(self.net) as error:
+                if not extra or getattr(error, 'code', '') != 'too_large':
+                    raise
+                # an older master's body limit (no room made for a card): ready without it, this player plays the
+                # host's start (the old-server notice follows from the lobby answer)
+                self.flow.log(f'netjoin: the master did not take the custom start ({netplay.error_why(error)}): ready without it')
+                say_ready()
         except netplay.master_error_types(self.net) as error:
             raise netplay.JobFailed('The master server did not take this player as ready:', netplay.error_why(error)) from None
+        self.ready_sent = True
+        self.start_sent = extra['card']['name'] if extra.get('card') else None
         if game.get('heartbeat') is not None:   # ready: the master's long idle limit holds again; the usual beat
             game['heartbeat'].interval = netplay.HEARTBEAT_S
         self.tell_step('ready')
@@ -807,6 +895,13 @@ class JoinJob(netplay.Job):
                 raise netplay.JobFailed('The host removed you from this game.')
             answer = watch.latest()
             start = (answer or {}).get('start')
+            if answer:
+                note = self.lobby_cards_notice(answer)
+                if note:
+                    game['card_note'] = note
+                if not start and self.session_remade(game, answer):
+                    files = game['files']
+                    continue
             players = netplay.player_rows(answer)
             game['host_slot'] = netplay.host_slot_of(players, game.get('host_slot', 1))
             stamp = (answer or {}).get('stamp')
@@ -823,6 +918,9 @@ class JoinJob(netplay.Job):
                 raise netplay.Cancelled()
             if command is not None and command.kind == 'READY':
                 self.ready(game)
+            if getattr(self, 'repick', False):   # the start this player brings changed on its page while it waits
+                self.repick = False
+                self.send_pick(game)
             if command is not None and command.kind == 'SLOT':
                 self.take_master_slot(game, command.slot)
             ready = sum(1 for row in players if row['ready'])
@@ -846,7 +944,9 @@ class JoinJob(netplay.Job):
         game['network'] = dict(game['network'], mode=start['mode'])
         if start.get('path'):   # 'vlan': over the host's virtual-LAN address (The connection path)
             game['network']['path'] = start['path']
+        resync_row(self.flow.log, 'start_told')
         relay_host = self.relay_address(start, game, hint)
+        resync_row(self.flow.log, 'host_reached')
         # direct mode (11 Dec): a drop-in player joins on the host's own relay, its join files from the host's lobby port
         files_port = self.lobby_port(start, game) if game.get('late') and start['mode'] == 'direct' else 0
         self.flow.log(f'netplay: the game starts in {start["mode"]} mode' + (' (virtual LAN)' if start.get('path') else '')
@@ -1061,6 +1161,9 @@ class JoinJob(netplay.Job):
         while True:
             try:
                 return netlan.connect_first(addresses, timeout, self.flow.log)
+            except netlan.NameNotFound as error:   # a PC's name typed into the join box (report V): no technical line
+                self.flow.log(f'netplay: could not reach {first[0]}:{first[1]}: {error}')
+                raise netplay.JobFailed(NAME_NOT_FOUND) from None
             except OSError as error:
                 refused = 'refused' in str(error) or '10061' in str(error) or '[Errno 111]' in str(error)
                 waited = time.monotonic() - began
@@ -1302,6 +1405,16 @@ class JoinJob(netplay.Job):
                                     late=late, files_port=files_port)
 
 
+def listed_shas(listed):
+    """{session file: sha256} of a master's file list (its join answer, its lobby answer since 17 Dec), or None when a
+    session file is not listed."""
+    if not isinstance(listed, dict):
+        return None
+    shas = {name: (listed.get(name) or {}).get('sha256') if isinstance(listed.get(name), dict) else None
+            for name in netkit.SESSION_FILES}
+    return shas if all(isinstance(sha, str) and sha for sha in shas.values()) else None
+
+
 def packed_save_spec(folder, listed):
     """{sha256, size} of the session save the downloaded recipe names when the master lists another file under its name
     (the host packed its save for the upload: savepack), else None (the master's file is the save itself)."""
@@ -1331,6 +1444,12 @@ def byte_progress(job, what, before, total, size):
     return report
 
 
+def late_pick_note(name):
+    """A pick changed after the host began preparing the game (the master keeps the one of the last ready)."""
+    return ('The host has started preparing: your start is ' + (f"'{name}'" if name else "the host's start for the others")
+            + ' (the one picked before).')
+
+
 def moved_note(slot):
     """The joiner's page line after the host's Move (slotui-1): where it sits now."""
     return f'The host moved you to player {slot}. Take a free slot if that is wrong, or ask the host.'
@@ -1342,6 +1461,8 @@ def slot_fields(game, info, choice):
     fields = {'slot_info': info or None, 'slot_choice': True if choice else None}
     if game.get('slot_note'):
         fields['notice'] = {'level': 'warning', 'text': game['slot_note']}
+    elif game.get('card_note'):   # the custom start this player brings cannot reach the host (an older lobby server)
+        fields['notice'] = {'level': 'info', 'text': game['card_note']}
     return fields
 
 
@@ -1432,6 +1553,13 @@ def session_line(start):
     if start.mode == 'direct':
         return 'Direct to the host.'
     return 'Through the master server\'s relay.'
+
+
+
+def resync_row(log, what):
+    """'resync: <what> <ms>' (rejoin.resync_step): once per step while a resync runs, nothing otherwise."""
+    from . import rejoin
+    rejoin.resync_step(log, what)
 
 
 __all__ = ['JoinJob', 'byte_progress']

@@ -138,9 +138,67 @@ def _check_hull(hull, slot):
             raise SessionError(f'slot {slot}: unsafe {key} {hull[key]!r}')
     if hull.get('loadout_ref') and hull['equipment']:
         raise SessionError(f'slot {slot}: a hull takes a library loadout or its own entries, not both')
+    _check_parts(hull, f'slot {slot}')
     for axis in 'xyz':
         if not isinstance(hull[axis], int) or abs(hull[axis]) > identity.COORD_LIMIT:
             raise SessionError(f'slot {slot}: hull {axis} {hull[axis]!r} out of range')
+
+
+def _check_parts(ship, what):
+    """The editor form's loadout parts of a ship (groups, units, crew, people fill): names and numbers only."""
+    for g in ship.get('groups') or ():
+        if g['kind'] not in ('shields', 'turrets') or not NAME.fullmatch(g['macro'] or '') or \
+                not NAME.fullmatch(g['group'] or '') or not 0 <= int(g['exact']) <= 1000:
+            raise SessionError(f'{what}: unsafe loadout group {g}')
+    for name, amount in (ship.get('units') or {}).items():
+        if not NAME.fullmatch(name or '') or not 0 <= int(amount) <= 10000:
+            raise SessionError(f'{what}: unsafe unit {name!r}')
+    for c in ship.get('crew') or ():
+        if not NAME.fullmatch(c['role'] or '') or not 0 <= int(c['exact']) <= 10000:
+            raise SessionError(f'{what}: unsafe crew {c}')
+    fill = ship.get('people_fill')
+    if fill is not None and not (isinstance(fill, (int, float)) and 0 <= fill <= 100):
+        raise SessionError(f'{what}: people fill {fill!r}')
+
+
+def _check_copies(copies, slot):
+    """A slot's copies of its start's property (native_gate_gamestarts.copies_of, offset by build_spec)."""
+    what = f'slot {slot} copies'
+    for s in copies.get('stations', ()):
+        for key in ('id', 'macro', 'plan', 'sector'):
+            if not NAME.fullmatch(s[key] or '') and not (key == 'id' and re.fullmatch(r'[A-Za-z0-9_]{1,96}', s[key] or '')):
+                raise SessionError(f'{what}: unsafe station {key} {s[key]!r}')
+        if len(s['position']) != 3 or any(not isinstance(v, int) or abs(v) > identity.COORD_LIMIT for v in s['position']):
+            raise SessionError(f"{what}: station {s['id']} position {s['position']!r}")
+    for s in copies.get('ships', ()):
+        for key in ('macro', 'sector'):
+            if key == 'sector' and s[key] is None:   # beside the slot's own hull
+                continue
+            if not NAME.fullmatch(s[key] or ''):
+                raise SessionError(f'{what}: unsafe ship {key} {s[key]!r}')
+        if s.get('people') is not None and not NAME.fullmatch(s['people']):
+            raise SessionError(f"{what}: unsafe people {s['people']!r}")
+        for e in s['equipment']:
+            if e['kind'] not in ('engine', 'weapon', 'shield', 'turret') or not NAME.fullmatch(e['macro'] or '') or \
+                    (e.get('path') is not None and not PATH.fullmatch(e['path'])):
+                raise SessionError(f'{what}: unsafe loadout entry {e}')
+        for name in list(s['ammunition']) + list(s['software']) + list(s['thrusters']):
+            if not NAME.fullmatch(name or ''):
+                raise SessionError(f'{what}: unsafe loadout name {name!r}')
+        _check_parts(s, what)
+        if s['position'] is not None and (len(s['position']) != 3 or any(not isinstance(v, int) or abs(v) > identity.COORD_LIMIT
+                                                                         for v in s['position'])):
+            raise SessionError(f"{what}: ship {s['id']} position {s['position']!r}")
+        if not isinstance(s['count'], int) or not 1 <= s['count'] <= 200:
+            raise SessionError(f"{what}: ship {s['id']} count {s['count']!r}")
+
+
+def start_defaults(catalog, gamestart, mode):
+    """What X4 gives a new player on that start beyond its own lists (gamestarts Catalog.defaults), for a slot 2..N's kit
+    in factions mode: its company's own library would lack it (X4 gives it to slot 1 alone). Coop: nothing (the one
+    shared library is X4's player's, which has it)."""
+    defaults = getattr(catalog, 'defaults', None)
+    return defaults(gamestart) if mode == 'factions' and callable(defaults) else None
 
 
 def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), unpiloted=(), piloted=(), hulls=None):
@@ -213,7 +271,8 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
         world = 'world' in parts   # --omit K=world: the ship-only form (native_gate_gamestarts.py module text)
         try:
             tpl = gamestarts.template(catalog, starts[k], world=world, galaxy=galaxy)
-            kit = gamestarts.slot_kit(tpl, mode, k, [p for p in parts if p not in ('world', 'story') and p not in follow_ids])
+            kit = gamestarts.slot_kit(tpl, mode, k, [p for p in parts if p not in ('world', 'story', 'copies') and p not in follow_ids],
+                                      defaults=start_defaults(catalog, starts[k], mode))
         except gamestarts.CatalogError as error:
             hint = ''
             if not world and not gamestarts.per_player_refusal(catalog.record(starts[k]), world=True, galaxy=galaxy):
@@ -272,6 +331,12 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
                          'inventory_not_applied': tpl['inventory'] if 'inventory' in parts else {}, 'world_omitted': tpl['world_omitted'], 'story': story_k}
         if copies_k:
             slots[str(k)]['plots'] = copies_k
+        if tpl.get('copies') and 'copies' not in parts:
+            # COPIES (docs/MODS.md "The mod's own starts"): the start's stations and further ships, this slot's own copy,
+            # made by the capture beside its hull; the n-th copy of one start (slot 1 taking it is copy 0) shifted by
+            # n x COPY_OFFSET along x, so two players of one start never build inside each other. --omit K=copies: none.
+            slots[str(k)]['copies'] = copies_offset(tpl['copies'], n)
+            _check_copies(slots[str(k)]['copies'], k)
     # The kits must pass the identity plan's own rules (the same ones Lua applies on every client).
     ships = [f'{i:016x}' for i in range(1, players + 1)]
     try:
@@ -285,6 +350,19 @@ def build_spec(catalog, base_start, players, mode, starts, omit=None, story=(), 
             **({'player_hull': player_hull} if player_hull else {}),
             'players': players, 'mode': mode, 'slots': slots, 'catalog': catalog.sources, 'fixture': 'none',
             'base_story': base_story(catalog, base_start)}
+
+
+def copies_offset(copies, n):
+    """The copies of one start shifted for its n-th copy (stations and ships placed by position; a ship placed near its
+    slot's hull moves with that hull)."""
+    dx = n * gamestarts.COPY_OFFSET
+    out = {'stations': [], 'ships': []}
+    for s in copies.get('stations', ()):
+        out['stations'].append(dict(s, position=[s['position'][0] + dx, s['position'][1], s['position'][2]]))
+    for s in copies.get('ships', ()):
+        pos = s['position']
+        out['ships'].append(dict(s, position=[pos[0] + dx, pos[1], pos[2]] if pos else None))
+    return out
 
 
 def _check_story(story, slot):
@@ -525,6 +603,14 @@ def hulls_md(spec, script=HULLS_SCRIPT, cue_name=HULLS_CUE, answer=None):
     actions = ET.SubElement(cue, 'actions')
     ET.SubElement(actions, 'set_value', {'name': '$ships', 'exact': '[]'})
     ET.SubElement(actions, 'set_value', {'name': '$failed', 'exact': "''"})
+    copying = [k for k in spec['slots'] if spec['slots'][k].get('copies')] if script == HULLS_SCRIPT else []
+    if copying:   # the copies of the slots' start property (COPIES): their list and, in own companies, the slots' factions
+        ET.SubElement(actions, 'set_value', {'name': '$copies', 'exact': '[]'})
+        ET.SubElement(actions, 'set_value', {'name': '$copyfailed', 'exact': "''"})
+        if spec['mode'] == 'factions':
+            ET.SubElement(actions, 'set_value', {'name': '$pools', 'exact': 'table[]'})
+            each = ET.SubElement(actions, 'do_all', {'exact': 'lookup.faction.count', 'counter': '$i'})
+            ET.SubElement(each, 'set_value', {'name': "$pools.{'$' + lookup.faction.{$i}.id}", 'exact': 'lookup.faction.{$i}'})
     own = spec.get('player_hull')
     if own:   # player 1's ship in place of the start's own: made beside it and the player put at its helm (teleport_player)
         for key in ('macro', 'loadout_ref'):
@@ -567,7 +653,7 @@ def hulls_md(spec, script=HULLS_SCRIPT, cue_name=HULLS_CUE, answer=None):
         else:
             ET.SubElement(ship, 'loadout', {'loadout': '$loadout'})
         if hull.get('people'):   # the start's crew (gamestarts <people people=...>), as create_ship takes a people ref
-            ET.SubElement(ship, 'people', {'ref': f"'{hull['people']}'"})
+            _people(ship, hull)
         if hull.get('pilot', True):   # an NPC pilot holds the Wait order; an unpiloted hull just lies there, as a parked ship does
             ET.SubElement(ET.SubElement(ship, 'pilot'), 'select', {'faction': 'faction.argon', 'tags': 'tag.aipilot'})
         if hull.get('near'):   # in open space near the start's station (the capture's one search; the save keeps the place)
@@ -582,6 +668,12 @@ def hulls_md(spec, script=HULLS_SCRIPT, cue_name=HULLS_CUE, answer=None):
             mods = ET.SubElement(made, 'add_equipment_mods', {'object': '$ship'})
             ET.SubElement(mods, 'mods', {'list': '[' + ', '.join(f'ware.{w}' for w in hull['mods']) + ']'})
         ET.SubElement(made, 'append_to_list', {'name': '$ships', 'exact': '$ship'})
+        if slot.get('copies') and script == HULLS_SCRIPT:
+            # its start's stations and further ships, its own copy (after its hull: placed near it). Only in the capture:
+            # a continued game's new player (late_hulls_md, made on every client at one tick) gets none, since the
+            # copies' safe-position search draws randomness there
+            _check_copies(slot['copies'], key)
+            _copies_md(made, key, slot, 'faction.player' if spec['mode'] != 'factions' else f"@$pools.$x4lan_player{int(key)}")
         if answer:
             ET.SubElement(made, 'raise_lua_event', {'name': f"'{script}.{answer}{int(key)}'", 'param': '$ship'})
         ET.SubElement(made, 'debug_text', {'text': f"'[X4LAN] SESSION_HULL slot={key} gamestart={slot['gamestart']} "
@@ -591,6 +683,8 @@ def hulls_md(spec, script=HULLS_SCRIPT, cue_name=HULLS_CUE, answer=None):
         ET.SubElement(failed, 'set_value', {'name': '$failed', 'exact': f"$failed + ' {key}'"})
         ET.SubElement(failed, 'debug_text', {'text': f"'[X4LAN] SESSION_HULL_FAILED slot={key} place={hull['zone'] or hull['sector']} found=%s'.[@$zone.exists]"})
     ET.SubElement(actions, 'debug_text', {'text': "'[X4LAN] SESSION_HULLS created=%s failed=%s'.[$ships.count, $failed]"})
+    if copying:
+        ET.SubElement(actions, 'debug_text', {'text': "'[X4LAN] SESSION_COPIES_ALL made=%s failed=%s'.[$copies.count, $copyfailed]"})
     if not own:
         ET.SubElement(actions, 'raise_lua_event', {'name': f"'{script}.Ready'", 'param': "if $failed == '' then $ships.count else -1"})
     else:   # the answer once player 1 pilots its new ship (the teleport takes some frames), or -1 after 60 s
@@ -695,17 +789,23 @@ def _loadout_ref(ship, ref):
         ET.SubElement(ship, 'loadout', {'ref': f"'{ref}'"})
 
 
-def _hull_loadout(actions, hull):
+def _hull_loadout(actions, hull, result='$loadout'):
     """create_loadout $loadout with the start's own loadout entries (engines, weapons, shields, turrets with their
-    connection paths, ammunition, software, thrusters)."""
-    loadout = ET.SubElement(actions, 'create_loadout', {'result': '$loadout'})
+    connection paths, the editor form's groups, ammunition and units, software, thrusters, crew)."""
+    loadout = ET.SubElement(actions, 'create_loadout', {'result': result})
     macros = ET.SubElement(loadout, 'macros')
     for e in hull['equipment']:
         ET.SubElement(macros, e['kind'], {'macro': e['macro'], **({'path': e['path']} if e.get('path') else {})})
-    if hull['ammunition']:
+    if hull.get('groups'):
+        groups = ET.SubElement(loadout, 'groups')
+        for g in hull['groups']:
+            ET.SubElement(groups, g['kind'], {'macro': g['macro'], 'group': g['group'], 'exact': str(int(g['exact']))})
+    if hull['ammunition'] or hull.get('units'):
         ammo = ET.SubElement(loadout, 'ammunition')
         for macro, amount in sorted(hull['ammunition'].items()):
             ET.SubElement(ammo, 'ammunition', {'macro': macro, 'exact': str(int(amount))})
+        for macro, amount in sorted((hull.get('units') or {}).items()):
+            ET.SubElement(ammo, 'unit', {'macro': macro, 'exact': str(int(amount))})
     if hull['software']:
         soft = ET.SubElement(loadout, 'software')
         for ware in hull['software']:
@@ -714,6 +814,83 @@ def _hull_loadout(actions, hull):
         virtual = ET.SubElement(loadout, 'virtualmacros')
         for macro in hull['thrusters']:
             ET.SubElement(virtual, 'thruster', {'macro': macro})
+    if hull.get('crew'):
+        crew = ET.SubElement(loadout, 'crew')
+        for c in hull['crew']:
+            ET.SubElement(crew, 'crew', {'role': c['role'], 'exact': str(int(c['exact']))})
+
+
+def _people(ship, hull):
+    """create_ship's crew: the start's people ref, with the editor's fill percentage when it names one."""
+    if not hull.get('people'):
+        return
+    people = ET.SubElement(ship, 'people', {'ref': f"'{hull['people']}'"})
+    if hull.get('people_fill') is not None:
+        ET.SubElement(people, 'fillpercent', {'exact': '%g' % hull['people_fill']})
+
+
+def _copies_md(actions, key, slot, owner):
+    """The capture's own copy of slot k's start property (stations, then ships in the start's order, then commanders),
+    each made in its sector at the start's position shifted by the slot's copy offset (build_spec), a ship without a
+    position near slot k's hull. owner: the MD expression of the slot's company. Every made object goes into $copies
+    with its slot; a failed one into $copyfailed (the capture's answer stays the hulls' own)."""
+    copies = slot.get('copies') or {}
+    ET.SubElement(actions, 'set_value', {'name': f'$made{key}', 'exact': 'table[]'})
+    for s in copies.get('stations', ()):
+        x, y, z = s['position']
+        ET.SubElement(actions, 'set_value', {'name': '$copy', 'exact': 'null'})
+        ET.SubElement(actions, 'find_sector', {'name': '$csector', 'macro': f"macro.{s['sector']}"})
+        found = ET.SubElement(actions, 'do_if', {'value': '@$csector.isclass.sector'})
+        made = ET.SubElement(found, 'create_station', {'name': '$copy', 'macro': f"macro.{s['macro']}", 'constructionplan': f"'{s['plan']}'",
+                                                       'owner': owner, 'sector': '$csector', 'state': 'componentstate.operational'})
+        ET.SubElement(made, 'position', {'x': f'{x}m', 'y': f'{y}m', 'z': f'{z}m'})
+        _copy_made(actions, key, s, 'station')
+    for s in copies.get('ships', ()):
+        _hull_loadout(actions, s, result='$copyloadout')
+        ET.SubElement(actions, 'set_value', {'name': f"$made{key}.{{'${s['id']}'}}", 'exact': '[]'})
+        if s['sector']:
+            ET.SubElement(actions, 'find_sector', {'name': '$csector', 'macro': f"macro.{s['sector']}"})
+        else:   # the start names no place: beside the slot's hull, as X4 puts such a ship beside the player's
+            ET.SubElement(actions, 'set_value', {'name': '$csector', 'exact': '$ship.sector'})
+        each = ET.SubElement(actions, 'do_all', {'exact': str(int(s['count'])), 'counter': '$n'})
+        ET.SubElement(each, 'set_value', {'name': '$copy', 'exact': 'null'})
+        found = ET.SubElement(each, 'do_if', {'value': '@$csector.isclass.sector'})
+        ship = ET.SubElement(found, 'create_ship', {'name': '$copy', 'macro': f"macro.{s['macro']}", 'sector': '$csector'})
+        ET.SubElement(ship, 'owner', {'exact': owner, 'overridenpc': 'true'})
+        ET.SubElement(ship, 'loadout', {'loadout': '$copyloadout'})
+        _people(ship, s)
+        ET.SubElement(ET.SubElement(ship, 'pilot'), 'select', {'faction': 'faction.argon', 'tags': 'tag.aipilot'})
+        if s['position'] is not None:
+            x, y, z = s['position']
+            ET.SubElement(ship, 'safepos', {'value': f'position.[{x}m, {y}m, {z}m]', 'min': '0m', 'max': '2km'})
+        else:   # near the slot's own hull when it is in that sector, else near the sector's centre
+            ET.SubElement(ship, 'safepos', {'value': "if @$ship.sector == $csector then $ship.position else position.[0m, 0m, 0m]",
+                                            'min': '1km', 'max': '4km'})
+        _copy_made(each, key, s, 'ship', listed=f"$made{key}.{{'${s['id']}'}}")
+    for s in copies.get('ships', ()):
+        if not s.get('commander'):
+            continue
+        cmd = f"@$made{key}.{{'${s['commander']}'}}"
+        sub = ET.SubElement(actions, 'do_all', {'exact': f"@$made{key}.{{'${s['id']}'}}.count", 'counter': '$n'})
+        lead = ET.SubElement(sub, 'do_if', {'value': f"{cmd}.count gt 0"})
+        ET.SubElement(lead, 'set_object_commander', {'object': f"$made{key}.{{'${s['id']}'}}.{{$n}}", 'commander': f"{cmd}.{{1}}"})
+    ET.SubElement(actions, 'debug_text', {'text': f"'[X4LAN] SESSION_COPIES slot={key} gamestart={slot['gamestart']} "
+                                                  f"made=%s owner=%s'.[$copies.count, {owner}]"})
+
+
+def _copy_made(actions, key, entry, kind, listed=None):
+    made = ET.SubElement(actions, 'do_if', {'value': '@$copy.isoperational'})
+    ET.SubElement(made, 'append_to_list', {'name': '$copies', 'exact': '$copy'})
+    if listed is None:   # a station: one per entry
+        ET.SubElement(made, 'set_value', {'name': f"$made{key}.{{'${entry['id']}'}}", 'exact': '[$copy]'})
+    else:
+        ET.SubElement(made, 'append_to_list', {'name': listed, 'exact': '$copy'})
+    ET.SubElement(made, 'debug_text', {'text': f"'[X4LAN] SESSION_COPY slot={key} {kind}={entry['id']} macro=%s sector=%s owner=%s "
+                                               "x=%s z=%s'.[$copy.macro.id, $copy.sector.macro.id, $copy.owner.id, "
+                                               "$copy.position.x, $copy.position.z]"})
+    failed = ET.SubElement(actions, 'do_else')
+    ET.SubElement(failed, 'set_value', {'name': '$copyfailed', 'exact': f"$copyfailed + ' {key}:{entry['id']}'"})
+    ET.SubElement(failed, 'debug_text', {'text': f"'[X4LAN] SESSION_COPY_FAILED slot={key} {kind}={entry['id']} macro={entry['macro']}'"})
 
 
 def seat_md(macro, foot=False):
@@ -1021,11 +1198,14 @@ def rekit(session, catalog, apply):
         try:
             tpl = gamestarts.template(catalog, slot['gamestart'], world=slot.get('class') == 'b',
                                      galaxy=gamestarts.galaxy_of(catalog.record(out['base_start'])))
-            kit = gamestarts.slot_kit(tpl, out['mode'], int(key), omit)
+            plain = gamestarts.slot_kit(tpl, out['mode'], int(key), omit)
+            kit = gamestarts.slot_kit(tpl, out['mode'], int(key), omit,
+                                      defaults=start_defaults(catalog, slot['gamestart'], out['mode']))
         except gamestarts.CatalogError as error:
             raise SessionError(f'slot {key}: {error}') from None
-        same = {k: v for k, v in kit.items() if k not in ('omitted', 'inventory')}
-        if same != {k: v for k, v in old.items() if k not in ('omitted', 'inventory')}:
+        # a session registered before the kits held X4's defaults for a new player (start_defaults) gets them now
+        old_same = {k: v for k, v in old.items() if k not in ('omitted', 'inventory')}
+        if all(old_same != {k: v for k, v in got.items() if k not in ('omitted', 'inventory')} for got in (kit, plain)):
             raise SessionError(f"slot {key}: the catalog gives start {slot['gamestart']} another kit than the session holds "
                                '(another game version or other extensions): build the session again')
         slot['kit'] = kit

@@ -494,6 +494,80 @@ GS_STATION_STORY = '''<mdscript name="GS_Station"><cues><cue name="Start" module
 <actions><create_ship name="$s" macro="macro.x_macro" zone="player.zone"/></actions></cue></cues></mdscript>'''
 
 
+# The stock setup script's grant to every new game (own text, the shape gamestarts.default_grants reads).
+SETUP_GRANTS = '''<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="Setup">
+ <cues>
+  <cue name="EnableVentures">
+   <conditions><event_cue_signalled cue="md.Setup.Start"/></conditions>
+   <actions>
+    <do_if value="player.module != 'beta_start' and not player.allmodules.{player.module}.isscenario">
+     <add_research ware="ware.research_tst_venture"/>
+     <add_blueprints wares="[ware.module_tst_v1, ware.module_tst_v2]"/>
+    </do_if>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>
+'''
+
+
+class StartDefaultsTests(unittest.TestCase):
+    """18 Dec (players' own-company games): X4's player held its start's 17 blueprints + 8 and 1 research more (the stock
+    setup script's grant to every new game); players 2..N, with companies of their own, the start's 17 alone."""
+
+    def catalog(self, d, grants=True):
+        libraries, scripts = stock_tree(d)
+        if grants:
+            (scripts / 'base/md/setup.xml').write_text(SETUP_GRANTS, encoding='utf-8')
+        return gamestarts.Catalog(libraries, scripts)
+
+    def test_the_grant_is_read_with_the_starts_it_leaves_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = self.catalog(d)
+            self.assertEqual(gamestarts.default_grants(c.scripts),
+                             {'blueprints': ['module_tst_v1', 'module_tst_v2'], 'research': ['research_tst_venture'],
+                              'except': ['beta_start'], 'scenario': True})
+            self.assertEqual(c.defaults('alpha_start'), {'blueprints': ['module_tst_v1', 'module_tst_v2'], 'research': ['research_tst_venture']})
+            self.assertEqual(c.defaults('beta_start'), {'blueprints': [], 'research': []})     # named by the cue
+            self.assertEqual(c.defaults('lesson_start'), {'blueprints': [], 'research': []})   # nosave: a scenario's kind
+        with tempfile.TemporaryDirectory() as d:   # no setup script (another game version): no defaults, kits as before
+            self.assertEqual(self.catalog(d, grants=False).defaults('alpha_start'), {'blueprints': [], 'research': []})
+
+    def test_three_slots_on_three_starts_each_company_gets_its_own_starts_library(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = self.catalog(d)
+            spec = session_start.build_spec(c, 'war_start', 3, 'factions', {2: 'alpha_start', 3: 'beta_start'})
+            kits = {k: spec['slots'][k]['kit'] for k in ('2', '3')}
+            # slot 2 (alpha): the start's own lists + X4's defaults for a new game, as X4's own player gets them
+            self.assertEqual(kits['2']['blueprints'], ['module_tst_a', 'module_tst_b', 'module_tst_v1', 'module_tst_v2'])
+            self.assertEqual(kits['2']['research'], ['research_tst', 'research_tst_venture'])
+            # slot 3 (beta): a start the grant leaves out and with no lists of its own: nothing
+            self.assertNotIn('blueprints', kits['3'])
+            self.assertNotIn('research', kits['3'])
+            # the plan the session gives every client carries them (the probe's kit step gives them in the slot's scope)
+            plan = identity.validate(identity.build_plan(3, 'factions', kits=[kits['2'], kits['3']]))
+            self.assertIn('module_tst_v1', identity.canonical(plan))
+            # coop: unchanged (one shared library, X4's player's, which has the defaults)
+            coop = session_start.build_spec(c, 'war_start', 3, 'coop', {2: 'alpha_start', 3: 'beta_start'})
+            self.assertEqual(coop['slots']['2']['kit']['blueprints'], ['module_tst_a', 'module_tst_b'])
+            self.assertEqual(coop['slots']['2']['kit']['research'], ['research_tst'])
+            # a slot that leaves the blueprints out by name gets none, defaults included
+            left = session_start.build_spec(c, 'war_start', 2, 'factions', {2: 'alpha_start'}, {2: 'blueprints'})
+            self.assertNotIn('blueprints', left['slots']['2']['kit'])
+
+    def test_rekit_gives_an_older_sessions_kits_the_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            spec = session_start.build_spec(self.catalog(d, grants=False), 'war_start', 2, 'factions', {2: 'alpha_start'})
+        with tempfile.TemporaryDirectory() as d:
+            c = self.catalog(d)
+            old = {'base_start': 'war_start', 'mode': 'factions', 'slots': json.loads(json.dumps(spec['slots']))}
+            self.assertEqual(old['slots']['2']['kit']['blueprints'], ['module_tst_a', 'module_tst_b'])
+            new = session_start.rekit(old, c, ())
+            self.assertEqual(new['slots']['2']['kit']['blueprints'], ['module_tst_a', 'module_tst_b', 'module_tst_v1', 'module_tst_v2'])
+            self.assertEqual(session_start.rekit(new, c, ())['slots']['2']['kit'], new['slots']['2']['kit'])   # once
+
+
 def story_catalog(directory, extension='base'):
     libraries, scripts = stock_tree(directory)
     (scripts / 'base/md/gs_station.xml').unlink()

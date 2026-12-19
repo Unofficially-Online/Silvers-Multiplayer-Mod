@@ -219,7 +219,28 @@ end
 
 -- A dropdown of X4's choices ({id, text, icon, displayremoveoption}); on_choose gets the chosen id. A choice's text2 is
 -- drawn on its right (as X4's own dropdowns with a price or a state beside the name).
-function UI.dropdown(row, col, span, choices, current, on_choose, active, tip)
+-- key (a test, X4LS_TEST_PAGE_PICKS): lobby_config.picks {'KEY=CHOICE',..}: the first time this dropdown is drawn while
+-- active, its own confirm handler (the one X4 calls when a person chooses) takes that choice once (by id, or a custom
+-- start by its name). UI.picks_done: the picks taken.
+function UI.take_pick(key, choices)
+  local picks = type(lobby_config) == 'table' and type(lobby_config.picks) == 'table' and lobby_config.picks or nil
+  if not picks or not key then return nil end
+  UI.picks_done = UI.picks_done or {}
+  for i, pick in ipairs(picks) do
+    local k, v = tostring(pick):match('^([%w_]+)=(.+)$')
+    if k == key and not UI.picks_done[i] then
+      for _, choice in ipairs(choices) do
+        if choice.active ~= false and (choice.id == v or choice.card == v) then
+          UI.picks_done[i] = true
+          note('TEST_PICK ' .. key .. '=' .. tostring(choice.id))
+          return choice.id
+        end
+      end
+    end
+  end
+  return nil
+end
+function UI.dropdown(row, col, span, choices, current, on_choose, active, tip, key)
   local cell = UI.cell(row, col, span)
   local properties = {active = active ~= false, startOption = current, textOverride = ''}
   if type(tip) == 'string' and tip ~= '' then
@@ -234,6 +255,10 @@ function UI.dropdown(row, col, span, choices, current, on_choose, active, tip)
   end
   cell.handlers.onDropDownConfirmed = function(_, id)
     pcall(on_choose, id)
+  end
+  local pick = active ~= false and UI.take_pick(key, choices)
+  if pick then
+    cell.handlers.onDropDownConfirmed(nil, pick)
   end
   return cell
 end
@@ -378,6 +403,10 @@ function UI.report_words(report)
     local linked = report.linked and ' It is linked with the reports of the other players of this game.' or ''
     return 'Report ' .. report.code .. ' sent.', 'Paste the code to the developers (it is on your clipboard). Sent: '
       .. tostring(report.what or 'the logs') .. '.' .. linked, 'text_positive', report.code
+  end
+  if report.state == 'kept' then
+    return 'The lobby server cannot be reached right now: your report is kept on this PC.', 'X4 Online sends it by itself '
+      .. 'when the server answers again (at the latest the next time X4 Online starts). Nothing else to do.', 'text_warning'
   end
   if report.state == 'saved' then
     return 'The X4 Online server did not take the report.', 'It is on your Desktop as ' .. tostring(report.name or 'a zip')
@@ -561,6 +590,27 @@ function UI.ping_color(ping)
   return ping >= 160 and 'text_warning' or nil
 end
 
+-- One row per pair of other players in a peer-to-peer game (the host's launcher, from its relay's P2P row: netplay.py
+-- p2p_paths): 'Players 2 and 3' and the one word 'direct' or 'via host'. Nothing else is shown (no address, no ms).
+UI.P2P_TIPS = {direct = 'These two players send their inputs to each other directly as well as through the host.',
+  ['via host'] = 'These two players reach each other through the host only (no direct path, or a slower one).'}
+function UI.p2p_rows(ftable, paths)
+  if type(paths) ~= 'table' then
+    return
+  end
+  for _, path in ipairs(paths) do
+    local i, j
+    if type(path) == 'table' and type(path.pair) == 'string' then
+      i, j = path.pair:match('^(%d+)%-(%d+)$')
+    end
+    if i and UI.P2P_TIPS[path.way] then
+      local row = ftable:addRow(false, {interactive = false})
+      UI.text(row, 2, 1, 'Players ' .. i .. ' and ' .. j, 'label', {color = 'text_lowlight'}, UI.P2P_TIPS[path.way])
+      UI.text(row, 3, 3, path.way, 'label', {halign = 'right', color = path.way == 'direct' and 'text_positive' or nil})
+    end
+  end
+end
+
 -- The in-session "Multiplayer session" page (native_gate_probe.lua's mp_menu) into the table X4 made for it: the status
 -- line, the join code with Copy, the players, the connection, the playing time, Leave with its question. info: slot,
 -- clients, active() (the gate runs), left, minutes (the game time as text, a function), lobby (the state table), copy(),
@@ -636,6 +686,42 @@ function UI.save_state_text(status)
   end
   return "Saving the game on every player's PC..."
 end
+-- Send credits (native_gate_transfer.lua): in own companies a row per player of another company, an amount and Send
+-- (pressed twice: the second press within 15 s sends); in a shared company one line says the wallet is shared already.
+UI.TRANSFER_COOP = 'One shared company: money, ships and stations belong to everyone already.'
+function UI.transfer_rows(ftable, cols, tr)
+  UI.section(ftable, cols, 'Send credits', nil, 2)
+  local ok, own = pcall(tr.own)
+  if not (ok and own) then
+    local row = ftable:addRow(false, {interactive = false})
+    UI.text(row, 2, cols - 1, UI.TRANSFER_COOP, 'info')
+    return
+  end
+  local okr, list = pcall(tr.receivers)
+  list = okr and type(list) == 'table' and list or {}
+  if #list == 0 then
+    local row = ftable:addRow(false, {interactive = false})
+    UI.text(row, 2, cols - 1, 'No player of another company is in the game.', 'info')
+    return
+  end
+  for _, p in ipairs(list) do
+    local row = ftable:addRow({id = 'x4lan_mp_transfer_' .. p.slot}, {})
+    UI.text(row, 2, 1, tostring(p.name), 'label')
+    local cell = UI.cell(row, 3, 1)
+    local box = cell:createEditBox({height = UI.ROW, description = 'Credits', defaultText = 'Credits', maxChars = 16})
+    box:setText(tostring(tr.amount(p.slot) or ''), {halign = 'right', x = 5, fontsize = 10})
+    cell.properties.mouseOverText = 'Whole credits from your company account'
+    local function keep(_, text)
+      if type(text) == 'string' then
+        tr.set_amount(p.slot, text)
+      end
+    end
+    cell.handlers.onTextChanged = keep
+    cell.handlers.onEditBoxDeactivated = keep
+    UI.button(row, 4, 2, 'Send credits', function() tr.send(p.slot) end, true,
+      'Send these credits to ' .. tostring(p.name) .. "'s company. Press twice to confirm; it cannot be undone.")
+  end
+end
 function UI.save_rows(ftable, cols, info)
   local ok, status = pcall(info.save_status)
   status = ok and type(status) == 'table' and status or {}
@@ -684,11 +770,11 @@ end
 -- stuck game). The host's Resync is active while no resync runs; in a game in sync it asks first (resync.ask/asked: the
 -- second press within the probe's RESYNC_ASK_S restarts, a mis-click restarts nobody's game). Every player sees what a
 -- resync does (a resync pauses every player's game); in sync the others see nothing new.
-UI.RESYNC_TIP = "Save the game and restart it for everyone from the host's world: X4 closes and comes back by itself (about 4 minutes)"
+UI.RESYNC_TIP = "Save the game and load it again for everyone from the host's world: X4 stays open (about 2 minutes)"
 UI.RESYNC_COLORS = {saving = 'text_warning', restarting = 'text_warning', waiting = 'text_warning', back = 'text_positive',
   failed = 'text_error', cancelled = 'text_warning', healed = 'text_normal', checking = 'text_normal'}
-UI.RESYNC_ASK = 'Restart the game for everyone from a save taken now? (about 3 minutes) Press Yes, restart to confirm.'
-UI.RESYNC_IN_SYNC = 'In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 3 minutes).'
+UI.RESYNC_ASK = 'Restart the game for everyone from a save taken now? (about 2 minutes) Press Yes, restart to confirm.'
+UI.RESYNC_IN_SYNC = 'In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 2 minutes).'
 function UI.resync_text(s, host, asked)
   if type(s) ~= 'table' then
     return nil
@@ -712,15 +798,15 @@ function UI.resync_text(s, host, asked)
   end
   if s.flagged then
     -- nothing restarts by itself (rejoin.py): the host presses Resync when ready, the others ask the host
-    return host and 'Out of sync: press Resync when you are ready (the game is saved and restarted for everyone, about 4 minutes).'
-      or 'Out of sync: only the host can resync. Ask the host to resync when ready (about 4 minutes for everyone).', 'text_warning'
+    return host and 'Out of sync: press Resync when you are ready (the game is saved and loaded again for everyone, about 2 minutes).'
+      or 'Out of sync: only the host can resync. Ask the host to resync when ready (about 2 minutes for everyone).', 'text_warning'
   end
   if tonumber(s.long) then
     -- a long session (the probe's mp_menu.ids_watch): the runtime IDs one session can hand out run low; a resync starts afresh
     local left = s.long_left and (', ' .. tostring(s.long_left) .. ' left at this pace') or ''
     local head = 'A long game: ' .. math.floor(tonumber(s.long)) .. ' % of the object IDs one session can hand out are used' .. left .. '. '
-    return head .. (host and 'Press Resync at a convenient moment: the game is saved and goes on for everyone from a fresh load (about 4 minutes).'
-      or 'The host can resync at a convenient moment (about 4 minutes for everyone).'),
+    return head .. (host and 'Press Resync at a convenient moment: the game is saved and goes on for everyone from a fresh load (about 2 minutes).'
+      or 'The host can resync at a convenient moment (about 2 minutes for everyone).'),
       tonumber(s.long) >= 95 and 'text_error' or 'text_warning'
   end
   if host then   -- in sync: the host's way out of a stuck game, asked once
@@ -752,6 +838,19 @@ function UI.second_click(what)
     return true
   end
   return false
+end
+-- The session page's Chat section (18 Dec, the owner: "people can't open the chat with / or \\"): the keys that open the
+-- chat on this keyboard (info.chat.keys(): the chat's own names) and Open chat, which closes this menu and opens the
+-- chat's box (the probe's info.chat.open: X4LAN_CHAT.open_input('page')), for a keyboard whose keys still do not.
+UI.CHAT_TIP = 'Close this menu and type a line to the other players (Enter sends, Esc closes)'
+function UI.chat_rows(ftable, cols, chat)
+  UI.section(ftable, cols, 'Chat', nil, 2)
+  local row = ftable:addRow({id = 'x4lan_mp_chat'}, {})
+  UI.text(row, 2, 1, function()
+    local ok, keys = pcall(type(chat.keys) == 'function' and chat.keys or function() return nil end)
+    return (ok and type(keys) == 'string' and keys ~= '') and ('Opens with ' .. keys) or 'The chat'
+  end, 'label')
+  UI.button(row, 3, 3, 'Open chat', function() chat.open() end, true, UI.CHAT_TIP)
 end
 function UI.resync_rows(ftable, cols, resync)
   local function state()
@@ -1004,6 +1103,9 @@ function UI.session_page(ftable, info)
       end
     end
   end
+  if type(info.chat) == 'table' and type(info.chat.open) == 'function' then
+    UI.chat_rows(ftable, cols, info.chat)
+  end
   if type(info.resync) == 'table' and type(info.resync.state) == 'function' then
     UI.resync_rows(ftable, cols, info.resync)
   end
@@ -1013,12 +1115,16 @@ function UI.session_page(ftable, info)
   if type(info.save_status) == 'function' then
     UI.save_rows(ftable, cols, info)
   end
+  if type(info.transfer) == 'table' and type(info.transfer.own) == 'function' then
+    UI.transfer_rows(ftable, cols, info.transfer)
+  end
   local connection, details, ping, ping_ms = UI.connection(state.network)
   UI.section(ftable, cols, 'Connection', nil, 2)
   row = ftable:addRow(false, {interactive = false})
   -- no address here (0.25.1 had the relay's in this mouse-over): only the sync section's Show has it
   UI.text(row, 2, 1, connection or 'Relay', 'label', nil, details)
   UI.text(row, 3, 3, ping or '', 'label', {halign = 'right', color = UI.ping_color(ping_ms)})
+  UI.p2p_rows(ftable, state.p2p_paths)
   row = ftable:addRow(false, {interactive = false})
   UI.text(row, 2, 1, 'Playing for', 'label', {color = 'text_lowlight'})
   UI.text(row, 3, 3, info.minutes, 'label', {halign = 'right'}, nil)
@@ -1112,6 +1218,120 @@ lobby.RELATION_TIP = 'Own companies: how the players\' companies stand to each o
   .. 'hostile: their ships fight). It changes in the game as with any other faction.'
 lobby.SETA_TIP = 'Each player presses SETA to vote; the game runs at SETA speed for everybody when the rule is met. '
   .. 'Anyone pressing SETA again, danger to any player, a player joining or leaving, or a stall stops it and clears every vote.'
+-- The players' own custom starts (customstarts.py, 17 Dec; the launcher's switch X4LS_CUSTOM_CARDS): state.my_cards =
+-- {items = {{name, chosen, ship, money, base} or {name, refused}}, chosen, rules = {rule, budget}}: this profile's
+-- editor saves (X4's Custom Game Start editor, Save) for "Your custom start" (CARD|<name>; none: the host's start) and
+-- this PC's rules for the games it hosts (CARDRULES|off|budget|creative|<budget>). Without the field: no rows.
+lobby.CARD_RULE_CHOICES = {
+  {id = 'off', text = 'Off: everyone plays the start above', icon = '', displayremoveoption = false},
+  {id = 'budget', text = 'Own starts: budgeted only', icon = '', displayremoveoption = false},
+  {id = 'creative', text = 'Own starts: budgeted and creative', icon = '', displayremoveoption = false},
+}
+lobby.CARD_RULE_IDS = {off = true, budget = true, creative = true}
+lobby.CARD_BUDGETS = {0, 1000000, 5000000, 25000000, 100000000}
+lobby.CARD_RULE_TIP = 'Players may bring their own start from X4\'s Custom Game Start editor: their own ship, money and '
+  .. 'place in this game\'s universe, and with own companies their company\'s faction relations. The universe (known '
+  .. 'space, stories, stations) stays the host\'s'
+lobby.MY_CARD_TIP = 'A start you saved in X4\'s Custom Game Start editor: you play its ship, money and place when the '
+  .. 'host allows own starts; otherwise the start the host chose'
+function lobby.my_cards()
+  local view = lobby.state and lobby.state.my_cards
+  return type(view) == 'table' and view or nil
+end
+local function credits(value)
+  local text = tostring(math.floor(tonumber(value) or 0))
+  return (text:reverse():gsub('(%d%d%d)', '%1,'):reverse():gsub('^,', ''))
+end
+function lobby.my_card_choices()
+  local view = lobby.my_cards()
+  local choices = {{id = 'none', text = 'None: the host\'s start', icon = '', displayremoveoption = false}}
+  local current = 'none'
+  local items = type(view.items) == 'table' and view.items or {}
+  for i = 1, math.min(#items, 32) do
+    local item = items[i]
+    if type(item) == 'table' and type(item.name) == 'string' and item.name ~= '' then
+      local name = item.name:gsub('[%c|]', '')
+      local refused = type(item.refused) == 'string' and item.refused ~= ''
+      local text = refused and (name .. ': cannot be brought')
+        or (name .. ' (' .. (tostring(item.ship or '') ~= '' and tostring(item.ship):gsub('_macro$', '') or 'the editor\'s own ship')
+            .. ', ' .. credits(item.money) .. ' Cr'
+            .. (item.base == 'creative' and ', creative' or '') .. ')')
+      choices[#choices + 1] = {id = 'card' .. i, text = text, icon = '', displayremoveoption = false, active = not refused,
+        mouseovertext = refused and item.refused or nil, card = name}
+      if item.chosen then
+        current = 'card' .. i
+      end
+    end
+  end
+  -- the game's own starts a player may take (starts-mod: a base game start, a game mod's start with its own copy;
+  -- CARD|start:<id>): the host's game checks the pick against its own start's list (customstarts.lobby_picks)
+  local starts = type(lobby.state.host_starts) == 'table' and lobby.state.host_starts or {}
+  for i = 1, math.min(#starts, 64) do
+    local entry = starts[i]
+    local id = type(entry) == 'table' and type(entry.id) == 'string' and entry.id or ''
+    if #id <= 34 and id:match('^[a-z0-9_]+$') and (entry.galaxy ~= true or entry.players == true) and entry.universe == nil then
+      local label = (type(entry.label) == 'string' and entry.label ~= '' and entry.label or id):gsub('[%c|]', '')
+      choices[#choices + 1] = {id = 'start' .. i, text = label .. (entry.galaxy == true and ' (a copy for you)' or ' (game start)'),
+        icon = '', displayremoveoption = false, card = 'start:' .. id}
+      if view.start == id then
+        current = 'start' .. i
+      end
+    end
+  end
+  return choices, current
+end
+function lobby.choose_card(choices, id)
+  for _, choice in ipairs(choices) do
+    if choice.id == id and choice.active ~= false then
+      return 'CARD|' .. (choice.card or '')
+    end
+  end
+  return nil
+end
+function lobby.card_budget_choices()
+  local choices = {}
+  for _, value in ipairs(lobby.CARD_BUDGETS) do
+    choices[#choices + 1] = {id = tostring(value), text = value == 0 and 'No limit' or ('At most ' .. credits(value) .. ' Cr'),
+      icon = '', displayremoveoption = false}
+  end
+  local rules = (lobby.my_cards() or {}).rules or {}
+  return choices, tostring(math.floor(tonumber(rules.budget) or 0))
+end
+function lobby.card_rules_request(rule, budget, relations)
+  return 'CARDRULES|' .. rule .. '|' .. ((tonumber(budget) or 0) > 0 and tostring(math.floor(tonumber(budget))) or '')
+    .. (lobby.CARD_RELATION_IDS[relations] and ('|' .. relations) or '')
+end
+function lobby.card_rule()
+  local rules = (lobby.my_cards() or {}).rules or {}
+  return lobby.CARD_RULE_IDS[rules.rule] and rules.rule or 'off', tonumber(rules.budget) or 0,
+    rules.relations == 'off' and 'off' or 'on'
+end
+-- A player's own faction relations from its start (own companies: its company's; one shared company: the host's always).
+lobby.CARD_RELATION_CHOICES = {
+  {id = 'on', text = 'Allowed: each company its own', icon = '', displayremoveoption = false},
+  {id = 'off', text = 'Not allowed: the host\'s for all', icon = '', displayremoveoption = false},
+}
+lobby.CARD_RELATION_IDS = {on = true, off = true}
+lobby.CARD_RELATION_TIP = 'With own companies, a player\'s own start may set its company\'s relations to the factions, as '
+  .. 'its editor set them. In a shared-company game the faction relations are the host\'s'
+function lobby.card_relations_request(choice)
+  local rule, budget = lobby.card_rule()
+  return lobby.CARD_RELATION_IDS[choice] and lobby.card_rules_request(rule, budget, choice) or nil
+end
+-- The form's Direct connections between players (peer-to-peer input paths): HOST's field p2p=on|off (netplay.parse_host)
+-- when it differs from the default (netkit.P2P_DEFAULT, the same): the session's own settings carry it to every player.
+lobby.P2P_DEFAULT = 'off'
+lobby.P2P_CHOICES = {
+  {id = 'on', text = 'Direct connections between players: on', icon = '', displayremoveoption = false},
+  {id = 'off', text = 'Direct connections between players: off', icon = '', displayremoveoption = false},
+}
+lobby.P2P_IDS = {on = true, off = true}
+lobby.P2P_TIP = 'On: each player\'s moves also go straight to the other players, so the game waits less for the slowest path. '
+  .. 'A pair whose routers do not allow it stays connected via the host. Off: everything goes via the host.'
+form.p2p = lobby.P2P_DEFAULT
+function lobby.p2p_field()   -- HOST's p2p=<on|off>, none for the default
+  return (form.p2p ~= lobby.P2P_DEFAULT and lobby.P2P_IDS[form.p2p]) and ('|p2p=' .. form.p2p) or ''
+end
 X4LAN_LOBBY = lobby   -- tests reach it
 local DROP_IN_OFF = 'Drop-in joins are turned off in this version while we fix them'
 -- Lobby joins only (0.27.0): the launcher's one default (netplay.DROP_IN_JOINS) turns them on through the state field
@@ -1762,7 +1982,7 @@ local function host()
   local relations = (form.company == 'own' and form.relations ~= 'friendly' and lobby.RELATION_IDS[form.relations])
     and ('|relations=' .. form.relations) or ''   -- friendly (the default) or shared: no field
   request('HOST|' .. public .. '|' .. players .. '|' .. name .. (start and ('|' .. start.id) or '') .. company .. seta
-    .. relations .. lobby.others_field(start))
+    .. relations .. lobby.others_field(start) .. lobby.slots_field() .. lobby.p2p_field())
 end
 
 local function join_typed()
@@ -1834,6 +2054,7 @@ local SHIP_TIP = 'Every player starts in this start\'s own ship, at its place, w
 lobby.GALAXY_TIP = 'The mod\'s own start, made by X4 for you as in single player (its fleets, stations and crews); '
   .. 'the other players start in the start of the Other players row'
 lobby.OTHERS_TIP = 'The start the other players begin in, in the galaxy of your start'
+lobby.SLOT_TIP = 'This player\'s own start: each player of a mod\'s start gets its own copy of it (ship, crew, money, stations, fleet)'
 -- A start in another galaxy (entry.universe: a total conversion's galaxy): the game's galaxy follows the host's start, and
 -- the other players begin in a start of that same galaxy (entry.others); starts of any other galaxy are greyed there.
 lobby.UNIVERSE_TIP = 'The mod\'s own start in its own galaxy: the whole game plays in that galaxy; '
@@ -1844,7 +2065,7 @@ function lobby.start_tip(entry)
     return lobby.UNIVERSE_TIP
   end
   if type(entry) == 'table' and entry.galaxy == true then
-    return lobby.GALAXY_TIP
+    return type(entry.copies) == 'string' and (lobby.GALAXY_TIP .. '. ' .. entry.copies) or lobby.GALAXY_TIP
   end
   return (type(entry) == 'table' and entry.story == true) and STORY_TIP or SHIP_TIP
 end
@@ -1859,8 +2080,8 @@ function lobby.others_starts(other_galaxy)
     local fits
     if where then
       fits = entry.universe == where and entry.others == true
-    else
-      fits = entry.galaxy ~= true and entry.universe == nil
+    else   -- a game mod's start of the default galaxy fits when every player may take it (entry.players: a copy each)
+      fits = (entry.galaxy ~= true or entry.players == true) and entry.universe == nil
     end
     local elsewhere = entry.universe ~= where and (entry.galaxy ~= true or entry.others == true)
     if (fits and not other_galaxy) or (other_galaxy and not fits and elsewhere) then
@@ -1869,10 +2090,13 @@ function lobby.others_starts(other_galaxy)
   end
   return out
 end
--- The other players' start now: the chosen one while listed, else the list's default, else its first.
+-- The other players' start now: the chosen one while listed, else the first of the host start's near starts (a mod's
+-- galaxy: a start in its own sector or known space, hoststarts.near_rows), else the list's default, else its first.
 function lobby.chosen_others()
   local list = lobby.others_starts()
   local default
+  local host = chosen_start()
+  local near = type(host) == 'table' and type(host.near) == 'table' and host.near or {}
   for _, entry in ipairs(list) do
     if entry.id == form.others then
       return entry
@@ -1881,13 +2105,51 @@ function lobby.chosen_others()
       default = entry
     end
   end
+  if type(host) == 'table' and host.galaxy ~= true then   -- a base game start: its other players play it too by default
+    for _, entry in ipairs(list) do
+      if entry.id == host.id then
+        return entry
+      end
+    end
+  end
+  for _, id in ipairs(near) do
+    for _, entry in ipairs(list) do
+      if entry.id == id then
+        return entry
+      end
+    end
+  end
   return default or list[1]
+end
+-- The Other players row: for a game mod's start (as before), and for a start of the base game when the game's mods have
+-- a start every player may take (entry.players). No mod's start: no row, as before the mods.
+function lobby.others_row_shown()
+  local host = chosen_start()
+  if type(host) ~= 'table' or host.universe ~= nil then
+    return type(host) == 'table' and host.galaxy == true and #lobby.others_starts() > 0
+  end
+  if host.galaxy == true then
+    return #lobby.others_starts() > 0
+  end
+  for _, entry in ipairs(host_starts()) do
+    if entry.galaxy == true and entry.players == true and entry.universe == nil then
+      return true
+    end
+  end
+  return false
 end
 function lobby.others_choices()
   local choices = {}
   for _, entry in ipairs(lobby.others_starts()) do
     choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
-      mouseovertext = lobby.start_tip(entry)}
+      mouseovertext = type(entry.copies) == 'string' and entry.copies or lobby.start_tip(entry)}
+  end
+  local host = chosen_start()
+  for _, entry in ipairs(type(host) == 'table' and host.universe == nil and host_starts() or {}) do
+    if entry.galaxy == true and entry.players ~= true and entry.universe == nil and type(entry.players_why) == 'string' then
+      choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
+        active = false, mouseovertext = entry.players_why}   -- a mod's start whose copy cannot be made: its reason
+    end
   end
   for _, entry in ipairs(lobby.others_starts(true)) do   -- never chosen: greyed with the reason
     choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
@@ -1903,9 +2165,58 @@ function lobby.choose_others(choice)
     end
   end
 end
+-- ONE START PER PLAYER SLOT (starts-mod, 18 Dec; the owner: 'only 1 even if the mod had multiple starts could be given
+-- out'): a row 'Player k' for every slot 2..players under the Other players row: as the Other players row (the default),
+-- the host's own start (a copy when it is a mod's), or any start of that row's list (a base game start; a game mod's start
+-- whose copy can be made: each slot its own copy). HOST's slots=<k>:<id>,... names the slots set (the launcher checks them).
+lobby.SLOT_SAME = 'same'
+lobby.SLOT_HOST = 'host'
+function lobby.slot_choices(k)
+  local choices = {{id = lobby.SLOT_SAME, text = 'As the other players', icon = '', displayremoveoption = false},
+    {id = lobby.SLOT_HOST, text = 'Same as the host', icon = '', displayremoveoption = false}}
+  for _, entry in ipairs(lobby.others_starts()) do
+    choices[#choices + 1] = {id = entry.id, text = start_name(entry), icon = '', displayremoveoption = false,
+      mouseovertext = type(entry.copies) == 'string' and entry.copies or lobby.start_tip(entry)}
+  end
+  local slots = type(form.slots) == 'table' and form.slots or {}
+  local current = slots[k] or lobby.SLOT_SAME
+  for _, choice in ipairs(choices) do
+    if choice.id == current then
+      return choices, current
+    end
+  end
+  return choices, lobby.SLOT_SAME   -- a start no longer listed (another host start chosen): as the others
+end
+function lobby.choose_slot(k, choice)
+  form.slots = type(form.slots) == 'table' and form.slots or {}
+  local choices = lobby.slot_choices(k)
+  for _, entry in ipairs(choices) do
+    if entry.id == choice then
+      form.slots[k] = choice ~= lobby.SLOT_SAME and choice or nil
+    end
+  end
+end
+function lobby.slots_field()
+  if not lobby.others_row_shown() then
+    return ''
+  end
+  local items = {}
+  for k = 2, math.min(tonumber(form.players) or 0, MAX_PLAYERS) do
+    local _, current = lobby.slot_choices(k)
+    if current ~= lobby.SLOT_SAME then
+      items[#items + 1] = k .. ':' .. current
+    end
+  end
+  return #items > 0 and ('|slots=' .. table.concat(items, ',')) or ''
+end
+
 -- HOST's others field: only for a galaxy start (the other players' start, always named).
 function lobby.others_field(start)
   local others = type(start) == 'table' and start.galaxy == true and lobby.chosen_others() or nil
+  if type(start) == 'table' and start.galaxy ~= true and lobby.others_row_shown() then
+    local chosen = lobby.chosen_others()   -- a base start: named only when the others take a mod's start
+    others = chosen and chosen.galaxy == true and chosen or nil
+  end
   return others and ('|others=' .. others.id) or ''
 end
 
@@ -1957,9 +2268,14 @@ local function start_row(rows)
   local current = chosen_start()
   rows[#rows + 1] = {id = 'x4lan_lobby_start', name = 'Start', valuetype = 'dropdown', value = start_value,
     callback = choose_start, selectable = free, mouseOverText = lobby.start_tip(current)}
-  if current and current.galaxy == true and #lobby.others_starts() > 0 then
+  if lobby.others_row_shown() then
     rows[#rows + 1] = {id = 'x4lan_lobby_others', name = 'Other players', valuetype = 'dropdown', value = lobby.others_choices,
       callback = function(_, choice) lobby.choose_others(choice) end, selectable = free, mouseOverText = lobby.OTHERS_TIP}
+    for k = 2, math.min(tonumber(form.players) or 0, MAX_PLAYERS) do   -- one start per player slot
+      rows[#rows + 1] = {id = 'x4lan_lobby_slot' .. k, name = 'Player ' .. k, valuetype = 'dropdown',
+        value = function() return lobby.slot_choices(k) end, callback = function(_, choice) lobby.choose_slot(k, choice) end,
+        selectable = free, mouseOverText = lobby.SLOT_TIP}
+    end
   end
 end
 
@@ -2646,6 +2962,27 @@ local function host_rows(rows)
     value = function() return lobby.SETA_CHOICES, form.seta end,
     callback = function(_, choice) if lobby.SETA_RULE_IDS[choice] then form.seta = choice end end,
     selectable = free, mouseOverText = lobby.SETA_TIP}
+  if lobby.my_cards() and lobby.my_cards().cards ~= false then   -- the players' own custom starts: this PC's rules
+    rows[#rows + 1] = {id = 'x4lan_lobby_cardrules', name = 'Own starts', valuetype = 'dropdown',
+      value = function() return lobby.CARD_RULE_CHOICES, (lobby.card_rule()) end,
+      callback = function(_, choice)
+        if lobby.CARD_RULE_IDS[choice] then request(lobby.card_rules_request(choice, select(2, lobby.card_rule()))) end
+      end, selectable = free, mouseOverText = lobby.CARD_RULE_TIP}
+    rows[#rows + 1] = {id = 'x4lan_lobby_cardbudget', name = 'Own start budget', valuetype = 'dropdown',
+      value = lobby.card_budget_choices,
+      callback = function(_, choice) request(lobby.card_rules_request((lobby.card_rule()), choice)) end,
+      selectable = function() return free() and lobby.card_rule() ~= 'off' end,
+      mouseOverText = 'What an own start may be worth at most: its money and X4\'s average prices of its ship, equipment and wares'}
+    rows[#rows + 1] = {id = 'x4lan_lobby_cardrelations', name = 'Own start relations', valuetype = 'dropdown',
+      value = function() return lobby.CARD_RELATION_CHOICES, select(3, lobby.card_rule()) end,
+      callback = function(_, choice) local r = lobby.card_relations_request(choice); if r then request(r) end end,
+      selectable = function() return free() and lobby.card_rule() ~= 'off' and form.company == 'own' end,
+      mouseOverText = lobby.CARD_RELATION_TIP}
+  end
+  rows[#rows + 1] = {id = 'x4lan_lobby_p2p', name = 'Direct connections', valuetype = 'dropdown',
+    value = function() return lobby.P2P_CHOICES, form.p2p end,
+    callback = function(_, choice) if lobby.P2P_IDS[choice] then form.p2p = choice end end,
+    selectable = free, mouseOverText = lobby.P2P_TIP}
   rows[#rows + 1] = {
     id = 'x4lan_lobby_name',
     name = 'Game name',
@@ -2942,6 +3279,15 @@ local function steam_rows(rows)
           'Steam closes and starts again with this setting')
       end
     end
+    if steam.mp_profile == true then   -- a Steam-started X4 in the player's own profile (the helper's steam_view)
+      local function mp_profile()
+        if free() then
+          request('MPPROFILE')
+        end
+      end
+      rows[#rows + 1] = button('x4lan_lobby_mpprofile', 'Restart in the multiplayer profile (once: Host and Join then need no restart)',
+        'Restart', mp_profile, free, 'X4 closes and opens again on this page in its multiplayer profile; your own profile, saves and settings stay as they are')
+    end
   end
 end
 lobby.steam_rows = steam_rows
@@ -3093,11 +3439,12 @@ end
 
 -- The keys that open the chat (chatkeys.py): state.chat_keys = {keys (X4's key names), source, from}. Enter keeps typed
 -- keys (CHATKEY|<text>: one character such as / or a backslash, a letter, F1..F12 or a key name such as backslash); empty
--- and Enter: the default again. The row shows US labels; in a game the chat names the keys by this keyboard's labels.
+-- and Enter: the default again. The row shows US labels; in a game '/' and '\\' are the characters typed on any
+-- keyboard (native_gate_chat.lua M.KEY_CHARS), other keys go by this keyboard's labels.
 local CHAT_KEY_LABELS = {slash = '/', backslash = '\\', rbracket = ']', lbracket = '[', semicolon = ';', apostrophe = "'",
   equals = '=', minus = '-', grave = '`', comma = ',', period = '.'}
 local CHAT_KEY_TIP = 'The keys that open the chat in a game: one character such as / or \\, a letter, F1 to F12, or a key '
-  .. 'name such as backslash; several with spaces. Enter keeps them; empty and Enter: / and \\ again. A key your own X4 '
+  .. 'name such as backslash; several with spaces. Enter keeps them; empty and Enter: / , \\ and F11 again (/ and \\ as typed on your keyboard). A key your own X4 '
   .. 'controls use is swapped for a free one at the start'
 local function chat_keys_shown(keys)
   local out = {}
@@ -3142,6 +3489,17 @@ local function chat_key_rows(rows)
     fallback = info('x4lan_lobby_chatkey', 'Chat key: ' .. shown),
   }
 end
+local function my_card_rows(rows)
+  if not lobby.my_cards() then
+    return
+  end
+  rows[#rows + 1] = {id = 'x4lan_lobby_mycard', name = 'Your custom start', valuetype = 'dropdown',
+    value = lobby.my_card_choices,
+    callback = function(_, choice)
+      local text = lobby.choose_card((lobby.my_card_choices()), choice)
+      if text then request(text) end
+    end, selectable = free, mouseOverText = lobby.MY_CARD_TIP}
+end
 
 local function netplay_rows(rows)
   local current = phase()
@@ -3152,6 +3510,7 @@ local function netplay_rows(rows)
   if free() or current == 'starting' or current == 'nohelper' then
     name_rows(rows)
     chat_key_rows(rows)
+    my_card_rows(rows)
     host_rows(rows)
     join_rows(rows)
     list_rows(rows)
@@ -3693,6 +4052,15 @@ local function forms_table(form_table, width)
         end,
         tip = CHAT_KEY_TIP .. (kfrom ~= '' and (' (' .. kfrom .. ')') or '')})
     end
+    if lobby.my_cards() then   -- the start this player brings (CARD|<name>, customstarts.py)
+      local choices, current = lobby.my_card_choices()
+      row = form_table:addRow({id = 'x4lan_lobby_mycard'}, {})
+      UI.text(row, 1, 1, 'Your custom start', free() and 'label' or 'inactive', nil, lobby.MY_CARD_TIP)
+      UI.dropdown(row, 2, 3, choices, current, function(id)
+        local text = lobby.choose_card(choices, id)
+        if text then request(text) end
+      end, free(), lobby.MY_CARD_TIP, 'card')
+    end
     form_table:addEmptyRow(UI.SECTION / 2)
   end
   UI.section(form_table, cols, 'Join with a code')
@@ -3726,11 +4094,17 @@ local function forms_table(form_table, width)
         end
       end
     end, free(), 'The start every player of the game starts in')
-    if (chosen_start() or {}).galaxy == true and #lobby.others_starts() > 0 then
+    if lobby.others_row_shown() then
       local others_list, others_current = lobby.others_choices()
       row = form_table:addRow({id = 'x4lan_lobby_others'}, {})
       UI.text(row, 1, 1, 'Other players', free() and 'label' or 'inactive', nil, lobby.OTHERS_TIP)
       UI.dropdown(row, 2, 3, others_list, others_current, lobby.choose_others, free(), lobby.OTHERS_TIP)
+      for k = 2, math.min(tonumber(form.players) or 0, MAX_PLAYERS) do   -- one start per player slot
+        local slot_list, slot_current = lobby.slot_choices(k)
+        row = form_table:addRow({id = 'x4lan_lobby_slot' .. k}, {})
+        UI.text(row, 1, 1, 'Player ' .. k, free() and 'label' or 'inactive', nil, lobby.SLOT_TIP)
+        UI.dropdown(row, 2, 3, slot_list, slot_current, function(choice) lobby.choose_slot(k, choice) end, free(), lobby.SLOT_TIP)
+      end
     end
     local chosen = function()
       local entry = chosen_start()
@@ -3773,6 +4147,34 @@ local function forms_table(form_table, width)
       form.seta = id
     end
   end, free(), lobby.SETA_TIP)
+  if lobby.my_cards() and lobby.my_cards().cards ~= false then   -- the players' own custom starts: this PC's rules
+    local rule = lobby.card_rule()
+    row = form_table:addRow({id = 'x4lan_lobby_cardrules'}, {})
+    UI.text(row, 1, 1, 'Own starts', free() and 'label' or 'inactive', nil, lobby.CARD_RULE_TIP)
+    UI.dropdown(row, 2, 1, lobby.CARD_RULE_CHOICES, rule, function(id)
+      if lobby.CARD_RULE_IDS[id] then
+        request(lobby.card_rules_request(id, select(2, lobby.card_rule())))
+      end
+    end, free(), lobby.CARD_RULE_TIP, 'rule')
+    local budgets, budget = lobby.card_budget_choices()
+    UI.dropdown(row, 3, 2, budgets, budget, function(id)
+      request(lobby.card_rules_request((lobby.card_rule()), id))
+    end, free() and rule ~= 'off', 'What an own start may be worth at most', 'budget')
+    row = form_table:addRow({id = 'x4lan_lobby_cardrelations'}, {})
+    UI.text(row, 1, 1, 'Own start relations', (free() and rule ~= 'off' and form.company == 'own') and 'label' or 'inactive',
+      nil, lobby.CARD_RELATION_TIP)
+    UI.dropdown(row, 2, 3, lobby.CARD_RELATION_CHOICES, select(3, lobby.card_rule()), function(id)
+      local r = lobby.card_relations_request(id)
+      if r then request(r) end
+    end, free() and rule ~= 'off' and form.company == 'own', lobby.CARD_RELATION_TIP, 'relations')
+  end
+  row = form_table:addRow({id = 'x4lan_lobby_p2p'}, {})
+  UI.text(row, 1, 1, 'Direct connections', free() and 'label' or 'inactive', nil, lobby.P2P_TIP)
+  UI.dropdown(row, 2, 3, lobby.P2P_CHOICES, form.p2p, function(id)
+    if lobby.P2P_IDS[id] then
+      form.p2p = id
+    end
+  end, free(), lobby.P2P_TIP)
   row = form_table:addRow({id = 'x4lan_lobby_public'}, {})
   UI.text(row, 1, 1, 'Visibility', free() and 'label' or 'inactive', nil, VISIBILITY_TIP)
   UI.dropdown(row, 2, 3, VISIBILITY_CHOICES, form.public and 'public' or 'private', function(id)
@@ -3898,6 +4300,15 @@ local function forms_table(form_table, width)
           end
         end, free(), 'Steam closes and starts again with this setting (X4 closes)', action_error('x4lan_lobby_steamrestart'))
       end
+    end
+    if steam.mp_profile == true then   -- a Steam-started X4 in the player's own profile (the helper's steam_view)
+      row = form_table:addRow({id = 'x4lan_lobby_mpprofile'}, {})
+      UI.text(row, 1, 2, 'Host and Join without a restart', free() and 'label' or 'inactive')
+      UI.button(row, 3, 2, 'Restart in the multiplayer profile', function()
+        if free() then
+          request('MPPROFILE')
+        end
+      end, free(), 'X4 closes once and opens again on this page in its multiplayer profile; your own profile, saves and settings stay as they are', action_error('x4lan_lobby_mpprofile'))
     end
   end
   if lobby_config.netplay and phase() ~= 'starting' and phase() ~= 'nohelper' then
@@ -4340,6 +4751,11 @@ local function player_rows(head)
       end
       local name = type(player.name) == 'string' and field(player.name, MAX_NAME_BYTES) or ''
       local owner = native.slot_owner_text(info[slot])
+      local card = type(player.card_name) == 'string' and field(player.card_name, MAX_NAME_BYTES) or ''
+      if card ~= '' then   -- the custom start this player brings (customstarts.py)
+        owner = (owner ~= '' and (owner .. '. ') or '') .. 'Own start: ' .. card
+        name = name .. (name ~= '' and ' · ' or '') .. card
+      end
       UI.text(row, 2, 1, 'Slot ' .. slot .. (name ~= '' and (' · ' .. name) or ''), you and 'strong' or 'label',
         you and {color = 'text_player_current'} or nil, owner ~= '' and owner or nil)
       local role = player.host and (you and 'Host · You' or 'Host') or (you and 'You' or '')
@@ -4647,7 +5063,8 @@ end
 -- A restart notice with Restart now and Cancel (state.restart_cancel, the Steam helper's host, join, continue and
 -- 'alone' notices): RESTART_TITLES by state.restart_for, the helper's lines, the seconds left, the two buttons.
 local RESTART_TITLES = {host = 'X4 restarts to host the game', join = 'X4 restarts to join the game',
-  continue = 'X4 restarts to continue the game', alone = 'X4 restarts to host the game'}
+  continue = 'X4 restarts to continue the game', alone = 'X4 restarts to host the game',
+  profile = 'X4 restarts into its multiplayer profile'}
 local RESTART_PROFILE = 'Your single-player game is not affected: your own profile, saves and settings stay as they are.'
 native.RESTART_TITLES = RESTART_TITLES
 native.RESTART_PROFILE = RESTART_PROFILE
@@ -4884,6 +5301,15 @@ local function install(options)
     if parameter == PAGE then
       return options.displayOptions(PAGE)
     end
+    if parameter == nil and options.currentOption == PAGE then   -- Back from the page to a nameless entry (show_once)
+      note('BACK_UNNAMED the page was left to an entry with no page name: as from a first page')
+      if options.isStartmenu then
+        return stock_handle('main', ...)
+      end
+      if type(options.closeMenu) == 'function' then
+        return options.closeMenu('back')
+      end
+    end
     return stock_handle(parameter, ...)
   end
   lobby.options = options
@@ -5018,7 +5444,12 @@ local function show_once(state)
     return
   end
   lobby.shown = true
-  local opener = lobby.options.openSubmenu or lobby.options.submenuHandler
+  -- X4's openSubmenu files the page it leaves (currentOption) as the one Back returns to. Before the menu drew a page
+  -- currentOption is nil: that entry made Back call X4's submenuHandler with no name (18 Dec, player reports: three
+  -- 'Invalid call' rows after the page was closed, and the graphics settings could not be changed after). Then the page
+  -- opens the way X4 opens a menu's first page: nothing filed, and Back leads where it leads from any first page.
+  local options = lobby.options
+  local opener = options.currentOption ~= nil and options.openSubmenu or options.submenuHandler
   local shown, err = pcall(opener, PAGE, PAGE)
   note('SHOW ' .. tostring(shown) .. ' ' .. tostring(err))
 end
@@ -5065,6 +5496,13 @@ local function apply_state(state)
   end
   if state.phase == 'session' and not PIPE then
     pcall(try_install)   -- the menu, if it came this frame: the page shows the join's state until the game loads
+    show_once(state)
+    start_session()
+    return
+  end
+  -- X4MP_HOST_SAME_X4: this X4 makes the hosted game's session save itself (netlobby.SameX4Capture). ui/config.lua is
+  -- the capture's now: its files run here, and its x4ls_autostart starts the new game from this start menu.
+  if state.phase == 'capture' and not PIPE then
     show_once(state)
     start_session()
     return

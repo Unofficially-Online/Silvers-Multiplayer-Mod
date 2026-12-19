@@ -23,7 +23,10 @@
  *   psave_result(tick, out, size)               gate.save_result([T]):
  *                                               state|T|bytes|sha256|save_ms|why
  *   psave_file(tick, out, size)                 gate.save_file([T]): the file once its hash is
- *                                               done */
+ *                                               done
+ *   psave_quit(held, completed)                 X4's quit (mass traffic's shutdown wait, the stop for a
+ *                                               closed window; main thread): the armed save now, the jobs
+ *                                               waited for (bounded) */
 
 /* Switches and status (session defaults: tools/dev/native_gate_defaults.lua; play sessions:
  * tools/build_play_overlay.py).
@@ -262,6 +265,66 @@ static size_t psave_result(uint64_t tick, char *out, size_t capacity) {
         n = snprintf(out, capacity, "idle|%llu|0|-|0|-", (unsigned long long)tick);
     }
     return n > 0 && (size_t)n < capacity ? (size_t)n : 0;
+}
+/* ---- X4's quit ---- */
+
+static int psave_hashing(void) {
+    for (unsigned i = 0; i <= PSAVE_JOBS; i++) {
+        if (psave_job_state(&psave_jobs[i]) == PSAVE_HASHING) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* X4's quit (main thread): an armed save is made now while `held` (nothing else touches the world: the
+ * MoveWorker parked, or held at its owed pathing join), as the save of step `completed` under its own name,
+ * no older save dropped; else cancelled with its reason. Then every hashing job waited for, at most
+ * PSAVE_QUIT_WAIT_MS. One EXIT_NOTE row in the crash note when anything was armed or hashing. */
+static int psave_quit(int held, uint64_t completed) {
+    const ULONGLONG start = GetTickCount64();
+    int outcome = PSAVE_QUIT_NONE;
+    if (psave.state == PSAVE_ARMED) {
+        if (held && completed) {
+            psave.tick = completed;
+            psave.drop = 0;
+            snprintf(psave.name, sizeof(psave.name), "s%llu", (unsigned long long)completed);
+            psave_boundary(completed);
+            if (psave.state == PSAVE_ARMED) {
+                psave_fail("quit_not_saved");
+            }
+        } else {
+            psave_fail(held ? "quit_no_step" : "quit_world_going");
+        }
+        outcome = psave.why[0] ? PSAVE_QUIT_CANCELLED : PSAVE_QUIT_WRITTEN;
+    }
+    int waited = 0;
+    while (psave_hashing() && GetTickCount64() - start < PSAVE_QUIT_WAIT_MS) {
+        waited = 1;
+        Sleep(PSAVE_QUIT_POLL_MS);
+    }
+    if (waited && outcome == PSAVE_QUIT_NONE) {
+        outcome = PSAVE_QUIT_WRITTEN;
+    }
+    if (psave_hashing()) {
+        outcome = PSAVE_QUIT_UNFINISHED;
+    }
+    if (outcome != PSAVE_QUIT_NONE) {
+        static const char *const names[] = {"none", "written", "cancelled", "unfinished"};
+        const char *why = psave.why[0] && outcome == PSAVE_QUIT_CANCELLED ? psave.why : "-";
+        char line[320];
+        const int n = snprintf(line, sizeof(line),
+                               "[X4LAN] NATIVE_GATE EXIT_NOTE what=save_at_quit result=%s tick=%llu ms=%llu "
+                               "why=%s%s%s%s\r\n",
+                               names[outcome], (unsigned long long)completed,
+                               (unsigned long long)(GetTickCount64() - start), why,
+                               outcome == PSAVE_QUIT_CANCELLED ? " (save cancelled at quit: " : "",
+                               outcome == PSAVE_QUIT_CANCELLED ? why : "",
+                               outcome == PSAVE_QUIT_CANCELLED ? ")" : "");
+        if (n > 0 && (size_t)n < sizeof(line)) {
+            crash_note_write(line, n);
+        }
+    }
+    return outcome;
 }
 #else
 #include "session/periodic_save/rust.h"

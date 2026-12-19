@@ -494,7 +494,7 @@ class EarlyJoin:
         """The save into the profile's snapshot slot, the package where the overlay names it, then the ready file (each file
         complete before its name appears: the probe polls for the ready file every frame)."""
         import shutil
-        profile.stage(profile_id, save)
+        profile.stage(profile_id, save, game=view)
         native = Path(view) / 'extensions' / 'x4_lan_lab' / 'native'
         part = native / 'join.x4join.part'
         shutil.copyfile(package, part)
@@ -627,8 +627,7 @@ def hot_join(o, log=print):
                          'or --rejoin)')
     else:
         candidates = [o.slot]
-    if (o.state / 'session.json').exists():
-        raise SystemExit('a previous session is still recorded; run x4ls clean first')
+    session.clear_stale(o.state, log)   # an ended session's record goes; a running one refuses (STILL_RUNNING)
     if session.x4_running() and not o.same_pc and o.running is None:
         raise SystemExit('X4 is running; close it first')
     port = int(port)

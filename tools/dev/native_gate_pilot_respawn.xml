@@ -256,9 +256,14 @@
       <teleport_player object="$ship" control="true" instant="true" force="true"/>
      </do_if>
      <do_else>
-      <create_order object="$ship" id="'Wait'" default="true"/>
+      <!-- Stay docked as player 1's ship (native_gate_slot_ship_stay_docked; native_gate_player_identity.xml): in own
+           companies the stock default of the Wait's 'allowdocked' reads the slot's faction as not the player's. -->
+      <set_value name="$stay" exact="if @$a.$staydocked == 1 and not $ship.isplayerowned and not $ship.iscapitalship then 1 else 0"/>
+      <create_order object="$ship" id="'Wait'" default="true">
+       <param name="allowdocked" value="$stay == 1 or ($ship.isplayerowned and not $ship.iscapitalship)"/>
+      </create_order>
      </do_else>
-     <debug_text text="'[X4LAN] PILOT_RESPAWN_CREATED slot=%s macro=%s owner=%s pilot=%s time=%s'.[$a.$slotname, $ship.macro.id, $ship.owner.id, $ship.pilot != null, player.age]"/>
+     <debug_text text="'[X4LAN] PILOT_RESPAWN_CREATED slot=%s macro=%s owner=%s pilot=%s time=%s staydocked=%s'.[$a.$slotname, $ship.macro.id, $ship.owner.id, $ship.pilot != null, player.age, @$stay]"/>
      <raise_lua_event name="'X4LAN_PilotRespawn.Ship' + $a.$slotname" param="$ship"/>
     </do_if>
     <do_else>

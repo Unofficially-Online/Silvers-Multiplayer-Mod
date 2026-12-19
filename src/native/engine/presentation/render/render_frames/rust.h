@@ -230,6 +230,14 @@ void x4rf_rf_tls_step(void);
 static inline void rf_tls_step(void) {
     x4rf_rf_tls_step();
 }
+int x4rf_rf_quit_owed(void);
+static inline int rf_quit_owed(void) {
+    return x4rf_rf_quit_owed();
+}
+int x4rf_rf_quit_pay(void);
+static inline int rf_quit_pay(void) {
+    return x4rf_rf_quit_pay();
+}
 void x4rf_rf_worker_end(void);
 static inline void rf_worker_end(void) {
     x4rf_rf_worker_end();

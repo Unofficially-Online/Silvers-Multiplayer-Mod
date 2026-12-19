@@ -109,6 +109,8 @@ PROBE_OPTIONS = {
     'native_gate_pilot_travel': (('true',), (), None),
     'native_gate_autopilot_handover': (('true',), (), None),
     'native_gate_faction_discover': (('true',), (), None),
+    'native_gate_faction_ui_owner': (('true',), (), None),
+    'native_gate_company_vision': (('true',), (), None),
     'native_gate_ship_bodies': (('true',), (), None),
     'native_gate_gate_sweep': (('true',), (), None),
     'native_gate_turret_assist': (('true',), (), None),
@@ -215,6 +217,7 @@ PROBE_REQUIRES_ALL = {
     'native_gate_hazard_check': (('true',), ('native_gate_player_timer',)),   # determinism/scripts/hazard_check.h: the timer's Move wrapper
     'native_gate_mission_waypoint': (('true',), ('native_gate_missions_per_player',)),   # players/missions/mission_waypoint.h: armed after it
     'native_gate_offer_discovery': (('true',), ('native_gate_missions_per_player',)),   # players/missions/offer_discovery.h: armed after it
+    'native_gate_offer_monitor': (('true',), ('native_gate_md_media',)),   # players/missions/ui_missions/capture.h: the offer's interaction
     'native_gate_shared_chains': (('true',), ('native_gate_shared_listeners', 'native_gate_missions_per_player')),   # players/slots/pilot_death.h chains
     'native_gate_shared_groups': (('true',), ('native_gate_missions_per_player',)),   # players/missions/mission_owners.h groups
     'native_gate_conversation_ends': (('true',), ('native_gate_conversation_slots',)),   # presentation/ui/replay/conversation_owner.h ends
@@ -617,6 +620,24 @@ def pilot_death_rules(config_text, enabled):
             failures.append(dict(rule='native_gate_pilot_death_suit needs native_gate_pilot_present', bits=['native_gate_pilot_present']))
         if 'native_gate_pilot_ship_state' not in enabled:
             failures.append(dict(rule='native_gate_pilot_death_suit needs native_gate_pilot_ship_state', bits=['native_gate_pilot_ship_state']))
+    hatch = lua_value(config_text, 'native_gate_pilot_death_suit_hatch')
+    if hatch is not None and hatch != 'nil':
+        if hatch not in ('true', 'false'):
+            failures.append(dict(rule='native_gate_pilot_death_suit_hatch must be true or false', bits=[hatch]))
+        elif suit != 'true':
+            failures.append(dict(rule='native_gate_pilot_death_suit_hatch needs native_gate_pilot_death_suit', bits=['native_gate_pilot_death_suit']))
+    stay = lua_value(config_text, 'native_gate_pilot_death_stay')
+    if stay is not None and stay != 'nil':
+        if stay not in ('true', 'false'):
+            failures.append(dict(rule='native_gate_pilot_death_stay must be true or false', bits=[stay]))
+        elif suit != 'true':
+            failures.append(dict(rule='native_gate_pilot_death_stay needs native_gate_pilot_death_suit', bits=['native_gate_pilot_death_suit']))
+    scan_view = lua_value(config_text, 'native_gate_pilot_scan_own_view')
+    if scan_view is not None and scan_view != 'nil':
+        if scan_view not in ('true', 'false'):
+            failures.append(dict(rule='native_gate_pilot_scan_own_view must be true or false', bits=[scan_view]))
+        elif scan_view == 'true' and death != 'true':
+            failures.append(dict(rule='native_gate_pilot_scan_own_view needs native_gate_pilot_death', bits=['native_gate_pilot_death']))
     if death is not None and death not in ('false', 'nil', 'true'):
         failures.append(dict(rule='native_gate_pilot_death must be true', bits=[death]))
     if death == 'true' and 'native_gate_pilot_stock' not in enabled:

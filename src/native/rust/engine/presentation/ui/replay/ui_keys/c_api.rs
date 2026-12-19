@@ -23,6 +23,7 @@ x4::c_api! {
     lua {
         lua_ui_key = methods::ui_key;
         lua_ui_key_map = methods::ui_key_map;
+        lua_ui_char_key = methods::ui_char_key;
         lua_ui_foreground = methods::ui_foreground;
     }
     imports {

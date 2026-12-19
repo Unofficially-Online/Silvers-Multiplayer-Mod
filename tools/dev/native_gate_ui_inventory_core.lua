@@ -75,8 +75,13 @@
 --   assign   the personnel page's "assign as pilot" of a crew member on a ship without a pilot (kind 13):
 --            menu.buttonPersonnelReplacePilot's CreateNPCFromPerson + SetEntityToPost + SignalObject('npc_state_reinit')
 --            are one event (ship, the person's seed, the post); every client makes the NPC and sets it to the post at the
---            apply, in the slot's faction scope, on a ship of the slot's faction only. With an old pilot the stock button
---            runs as it is (its SignalObjectWithNPCSeed is the missions family's).
+--            apply, in the slot's faction scope, on a ship of the slot's faction only. With an old pilot ("Promote to
+--            captain" of a crew member of a ship that has one) the stock button's SignalObjectWithNPCSeed(old pilot,
+--            'npc__control_dismissed', seed, ship), which no family captured (the guard refused it for every slot), is
+--            the same event with a fourth field K.ASSIGN_REPLACE: every client signals the ship's pilot of the apply's
+--            tick in the slot's scope and MD makes the swap. The seed reaches X4 as the exact 64-bit value (seed64):
+--            ConvertStringTo64Bit gives a Lua number, which drops the low bits of a seed above 2^53, so MD found no
+--            such person on the ship and nothing changed (cap1, 18 Dec: the promote ran on both clients, no swap).
 --   receipt  on a tick with an apply: slot, kind, result and the amounts the click left behind, read in the slot's scope.
 -- Pure Lua; the engine is injected.
 X4LAN_UI_INVENTORY_CORE={}
@@ -109,8 +114,10 @@ K.ALERT_CDEF={'typedef uint64_t UniverseID;','typedef uint64_t NPCSeed;','typede
  'void MutePlayerAlert(size_t index);','void UnmutePlayerAlert(size_t index, bool silent);','uint32_t GetNumPlayerAlerts(void);',
  'uint32_t GetPlayerAlertCounts(PlayerAlertCounts* result, uint32_t resultlen);','uint32_t GetPlayerAlerts2(PlayerAlertInfo2* result, uint32_t resultlen);',
  'UniverseID CreateNPCFromPerson(NPCSeed person, UniverseID controllableid);','bool SetEntityToPost(UniverseID controllableid, UniverseID entityid, const char* postid);',
- 'bool CanControllableHaveControlEntity(UniverseID controllableid, const char* postid);'}
+ 'bool CanControllableHaveControlEntity(UniverseID controllableid, const char* postid);',
+ 'void SignalObjectWithNPCSeed(UniverseID objecttosignalid, const char* param, NPCSeed person, UniverseID controllableid);'}
 K.ASSIGN_POST='aipilot'   -- the stock button's post for a ship without a pilot
+K.ASSIGN_REPLACE='replace'   -- the assign event's fourth field: the ship has a pilot, MD swaps it for the person
 K.KNOWN_MAX=5000         -- encyclopedia entries one client sends in a session
 -- A trade of many different wares may not fit one event: the wares beyond the final event's byte budget travel ahead in
 -- trade_part events, which change nothing: every client keeps them for the slot until the trade event that names their
@@ -691,15 +698,22 @@ function K.session(p)
   end
   return unpack(results,1,results.n)
  end
- -- "Assign as pilot" of a crew member on a ship without a pilot: one event (ship, seed, post).
+ -- "Assign as pilot" of a crew member on a ship without a pilot: one event (ship, seed, post); on a ship with a pilot
+ -- ("Promote to captain"): the same with K.ASSIGN_REPLACE, the post the old pilot holds.
  function alert_wrap.assign(menu,orig,ship,oldpilot,person,...)
-  if not local_phase() or oldpilot~=nil or ship==nil or person==nil then return orig(ship,oldpilot,person,...) end
+  if not local_phase() or ship==nil or person==nil then return orig(ship,oldpilot,person,...) end
   local what=K.ALERT_MENU..'.buttonPersonnelReplacePilot'
   if not alert_allowed(what,'assign') then return false end
-  if not C.CanControllableHaveControlEntity(ship,K.ASSIGN_POST) then return false end
+  local post=K.ASSIGN_POST
+  if oldpilot~=nil then
+   local ok,held=pcall(env.GetComponentData,oldpilot,'poststring')
+   post=ok and type(held)=='string' and held~='' and held or K.ASSIGN_POST
+  end
+  if not C.CanControllableHaveControlEntity(ship,post) then return false end
   local seed=decimal(person)
   if not seed:match('^%d+$') then return refuse(what,'seed') or false end
-  if not push_parted('assign',{ship,seed,K.ASSIGN_POST},3,'assign '..seed) then return false end
+  local args=oldpilot~=nil and {ship,seed,post,K.ASSIGN_REPLACE} or {ship,seed,post}
+  if not push_parted('assign',args,#args,(oldpilot~=nil and 'replace ' or 'assign ')..seed) then return false end
   if type(menu.empireData)=='table' then menu.empireData.init=true end
   if type(menu.closeContextMenu)=='function' then pcall(menu.closeContextMenu) end
   if env.getElapsedTime then menu.refresh=env.getElapsedTime()+2;menu.refreshdata='reinitempire' end
@@ -1222,14 +1236,36 @@ function K.session(p)
   alerts_redraw()
   return true,action..' '..(action=='add' and after-1 or index)..' alerts='..after
  end
+ -- A person's seed (decimal text) as the exact unsigned 64-bit value the stock button hands X4 (a number would round).
+ local function seed64(text)
+  local v=p.ffi.new('uint64_t',0)
+  for digit in text:gmatch('%d') do v=v*10+tonumber(digit) end
+  return v
+ end
+ -- The slot's ship: factions mode, slots 2+: its own company's (owner x4lan_playerN; X4's isplayerowned names only the
+ -- player faction there: cap2, 18 Dec, player 2's promote on its own ship was skipped not_owner); else the player's.
+ local function slot_owned(slot,id)
+  if not (p.factions and slot~=1) then return owned(id) end
+  local ok,owner=pcall(env.GetComponentData,id,'owner')
+  return ok and owner=='x4lan_player'..slot
+ end
  -- A crew member made the pilot of a ship of the slot's faction (coop: the player faction; factions: its own company).
  local function run_assign(slot,args,n)
   local ship,seed,post=args[1],args[2],args[3]
-  if n~=3 or ship==nil or type(seed)~='string' or not seed:match('^%d+$') or type(post)~='string' or not post:match('^[%w_]+$') then return false,'arguments' end
+  local replace=n==4 and args[4]==K.ASSIGN_REPLACE
+  if (n~=3 and not replace) or ship==nil or type(seed)~='string' or not seed:match('^%d+$') or type(post)~='string' or not post:match('^[%w_]+$') then return false,'arguments' end
   return player_faction(slot,function()
-   if not owned(ship) then return false,'not_owner' end
+   if not slot_owned(slot,ship) then return false,'not_owner' end
    if not C.CanControllableHaveControlEntity(ship,post) then return false,'no_post' end
-   local npc=C.CreateNPCFromPerson(env.ConvertStringTo64Bit(seed),ship)
+   if replace then
+    -- the ship's pilot of this tick (the same on every client); MD dismisses it and seats the person
+    local ok,old=pcall(env.GetComponentData,ship,'assignedaipilot')
+    if not ok or not old then return false,'no_pilot' end
+    C.SignalObjectWithNPCSeed(env.ConvertIDTo64Bit(old),'npc__control_dismissed',seed64(seed),ship)
+    alerts_redraw()
+    return true,'replace '..post..' '..seed
+   end
+   local npc=C.CreateNPCFromPerson(seed64(seed),ship)
    if npc==nil or tonumber(npc)==0 then return false,'no_person' end
    if not C.SetEntityToPost(ship,npc,post) then return false,'x4_refused:'..post end
    local signal=(env.X4LAN_UI_REPLAY_STOCK or {}).SignalObject or env.SignalObject

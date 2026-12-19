@@ -56,6 +56,16 @@ Later additions to the family's wire numbers:
   starts the conversation that follows it. Without conversation owners only player 1 may answer, since that
   conversation is MD's player's. With them any slot gives it, as a start: its apply takes the conversation for its
   slot first (K.ANSWER).
+- A mission offer's interaction (19, 18 Dec): the target monitor's click on an offer raises a 'missionoffer
+  interaction' (CreateInteractionDescriptor2 with the offer's Lua ID; md.Conversations accepts its param2 with
+  accept_offer, and the offer's script opens its conversation and briefing). That ID names no notification, so the
+  answer's capture refused it (not_a_question) and the click did nothing for every player. Now an interaction ID
+  that is no question is read through X4's handle table (`mdv_offer_interaction`): its first value the text
+  'missionoffer interaction', its second a cue value; that cue travels as a reference (1 + 12 bytes), and every
+  client raises its own 'missionoffer interaction' for it at the apply (K.OFFER), as the clicking slot: the offer
+  claimed for it, the conversation taken for it, in its scope. Any other ID stays refused: a notification's
+  question has its own number (17), and the other interactions the UI raises (encyclopedia entries and the like)
+  carry no cue. Switch native_gate_offer_monitor (default on; off with Linux players); status `offer_talks=`.
 
 The capture's slot rule, as it stands: slots 2+ are refused, except the missions calls of missions per player and a
 conversation's calls of its owner. With conversation owners armed, slot 1 too answers only what it may.

@@ -3144,6 +3144,8 @@ pub mod component {
     pub const MACRO: usize = 0x60;
     /// checked: dword hashed into topology (stored by Create)
     pub const CREATION_MODE: usize = 0x68;
+    /// audited: the parent's template connection the component hangs on (change_parent 0x3d7010 stores its third argument here); a U::Connection record, its name at +0x10
+    pub const PARENT_CONNECTION: usize = 0x78;
     /// audited: one view cache bank
     pub const VIEW_CACHE_SIZE: u32 = 0x80;
     /// checked: bytes per view slot of the component view cache: view 1's pose pointer after view 0's
@@ -4082,6 +4084,9 @@ pub mod object {
         /// its slot 703
         pub const COMPUTE_ATTENTION: Function =
             Function::new(0x6d20b0, 0x46e, c"9ab119383352cb4b29bc05993a4663eda0f6511aa5b9edaa8a8b950a957b8966", c"object.compute_attention");
+        /// IsInLiveView, slot 799: whether the object is in the live view; pin: its .pdata extent
+        pub const IN_LIVE_VIEW: Function =
+            Function::new(0x6d5900, 0x5c, c"1ecd9884dde61ec4e68f6dd5b5e51bb68fde6164768805ecc92eb94210c66acd", c"object.in_live_view");
         /// checked: U::Object::Move (mark object_move)
         pub const MOVE: Function =
             Function::new(0x6ccf90, 0x0, c"", c"object.move");
@@ -4091,6 +4096,33 @@ pub mod object {
     }
     pub mod site {
         use crate::facts::{Function, Global, Site, SiteKind, Slot};
+        /// push rbx; sub rsp,0x20: 6 position-free bytes, inside one 16-byte block
+        pub const IN_LIVE_VIEW_ENTRY: Site = Site::new(
+            0x6d5900,
+            &[0x40, 0x53, 0x48, 0x83, 0xec, 0x20],
+            Some(&crate::generated::object::function::IN_LIVE_VIEW),
+            0x0,
+            SiteKind::Entry,
+            0x00,
+        );
+        /// call [rax+0x17b0]: the base handler's call of slot 758 (SetKnown)
+        pub const ENTERED_LIVE_VIEW_SET_KNOWN_CALL: Site = Site::new(
+            0x6d1084,
+            &[0xff, 0x90, 0xb0, 0x17, 0x00, 0x00],
+            Some(&crate::generated::object::proposed::function::ENTERED_LIVE_VIEW),
+            0x0,
+            SiteKind::CallThrough,
+            0x00,
+        );
+        /// call owned_by_player_faction(object): the test that makes the spaces known
+        pub const MAKE_SPACES_KNOWN_SOURCE_CALL: Site = Site::new(
+            0x6df0a9,
+            &[0xe8, 0xf2, 0xfe, 0xff, 0xff],
+            Some(&crate::generated::object::proposed::function::MAKE_SPACES_KNOWN),
+            0x6defa0,
+            SiteKind::Call,
+            0x00,
+        );
         /// checked: the moved object's sector event post (e8 rel32)
         pub const SET_PARENT_SELF_SECTOR_POST: Site = Site::new(
             0x6cedf6,
@@ -13535,6 +13567,58 @@ pub mod first_person_action {
     }
 }
 
+pub mod ui_player {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        pub mod pin {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the UI's player faction: the owner of the universe's player object through its slot 706 (a cover's owner when covered), else g_PlayerFaction; the relation names and statuses ask it for a side that is g_PlayerFaction (no .pdata start: a leaf)
+            pub const FACTION_OF_PLAYER_ENTITY: Function =
+                Function::new(0x9f7ef0, 0x35, c"2b2a73ae8e5237644d07124a5e0d4efcf4741dbf16d46427734adc66b1441b56", c"ui_player.faction_of_player_entity");
+            /// unverified: the UI's hostility test of a faction toward the player object (rcx faction, rdx object, r8b the cover flag): the owner relation (slots 706 / 708, true owner +0x348), else the object's own relation; called only by the Lua faction data (two keys) and the faction relation status of objects
+            pub const HOSTILE_TO_PLAYER: Function =
+                Function::new(0x9de120, 0x5e, c"04f3f7e4e7b9ed935a74f2e8cd5c9aa240d781310e99a13965702607a6671939", c"ui_player.hostile_to_player");
+            /// unverified: the Lua FFI GetRelationStatus3 (rcx the answer, rdx the component, r8 the connection name), the target monitor's relation of the selected object: its value, LED and boost through the universe's player object's slot 706 called directly (not through faction_of_player_entity); its first 0x40 bytes
+            pub const RELATION_OF_COMPONENT: Function =
+                Function::new(0xb062b0, 0x40, c"a234f4755255dffaf2b2a9547f107073e3ac957e70a7efbafdd72c2f68385b40", c"ui_player.relation_of_component");
+        }
+        pub mod site {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: its tail jump through the player object's slot 706 (jmp [rax+0x1610]); rcx is the player object
+            pub const FACTION_OF_PLAYER_ENTITY_OWNER_JUMP: Site = Site::new(
+                0x9f7f16,
+                &[0x48, 0xff, 0xa0, 0x10, 0x16, 0x00, 0x00],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: its first instruction (mov [rsp+8],rbx), whole in the 5 bytes of an entry jump
+            pub const HOSTILE_TO_PLAYER_ENTRY: Site = Site::new(
+                0x9de120,
+                &[0x48, 0x89, 0x5c, 0x24, 0x08],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+            /// unverified: its first instructions (push rbp; push rsi; push rdi; push r14), 6 bytes for a trampoline; the entry jump takes the first 5
+            pub const RELATION_OF_COMPONENT_ENTRY: Site = Site::new(
+                0xb062b0,
+                &[0x40, 0x55, 0x56, 0x57, 0x41, 0x56],
+                None,
+                0x0,
+                SiteKind::Other,
+                0x00,
+            );
+        }
+    }
+}
+
 pub mod input {
     use crate::facts::{Field, Function, Global, Range, Site, Slot};
     use crate::handle::*;
@@ -19256,6 +19340,55 @@ pub mod control_post_entry {
         pub const SIZE: u32 = 0x10;
         /// unverified: the entity at the post (the pilot post's: the ship's pilot)
         pub const ENTITY: Field<*mut u8> = Field::at(0x8);
+    }
+}
+
+pub mod suit_exit {
+    use crate::facts::{Field, Function, Global, Range, Site, Slot};
+    use crate::handle::*;
+    use super::*;
+    /// Proposed facts: named, not yet verified or read blind (tools/dev/x4_verify.py).
+    pub mod proposed {
+        use super::*;
+        /// unverified: the path's vtable slot the eject calls with path_mode right after the suit's controller (+0x198)
+        pub const PATH_MODE_SLOT: u32 = 51;
+        /// unverified: ...that call's value
+        pub const PATH_MODE: u32 = 6;
+        /// unverified: a suit's word the eject tests (not 0) before it notes the ship left in the two below
+        pub const SUIT_BODY: u32 = 0x260;
+        /// unverified: the component id of the ship the suit left (u64)
+        pub const SUIT_LEFT_SHIP: u32 = 0xc70;
+        /// unverified: the game time it was left (f64)
+        pub const SUIT_LEFT_TIME: u32 = 0xc78;
+        pub mod function {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: an object's path (object, 1): none when it has none; the eject asks for the new suit's (pinned 0x1a4)
+            pub const PATH_OF: Function =
+                Function::new(0x6e0160, 0x0, c"", c"suit_exit.path_of");
+            /// unverified: queues a flight assist order on an object's path (object, on): the eject's (object, 0) (pinned 0x75)
+            pub const PATH_FLIGHT_ASSIST: Function =
+                Function::new(0x6e1ac0, 0x0, c"", c"suit_exit.path_flight_assist");
+            /// unverified: queues a forced reference component order on a path (path, component id): the eject names the ship left (pinned 0x6f)
+            pub const PATH_FORCED_REFERENCE: Function =
+                Function::new(0xea3b70, 0x0, c"", c"suit_exit.path_forced_reference");
+            /// unverified: a cached child filter of a class (object, &class id, 13 flags): the eject's filter for the ship's suit hatch (pinned 0x184)
+            pub const CHILD_FILTER: Function =
+                Function::new(0x417160, 0x0, c"", c"suit_exit.child_filter");
+            /// unverified: an object's first child through a filter (object, &out, filter) (pinned 0x184)
+            pub const FIRST_CHILD: Function =
+                Function::new(0x3f6ec0, 0x0, c"", c"suit_exit.first_child");
+            /// unverified: a hatch takes a suit (hatch, suit): the eject's and the dock grant's (pinned 0x551)
+            pub const HATCH_ADMIT: Function =
+                Function::new(0x53d530, 0x0, c"", c"suit_exit.hatch_admit");
+            /// unverified: a hatch opens: its state 6 and its door animation at the game time (hatch) (pinned 0x106)
+            pub const HATCH_OPEN: Function =
+                Function::new(0x53e2f0, 0x0, c"", c"suit_exit.hatch_open");
+        }
+        pub mod global {
+            use crate::facts::{Function, Global, Site, SiteKind, Slot};
+            /// unverified: the class id the eject's hatch filter names (a u32 set at the start)
+            pub const HATCH_CLASS: Global = Global { rva: 0x395cbc0 };
+        }
     }
 }
 

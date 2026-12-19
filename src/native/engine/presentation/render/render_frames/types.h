@@ -7,6 +7,11 @@
 #define RF_TLS_SPAN 1.0
 
 #define RF_STOP_REASON 182u
+/* rf_quit_pay: no render-only kick owed (or X4's pathing manager not waiting for it), its done token
+ * given, its release failed */
+#define RF_QUIT_UNOWED 0
+#define RF_QUIT_PAID 1
+#define RF_QUIT_PAY_FAILED 2
 #define RF_SLOTS 17u
 #define RF_RENDER_SLOT 10u
 #define RF_FPS_MAX 360u

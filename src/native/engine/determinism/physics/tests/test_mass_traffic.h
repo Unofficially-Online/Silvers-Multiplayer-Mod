@@ -799,6 +799,30 @@ static void test_mass_traffic_quit(void) {
     main_thread = GetCurrentThreadId();
     assert(mt_quit_wait(set, INFINITE) == WAIT_OBJECT_0 && mt_quit_waits == 5 && !mt_region.held &&
            region[MT_REGION_READY] == 1 && mt_quit_gives == 2);
+    /* The quit wait's walk (X4's quit x the save: armed and held, armed with the world going, none): the held
+     * save needs the teardown seen on two slices, then only the owed pass; the world going cancels at once;
+     * rows every MT_QUIT_NOTE_MS of an endless wait and the end of X4 at MT_QUIT_GIVE_UP_MS, never for a
+     * timed wait. */
+    mt_quit_walk walk = {0, 0, 0, 0};
+    assert(mt_quit_next(&walk, 1, 0, 0, 1) == MT_QUIT_WAIT);      /* owed, no teardown yet: a frame may run */
+    assert(mt_quit_next(&walk, 1, 1, 16, 1) == MT_QUIT_WAIT && walk.held_seen && !walk.saved);
+    assert(mt_quit_next(&walk, 1, 1, 32, 1) == MT_QUIT_SAVE_HELD && walk.saved);
+    assert(mt_quit_next(&walk, 1, 1, 48, 1) == MT_QUIT_WAIT);     /* the token not taken yet: never twice */
+    assert(mt_quit_next(&walk, 0, 1, 64, 1) == MT_QUIT_WAIT);     /* paid: the MoveWorker tears down */
+    assert(mt_quit_next(&walk, 0, 1, MT_QUIT_NOTE_MS, 1) == MT_QUIT_NOTE && walk.noted == MT_QUIT_NOTE_MS);
+    assert(mt_quit_next(&walk, 0, 1, MT_QUIT_NOTE_MS + 16, 1) == MT_QUIT_WAIT);
+    assert(mt_quit_next(&walk, 0, 1, MT_QUIT_GIVE_UP_MS, 1) == MT_QUIT_GIVE_UP);
+    mt_quit_walk going = {0, 0, 0, 0};
+    assert(mt_quit_next(&going, 0, 1, 0, 1) == MT_QUIT_SAVE_GOING && going.saved);
+    assert(mt_quit_next(&going, 0, 1, 16, 1) == MT_QUIT_WAIT);
+    assert(mt_quit_next(&going, 1, 1, 32, 1) == MT_QUIT_PAY && going.paid); /* owed later: once */
+    assert(mt_quit_next(&going, 1, 1, 48, 1) == MT_QUIT_WAIT);
+    mt_quit_walk timed = {0, 0, 0, 0};
+    assert(mt_quit_next(&timed, 0, 0, MT_QUIT_GIVE_UP_MS, 0) == MT_QUIT_WAIT && !timed.saved);
+    /* psave_quit with nothing armed or hashing: no row, no wait. */
+    t0 = GetTickCount64();
+    assert(psave_quit(1, 5) == PSAVE_QUIT_NONE && psave_quit(0, 5) == PSAVE_QUIT_NONE);
+    assert(GetTickCount64() - t0 < 1000);
     /* The site: the shutdown's call as X4 has it, ours by CAS, back by CAS; refused when its bytes differ; a foreign
      * value stays (and stays marked). */
     unsigned char *shape = X4P(MT_QUIT_SHAPE);

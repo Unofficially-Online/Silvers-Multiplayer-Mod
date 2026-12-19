@@ -68,6 +68,9 @@ fn slot_turn(k: u32, tick: u64, take: u64, controller: Address) -> Turn {
     if k == 1 && aboard_due(k, tick, controller) {
         let _ = vehicle1::aboard(slot, death); // ...and on foot in a ship by now
     }
+    if k >= 2 && c_api::slot_out(k) == 2 && dying::stays() {
+        home_gone(k);
+    }
     if k >= 2 && c_api::entry_dead(k) == 0 && c_api::slot_lost(k) == 0 && c_api::slot_out(k) == 2 {
         dock_poll::poll(k);
     }
@@ -132,8 +135,25 @@ fn alive_turn(k: u32, tick: u64, slot: *mut PilotSlot, controller: Address) -> b
     if dying::off_seat(k, controller.as_c()) { dying::lose(k, tick) } else { dying::die(k, tick) }
 }
 
-/// A dead slot: its suit, then after the delay MD's new ship and the seat.
+/// A slot out in its suit whose ship was destroyed: no ship to return to (its home cleared); it stays where
+/// it is.
+fn home_gone(k: u32) {
+    let home = c_api::air_home(k);
+    if home != 0 && c_api::find_ship(home).is_null() {
+        c_api::home_gone(k);
+        event(CText::of(c"homegone"), k);
+    }
+}
+
+/// A dead slot: its suit, then after the delay MD's new ship and the seat. With the stay bit slot 1 lives on
+/// in X4's eject suit and slots 2..N in theirs (respawn::suit_pass): the delay's new ship is then never made.
 fn dead_turn(k: u32, tick: u64, controller: Address) -> Turn {
+    if k == 1 && dying::stays() && !respawn::stay_first(tick, controller) {
+        return Turn::Refused;
+    }
+    if c_api::entry_dead(k) == 0 {
+        return Turn::Next;
+    }
     if c_api::suit() != 0 && k >= 2 && !respawn::suit_pass(k, tick) {
         return Turn::Refused;
     }

@@ -58,8 +58,14 @@ class Extension(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             write_overlay(tmp / 'plain')
-            plain = extension.compose(tmp / 'plain', tmp / 'a', 1, 50123, 'a' * 32, 2)
+            # X4MP_HOST_ONE_ORDER=0 (host-fast): the plain header; the default (one order) loads every overlay after them
+            with mock.patch.dict(os.environ, {extension.ONE_ORDER_ENV: '0'}):
+                plain = extension.compose(tmp / 'plain', tmp / 'a', 1, 50123, 'a' * 32, 2)
             self.assertNotIn('ego_dlc_', (plain / 'content.xml').read_text())
+            with mock.patch.dict(os.environ, {extension.ONE_ORDER_ENV: '1'}):
+                ordered = extension.compose(tmp / 'plain', tmp / 'a2', 1, 50123, 'a' * 32, 2)
+            self.assertIn('<dependency id="ego_dlc_split" version="100" optional="true" />',
+                          (ordered / 'content.xml').read_text())
             write_overlay(tmp / 'story')
             files = {'md/x4lan_story.xml': '<mdscript name="X4LAN_Story"/>', 'extensions/ego_dlc_terran/md/gs_terran1.xml': '<diff/>'}
             manifest = json.loads((tmp / 'story/x4lane-manifest.json').read_text())
@@ -460,6 +466,9 @@ class Play(unittest.TestCase):
             self.assertEqual(text.count('client1 [X4LAN] NATIVE_GATE ERROR frame'), 2)
             self.assertIn('client2 [X4LAN] NATIVE_GATE STOP tick=120 reason=91', text)
             self.assertIn('client2 X4 exited with 3', text)
+            # Who ended each X4 and why: one plain row per exit (exitwhy.reason; no crash note in this test's profiles).
+            self.assertIn('wrote no crash note', result['exit_why']['client2'])
+            self.assertTrue(any(s.startswith('client 2: why: X4 ended with exit code 3') for s in said))
             self.assertIn('NATIVE_GATE DESYNC tick=90', (run_dir / 'desyncs.log').read_text())
             # The console: one line per kind and client, the drop explained, the end of the session.
             self.assertEqual(len([s for s in said if 'ERROR frame:' in s]), 1)

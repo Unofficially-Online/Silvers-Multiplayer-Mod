@@ -137,6 +137,8 @@ pub struct Candidate {
     pub created: u64,
     /// The macro's hash.
     pub r#macro: u64,
+    /// The name hash of the parent connection it hangs on (0 none).
+    pub slot: u64,
     /// The object's address (for its row).
     pub object: usize,
     /// The vtable's RVA (C's CREATED_TYPE_OF).
@@ -144,7 +146,7 @@ pub struct Candidate {
     /// 1 once named.
     pub assigned: u32,
 }
-x4::plain_struct!(Candidate { runtime, parent_runtime, created, r#macro, object, r#type, assigned });
+x4::plain_struct!(Candidate { runtime, parent_runtime, created, r#macro, slot, object, r#type, assigned });
 
 /// A slot of a per-frame map, valid for one stamp (C's created_slot_t).
 #[repr(C)]

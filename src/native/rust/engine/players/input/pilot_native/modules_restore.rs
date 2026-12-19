@@ -28,6 +28,7 @@ pub fn restore() {
     undock_screen_restore(); // the UI event raise's entry, the same page
     faction_present_restore(); // the "known to" tail jumps, the same page
     company_accounts_restore(); // its four call sites (a page of its own)
+    price_owner_restore(); // its modifier sites (a page of its own)
     escort_present_restore(); // the colour test's entry, the map colour's calls
     order_drag_restore(); // the order location's entry
     player_colours_restore(); // the relation answer, elapsed time and map colour entries

@@ -1,5 +1,26 @@
 /* Gravidar, part: the keyed apply, and X4's call of the active unit's slot 7. */
 
+/* faction_present.h (static there, its C module or its Rust shell) comes after gravidar.h in core/gate.c. */
+static void fpres_vision_stamp(uint64_t observer_id, const uint64_t *contact_ids, size_t count);
+/* The unit's contacts after its apply, reported to faction present as what `observer` (its object's runtime
+ * ID) sees: the vector in place under the unit's lock, one call; nothing for 0 or an empty set. Read-only. */
+static void gravidar_vision_stamp(void *unit, uint64_t observer) {
+    unsigned char *u = unit;
+    const uint64_t *ids = NULL;
+    size_t count = 0;
+    if (!observer) {
+        return;
+    }
+    EnterCriticalSection((CRITICAL_SECTION *)(u + X4_OFF_GRAVIDAR_UNIT_LOCK));
+    __try {
+        if (gravidar_contact_span(u + X4_OFF_ACTIVE_GRAVIDAR_UNIT_CONTACTS, &ids, &count)) {
+            fpres_vision_stamp(observer, ids, count);
+        }
+    } __finally {
+        LeaveCriticalSection((CRITICAL_SECTION *)(u + X4_OFF_GRAVIDAR_UNIT_LOCK));
+    }
+}
+
 static void gravidar_key_unit(gravidar_unit_fn original, void *unit, void *queue, void *result) {
     uint64_t runtime = 0, saved = 0;
     unsigned klass = WORLD_KEY_NONE;
@@ -39,6 +60,7 @@ static void gravidar_key_unit(gravidar_unit_fn original, void *unit, void *queue
     }
     /* has_scanned contact changes for the post rows (gravidar_posts.h). */
     gpost_note(unit, result, saved, klass);
+    gravidar_vision_stamp(unit, runtime);
     if (watch) {
         watch_ok = watch_ok && gravidar_snapshot_contacts(&gravidar_watch_scratch, unit, result, 1);
         gravidar_watch_record(saved, watch_ok);

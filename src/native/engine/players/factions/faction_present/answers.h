@@ -62,6 +62,101 @@ static __attribute__((noinline)) unsigned char fpres_info(void *manager, int kin
             manager, kind, component);
 }
 
+/* ---- The UI's player faction ---- */
+
+/* X4's tail call of the player object's owner (its slot get_owner: a cover's owner when covered), the side
+ * the relation names and statuses use for the player faction: inside client k's scope, on the UI thread, the
+ * true player faction answers as the slot's own faction (presentation only). */
+static __attribute__((noinline)) unsigned char *fpres_ui_owner(unsigned char *player) {
+    unsigned char *vtable = NULL;
+    fpres_owner_slot_fn owner_slot = NULL;
+    memcpy(&vtable, player, sizeof(vtable));
+    memcpy(&owner_slot, vtable + 8u * X4_SLOT_ENTITY_GET_OWNER, sizeof(owner_slot));
+    unsigned char *const owner = owner_slot(player);
+    if (owner && fpres_open && owner == fpres_canonical && GetCurrentThreadId() == ui_thread) {
+        InterlockedIncrement64(&fpres_ui_owner_answers);
+        return fpres_own;
+    }
+    return owner;
+}
+/* X4's UI hostility test of a faction toward the player object (the relation colours of the diplomacy list,
+ * the map and the target monitor): it reads the object's owner and cover through its slots and its own
+ * relations, and the UI asks it while drawing, outside client k's scope (diplo-c: no call inside it). On
+ * the UI thread it runs inside the scope (opened for the call when none is), and an owner or cover field of
+ * the object that holds the simulation's player faction holds the slot's own faction for the call, X4's
+ * after (presentation only; another faction's cover and every other object stay). */
+static __attribute__((noinline)) unsigned char fpres_hostile(unsigned char *faction, unsigned char *object,
+                                                             unsigned char flag) {
+    const uintptr_t trampoline = (uintptr_t)(pslot_page + FPRES_HOSTILE_TRAMPOLINE);
+    const fpres_hostile_fn original = fpres_hostile_test ? fpres_hostile_test : (fpres_hostile_fn)trampoline;
+    static const unsigned fields[2] = {X4_OFF_OBJECT_TRUE_OWNER, X4_OFF_OBJECT_COVER};
+    unsigned char *was[2] = {NULL, NULL};
+    int swapped = 0, entered = 0;
+    if (!object || !fpres_armed || GetCurrentThreadId() != ui_thread) {
+        return original(faction, object, flag);
+    }
+    if (!fpres_open && !fpres_hostile_test) { /* a test's stand-in: no scope */
+        entered = pres_local_enter();
+        InterlockedAdd64(&fpres_hostile_scoped, entered);
+    }
+    for (unsigned i = 0; i < 2u && fpres_open && fpres_own; i++) {
+        memcpy(&was[i], object + fields[i], sizeof(was[i]));
+        if (was[i] && was[i] == fpres_canonical) {
+            memcpy(object + fields[i], &fpres_own, sizeof(fpres_own));
+            swapped = 1;
+        }
+    }
+    InterlockedAdd64(&fpres_hostile_answers, swapped);
+    const unsigned char answer = original(faction, object, flag);
+    for (unsigned i = 0; i < 2u && swapped; i++) {
+        if (was[i] && was[i] == fpres_canonical) {
+            memcpy(object + fields[i], &was[i], sizeof(was[i]));
+        }
+    }
+    pres_local_leave(entered);
+    return answer;
+}
+/* X4's relation answer of an object (GetRelationStatus3, the target monitor's faction ladder): its value, LED
+ * and boost read the owner of the universe's player object through its slot directly (not the UI player
+ * faction), and the monitor asks outside client k's scope: player 2's target monitor showed player 1's
+ * value, which its own company's relation change never moved. On the UI thread it runs inside the scope
+ * (opened for the call when none is) with the player object's owner and cover fields that hold the
+ * simulation's player faction holding the slot's own faction for the call, X4's after, as fpres_hostile
+ * (presentation only; another faction's cover stays). */
+static __attribute__((noinline)) unsigned char *fpres_target(unsigned char *out, uint64_t component,
+                                                              const char *connection) {
+    const uintptr_t trampoline = (uintptr_t)(fpres_page + FPRES_TARGET_TRAMPOLINE);
+    const fpres_target_fn original = fpres_target_test ? fpres_target_test : (fpres_target_fn)trampoline;
+    static const unsigned fields[2] = {X4_OFF_OBJECT_TRUE_OWNER, X4_OFF_OBJECT_COVER};
+    unsigned char *was[2] = {NULL, NULL};
+    int swapped = 0, entered = 0;
+    if (!fpres_armed || GetCurrentThreadId() != ui_thread) {
+        return original(out, component, connection);
+    }
+    if (!fpres_open && !fpres_target_test) { /* a test's stand-in: no scope */
+        entered = pres_local_enter();
+    }
+    unsigned char *const player = fpres_target_player_test
+                                          ? fpres_target_player_test()
+                                          : (unsigned char *)x4_universe_player(x4_universe_get()).raw;
+    for (unsigned i = 0; i < 2u && player && fpres_open && fpres_own; i++) {
+        memcpy(&was[i], player + fields[i], sizeof(was[i]));
+        if (was[i] && was[i] == fpres_canonical) {
+            memcpy(player + fields[i], &fpres_own, sizeof(fpres_own));
+            swapped = 1;
+        }
+    }
+    InterlockedAdd64(&fpres_target_answers, swapped);
+    unsigned char *const answer = original(out, component, connection);
+    for (unsigned i = 0; i < 2u && swapped; i++) {
+        if (was[i] && was[i] == fpres_canonical) {
+            memcpy(player + fields[i], &was[i], sizeof(was[i]));
+        }
+    }
+    pres_local_leave(entered);
+    return answer;
+}
+
 /* ---- Builds of a player's own faction ---- */
 
 /* Around the simulation's update of a container: its owner as X4's player faction when that is a slot's own
@@ -116,8 +211,8 @@ static __attribute__((noinline)) void *fpres_cast(void *definitions, void *tags,
     if (fpres_armed && factions) {
         uint64_t capacity = 0, size = 0;
         void *data = NULL, *faction = NULL;
-        memcpy(&capacity, factions + 0x10, 8);
-        memcpy(&size, factions + 0x18, 8);
+        memcpy(&capacity, factions + X4_OFF_CHARACTER_FACTION_LIST_CAPACITY, 8);
+        memcpy(&size, factions + X4_OFF_CHARACTER_FACTION_LIST_SIZE, 8);
         if (size == 1) {
             if (capacity == 2) {
                 data = factions;
@@ -133,8 +228,8 @@ static __attribute__((noinline)) void *fpres_cast(void *definitions, void *tags,
                 unsigned char asked[0x20] = {0};
                 uint64_t two = 2, one = 1;
                 memcpy(asked, &player, 8);
-                memcpy(asked + 0x10, &two, 8);
-                memcpy(asked + 0x18, &one, 8);
+                memcpy(asked + X4_OFF_CHARACTER_FACTION_LIST_CAPACITY, &two, 8);
+                memcpy(asked + X4_OFF_CHARACTER_FACTION_LIST_SIZE, &one, 8);
                 InterlockedIncrement64(&fpres_cast_player);
                 return original(definitions, tags, a3, asked, flag, a6);
             }

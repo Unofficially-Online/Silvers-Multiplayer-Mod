@@ -111,6 +111,16 @@ static int pdeath_status(char *out, size_t capacity) {
                       (unsigned long long)pvehk_far, (unsigned long long)pvehk_weapons, pvehk_equip_faults);
     }
     if (n > 0 && (size_t)n < capacity) {
+        /* every slot: deaths lived on in the suit where they came; slots 2..N: homes gone while out in the
+         * suit */
+        unsigned stays = 0, gone = 0;
+        for (unsigned k = 1; k <= pilot_slot_count; k++) {
+            stays += pdeath_slots[k - 1].stays;
+            gone += pdeath_slots[k - 1].gone;
+        }
+        n += snprintf(out + n, capacity - (size_t)n, " stay=%u/%u", stays, gone);
+    }
+    if (n > 0 && (size_t)n < capacity) {
         /* slots 2..N: ware lists for MD, launchers given ammunition, faults */
         n += snprintf(out + n, capacity - (size_t)n, " suitkit=%llu/%llu/%u", (unsigned long long)psuit_lists,
                       (unsigned long long)psuit_launchers, psuit_faults);
@@ -121,6 +131,12 @@ static int pdeath_status(char *out, size_t capacity) {
                       (unsigned long long)pvehk_launches, (unsigned long long)pvehk_launch_skips,
                       pvehk_launch_why, pvehk_launch_velocity[0], pvehk_launch_velocity[1],
                       pvehk_launch_velocity[2]);
+    }
+    if (n > 0 && (size_t)n < capacity) {
+        /* slots 2..N: the eject's later steps given, suit hatches opened, ships without one */
+        n += snprintf(out + n, capacity - (size_t)n, " exit=%llu/%llu/%llu",
+                      (unsigned long long)pvehk_x.counts[0], (unsigned long long)pvehk_x.counts[1],
+                      (unsigned long long)pvehk_x.counts[2]);
     }
     return n > 0 && (size_t)n < capacity ? n : 0;
 }

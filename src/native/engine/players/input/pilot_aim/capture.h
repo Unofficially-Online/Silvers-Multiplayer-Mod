@@ -114,6 +114,28 @@ static void paim_track(unsigned slot, float aim[3]) {
 
 /* ---- The capture ---- */
 
+/* X4's manual aim predicate (PlayerShootController slot 15) restated: the mouse input switch on and the
+ * guns at the cursor, by the fire source or X4's "shoot at the cursor" option. */
+static int paim_manual_rule(int mouse_input, int fire_cursor, int force_cursor) {
+    return mouse_input && (fire_cursor || force_cursor);
+}
+/* Manual aim now on this PC: X4's own answer, or (pnat_fire.source) the same rule with this PC's own fire
+ * source in place of X4's fire-at-cursor byte, which the refused fire states never change in a session. */
+static int paim_manual_now(void) {
+    const paim_manual_fn manual =
+            paim_manual_override ? paim_manual_override : (paim_manual_fn)(void *)(X4P(PAIM_MANUAL));
+    const int x4 = manual(NULL) != 0;
+    volatile unsigned char *const input = pnat_input;
+    if (!pnat_fire.source || paim_manual_override || !input || !pnat_base) {
+        return x4;
+    }
+    const int own = paim_manual_rule(input[X4_OFF_XIN_BASE_MOUSE_INPUT_SWITCH] != 0, pnat_fire.cursor != 0,
+                                     *PNAT_U8(X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR) != 0);
+    if (own != x4) {
+        InterlockedIncrement64(&pnat_fire.differs);
+    }
+    return own;
+}
 /* The capturing client's aim of this frame for its slot's record: 1 sampled, 0 not readable, -1 no focus. */
 static int paim_take(unsigned slot, float aim[3], unsigned char *steer) {
     if (!paim_armed) {
@@ -154,9 +176,7 @@ static int paim_take(unsigned slot, float aim[3], unsigned char *steer) {
         InterlockedIncrement64(&paim_sample_failures);
         return 0;
     }
-    const paim_manual_fn manual =
-            paim_manual_override ? paim_manual_override : (paim_manual_fn)(void *)(X4P(PAIM_MANUAL));
-    if (manual(NULL)) {
+    if (paim_manual_now()) {
         *steer |= PAIM_STEER_MANUAL;
         InterlockedIncrement64(&paim_manual_samples);
     }

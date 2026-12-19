@@ -31,6 +31,9 @@ static int paim_status(char *out, size_t cap) {
             (long long)paim_config_unread, (long long)paim_dot_asks, (long long)paim_dot_shown,
             (long long)paim_dot_distances, (long long)paim_dot_elsewhere, (long long)paim_hud_leads,
             paim_own_slot());
+    n += snprintf(out + n, cap - (size_t)n, " source=%d/%u/%lld/%lld/%lld", pnat_fire.source,
+                  (unsigned)pnat_fire.cursor, (long long)pnat_fire.straight, (long long)pnat_fire.at_cursor,
+                  (long long)pnat_fire.differs);
     n += snprintf(out + n, cap - (size_t)n, " fold=%lld", (long long)paim_fold_total);
     if (n > 0 && (size_t)n < cap && paim_edge_count) {
         n += snprintf(out + n, cap - (size_t)n, " edges=");
@@ -56,9 +59,13 @@ static int paim_status(char *out, size_t cap) {
 
 /* ---- The gate.pilot_aim calls ---- */
 
-/* gate.pilot_aim(1[,assist]): arm; assist 1 = the aim assist on the slot's target as well. */
+/* gate.pilot_aim(1[,assist[,source]]): arm; assist 1 = the aim assist on the slot's target as well;
+ * source 1 = the cursor aims only after this PC's mouse fire, as in X4 (native_gate_pilot_aim_source). */
 static int lua_pilot_aim(lua_State *L) {
     const int ok = accept_ui() && p_lua_tonumber(L, 1) == 1.0 && paim_arm(p_lua_tonumber(L, 2) == 1.0);
+    if (ok) {
+        pnat_fire.source = p_lua_tonumber(L, 3) == 1.0;
+    }
     p_lua_pushnumber(L, ok);
     p_lua_pushlstring(L, paim_why, strlen(paim_why));
     return 2;

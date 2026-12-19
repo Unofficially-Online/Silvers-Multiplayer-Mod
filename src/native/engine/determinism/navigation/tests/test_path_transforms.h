@@ -606,9 +606,42 @@ static void test_path_transforms(void) {
     assert(ptf_status(out, sizeof(out)) > 0 && strstr(out, "mode=sim installed=0 ") &&
            strstr(out, " spaces=1 diverted=") &&
            strstr(out, " time=4054900000000000 sites=walk:1,walk_end:") &&
-           strstr(out, "point_space:6,agent_space:0,formation:4,dock_point:7,dock_frame:1") &&
+           strstr(out, "point_space:6,agent_space:0,formation:4,route:0,route_obstacle:0,") &&
+           strstr(out, "route_obstacle:0,dock_point:7,dock_frame:1") &&
            strstr(out, " dock_agents=1 siblings=2 parents="));
     assert(!ptf_status(out, 40));
+    /* The route calculator's two calls (its own thread: no pass class, a view word set): a chain holding an
+     * object without an Agent (the wreck, or its part) is composed at the pass's time; spans of spaces, an
+     * Agent's ship and a non-ancestor keep X4's call, and so does a call without a pass time or outside the
+     * admitted frames. */
+    {
+        const LONG64 diverted0 = ptf_diverted, spaces0 = ptf_spaces, nav0 = ptf_nav, na0 = ptf_not_ancestor,
+                     outside0 = ptf_outside, failures0 = ptf_failures;
+        const unsigned gtr0 = test_ptf_gtr_calls;
+        const uint32_t viewing = 1, unviewed = 0;
+        memcpy(tls + PTF_TLS_VIEW, &viewing, 4);
+        test_ptf_native_value = 5.0f;
+        for (unsigned site = PTF_SITE_ROUTE; site <= PTF_SITE_ROUTE + 1u; site++) {
+            m[0] = 1.0f;
+            assert(PTF_CALL(site, wreck, zone, 0, PATH_THREAD_OTHER) == m && m[0] == 101.0f &&
+                   test_ptf_gtr_time == pass && test_ptf_gtr_a == wreck && test_ptf_gtr_b == zone);
+            assert(PTF_CALL(site, part, sector, 0, PATH_THREAD_OTHER) == m && test_ptf_gtr_a == part);
+            assert(PTF_CALL(site, zone, sector, 0, PATH_THREAD_OTHER) != m && m[0] == 5.0f);
+            assert(PTF_CALL(site, ship, zone, 0, PATH_THREAD_OTHER) != m);
+            assert(PTF_CALL(site, wreck, other, 0, PATH_THREAD_OTHER) != m);
+        }
+        assert(ptf_diverted == diverted0 + 4 && test_ptf_gtr_calls == gtr0 + 4 && ptf_spaces == spaces0 + 2 &&
+               ptf_nav == nav0 + 2 && ptf_not_ancestor == na0 + 2 && ptf_outside == outside0);
+        assert(ptf_call_using(PTF_SITE_ROUTE, wreck, m, zone, 0, PATH_THREAD_OTHER, tls, test_ptf_native,
+                              test_ptf_gtr, NULL) != m);
+        boot_phase = 2;
+        assert(PTF_CALL(PTF_SITE_ROUTE + 1u, wreck, zone, 0, PATH_THREAD_OTHER) != m);
+        boot_phase = 3;
+        assert(ptf_outside == outside0 + 2 && test_ptf_gtr_calls == gtr0 + 4 && ptf_failures == failures0);
+        assert(ptf_status(out, sizeof(out)) > 0 && strstr(out, "formation:4,route:6,route_obstacle:6,") &&
+               strstr(out, "route_obstacle:6,dock_point:7"));
+        memcpy(tls + PTF_TLS_VIEW, &unviewed, 4);
+    }
 #undef PTF_CALL
     InterlockedExchange(&ptf_active, 0);
     ptf_mode = PTF_OFF;
@@ -624,7 +657,7 @@ static void test_path_transforms(void) {
         world_identities = NULL;
         world_identity_count = 0;
     }
-    puts("path transforms: pass jobs compose at the pass time; other threads, views, flags, non-ancestors, agents native; failures, observe, rows, cap, check, status PASS");
+    puts("path transforms: pass jobs compose at the pass time; other threads, views, flags, non-ancestors, agents native; failures, observe, rows, cap, check, status; route calls compose drifting objects at the pass time PASS");
 }
 static void test_path_transforms_native_image(const char *path) {
     unsigned char *prior = image;
@@ -664,7 +697,7 @@ static void test_path_transforms_native_image(const char *path) {
     assert(!ptf_arm(PTF_SIM) && !strcmp(ptf_stage, "sites"));
     X4P(ptf_sites[2].site + 1)[0] ^= 1;
     assert(!ptf_installed && !ptf_done);
-    /* Armed: the seven calls go to the stubs, other readers see the file's bytes. */
+    /* Armed: the nine calls go to the stubs, other readers see the file's bytes. */
     assert(ptf_arm(PTF_SIM) && ptf_installed && ptf_done == (1u << PTF_SITES) - 1 && ptf_owned() &&
            ptf_check() && !strcmp(ptf_stage, "armed"));
     assert(ptf_arm(PTF_SIM) && !ptf_arm(PTF_OBSERVE)); /* a reloaded UI state: only the same mode */
@@ -791,5 +824,5 @@ static void test_path_transforms_native_image(const char *path) {
     path_pass_open = saved_open;
     assert(VirtualFree(image, 0, MEM_RELEASE));
     image = prior;
-    puts("path transforms on X4.exe: pins, seven swaps (five pathing, two dock), view, step chain excluded, each stub runs GetTransformRelativeTo at the pass time; tamper, restore PASS");
+    puts("path transforms on X4.exe: pins, nine swaps (five pathing, two route, two dock), view, step chain excluded, each stub runs GetTransformRelativeTo at the pass time; tamper, restore PASS");
 }

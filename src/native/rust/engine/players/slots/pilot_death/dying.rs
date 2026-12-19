@@ -10,6 +10,14 @@ use super::x4_needs;
 pub const SEAT_LAG: u64 = 15;
 /// Wait for the suit identity from the mission director.
 pub const SUIT_LAG: u64 = 5;
+/// The suit rule's stay bit (native_gate_pilot_death_stay): a death leaves the player alive in its spacesuit
+/// where it died, as X4's own player after its eject; no new ship at the session's start.
+pub const SUIT_STAY: i32 = 4;
+
+/// The suit rule holds the stay bit: a dead player lives on in its suit at the place of the death.
+pub fn stays() -> bool {
+    c_api::suit() & SUIT_STAY != 0
+}
 
 /// A ship must have been seen before its disappearance or near-zero hull counts as death.
 pub fn dying(slot: *const PilotSlot) -> bool {
@@ -145,7 +153,8 @@ pub fn off_seat(k: u32, controller: *const u8) -> bool {
     c_api::seated(k) != 0 && c_api::walking(k) != 0
 }
 
-/// A lost asset leaves the first player walking. Other players need a new seat but no death count.
+/// A lost asset leaves the first player walking. Other players need a new seat but no death count; with the
+/// stay bit they go into a suit at the place of the loss, as a death's.
 pub fn lose(k: u32, tick: u64) -> bool {
     let slot = c_api::pilot(k);
     c_api::cause_ship_set(k, c_api::slot_runtime(k));
@@ -163,5 +172,9 @@ pub fn lose(k: u32, tick: u64) -> bool {
     leave_view(k);
     mark_dead(k, tick);
     schedule(k, tick);
+    if stays() {
+        c_api::request_suit(k, tick.wrapping_add(SUIT_LAG));
+        event(CText::of(c"suit"), k);
+    }
     true
 }

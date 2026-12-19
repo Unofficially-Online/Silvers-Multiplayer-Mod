@@ -210,6 +210,7 @@ x4::c_api! {
             "hown_stream_write(out, &hown_judge, &hown_tele.stream_skipped)";
         fn tele_skipped() -> i64 = "hown_tele.skipped";
         fn tele_kept() -> i64 = "hown_tele.kept";
+        fn own_view_press(id: c_uint) -> c_int = "pstk_local_press(PSTK_ACTION, id, 0)";
         fn tele_pins() -> c_int = "hown_tele_pins(pnat_base)";
         fn tele_target() -> c_int = "hown_tele_target(pnat_base)";
         fn tele_original(i: c_uint, out: *mut u8) = "hown_tele_original(i, out)";

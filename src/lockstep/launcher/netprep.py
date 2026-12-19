@@ -1,4 +1,5 @@
-"""The first game prepared in the background (docs/NETPLAY.md "Sessions made on the host's PC", 0.24), NO LONGER RUN.
+"""The first game prepared in the background (docs/NETPLAY.md "Sessions made on the host's PC", 0.24); since 18 Dec
+again, for the game this PC hosted last (prepare_on, note_hosted, target; host-fast).
 
 A release ships no ready-made host sessions. The host's PC makes the session of a game when it is first hosted
 (netkit.make_session, about 2 minutes, with the progress on the page) and keeps it, so the same game again needs no
@@ -25,6 +26,7 @@ The capture runs as netkit.make_session(background=True); its state is the file 
 .local/netplay (read_state). Nothing is ever made in the player's own profile."""
 import json
 import os
+from pathlib import Path
 import threading
 import time
 
@@ -61,8 +63,50 @@ IDLE_PHASES = frozenset(('idle', 'browsing', 'error', 'starting', 'nohelper'))
 GAME_PHASES = frozenset(('loading', 'session', 'hosting', 'joined', 'waiting', 'choosing', 'restart'))
 
 
+PREPARE_ENV = 'X4MP_HOST_PREPARE_LAST'
+LAST_HOSTED = 'last-hosted.json'   # in the kit's sessions/: the game this PC hosted last (note_hosted)
+
+
+def prepare_on(environ=None):
+    """True (the default; X4MP_HOST_PREPARE_LAST=0 turns it off, as 9 Dec..18 Dec): the helper prepares the game this
+    PC hosted last (else the default game) while nobody hosts, joins or plays, when it is not kept yet: after an update
+    (another gate DLL, another key) the first Host of the same game then needs no capture (host-fast, 18 Dec)."""
+    return (os.environ if environ is None else environ).get(PREPARE_ENV, '1').strip() != '0'
+
+
+def note_hosted(kit, players, mode, start, opened=(), story=None):
+    """The game a Host of this PC took (kept or made): the preparer's target. A galaxy start with the other players'
+    start (netkit.players_start_of: an environment of the launcher, not the helper's) is not noted."""
+    if netkit.players_start_of(start or ''):
+        return
+    try:
+        Path(kit.sessions).mkdir(parents=True, exist_ok=True)
+        Path(kit.sessions, LAST_HOSTED).write_text(json.dumps({
+            'players': int(players), 'mode': mode or MODE, 'start': start or START,
+            'open': sorted(int(k) for k in (opened or ())), 'story': None if story is None else bool(story)}),
+            encoding='utf-8')
+    except Exception:   # noqa: BLE001 - only the preparer's target: a Host never fails for it
+        pass
+
+
+def target(kit):
+    """(players, mode, start, open slots, story) of the game to prepare: the last hosted one (note_hosted), else the
+    default game (2 players, Discover, one shared company)."""
+    try:
+        data = json.loads(Path(kit.sessions, LAST_HOSTED).read_text(encoding='utf-8'))
+        players, mode, start = int(data['players']), str(data['mode']), str(data['start'])
+        opened = tuple(int(k) for k in data.get('open') or ())
+        story = data.get('story')
+        if players >= 2 and mode and start:
+            return players, mode, start, opened, None if story is None else bool(story)
+    except Exception:   # noqa: BLE001 - none noted yet, or unreadable: the default game
+        pass
+    return PLAYERS, MODE, START, (), False
+
+
 def key(kit):
-    return netkit.host_session_key(kit, PLAYERS, MODE, START)
+    players, mode, start, opened, _ = target(kit)
+    return netkit.host_session_key(kit, players, mode, start, opened)
 
 
 def folder(kit):
@@ -217,8 +261,19 @@ class BusyMark:
 
 
 def capture_recorded(kit):
-    """A capture runs for this kit (its record: netkit.clean_capture)."""
-    return (kit.local / netkit.CAPTURE_STATE / 'session.json').is_file()
+    """A capture runs for this kit (its record: netkit.clean_capture). A record none of whose processes runs any more
+    (its app or PC ended mid-capture) is cleaned here and does not count (session.clear_stale: 18 Dec, a record of 9 Dec
+    held every background preparation and every Host back)."""
+    state = kit.local / netkit.CAPTURE_STATE
+    if not (state / 'session.json').is_file():
+        return False
+    try:
+        netkit.session.clear_stale(state, log=lambda line: None)
+    except SystemExit:
+        return True
+    except OSError:
+        return True
+    return False
 
 
 # ---- what a Host and a join do while it runs ----
@@ -316,7 +371,8 @@ class Preparer:
         if self.thread is not None and self.thread.is_alive():
             return 'it runs'
         try:
-            if netkit.cached_session(kit, PLAYERS, MODE, START, (), False) is not None:
+            players, mode, start, opened, story = target(kit)
+            if netkit.cached_session(kit, players, mode, start, opened, story) is not None:
                 return 'the session is kept already'
         except netkit.KitError as error:
             return f'the kept session cannot be read: {error}'
@@ -428,8 +484,9 @@ class Preparer:
                 raise netkit.KitError('stopped before its X4 started')
             self.write(stage='capture')
             self.before()
-            files = self.make(self.kit, PLAYERS, MODE, START, self.progress, self.log, self.cancelled, beside=True,
-                              background=True, story=False)
+            players, mode, start, opened, story = target(self.kit)
+            files = self.make(self.kit, players, mode, start, self.progress, self.log, self.cancelled, beside=True,
+                              background=True, story=story, open_slots=opened)
         except BaseException as error:   # noqa: BLE001 - the helper goes on; a Host makes the session then
             ended.set()
             if self.cancelled.is_set():

@@ -116,15 +116,17 @@ static double test_plz_time[3];
 static unsigned char test_plz_flags[3];
 static unsigned test_plz_calls[5];
 static float test_plz_pose_in[16], test_plz_vel_in[8], test_plz_push;
-static int test_plz_start_ok;
-static size_t test_plz_size;
-static unsigned test_plz_align;
 static _Alignas(16) unsigned char test_plz_memory[PVEHK_LINEAR_SIZE];
-static int test_plz_no_memory;
+/* the start's answer, the size and alignment asked of the allocator, no memory to give */
+static struct {
+    int start_ok, no_memory;
+    size_t size;
+    unsigned align;
+} test_plz;
 static void test_plz_place(void *ship, float *pose, float *velocity, float push, void *zone, double t) {
     static const float start[16] = {0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
     static const float still[8];
-    test_plz_start_ok = !memcmp(pose, start, sizeof(start)) &&
+    test_plz.start_ok = !memcmp(pose, start, sizeof(start)) &&
                         !memcmp(velocity, still, sizeof(still)); /* X4's zero pose, identity rows, at rest */
     test_plz_seen[0] = ship;
     test_plz_seen[1] = zone;
@@ -168,9 +170,9 @@ static void *test_plz_allocate(size_t size, uintptr_t a, uintptr_t b, uintptr_t 
     (void)b;
     (void)c;
     ++test_plz_calls[3];
-    test_plz_size = size;
-    test_plz_align = alignment;
-    return test_plz_no_memory ? NULL : test_plz_memory;
+    test_plz.size = size;
+    test_plz.align = alignment;
+    return test_plz.no_memory ? NULL : test_plz_memory;
 }
 static void test_plz_set(void *object, void *controller, unsigned char a, unsigned char b) {
     ++test_plz_calls[4];
@@ -224,14 +226,14 @@ static void test_pvehk_launch_slots(void) {
         } /* MD's suit: no zone needed */
         memset(test_plz_calls, 0, sizeof(test_plz_calls));
         memset(test_plz_seen, 0, sizeof(test_plz_seen));
-        test_plz_start_ok = 0;
+        test_plz.start_ok = 0;
         /* X4's steps in its order: the ship's exit pose and push (2 m/s) in the ship's zone at the game time from X4's start
          * values, the controller of both from 0xb0 bytes at 16, set on the suit with (1, 0) */
         assert(pvehk_launch(k, suit, ship) == 1 && pvehk_launches == launches + i + 1 &&
                !strcmp(pvehk_launch_why, "-"));
         assert(test_plz_seen[0] == ship && test_plz_seen[1] == zone && test_plz_time[0] == 123.5 &&
-               test_plz_push == 2.0f && test_plz_start_ok && test_plz_calls[0] == 1 && !test_plz_calls[1]);
-        assert(test_plz_calls[3] == 1 && test_plz_size == PVEHK_LINEAR_SIZE && test_plz_align == 0x10);
+               test_plz_push == 2.0f && test_plz.start_ok && test_plz_calls[0] == 1 && !test_plz_calls[1]);
+        assert(test_plz_calls[3] == 1 && test_plz.size == PVEHK_LINEAR_SIZE && test_plz.align == 0x10);
         assert(test_plz_calls[2] == 1 && test_plz_pose_in[0] == 1 && test_plz_pose_in[2] == 3 &&
                test_plz_pose_in[4] == 1 && test_plz_pose_in[9] == 1 && test_plz_pose_in[14] == 1 &&
                test_plz_vel_in[0] == 4 && test_plz_vel_in[1] == -5 && test_plz_vel_in[2] == 6 &&
@@ -325,9 +327,9 @@ static void test_pvehk_launch_slots(void) {
         pnat_fn.time = test_plz_now;
         assert(!pvehk_launch(2, suit, ship) && !strcmp(pvehk_launch_why, "vtable") && !test_plz_calls[0]);
         memcpy(&suit_vtable[PVEHK_SET_MOVEMENT], setter, sizeof(setter));
-        test_plz_no_memory = 1;
+        test_plz.no_memory = 1;
         assert(!pvehk_launch(8, suit, ship) && !strcmp(pvehk_launch_why, "allocate") && !test_plz_calls[4]);
-        test_plz_no_memory = 0;
+        test_plz.no_memory = 0;
         pvehk_lf.linear = NULL;
         assert(!pvehk_launch(8, suit, ship) && !strcmp(pvehk_launch_why, "functions"));
         assert(pvehk_launches == given && pvehk_launch_skips == skips + 6);
@@ -346,6 +348,180 @@ static void test_pvehk_launch_slots(void) {
     memset(pvehk_watch, 0, sizeof(pvehk_watch));
     pdeath_event_length = events_was;
     printf("pilot suit start (X4's eject on the transporter's way: the exit pose and 2 m/s push from the ship left, in its zone, a linear velocity controller on the suit) and its velocity and controller rows: slots 2, 3, 8 PASS\n");
+}
+/* The eject's later steps for slots 2..N (pvehk_exit, as X4 runs them for its own player): the suit's path
+ * (its mode 6 through the path's slot, no flight assist, the ship left as its forced reference), the ship's
+ * suit hatch through the eject's filter, admitted and opened, or a ship without one raising its entry time
+ * 5 s; the ship left noted on a suit with a body; off (suit value 3): none of it. */
+static struct {
+    unsigned calls[9];
+    unsigned char *seen[6], flags[13], path[16], hatch[16], filter[8], *found;
+    uint64_t id;
+    unsigned mode;
+    double until;
+} test_pxe;
+static void test_pxe_mode(unsigned char *path, unsigned mode) {
+    ++test_pxe.calls[0];
+    test_pxe.seen[0] = path;
+    test_pxe.mode = mode;
+}
+static unsigned char *test_pxe_path_of(unsigned char *object, unsigned char one) {
+    ++test_pxe.calls[1];
+    return one == 1 && object ? test_pxe.path : NULL;
+}
+static void test_pxe_assist(unsigned char *object, unsigned char on) {
+    ++test_pxe.calls[2];
+    test_pxe.seen[1] = object;
+    test_pxe.flags[0] = on;
+}
+static void test_pxe_reference(unsigned char *path, uint64_t id) {
+    ++test_pxe.calls[3];
+    test_pxe.seen[0] = path;
+    test_pxe.id = id;
+}
+static unsigned char *test_pxe_filter(unsigned char *object, const uint32_t *cls, unsigned char a,
+                                      unsigned char b, uint64_t c, unsigned char d, unsigned char e,
+                                      unsigned char f, unsigned char g, unsigned char h, unsigned char i,
+                                      unsigned char j, unsigned char l, unsigned char m, uint64_t n) {
+    const unsigned char got[13] = {a, b, c != 0, d, e, f, g, h, i, j, l, m, n != 0};
+    ++test_pxe.calls[4];
+    test_pxe.seen[2] = object;
+    memcpy(test_pxe.flags, got, sizeof(got));
+    return cls && *cls == 77 ? test_pxe.filter : NULL;
+}
+static void test_pxe_first(unsigned char *object, unsigned char **out, unsigned char *filter) {
+    ++test_pxe.calls[5];
+    test_pxe.seen[3] = object;
+    *out = filter == test_pxe.filter ? test_pxe.found : NULL;
+}
+static void test_pxe_admit(unsigned char *hatch, unsigned char *suit) {
+    ++test_pxe.calls[6];
+    test_pxe.seen[4] = hatch;
+    test_pxe.seen[5] = suit;
+}
+static void test_pxe_open(unsigned char *hatch) {
+    test_pxe.calls[7] += hatch == test_pxe.seen[4]; /* after the admit, the same hatch */
+}
+static void test_pxe_raise(unsigned char *ship, double until) {
+    ++test_pxe.calls[8];
+    test_pxe.seen[2] = ship;
+    test_pxe.until = until;
+}
+static int test_pxe_event(const char *kind, unsigned k) {
+    char want[32];
+    snprintf(want, sizeof(want), "%s:%u", kind, k);
+    return strstr(pdeath_events, want) != NULL;
+}
+/* One slot's exit with the steps on: what each fake saw, the counts, the event, the ship left on the suit. */
+static void test_pxe_on(unsigned k, unsigned char *suit, unsigned char *ship, int hatch, int body) {
+    static const unsigned char want[13] = {0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}; /* the eject's flags */
+    uint64_t before[3], left = 0;
+    double when = 0;
+    memcpy(before, pvehk_x.counts, sizeof(before));
+    memset(&test_pxe.calls, 0, sizeof(test_pxe.calls));
+    memset(test_plz_calls, 0, sizeof(test_plz_calls));
+    test_pxe.found = hatch ? test_pxe.hatch : NULL;
+    test_pxe.until = 0;
+    pdeath_suit = 1;
+    pdeath_event_length = 0;
+    assert(pvehk_launch(k, suit, ship) == 1 && test_plz_calls[4] == 1);
+    assert(test_pxe.calls[1] == 2 && test_pxe.calls[0] == 1 && test_pxe.mode == 6 && test_pxe.calls[2] == 1 &&
+           test_pxe.seen[1] == suit && !test_pxe.flags[0] && test_pxe.calls[3] == 1 &&
+           test_pxe.seen[0] == test_pxe.path && test_pxe.id == 3001); /* the path's three steps */
+    assert(test_pxe.calls[4] == 1 && test_pxe.calls[5] == 1 && test_pxe.seen[3] == ship &&
+           !memcmp(test_pxe.flags, want, sizeof(want)));
+    if (hatch) {
+        assert(test_pxe.calls[6] == 1 && test_pxe.seen[4] == test_pxe.hatch && test_pxe.seen[5] == suit &&
+               test_pxe.calls[7] == 1 && !test_pxe.calls[8] && pvehk_x.counts[1] == before[1] + 1);
+    } else {
+        assert(!test_pxe.calls[6] && !test_pxe.calls[7] && test_pxe.calls[8] == 1);
+        assert(test_pxe.seen[2] == ship && test_pxe.until == 123.5 + 5.0);
+        assert(pvehk_x.counts[2] == before[2] + 1);
+    }
+    assert(pvehk_x.counts[0] == before[0] + 1 && test_pxe_event(hatch ? "hatch" : "nohatch", k));
+    memcpy(&left, suit + X4_SUIT_EXIT_SUIT_LEFT_SHIP, 8);
+    memcpy(&when, suit + X4_SUIT_EXIT_SUIT_LEFT_TIME, 8);
+    assert(body ? left == 3001 && when == 123.5 : !left && when == 0);
+}
+/* Off (the arming's suit value 3): the start alone, none of the later steps. */
+static void test_pxe_off(unsigned k, unsigned char *suit, unsigned char *ship) {
+    uint64_t before[3];
+    memcpy(before, pvehk_x.counts, sizeof(pvehk_x.counts));
+    memset(&test_pxe.calls, 0, sizeof(test_pxe.calls));
+    pdeath_suit = 3;
+    assert(pvehk_launch(k, suit, ship) == 1 && !memcmp(before, pvehk_x.counts, sizeof(pvehk_x.counts)));
+    for (unsigned c = 0; c < 9; c++) {
+        assert(!test_pxe.calls[c]);
+    }
+}
+/* The fakes in place: X4's start's (test_plz_*), the exit's, the path's slot, the ship's entry time slot. */
+static void test_pxe_fakes(void **suit_vtable, void **zone_vtable, void **path_vtable, void **ship_vtable) {
+    static const uint32_t hatch_class = 77;
+    suit_vtable[PVEHK_SET_MOVEMENT] = (void *)test_plz_set;
+    zone_vtable[0x11e8 / 8] = (void *)test_plz_isa;
+    path_vtable[X4_SUIT_EXIT_PATH_MODE_SLOT] = (void *)test_pxe_mode;
+    ship_vtable[X4_SLOT_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST] = (void *)test_pxe_raise;
+    memcpy(test_pxe.path, &path_vtable, 8);
+    pvehk_lf.place = test_plz_place;
+    pvehk_lf.velocity = test_plz_velocity;
+    pvehk_lf.linear = test_plz_linear;
+    pvehk_lf.allocate = test_plz_allocate;
+    pvehk_x.path_of = test_pxe_path_of;
+    pvehk_x.assist = test_pxe_assist;
+    pvehk_x.reference = test_pxe_reference;
+    pvehk_x.filter = test_pxe_filter;
+    pvehk_x.first = test_pxe_first;
+    pvehk_x.admit = test_pxe_admit;
+    pvehk_x.open = test_pxe_open;
+    pvehk_x.hatch_class = &hatch_class;
+    pnat_fn.time = test_plz_now;
+}
+static void test_pvehk_exit_slots(void) {
+    static void *suit_vtable[PVEHK_SET_MOVEMENT + 1], *zone_vtable[0x11e8 / 8 + 1], *path_vtable[64],
+            *ship_vtable[X4_SLOT_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST + 1];
+    static _Alignas(16) unsigned char zone[144], suit[X4_SUIT_EXIT_SUIT_LEFT_TIME + 8], ship[144];
+    const pvehk_launch_fns lf_was = pvehk_lf;
+    const pvehk_exit_state x_was = pvehk_x;
+    const int suit_was = pdeath_suit;
+    int (*const time_was)(double *) = pnat_fn.time;
+    const uint64_t launches = pvehk_launches;
+    const size_t events_was = pdeath_event_length;
+    test_pxe_fakes(suit_vtable, zone_vtable, path_vtable, ship_vtable);
+    {
+        void *zv = zone_vtable, *sv = ship_vtable, *z = zone;
+        uint64_t id = 3001;
+        memcpy(zone, &zv, 8);
+        memcpy(ship, &sv, 8);
+        memcpy(ship + 8, &id, 8);
+        memcpy(ship + 0x70, &z, 8);
+    } /* the ship in the zone, its vtable with the entry time's slot */
+    zone[0x82] = 1;
+    const unsigned slots[3] = {2, 3, 8};
+    for (unsigned i = 0; i < 3; i++) {
+        void *v = suit_vtable;
+        uint64_t id = 3100 + slots[i], body = slots[i] == 3 ? 5000 : 0; /* slot 3's suit has a body */
+        memset(suit, 0, sizeof(suit));
+        memcpy(suit, &v, 8);
+        memcpy(suit + 8, &id, 8);
+        memcpy(suit + X4_SUIT_EXIT_SUIT_BODY, &body, 8);
+        test_pxe_on(slots[i], suit, ship, slots[i] != 8, body != 0); /* slot 8's ship has no suit hatch */
+        test_pxe_off(slots[i], suit, ship);
+    }
+    {
+        char row[8192];
+        assert(pdeath_status(row, sizeof(row)) && strstr(row, " exit="));
+    }
+    pvehk_lf = lf_was;
+    pvehk_x = x_was;
+    pdeath_suit = suit_was;
+    pnat_fn.time = time_was;
+    pvehk_launches = launches;
+    pvehk_launch_why = "-";
+    memset(pvehk_launch_velocity, 0, sizeof(pvehk_launch_velocity));
+    pdeath_event_length = events_was;
+    printf("pilot suit exit (X4's eject's later steps: the suit's path, the ship's suit hatch admitted and "
+           "opened or the entry time without one, the ship left on a suit with a body; off: none): "
+           "slots 2, 3, 8 PASS\n");
 }
 static void test_pvehk_aboard_slots(void) {
     static void *vtable[0x11e8 / 8 + 1];
@@ -958,8 +1134,32 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
     test_pdeath_ids[2] = 0x2003;
     memcpy(test_pslot_ship2 + 0x200, &agent, 8);
     memset(s->retired, 0, sizeof(s->retired));
-    assert(pdeath_suit_ship(2, 0x2003) && pdeath_pass(25, controller) && s->seated && d2->in_suit &&
-           pilot_slots[1].dead && test_pdf_events("insuit:2"));
+    assert(pdeath_suit_ship(2, 0x2003));
+    {
+        /* The stay (native_gate_pilot_death_stay: the suit rule + PDEATH_SUIT_STAY): the suit is slot 2's
+         * own vehicle at once, alive where it died, out of a ship with no home; the respawn's ticks never
+         * come for a living slot. Then the state the suit rule alone leaves, for the steps below. */
+        const pilot_slot was = pilot_slots[1];
+        const pdeath_slot kept = *d2;
+        const unsigned dead = pdeath_dead;
+        pdeath_suit |= PDEATH_SUIT_STAY;
+        assert(pdeath_pass(25, controller) && s->seated && !pilot_slots[1].dead &&
+               pilot_slots[1].runtime == d2->suit && !(pdeath_dead & 2u) && d2->state == PDEATH_ALIVE &&
+               d2->out == 2 && !d2->home && !d2->in_suit && !d2->suit_tick && !d2->lost && d2->stays == 1 &&
+               test_pdf_events("insuit:2,stay:2"));
+        {
+            char row[4096];
+            assert(pdeath_status(row, sizeof(row)) && strstr(row, " stay=1/0 "));
+        }
+        pdeath_suit &= ~PDEATH_SUIT_STAY;
+        pilot_slots[1] = was;
+        *d2 = kept;
+        d2->suit_tick = 0;
+        d2->in_suit = 1;
+        pdeath_dead = dead;
+        pdeath_stage = "dead";
+    }
+    assert(s->seated && d2->in_suit && pilot_slots[1].dead && !strcmp(pdeath_stage, "dead"));
     for (uint64_t t = 26; t <= 26 + PFBODY_SETTLE + 2; t++) {
         assert(pfbody_guard(t));
     }
@@ -1601,6 +1801,7 @@ static void test_pilot_death_foot_block(unsigned char *region, unsigned char *in
          * killed, seated there, the slot's runtime its ID, event aboard, nobody home any more. */
         test_pvehk_aboard_slots();
         test_pvehk_launch_slots();
+        test_pvehk_exit_slots();
         {
             const unsigned kills2 = test_pdeath_kills;
             const LONG64 aboards = pvehk_aboards, elsewhere = pvehk_enters_else;
@@ -1949,7 +2150,7 @@ static void test_pdeath_lua_calls(void) {
     assert(test_pdlua_is(lua_shared_kinds, 2, 0, NULL, 2, want));
     char why[sizeof(pstk_arm_why)];
     memcpy(why, pstk_arm_why, sizeof(why));
-    const double delays[][2] = {{-1, 0}, {1.5, 0}, {NAN, 0}, {5, 2}, {5, 0.5}};
+    const double delays[][2] = {{-1, 0}, {1.5, 0}, {NAN, 0}, {5, 2}, {5, 0.5}, {5, 4}, {5, 6}, {5, 9}};
     for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
         assert(test_pdlua_is(lua_pilot_death, delays[i][0], delays[i][1], NULL, 2, "n0;s9:arguments;"));
     }

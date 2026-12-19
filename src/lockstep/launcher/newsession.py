@@ -12,7 +12,7 @@ across processes, the save is). x4ls new-session makes that save and the play ov
 Then x4ls play --clients N --overlay OUT/overlay --snapshot OUT/session-save.xml.gz; the per-player kits are applied at
 the setup tick on every client.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 import subprocess
@@ -86,6 +86,94 @@ class NewSessionOptions:
     fixture_ships: bool = False                  # True: slots without --start fly fixture ships (the form before 24 Nov)
     seta: str = ''                               # build_play_overlay.py --seta: the session's SETA rule ('': its default, all)
     relations: str = ''                          # build_play_overlay.py --relations: factions, between the companies ('': allied)
+    cards: dict = field(default_factory=dict)    # slot -> a player's own custom start (customstarts.py: card JSON or editor save)
+    card_rules: dict = field(default_factory=lambda: {'cards': True, 'creative': True, 'budget': None,
+                                                          'relations': True, 'relation_points': None})
+
+
+def host_card(o, cat, install=None, log=print, macros=None):
+    """Slot 1's own custom start (--card 1=FILE, the host's own): (options, import_start, record) with the base start
+    the card's own custom_budgeted / custom_creative, the editor file X4's capture imports before its New Game (as X4's
+    editor does for its player: session.capture_snapshot import_start), and the card's record for session.json; or
+    (o, None, None) without one. Refused, before any X4 starts, as any card (content, the host's rules)."""
+    from . import customstarts
+    path = (o.cards or {}).get(1)
+    if path is None:
+        return o, None, None
+    gamestarts, _ = tools()
+    try:
+        card = customstarts.load_card(path)
+        card = customstarts.with_base_ship(card, cat.starts.get(card['base']))
+    except (customstarts.CardError, OSError, ValueError) as error:
+        raise SystemExit(f'refused: the custom start of player 1 ({Path(path).name}): {error}') from None
+    wares = customstarts.library_wares(cat.libraries, cat.extra, gamestarts.extensions, gamestarts.parse)
+    price, by_macro = customstarts.prices(wares)
+    if macros is None:
+        macros = customstarts.catalog_macros(install or (Path(o.game) if o.game else game.find_install()))
+    factors = customstarts.relation_factors(cat.starts.get('custom_budgeted'))
+    why = (customstarts.content_refusal(card, 1, macros, set(wares), cat.extra)
+           or customstarts.rules_refusal(card, 1, o.card_rules, price, by_macro, factors))
+    if why:
+        raise SystemExit(f'refused: {why}')
+    name = f"x4ls_card1_{card['sha256'][:8]}"
+    text = customstarts.editor_text(path, card)
+    record = {'start': card['base'], 'name': card['name'], 'base': card['base'], 'sha256': card['sha256'],
+              'dropped': [], 'xml': card['xml'], 'value': customstarts.card_value(card, price, by_macro)}
+    log(f"slot 1: the host's own custom start '{card['name']}' ({card['base']}, worth {record['value']:,} Cr): X4's own "
+        'new game of it, as X4\'s editor starts it')
+    cards = {k: v for k, v in o.cards.items() if k != 1}
+    return replace(o, base_start=card['base'], cards=cards), (name, text), record
+
+
+def apply_cards(o, cat, install=None, log=print, macros=None):
+    """(starts, omit, cards) with every slot's card (o.cards) checked and made a start of the catalog (customstarts.py):
+    the slot takes it as --start K=<card start> --omit K=world, the stock per-player path. A card is refused, before any
+    X4 starts, when it is not a valid card, names content this game's data lacks (base, DLCs, the active mods) or breaks
+    the host's rules (o.card_rules). macros: a test's set of macro names (else the game's catalogs)."""
+    from . import customstarts
+    gamestarts, _ = tools()
+    starts, omit, cards = dict(o.starts), dict(o.omit), {}
+    if not o.cards:
+        return starts, omit, cards
+    wares = customstarts.library_wares(cat.libraries, cat.extra, gamestarts.extensions, gamestarts.parse)
+    price, by_macro = customstarts.prices(wares)
+    if macros is None:
+        macros = customstarts.catalog_macros(install or (Path(o.game) if o.game else game.find_install()))
+    galaxy = gamestarts.galaxy_of(cat.record(o.base_start))
+    factors = customstarts.relation_factors(cat.starts.get('custom_budgeted'))
+    for k, path in sorted(o.cards.items()):
+        if not 2 <= int(k) <= o.players:
+            raise SystemExit(f'refused: --card {k}: cards are for slots 2..{o.players} in this form (slot 1 plays --base-start)')
+        if k in starts:
+            raise SystemExit(f'refused: slot {k} has both --start and --card')
+        try:
+            card = customstarts.load_card(path)
+            card = customstarts.with_base_ship(card, cat.starts.get(card['base']))
+        except (customstarts.CardError, OSError, ValueError) as error:
+            raise SystemExit(f'refused: the custom start of player {k} ({Path(path).name}): {error}') from None
+        why = (customstarts.content_refusal(card, k, macros, set(wares), cat.extra)
+               or customstarts.rules_refusal(card, k, o.card_rules, price, by_macro, factors))
+        if why:
+            raise SystemExit(f'refused: {why}')
+        sid = customstarts.add_to_catalog(cat, k, card, gamestarts.describe, galaxy)
+        starts[k] = sid
+        parts = [p for p in str(omit.get(k) or '').split(',') if p]
+        # its own faction relations: its company's in own-companies mode (the kit's reputation: X4's set_faction_relation
+        # for slot k's faction at the session's creation, the same on every PC); else the host's, with the notice
+        note = customstarts.relations_note(card, k, o.mode, o.card_rules)
+        if note:
+            log(note)
+        omit[k] = ','.join(parts + [p for p in ('world', 'reputation' if note else '') if p and p not in parts])
+        cards[str(k)] = {'start': sid, 'name': card['name'], 'base': card['base'], 'sha256': card['sha256'],
+                         'dropped': card['dropped'], 'xml': card['xml'],
+                         'value': customstarts.card_value(card, price, by_macro),
+                         'relations': {} if note else customstarts.player_relations(card)}
+        if note:
+            cards[str(k)]['notice'] = note
+        log(f"slot {k}: the player's own custom start '{card['name']}' ({card['base']}, worth "
+            f"{cards[str(k)]['value']:,} Cr)" + (f"; the host's universe keeps: {', '.join(card['dropped'])}"[:300]
+                                                 if card['dropped'] else ''))
+    return starts, omit, cards
 
 
 def own_starts(o, cat, log=print):
@@ -121,7 +209,11 @@ def new_session(o, log=print):
         raise SystemExit(f'{out} exists (a session folder is made once; pick a new --out)')
     try:
         cat = catalog(o.game, o.cache, log)
-        starts, omit = own_starts(o, cat, log)
+        o, import_start, own_card = host_card(o, cat, log=log)   # slot 1's own custom start: the base start is its own
+        card_starts, card_omit, cards = apply_cards(o, cat, log=log)
+        if own_card is not None:
+            cards['1'] = own_card
+        starts, omit = own_starts(replace(o, starts=card_starts, omit=card_omit), cat, log)
         spec = session_start.build_spec(cat, o.base_start, o.players, o.mode, starts, omit,
                                         story=o.story, unpiloted=o.unpiloted, piloted=o.piloted, hulls=o.hulls)
         if o.plots:
@@ -138,6 +230,8 @@ def new_session(o, log=print):
                             or (cat.record(o.base_start)['player'].get('location') or {}).get('sector')))
     if why:
         raise SystemExit(f'refused: the base start {o.base_start}: {why}')
+    if cards:   # every player's own custom start, as received: the recipe of this session (customstarts.py)
+        spec['cards'] = cards
     out.mkdir(parents=True)
     (out / 'spec.json').write_text(json.dumps(spec, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     for e in spec.get('first_plots') or []:
@@ -151,7 +245,7 @@ def new_session(o, log=print):
     capture = session_start.build_capture(spec, None, out / 'capture-overlay')
     save = out / 'session-save.xml.gz'
     outcome = session.capture_snapshot(save, o.base_start, o.game, o.lanes, o.timeout, log=log, steam_fix=o.steam_fix,
-                                       overlay=capture, display=o.display, focus=o.focus)
+                                       overlay=capture, display=o.display, focus=o.focus, import_start=import_start)
     if outcome != 'saved':
         raise SystemExit(f'the capture of {o.base_start} ended {outcome}; nothing registered')
     try:
@@ -165,6 +259,8 @@ def new_session(o, log=print):
     if made_in:
         registered['universe'] = made_in
         log(f'test universe {made_in}: every client of this session runs it (the save names it)')
+    if cards:
+        registered['cards'] = {k: {key: v[key] for key in ('start', 'name', 'base', 'sha256', 'value')} for k, v in cards.items()}
     (out / 'session.json').write_text(json.dumps(registered, indent=1, sort_keys=True) + '\n', encoding='utf-8')
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py'), '--snapshot', str(save), '--gate-dll', str(o.gate_dll),
            '--out', str(out / 'overlay'), '--players', str(o.players), '--mode', o.mode, '--minutes', repr(o.minutes),

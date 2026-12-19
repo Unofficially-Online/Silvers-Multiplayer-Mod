@@ -1,10 +1,13 @@
 """The keys that open the chat for this player (13 Dec, the owner: "some people already have / bound for in game controls
 and can't use chat").
 
-By default two keys open the chat: '/' and the key X4 calls INPUT_KEYCODE_BACKSLASH (scan 0x2b, above or left of Enter:
-US '\\', UK and German '#', French '*', Nordic "'"). X4 9.00's default input maps (every profile, pads and sticks
-included) bind every F key, Insert/Home/End/Page keys, the grave key and the whole numpad, and none of KEY_ORDER's
-punctuation keys. A key is named as X4's input map names it (INPUT_KEYCODE_<NAME>, lower case: a scan code, the same
+By default three keys open the chat: 'slash' and 'backslash', which in a game are the keys that TYPE '/' and '\\' on
+the player's own keyboard layout, with the Shift or AltGr they need there (18 Dec, the owner: "people can't open the
+chat with / or \\"; tools/dev/native_gate_chat.lua M.KEY_CHARS, the gate's gate.ui_char_key; an older gate: the US
+keys by scan code, 0x35 and 0x2b), and F11 (the same place on every keyboard). X4 9.00's default input maps (every
+profile, pads and sticks included) bind every F key, Insert/Home/End/Page keys, the grave key and the whole numpad, and
+none of KEY_ORDER's punctuation keys; F11 only to INPUT_ACTION_DEBUG_F11, a debug action that does nothing in a
+released game (DEBUG_ACTION: not counted as bound). A key is named as X4's input map names it (INPUT_KEYCODE_<NAME>, lower case: a scan code, the same
 physical key on any layout); the chat shows the layout's own label (tools/dev/native_gate_chat.lua M.key_name).
 
 Which keys, the first that has some:
@@ -28,7 +31,9 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree
 
-DEFAULT_KEYS = ('slash', 'backslash')
+DEFAULT_KEYS = ('slash', 'backslash', 'f11')
+# X4's debug actions (INPUT_ACTION_DEBUG_F11 in every default map): nothing in a released game, never a reason to switch
+DEBUG_ACTION = 'INPUT_ACTION_DEBUG_'
 KEY_ORDER = ('slash', 'backslash', 'rbracket', 'lbracket', 'semicolon', 'apostrophe', 'equals', 'minus')
 # The names the chat knows (native_gate_chat.lua M.KEY_NAMES): X4's keycode names in lower case
 NAMED = frozenset({'slash', 'backslash', 'rbracket', 'lbracket', 'semicolon', 'apostrophe', 'equals', 'minus', 'grave',
@@ -86,6 +91,8 @@ def bound_keys(profile_dir):
         attrs = element.attrib
         if attrs.get('source') != 'INPUT_SOURCE_KEYBOARD' or attrs.get('removed') == 'true':
             continue
+        if (attrs.get('id') or '').startswith(DEBUG_ACTION):
+            continue   # a debug action does nothing in a released game
         code = attrs.get('code', '')
         if not code.startswith('INPUT_KEYCODE_'):
             continue

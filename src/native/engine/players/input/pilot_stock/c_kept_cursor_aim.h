@@ -78,6 +78,35 @@ static void pstk_cursor(void *controller) {
 
 /* ---- The guns' aim ---- */
 
+/* Own options (pstk_own_options): around X4's aim the options it reads are the record's
+ * decisions, not this PC's (each player's own): the aim assist words both 1 or 0 by the record's
+ * assist bit, the fire-at-cursor byte by its manual bit, "shoot at the cursor" off; the PC's own
+ * values are put back after the call. */
+enum { PSTK_OWN_BYTES = 10 };
+static void pstk_own_place(unsigned char **words, unsigned char **fire_cursor, unsigned char **force) {
+    *words = X4B(pnat_base, X4_RVA_OPTIONS_OPTION_AIM_ASSIST);
+    *fire_cursor = X4B(pnat_base, X4_RVA_PLAYER_CONTROLLER_INPUT_FIRE_AT_CURSOR);
+    *force = X4B(pnat_base, X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR);
+}
+static void pstk_own_scope(unsigned char bits, unsigned char saved[PSTK_OWN_BYTES]) {
+    unsigned char *words, *fire_cursor, *force;
+    pstk_own_place(&words, &fire_cursor, &force);
+    memcpy(saved, words, 8);
+    saved[8] = *fire_cursor;
+    saved[9] = *force;
+    const uint32_t mode = (bits & PAIM_STEER_ASSIST) ? 1u : 0u, both[2] = {mode, mode};
+    memcpy(words, both, 8);
+    *fire_cursor = (bits & PAIM_STEER_MANUAL) ? 1u : 0u;
+    *force = 0;
+}
+static void pstk_own_scope_end(const unsigned char saved[PSTK_OWN_BYTES]) {
+    unsigned char *words, *fire_cursor, *force;
+    pstk_own_place(&words, &fire_cursor, &force);
+    memcpy(words, saved, 8);
+    *fire_cursor = saved[8];
+    *force = saved[9];
+}
+
 /* PlayerShootController's aim (vtable slot 21) on every client, from the first pass to stop+1: X4's call runs
  * on this tick's replayed aim (or the neutral one) and the four camera fields are put back after it. A call
  * from another thread (a presentation reader) or inside a slot scope gets X4's own result, counted. */
@@ -125,10 +154,11 @@ static unsigned char pstk_aim(void *controller, float *first, float *second, voi
     }
     float p[3] = {0.0f, 0.0f, PSTK_AIM_NEUTRAL}, t[16], q[4] = {0.0f, 0.0f, 0.0f, 0.0f}, valid = 1.0f,
           saved_distance = 0.0f;
-    unsigned char steer = 0;
+    unsigned char steer = 0, bits = 0;
     if (pstk_aim_tick && pstk_aim_tick == stats.issued && pstk_aim_valid_replay) {
         memcpy(p, pstk_aim_replay, sizeof(p));
         steer = pstk_aim_steer_replay & 1u;
+        bits = pstk_aim_steer_replay;
     } else {
         InterlockedIncrement64(&pstk_aim_neutral);
     }
@@ -143,8 +173,16 @@ static unsigned char pstk_aim(void *controller, float *first, float *second, voi
     memcpy(player + 0x6c80, &valid, 4);
     memcpy(player + 0x6c88, &player, 8);
     input[0x9053] = steer;
+    unsigned char saved_options[PSTK_OWN_BYTES];
+    const int own = pstk_own_options;
+    if (own) {
+        pstk_own_scope(bits, saved_options);
+    }
     unsigned char result =
             pstk_fn.aim(controller, first, second, space, weapon, transform, a7, a8, a9, a10, a11, a12, a13);
+    if (own) {
+        pstk_own_scope_end(saved_options);
+    }
     memcpy(player + 0x6c60, saved_point, 16);
     memcpy(player + 0x6c80, &saved_distance, 4);
     memcpy(player + 0x6c88, saved_picked, 8);

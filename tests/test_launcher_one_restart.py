@@ -25,11 +25,11 @@ import netplay_fakes as fakes  # noqa: E402
 _NO_OWN_PROGRESS = mock.patch.object(netlobby.timelines, 'own_line', return_value='')
 
 
-def setUpModule():
+def _own_progress_up():
     _NO_OWN_PROGRESS.start()
 
 
-def tearDownModule():
+def _own_progress_down():
     _NO_OWN_PROGRESS.stop()
 
 MASTER_URL = 'http://master.example.org:47100'
@@ -934,6 +934,31 @@ class HelperStamps(unittest.TestCase):
             helper.flow.cancel()
         finally:
             folder.cleanup()
+
+
+# host-fast (18 Dec): these tests keep the older behaviour they were written for: two load orders (a story session's
+# and the plain one: X4MP_HOST_ONE_ORDER=0) and a capture beside X4 tried once more with X4 closed after any failure
+# (X4MP_HOST_KEEP_OPEN=0). The new defaults are tests/test_launcher_host_fast.py's.
+_HOST_FAST_ENV = {'X4MP_HOST_ONE_ORDER': '0', 'X4MP_HOST_KEEP_OPEN': '0', 'X4MP_HOST_PREPARE_LAST': '0'}
+_HOST_FAST_SAVED = {}
+
+
+def setUpModule():
+    import os
+    _own_progress_up()
+    for name, value in _HOST_FAST_ENV.items():
+        _HOST_FAST_SAVED[name] = os.environ.get(name)
+        os.environ[name] = value
+
+
+def tearDownModule():
+    import os
+    _own_progress_down()
+    for name, value in _HOST_FAST_SAVED.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
 
 if __name__ == '__main__':

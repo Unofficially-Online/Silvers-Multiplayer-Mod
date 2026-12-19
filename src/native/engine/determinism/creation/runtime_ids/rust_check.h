@@ -13,6 +13,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rid_again_evict), int), "
 _Static_assert(_Generic(&(rid_again_evict), volatile int *: 1, default: 0) == 0, "c_api.rs state rid_again_evict: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rid_again_evicted), uint32_t), "c_api.rs state rid_again_evicted: not the C type");
 _Static_assert(_Generic(&(rid_again_evicted), volatile uint32_t *: 1, default: 0) == 0, "c_api.rs state rid_again_evicted: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rid_again_foreign), int), "c_api.rs state rid_again_foreign: not the C type");
+_Static_assert(_Generic(&(rid_again_foreign), volatile int *: 1, default: 0) == 0, "c_api.rs state rid_again_foreign: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rid_floor_heads), uint64_t), "c_api.rs state rid_floor_heads: not the C type");
+_Static_assert(_Generic(&(rid_floor_heads), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state rid_floor_heads: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rid_mode), int), "c_api.rs state rid_mode: not the C type");
 _Static_assert(_Generic(&(rid_mode), volatile int *: 1, default: 0) == 0, "c_api.rs state rid_mode: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rid_installed), int), "c_api.rs state rid_installed: not the C type");

@@ -95,6 +95,10 @@ static uint32_t rid_low_given, rid_again_used, rid_again_blocks;
  * Keep the old storage allocated. */
 static int rid_again_evict;
 static uint32_t rid_again_evicted;
+/* native_gate_again_foreign: this X4 made a universe without runtime IDs before (the host's capture). A head
+ * past the base restarts after the highest slot used below it. 1 asked, 2 head path ran, 3 floor path ran. */
+static int rid_again_foreign;
+static uint64_t rid_floor_heads; /* the free-list head before << 32 | the rebuild's head (0: refused) */
 static int rid_give_low(unsigned char *map) {
     if (!rid_again_on || rid_mode != RID_SET || !rid_skipped || rid_low_given) {
         return 0;
@@ -114,16 +118,42 @@ static int rid_give_low(unsigned char *map) {
     rid_low_given = rid_skipped;
     return 1;
 }
-static int rid_again(unsigned char *map, uint32_t base) {
-    const rid_counts_t c = rid_counts(map);
-    const uint32_t last = RID_BLOCK_LAST;
+/* The head the rebuild starts from (0 with the stage: refused): today's, or after a foreign universe its
+ * floor, 1 + the highest used slot below the base (1 when none). */
+static uint32_t rid_again_from(unsigned char *map, uint32_t base) {
+    uint32_t head = rid_counts(map).head;
+    if (rid_again_foreign) {
+        rid_floor_heads = (uint64_t)head << 32;
+        rid_again_foreign = ((!head || head > base) && base) ? 3 : 2;
+    }
+    if (rid_again_foreign == 3) {
+        rid_stage = "again_floor";
+        head = base - 1u < RID_BLOCK_LAST ? base - 1u : RID_BLOCK_LAST;
+        while (head && !rid_slot_used(map, head)) {
+            --head;
+        }
+        ++head;
+    }
     rid_stage = "again_head";
-    if (!c.head || c.head > base || !rid_slot(map, c.head)) {
+    return head && head <= base && rid_slot(map, head) ? head : 0;
+}
+/* No refusal left: the heads for the status row; a floor becomes the head. */
+static void rid_again_mark(unsigned char *map, uint32_t head) {
+    if (rid_again_foreign > 1) {
+        rid_floor_heads |= head;
+    }
+    if (rid_again_foreign == 3) {
+        memcpy(map + RID_F_HEAD, &head, sizeof(head));
+    }
+}
+static int rid_again(unsigned char *map, uint32_t base) {
+    const uint32_t head = rid_again_from(map, base), last = RID_BLOCK_LAST;
+    if (!head) {
         return 0;
     }
     rid_stage = "again_used";
     rid_again_used = rid_again_blocks = 0;
-    for (uint32_t slot = c.head; slot <= last; slot++) {
+    for (uint32_t slot = head; slot <= last; slot++) {
         if (rid_slot_used(map, slot)) {
             ++rid_again_used;
         }
@@ -139,11 +169,13 @@ static int rid_again(unsigned char *map, uint32_t base) {
             rid_again_used += (f & 1u) + ((f >> 4) & 1u) + ((f >> 8) & 1u);
         }
     }
-    if (rid_again_used && !rid_again_evict) {
+    if (rid_again_used && (!rid_again_evict || rid_again_foreign == 3)) { /* past a floor: never evicted */
+        rid_stage = rid_again_foreign == 3 ? "again_foreign_used" : rid_stage;
         return 0;
     }
+    rid_again_mark(map, head);
     if (rid_again_used) {
-        for (uint32_t slot = c.head; slot <= last; slot++) {
+        for (uint32_t slot = head; slot <= last; slot++) {
             if (rid_slot_used(map, slot)) {
                 unsigned entry;
                 unsigned char *b = rid_bucket(map, slot, &entry);
@@ -158,16 +190,16 @@ static int rid_again(unsigned char *map, uint32_t base) {
     for (unsigned b = 1; b < 32u; b++) {
         memcpy(map + RID_F_BLOCKS + b * 8u, &none, 8);
     }
-    for (uint32_t slot = c.head; slot <= last; slot++) {
+    for (uint32_t slot = head; slot <= last; slot++) {
         unsigned entry;
         unsigned char *b = rid_bucket(map, slot, &entry);
-        *(uint64_t *)(b + entry * 8u) = (slot == c.head ? 0ULL : (uint64_t)(slot - 1u)) |
+        *(uint64_t *)(b + entry * 8u) = (slot == head ? 0ULL : (uint64_t)(slot - 1u)) |
                                         ((uint64_t)(slot < last ? slot + 1u : 0u) << 32);
         *(volatile uint32_t *)(b + 0x18 + (entry >> 1) * 4u) &=
                 ~(0xffffu << ((entry & 1u) * 16u));   /* the generation */
     }
     *(volatile uint32_t *)(map + RID_F_TAIL) = last;
-    *(volatile uint32_t *)(map + RID_F_FREE) = last - c.head + 1u;
+    *(volatile uint32_t *)(map + RID_F_FREE) = last - head + 1u;
     return 1;
 }
 static int rid_block_present(const unsigned char *map, unsigned offset) {
@@ -175,8 +207,10 @@ static int rid_block_present(const unsigned char *map, unsigned offset) {
 }
 
 static int rid_apply(unsigned char *map, uint32_t base) {
-    if (rid_again_on && rid_block_present(map, RID_F_BLOCKS) && rid_block_present(map, RID_F_BLOCK1) &&
-        !rid_again(map, base)) {
+    const uint32_t head0 = rid_counts(map).head;
+    const int past = rid_again_foreign && (!head0 || head0 > base); /* a foreign universe that stayed in block 0 */
+    const int bank1 = rid_block_present(map, RID_F_BLOCK1) || past;
+    if (rid_again_on && rid_block_present(map, RID_F_BLOCKS) && bank1 && !rid_again(map, base)) {
         return 0;
     }
     const rid_counts_t c = rid_counts(map);

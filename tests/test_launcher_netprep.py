@@ -202,8 +202,9 @@ class Preparing(PreparerCase):
         netprep.mark_busy(self.kit, 'idle', pid=os.getpid())
         capture = self.kit.local / netkit.CAPTURE_STATE / 'session.json'
         capture.parent.mkdir(parents=True)
-        capture.write_text('{}')
-        self.assertEqual(preparer.step(), 'a session is being made')                    # a Host's capture runs
+        capture.write_text('{"launcher": 4242}')
+        with mock.patch.object(netkit.session, 'recorded_alive', lambda data, at, table=None: [4242]):
+            self.assertEqual(preparer.step(), 'a session is being made')                # a Host's capture runs
         capture.unlink()
         self.free[0] = False
         self.assertEqual(preparer.step(), f'less than {netprep.FREE_GIB} GB of memory free')
@@ -386,6 +387,27 @@ class TheHelper(PreparerCase):
         with mock.patch.object(steamplay.subprocess, 'run', run):
             helper.start_lobby('HOST|0|2|Friday')
         self.assertNotIn('--restarted', commands[-1])
+
+    def test_the_multiplayer_profile_restart_opens_the_page_and_stays(self):
+        # host-norestart: MPPROFILE (the page's one click in a Steam-started X4): x4ls lobby with no request and no
+        # --close-when-over, so that X4 stays on its Multiplayer page and hosting or joining needs no restart from there
+        helper = self.helper()
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append(command)
+            return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+        with mock.patch.object(steamplay.subprocess, 'run', run):
+            helper.start_lobby('MPPROFILE')
+        lobby_command = commands[-1]
+        self.assertIn('lobby', lobby_command)
+        for absent in ('--request', '--close-when-over', '--player-closes', 'MPPROFILE'):
+            self.assertNotIn(absent, lobby_command)
+        self.assertIn('--show', lobby_command)
+        backend = steamplay.HelperBackend(helper)
+        request = netplay.parse_request('MPPROFILE')
+        self.assertTrue(backend.restart_for(request))
+        self.assertIsNone(backend.handover_job(request))   # nothing to ready: X4 restarts at once
 
     def test_with_no_x4_page_open_a_small_window_says_it(self):
         shown = []

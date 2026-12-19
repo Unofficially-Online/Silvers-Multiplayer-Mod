@@ -380,6 +380,7 @@ static void pnat_restore(void) {
     udscr_restore(); /* presentation/ui/undock_screen.h: the UI event raise's entry, the same page */
     fpres_restore(); /* players/factions/faction_present.h: the "known to" tail jumps, the same page */
     cacc_restore(); /* players/factions/company_accounts.h: its four call sites (a page of its own) */
+    pown_restore(); /* players/factions/price_owner.h: its modifier sites (a page of its own) */
     esc_restore(); /* presentation/render/escort_present.h: the colour test's entry, the map colour's calls */
     odrag_restore(); /* presentation/ui/menus/order_drag.h: the order location's entry */
     pcol_restore(); /* players/player_colours.h: the relation answer, elapsed time and map colour entries */

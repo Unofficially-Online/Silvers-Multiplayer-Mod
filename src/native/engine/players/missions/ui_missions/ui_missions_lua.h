@@ -11,9 +11,11 @@
 static double uimis_lua_tonumber(void *L, int index) {
     return (double)p_lua_tonumber((lua_State *)L, index);
 }
-/* gate.ui_missions(): 1, or 0 and the reason.
- * After gate.ui_replay and gate.ui_guard with the families' groups, before the first step. */
+/* gate.ui_missions([offers]): 1, or 0 and the reason.
+ * After gate.ui_replay and gate.ui_guard with the families' groups, before the first step.
+ * offers 1: a mission offer's interaction travels (native_gate_offer_monitor). */
 static int lua_ui_missions(lua_State *L) {
+    uimis_offer_monitor = p_lua_tonumber(L, 1) == 1.0;
     int ok = accept_ui() && uimis_arm(uimis_lua_tonumber);
     p_lua_pushnumber(L, ok);
     if (ok) {

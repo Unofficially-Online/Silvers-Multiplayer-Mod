@@ -1,9 +1,15 @@
 /* Gate, part: the stop: finish(reason), X4's bytes back module by module in a fixed order. */
 #ifndef X4MP_RUST_GATE /* this part's C; Rust: src/native/rust/engine (stops_finish) */
+static int psave_quit(int held, uint64_t completed); /* session/periodic_save.h */
 /* X4's bytes back, module by module in a fixed order; stats.restored is 0 when any did not come back.
  * With the portable wire or the GetUp transport a second stop returns at once: the first owns the restore. */
 static void finish(unsigned reason) {
     leave_tell(reason); /* first: the connection and the active flag are still there */
+    if (reason == 6u && GetCurrentThreadId() == main_thread) {
+        /* X4's window closed in a gate wait (the MoveWorker parked): an armed save is made now, its jobs
+         * waited for */
+        psave_quit(1, stats.completed);
+    }
     timer_resolution_restore();
     chome_restore();
     sprof_restore(); /* reads only: the sampler ends before anything is restored under it */

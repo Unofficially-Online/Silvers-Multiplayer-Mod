@@ -401,6 +401,35 @@ static void test_pilot_native_controls(void) {
     assert(pnat_fire_buttons() == 1); /* refused, still carried */
     pnat_dispatch_state(map, 0x18, 0);
     assert(!test_pnat_call_count && pnat_refused == 3 && !pnat_fire_buttons());
+    /* The fire source as X4's trigger handler keeps it: a stick press (FIRE_PRIMARY) aims straight; a mouse
+     * press (FIRE_PRIMARY_AT_CURSOR) at the cursor; a secondary press while the primary is held changes
+     * nothing; a fire lock keeps the source; a range never changes it. */
+    pnat_fire.cursor = 1;
+    pnat_fire.primary = 0;
+    pnat_fire.straight = pnat_fire.at_cursor = 0;
+    *PNAT_U8(X4_RVA_MD_PLAYER_FIRE_LOCKS) = 0;
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON, 1);
+    assert(!pnat_fire.cursor && pnat_fire.primary && pnat_fire.straight == 1);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON, 0);
+    assert(!pnat_fire.cursor && !pnat_fire.primary && !pnat_fire.at_cursor);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR, 1);
+    assert(pnat_fire.cursor && pnat_fire.primary && pnat_fire.at_cursor == 1);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON, 1);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON, 0);
+    assert(pnat_fire.cursor);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON_AT_CURSOR, 0);
+    pnat_fire_input(PNAT_RANGE, (int)X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON, 1);
+    pnat_fire_input(PNAT_RANGE, (int)X4_INPUT_MAPPING_RANGE_FIRE_PRIMARY_WEAPON, 0);
+    assert(pnat_fire.cursor && !pnat_fire.primary);
+    *PNAT_U8(X4_RVA_MD_PLAYER_FIRE_LOCKS) = 1;
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON, 1);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_PRIMARY_WEAPON, 0);
+    assert(pnat_fire.cursor && pnat_fire.straight == 1);
+    *PNAT_U8(X4_RVA_MD_PLAYER_FIRE_LOCKS) = 0;
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON, 1);
+    pnat_fire_input(PNAT_STATE, (int)X4_INPUT_MAPPING_STATE_FIRE_SECONDARY_WEAPON, 0);
+    assert(!pnat_fire.cursor && pnat_fire.straight == 2 && !pnat_fire_buttons());
+    pnat_fire.cursor = 1;
     test_pnat_call_count = 0;
     pnat_dispatch_state(map, 0xd, 1);
     assert(!test_pnat_call_count && *PNAT_U8(PNAT_KEY_ACCEL) == 1 && *PNAT_F32(PNAT_BASE_SETPOINT) == 0.5f);

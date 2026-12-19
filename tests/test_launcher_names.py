@@ -168,6 +168,73 @@ class Factions(unittest.TestCase):
         Host.saved = {'mode': 'coop', 'names': names}
         self.assertEqual(nethost.HostJob.takeovers(Host(), {}, players), [])   # coop: no confirmation
 
+    def resync_host(self, names, seated):
+        from lockstep.launcher import nethost
+
+        class Host:
+            saved = {'mode': 'factions', 'names': names}
+            flow = mock.Mock()
+            config = mock.Mock(rejoin={'role': 'host', 'seated': seated})
+        return nethost, Host()
+
+    def test_after_a_resync_every_player_keeps_its_company_without_allow(self):
+        # The desync save's in-game chat names differ in form from the lobby's names (the case of the owner's 18 Dec
+        # game): before the fix every joiner was a 'takeover' and the round after the resync waited for Allow.
+        for players_n in (2, 3):
+            names = {k: f'InGame{k}' for k in range(1, players_n + 1)}
+            players = [{'slot': 1, 'host': True, 'name': 'Lobby1'}] + [
+                {'slot': k, 'name': f'Lobby{k}', 'ready': True} for k in range(2, players_n + 1)]
+            seated_before = {str(k): f'Lobby{k}' for k in range(2, players_n + 1)}   # rejoin info: JSON keys
+            nethost, host = self.resync_host(names, seated_before)
+            self.assertEqual(len(nethost.takeover_rows(players, names, set())), players_n - 1)   # the old judgement
+            game = {}
+            self.assertEqual(nethost.HostJob.takeovers(host, game, players), [])
+            self.assertEqual(game['seated'], {k: f'Lobby{k}' for k in range(2, players_n + 1)})   # for the next resync
+            self.assertEqual(nethost.HostJob.takeovers(host, game, players), [])   # every later poll: still nobody
+
+    def test_after_a_resync_a_nameless_player_in_its_old_slot_keeps_its_company(self):
+        names = {1: 'InGame1', 2: 'InGame2'}
+        nethost, host = self.resync_host(names, {'2': ''})
+        players = [{'slot': 1, 'host': True}, {'slot': 2, 'ready': True}]
+        self.assertEqual(nethost.HostJob.takeovers(host, {}, players), [])
+
+    def test_after_a_resync_someone_else_in_a_slot_still_asks(self):
+        names = {1: 'InGame1', 2: 'InGame2', 3: 'InGame3'}
+        nethost, host = self.resync_host(names, {'2': 'Lobby2', '3': 'Lobby3'})
+        players = [{'slot': 1, 'host': True, 'name': 'Lobby1'}, {'slot': 2, 'name': 'Lobby3'},   # 3's player in slot 2
+                   {'slot': 3, 'name': 'Stranger'}]
+        rows = nethost.HostJob.takeovers(host, {}, players)
+        self.assertEqual([row['slot'] for row in rows], [2, 3])
+        nethost, host = self.resync_host(names, {'2': 'Lobby2'})
+        rows = nethost.HostJob.takeovers(host, {}, [{'slot': 2, 'name': ''}])   # named before, nameless now: asks
+        self.assertEqual([row['slot'] for row in rows], [2])
+
+    def test_no_resync_round_no_change(self):
+        from lockstep.launcher import nethost
+        names = {1: 'PlayerOne', 2: 'PlayerTwo'}
+        players = [{'slot': 1, 'host': True}, {'slot': 2, 'name': 'PlayerNew'}]
+
+        class Host:   # a Continue from the page: no rejoin info, the host's Allow decides as before
+            saved = {'mode': 'factions', 'names': names}
+            flow = mock.Mock()
+            config = mock.Mock(rejoin=None)
+        self.assertEqual(len(nethost.HostJob.takeovers(Host(), {}, players)), 1)
+        self.assertEqual(nethost.resync_back(players, None), [])
+        self.assertEqual(nethost.resync_back(players, {}), [])
+
+    def test_the_rejoin_info_carries_the_seats(self):
+        from lockstep.launcher import nethost
+        job = mock.Mock(spec=['flow', 'config', 'own_slot', 'lan_candidates'])
+        job.flow.session_info = {'game_name': 'g'}
+        job.config.port = 47000
+        job.own_slot.return_value = 1
+        start = mock.Mock(mode='master', clients=3, token='', relay=None, stand_in=())
+        game = {'seated': {2: 'Lobby2', 3: ''}, 'code': 'C', 'game_id': 'x', 'secret': 's'}
+        info = nethost.HostJob.rejoin_info(job, start, game)
+        self.assertEqual(info['seated'], {'2': 'Lobby2', '3': ''})
+        self.assertEqual(nethost.resync_back([{'slot': 2, 'name': 'lobby2 '}, {'slot': 3}], info['seated']),
+                         [(2, savedgames.name_key('Lobby2')), (3, None)])
+
     def test_the_continue_knows_the_players_of_older_sessions(self):
         from lockstep.launcher import nethost
         with mock.patch.object(savedgames, 'own_record', return_value={'slots': [

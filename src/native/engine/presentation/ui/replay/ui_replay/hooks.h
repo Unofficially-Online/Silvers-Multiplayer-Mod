@@ -62,7 +62,41 @@ UIREP_CALL(cine_activate, UIREP_H_CINE_ACTIVATE)
 UIREP_CALL(cine_livestream, UIREP_H_CINE_LIVESTREAM)
 UIREP_CALL(cine_target, UIREP_H_CINE_TARGET)
 UIREP_CALL(cine_location, UIREP_H_CINE_LOCATION)
-UIREP_CALL(cine_deactivate, UIREP_H_CINE_DEACTIVATE)
+/* The four view switches (cockpit, external, target, floating) call 0x9fbd40 right after their view event,
+ * which determinism/attention/view_events drops: these are its return addresses (9.00). Outside this client's
+ * UI and outside a replay such a switch is X4 moving this client's own camera (a teleport into the spacesuit, a
+ * get-up): no other client makes it, so its 'deactivate_cinematic_camera' signal would run MD on this client
+ * alone (17 Dec: a suit exit split the runtime IDs by 5). It is not raised then; a view key's call is still
+ * captured and a replayed one still runs, on every client alike. */
+#define UIREP_CINE_VIEW_SITES 4u
+static const uint32_t uirep_cine_view_returns[UIREP_CINE_VIEW_SITES] = {0x9fa36du, 0x9fa8e4u, 0x9fafcdu,
+                                                                         0x9fb642u};
+static volatile LONG64 uirep_cine_view_dropped;
+#ifndef X4MP_RUST_UI_REPLAY /* in Rust: rust.h declares it */
+static int uirep_capture_now(void);
+#endif
+static int uirep_cine_view_return(size_t rva) {
+    for (unsigned i = 0; i < UIREP_CINE_VIEW_SITES; i++) {
+        if (rva == uirep_cine_view_returns[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+/* Whether a deactivate from return address rva is a view switch of this client's own camera alone. */
+static int uirep_cine_view_local(size_t rva) {
+    return uirep_cine_view_return(rva) && !InterlockedCompareExchange(&uirep_replaying, 0, 0) &&
+           !uirep_capture_now();
+}
+static uint64_t uirep_call_cine_deactivate(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f,
+                                           uint64_t g, uint64_t h) {
+    if (uirep_cine_view_local(X4RB(pnat_base, __builtin_return_address(0)))) {
+        InterlockedIncrement64(&uirep_cine_view_dropped);
+        return 0;
+    }
+    uint64_t args[UIREP_ARGS] = {a, b, c, d, e, f, g, h};
+    return uirep_call(UIREP_H_CINE_DEACTIVATE, args);
+}
 #ifndef X4MP_RUST_UI_REPLAY /* in Rust: rust.h declares them */
 static int uirep_local_phase(void);
 static void uirep_guard_refuse(unsigned slot);

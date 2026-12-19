@@ -522,11 +522,52 @@ class ContinueTests(unittest.TestCase):
     def test_without_rows_the_saved_player_object_tells_the_ship_and_what_it_held(self):
         session = dict(FIRST, mode='factions')
         session['slots'] = json.loads(json.dumps(FIRST['slots']))
-        self.prepare(self.milestone(slots={}, session=session, recipe=dict(RECIPE, mode='factions')))
+        # no game data of this PC: the libraries are continued as saved (top_up_libraries has its own test)
+        with mock.patch.object(milestone, 'game_data_root', lambda *args, **kw: None):
+            self.prepare(self.milestone(slots={}, session=session, recipe=dict(RECIPE, mode='factions')))
         block = json.loads((self.root / 'new/session.json').read_text())['continue']
         self.assertEqual(block['slots']['2'], {'inventory': [{'ware': 'software_scannerobjectmk3', 'amount': 1}, {'ware': 'weapon_x', 'amount': 3}],
                                                'blueprints': ['module_ter_pier_01'], 'research': ['research_radioreceiver']})
         self.assertEqual(json.loads((self.root / 'new/session.json').read_text())['hulls'], {'2': '000000000003ce11'})
+
+    def test_a_continued_factions_game_tops_up_each_company_once_with_its_starts_library(self):
+        """18 Dec: in own-company games players 2..N held their start's blueprints without X4's defaults for a new game
+        (X4 gives them to its own player alone). A continue adds what a new player on that slot's start has and the save
+        lacks, never takes anything away, and a game continued again adds nothing more."""
+        class Catalog:
+            lists = {'alpha_start': {'blueprints': ['bp_a1', 'bp_a2'], 'research': ['rs_a']},
+                     'beta_start': {'blueprints': ['bp_b1']}}
+
+            def record(self, sid):
+                if sid not in self.lists:
+                    raise milestone.tools()[3].gamestarts.CatalogError(sid)
+                return {'player': self.lists[sid]}
+
+            def defaults(self, sid):
+                return {'blueprints': ['bp_v1'], 'research': ['rs_v']} if sid != 'beta_start' else {'blueprints': [], 'research': []}
+
+        session = {'mode': 'factions', 'base_start': 'alpha_start',
+                   'slots': {'2': {'gamestart': 'alpha_start'}, '3': {'gamestart': 'beta_start'}, '4': {}},
+                   'continue': {'slots': {'2': {'blueprints': ['bp_a1', 'bp_bought'], 'research': []},
+                                          '3': {'blueprints': ['bp_b1'], 'research': ['rs_b']},
+                                          '4': {'inventory': []}}}}
+        said = []
+        added = milestone.top_up_libraries(session, Catalog(), said.append)
+        self.assertEqual(added, {2: {'blueprints': ['bp_a2', 'bp_v1'], 'research': ['rs_a', 'rs_v']},
+                                 4: {'blueprints': ['bp_a1', 'bp_a2', 'bp_v1'], 'research': ['rs_a', 'rs_v']}})   # 4: the base start's
+        slots = session['continue']['slots']
+        self.assertEqual(slots['2']['blueprints'], ['bp_a1', 'bp_a2', 'bp_bought', 'bp_v1'])   # the bought one kept
+        self.assertEqual(slots['3'], {'blueprints': ['bp_b1'], 'research': ['rs_b']})          # had all of its start's
+        self.assertTrue(any(line.startswith("slot 2: its company's library gets") and 'bp_v1' in line for line in said), said)
+        milestones = milestone.tools()[1]
+        milestones.check_continue(dict(session['continue'], format=milestones.CONTINUE_FORMAT, name='desync-t100'))
+        # continued again (the next save holds them): nothing added, nothing taken away
+        before = json.loads(json.dumps(session))
+        self.assertEqual(milestone.top_up_libraries(session, Catalog(), said.append), {})
+        self.assertEqual(session, before)
+        # coop: one shared library, X4's player's, as saved
+        coop = dict(json.loads(json.dumps(before)), mode='coop')
+        self.assertEqual(milestone.top_up_libraries(coop, Catalog(), said.append), {})
 
     def test_the_references_to_the_players_are_repointed(self):
         # User request 4 Dec: every mission's reference to a player points at that mission's own player after a continue.

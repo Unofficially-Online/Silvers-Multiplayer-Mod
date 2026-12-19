@@ -620,6 +620,7 @@ x4::c_api! {
         pstk_aim_valid_replay: c_int = STATE.aim_valid_replay;
         pstk_aim_installed: c_int = STATE.aim_installed;
         pstk_aim_tick: u64 = STATE.aim_tick;
+        pstk_own_options: c_int = STATE.own_options;
         pstk_aim_on: Volatile<c_long> = STATE.aim_on;
         pstk_aim_calls: Volatile<i64> = STATE.aim_calls;
         pstk_aim_replaced: Volatile<i64> = STATE.aim_replaced;

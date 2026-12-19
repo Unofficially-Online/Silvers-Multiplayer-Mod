@@ -425,6 +425,35 @@ class StockProbeTests(unittest.TestCase):
         self.assertIn('death_suit:2/777', client.values('calls'))
         self.assertTrue(any('PILOT_RESPAWN_SUIT slot=2 accepted=1' in line for line in client.values('logs')))
 
+    def test_the_stay_arms_the_suit_rule_plus_four_and_a_staying_slot_gets_its_air(self):
+        # native_gate_pilot_death_stay: a player whose ship is destroyed lives on in its suit where it died (the gate's
+        # suit value + 4); a slot 2..N's 'stay' event is a suited slot's: its oxygen pause and hull floor (SuitAir).
+        client = StockClient(2, slots_all=True, native_gate_pilot_death=True, native_gate_pilot_death_suit=True, native_gate_pilot_present=True,
+                             native_gate_pilot_ship_state=True, native_gate_pilot_death_stay=True)
+        self.assertEqual(client.errors(), [], client.values('logs')[-3:])
+        self.assertIn('death:0/5', client.values('calls'))
+        self.assertTrue(any('PILOT_DEATH_ARMED slot=2 respawn=off suit=true hatch=true stay=true' in line for line in client.values('logs')))
+        inputs, lua = ['', ''], client.lua
+        for tick in range(1, WINDOW[0]+1):
+            client.tick(tick, inputs)
+        lua.execute("death_events='die:2,suit:2'")
+        client.tick(WINDOW[0]+1, inputs)
+        lua.execute("registered['X4LAN_PilotRespawn.Suit2'](nil,777)")
+        before = lua.eval('#ui_events')
+        lua.execute("death_events='insuit:2,stay:2'")
+        client.tick(WINDOW[0]+2, inputs)
+        event = lua.eval('ui_events[%d]' % (before + 1))
+        self.assertEqual((event.control, event.param.slotname), ('SuitAir', '2'))
+        stay = StockClient(2, slots_all=True, native_gate_pilot_death=True, native_gate_pilot_death_suit=True, native_gate_pilot_present=True,
+                           native_gate_pilot_ship_state=True, native_gate_pilot_death_suit_hatch=False, native_gate_pilot_death_stay=True)
+        self.assertIn('death:0/7', stay.values('calls'))
+        self.assertIn('death:0/1', StockClient(2, slots_all=True, native_gate_pilot_death=True, native_gate_pilot_death_suit=True, native_gate_pilot_present=True,
+                                               native_gate_pilot_ship_state=True, native_gate_pilot_death_stay=False).values('calls'))
+        both = dict(native_gate_pilot_death='true', native_gate_pilot_present='true', native_gate_pilot_ship_state='true')
+        self.assertIn('native_gate_pilot_death_stay needs native_gate_pilot_death_suit', stock_failures(stock_config(**both, native_gate_pilot_death_suit=None, native_gate_pilot_death_stay='true')))
+        self.assertIn('native_gate_pilot_death_stay must be true or false',
+                      stock_failures(stock_config(**both, native_gate_pilot_death_suit='true', native_gate_pilot_death_stay="'yes'")))
+
     def test_scripted_fire_can_be_one_slot(self):
         lua = StockClient(1, slots_all=True).lua
         mask = lua.eval('function(list,fire) return X4LAN_PILOT_FIRE_MASK(list and {list} or nil,fire,2) end')

@@ -69,7 +69,7 @@ typedef struct {
     uint32_t tick, captured;
 } created_live_t;
 typedef struct {
-    uint64_t runtime, parent_runtime, created, macro;
+    uint64_t runtime, parent_runtime, created, macro, slot;
     uintptr_t object;
     uint32_t type, assigned;
 } created_candidate_t;

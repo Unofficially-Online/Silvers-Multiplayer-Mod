@@ -1300,6 +1300,59 @@ class AdaptiveSimulationTests(unittest.TestCase):
             self.assertEqual(sorted((s, int(p.split('|')[4])) for s, p in kinds(out, 'NGGO')), [(1, 6), (3, 6)] if dropped else [])
             self.assertTrue(any(n.startswith('NATIVE_GATE LEFT slot=2 reason=6 ') for n in b.take_notices()))
 
+    def test_a_launcher_whose_x4_is_gone_drops_its_slot_without_the_wait(self):
+        """18 Dec (ch1b): the host's X4 ended by taskkill sent no NGLEAVE and the others heard 'the host left' only after
+        the 15 s stall bound. Its launcher saw its X4 exit without a stop row and said NGALIVE with 0: the slot counts as
+        left (reason 0) and is dropped as soon as the others wait for it, the host too (HOST_LEFT at once). Only with the
+        session's token, for a slot of the session, from that slot's IP; plain silence keeps the stall bound."""
+        for gone in (2, 1):
+            b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=15000, remote=True)
+            b.host_left_s = 30.0
+            for tick in range(1, 4):
+                for s in (1, 2, 3):
+                    b.receive(state(s, tick, clients=3, epoch=1), address(s), now)
+            for bad, sender in ((f'NGALIVE|5|{"b"*32}|{gone}|0', address(gone)),          # another token
+                                (f'NGALIVE|5|{TOKEN}|9|0', address(gone)),                 # no such slot
+                                (f'NGALIVE|5|{TOKEN}|{gone}|0', ('10.1.2.3', 50001)),      # another PC
+                                (f'NGALIVE|5|{TOKEN}|0{gone}|0', address(gone)),
+                                (f'NGALIVE|5|{TOKEN}|{gone}|00', address(gone))):
+                self.assertEqual(b.receive(bad.encode(), sender, now), [])
+            self.assertEqual(b.left, {})
+            self.assertEqual(b.receive(f'NGALIVE|5|{TOKEN}|{gone}|0'.encode(), ('127.0.0.1', 50001), now), [])  # never answered
+            self.assertEqual(b.left, {gone: 0})
+            self.assertEqual([n.split(' released=')[0] for n in b.take_notices() if ' LEFT ' in n],
+                             [f'NATIVE_GATE LEFT slot={gone} reason=0 why=process_gone'])
+            b.receive(f'NGALIVE|5|{TOKEN}|{gone}|0'.encode(), ('127.0.0.1', 50001), now)      # said three times: one row
+            b.receive(f'NGALIVE|5|{TOKEN}|{gone}|1'.encode(), ('127.0.0.1', 50001), now)      # a beat in flight: still gone
+            self.assertEqual((b.left, b.take_notices()), ({gone: 0}, []))
+            others = [s for s in (1, 2, 3) if s != gone]
+            for s in others:
+                b.receive(state(s, 4, clients=3, epoch=1), address(s), now)
+            out = b.poll(now+.01)                                                            # no 15 s wait
+            self.assertEqual(b.dropped, {gone: 4})
+            self.assertEqual(sorted(s for s, _ in kinds(out, 'NGGO')), others)
+            self.assertEqual(b.host_left is not None, gone == 1)
+        # plain silence: the stall bound as before
+        b, _, now = measured_barrier(clients=3, kmax=2, stall_report_ms=100, stall_drop_ms=15000, remote=True)
+        for s in (1, 3):
+            b.receive(state(s, 1, clients=3, epoch=1), address(s), now)
+        b.poll(now+14)
+        self.assertEqual(b.dropped, {})
+        b.poll(now+15.5)
+        self.assertEqual(b.dropped, {2: 1})
+
+    def test_a_launcher_whose_x4_is_gone_during_the_load_drops_it_at_once(self):
+        """During the common load (no reports from the slot yet) the word is taken by the token alone, as its beat."""
+        b = adaptive.AdaptiveBarrier(TOKEN, clients=2, stall_report_ms=100, stall_drop_ms=15000, hold_tick=10**6,
+                                     tick_hz=30)
+        b.receive(state(1, 0, clients=2), address(1), 0.0)
+        b.poll(1.0)
+        self.assertEqual(b.dropped, {})
+        b.receive(f'NGALIVE|5|{TOKEN}|2|0'.encode(), ('127.0.0.1', 50002), 1.0)
+        self.assertEqual(b.left, {2: 0})
+        b.poll(1.1)
+        self.assertEqual(b.dropped, {2: 0})
+
     def test_a_host_inside_a_long_step_is_held_not_dropped(self):
         # 8 Dec (rj2b): the host's X4 held step 342 for 55 s; at the 15 s stall drop the relay dropped it and the session
         # ended. With NGBUSY from its step watch the relay holds it while the word comes (up to BUSY_HOLD_S).
@@ -1795,7 +1848,7 @@ class AdaptiveSimulationTests(unittest.TestCase):
         own_ip_other_port, other_ip = ('127.0.0.1', 50001), ('10.1.2.3', 10002)
         b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), other_ip, now)
         b.receive(f'NGALIVE|5|{"b"*32}|2|1'.encode(), own_ip_other_port, now)    # another token
-        for bad in ('NGALIVE|5|{t}|2|0', 'NGALIVE|5|{t}|02|1', 'NGALIVE|4|{t}|2|1', 'NGALIVE|5|{t}|9|1', 'NGALIVE|5|{t}|2|1|x'):
+        for bad in ('NGALIVE|5|{t}|2|2', 'NGALIVE|5|{t}|02|1', 'NGALIVE|4|{t}|2|1', 'NGALIVE|5|{t}|9|1', 'NGALIVE|5|{t}|2|1|x'):
             b.receive(bad.format(t=TOKEN).encode(), own_ip_other_port, now)
         self.assertEqual(b.alive_at, {})
         self.assertEqual(b.receive(f'NGALIVE|5|{TOKEN}|2|1'.encode(), own_ip_other_port, now), [])   # never answered

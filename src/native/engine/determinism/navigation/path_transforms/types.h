@@ -32,9 +32,11 @@ typedef void (*ptf_walk_fn)(float *, void *, void **, void **);
 /* ---- Sites, modes and limits ---- */
 
 #define PTF_DEPTH 32u
-#define PTF_SITES 7u
-/* 5, 6: the steering step's dock sites; spans of spaces and parts are diverted too */
-#define PTF_SITE_DOCK 5u
+#define PTF_SITES 9u
+/* 5, 6: the route calculator's two calls (its thread, outside any pass): an object at the pass time */
+#define PTF_SITE_ROUTE 5u
+/* 7, 8: the steering step's dock sites; spans of spaces and parts are diverted too */
+#define PTF_SITE_DOCK 7u
 #define PTF_SITE_FORMATION 4u
 #define PTF_RING 4096u
 #define PTF_ROWS_PER_TICK 256u
@@ -47,14 +49,22 @@ enum {
     PTF_ALL,
     PTF_ALL_OUTSIDE /* 'all+outside': as 'all', and calls outside a pass at the thread's game time */
 };
-/* The seven calls of the hierarchy transform: five in the pathing code, two in the Steering step. */
+/* The nine calls of the hierarchy transform: five in the pathing code, two in the route calculator's job
+ * (the request's component, then each obstacle), two in the Steering step. */
 static const struct {
     uint32_t site;
     const char *name;
-} ptf_sites[PTF_SITES] = {{0xe8a221u, "walk"},        {0xe8a416u, "walk_end"},  {0xe8d5eau, "point_space"},
-                          {0xe94842u, "agent_space"}, {0xe9a713u, "formation"}, {0xec7cfeu, "dock_point"},
+} ptf_sites[PTF_SITES] = {{0xe8a221u, "walk"},
+                          {0xe8a416u, "walk_end"},
+                          {0xe8d5eau, "point_space"},
+                          {0xe94842u, "agent_space"},
+                          {0xe9a713u, "formation"},
+                          {X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE, "route"},
+                          {X4_RVA_SPLINE_CALCULATOR_RUN_TRANSFORM_CALL_SITE_2, "route_obstacle"},
+                          {0xec7cfeu, "dock_point"},
                           {0xec7e1bu, "dock_frame"}};
-/* Pinned: the five calls' argument setup outside the walk (pinned whole), the pass time's store and read. */
+/* Pinned: the five calls' argument setup outside the walk (pinned whole), the pass time's store and read
+ * (the route calculator's job is pinned whole beside them: x4_fn_spline_calculator_run). */
 static const struct {
     uint32_t rva, size;
     const char *sha;

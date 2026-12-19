@@ -10,7 +10,7 @@ use super::callbacks::CALLBACKS;
 use super::menu_site::simulation as simulation_menu;
 use super::notice_sites::DidSite;
 use super::status_write::status_c;
-use super::suit_state::{self, KitFunctions, LaunchFunctions, STATE, SuitFunctions, WatchRow};
+use super::suit_state::{self, ExitState, KitFunctions, LaunchFunctions, STATE, SuitFunctions, WatchRow};
 use super::suit_wares::{SuitList, SuitMap, SuitWare};
 use super::types::{self, CauseRecord, DeathSlot, PLAYER_SLOTS, SCAN_POSTS, SUIT_ID, SUIT_WARES, TICK_MAX};
 use super::{
@@ -110,6 +110,7 @@ x4::c_api! {
         pvehk_launch_velocity: [f32; 3] = STATE.launch_velocity;
         pvehk_launch_why: CText = STATE.launch_why;
         pvehk_watch: [WatchRow; PILOT_SLOTS] = STATE.watch;
+        pvehk_x: ExitState = STATE.exit;
         pdeath_slots: [DeathSlot; PILOT_SLOTS] = state::STATE.slots;
         pvehk_did_sites: [DidSite; PVEHK_DID_SITES] = state::STATE.notice_sites;
         psnd_why: CText = state::STATE.sound_why;
@@ -586,6 +587,14 @@ x4::c_api! {
         fn slot_in_suit(k: c_uint) -> c_int = "pdeath_slots[k - 1].in_suit";
         fn slot_lost(k: c_uint) -> c_int = "pdeath_slots[k - 1].lost";
         fn slot_out(k: c_uint) -> c_uint = "pdeath_slots[k - 1].out";
+        fn slot_stays(k: c_uint) -> c_uint = "pdeath_slots[k - 1].stays";
+        fn slot_homes_gone(k: c_uint) -> c_uint = "pdeath_slots[k - 1].gone";
+        // The stay: a dead slot k alive in its death suit, out of a ship with no home (as after its airlock).
+        fn stay_live(k: c_uint) = "(void)(pdeath_slots[k - 1].state = PDEATH_ALIVE)";
+        fn stay_out(k: c_uint) = "(void)(pdeath_slots[k - 1].lost = pdeath_slots[k - 1].in_suit = 0)";
+        fn stay_home(k: c_uint) = "(void)(pdeath_slots[k - 1].home = 0, pdeath_slots[k - 1].out = 2)";
+        fn stays_add(k: c_uint) = "(void)++pdeath_slots[k - 1].stays";
+        fn home_gone(k: c_uint) = "(void)(pdeath_slots[k - 1].home = 0, ++pdeath_slots[k - 1].gone)";
         fn slot_losses(k: c_uint) -> c_uint = "pdeath_slots[k - 1].losses";
         // The suited entry, the fade, the seat's menu.
         fn taken_in() -> u64 = "pvehk_taken_in";
@@ -1035,6 +1044,9 @@ x4::c_api! {
         fn zone_live_set(live: Address, value: Address) = "(void)(*(void *volatile *)live = value)";
         fn scan_test() -> Address = "(unsigned char *)pvehk_scan_test";
         fn scan_forward(k: c_uint, event: Address, time: f64) = "pvehk_forward(k, event, time)";
+        // The scanlog build's rows (scan_log.rs): the tick and the debug log (with the crash note's file).
+        fn scanlog_tick() -> u64 = "stats.issued";
+        fn scanlog_note(text: *const c_char, length: c_int) = "crash_note_write(text, length)";
         fn scan_body_pinned() -> c_int =
             "hash_ok(X4B(pnat_base, PVEHK_SCAN_BODY), PVEHK_SCAN_BODY_SIZE, PVEHK_SCAN_BODY_SHA)";
         fn scan_install_site(i: c_uint) -> c_int =
@@ -1519,6 +1531,7 @@ x4::c_api! {
         PSUIT_ID = SUIT_ID;
         #[c_define = "30u"] PVEHK_WATCH_TICKS = suit_launch::WATCH_TICKS;
         #[c_define] PVEHK_PUSH = suit_launch::PUSH;
+        #[c_define] PVEHK_ENTRY_DELAY = suit_launch::ENTRY_DELAY;
         #[c_define = "0xb0u"] PVEHK_LINEAR_SIZE = x4_needs::motion_size();
         #[c_define = "0x6d"] PVEHK_ZONE_CLASS = x4::data::zone::CLASS_ZONE;
         #[c_define] PSUIT_LAUNCHER = x4::data::weapon::proposed::CLASS_BOMB_LAUNCHER;
@@ -1624,6 +1637,7 @@ x4::c_api! {
         #[c_define] PDEATH_KILL_REMOVED = x4::data::component::proposed::KILL_METHOD_REMOVED;
         #[c_define = "15u"] PDEATH_SEAT_LAG = dying::SEAT_LAG;
         #[c_define = "5u"] PDEATH_SUIT_LAG = dying::SUIT_LAG;
+        #[c_define = "4"] PDEATH_SUIT_STAY = dying::SUIT_STAY;
         #[c_define = "1800u"] PVEH_WINDOW = vehicle1::WINDOW;
         #[c_define] PVEH_SUIT_VTABLE = x4::data::space_suit::global::SPACESUIT_VTABLE.rva;
         #[c_define = "0x70"] PVEH_SHIP_CLASS = x4::data::component::proposed::CLASS_SHIP;
@@ -1700,6 +1714,9 @@ x4::c_api! {
         #[c_define] PVEHK_SCAN_BODY = numbers::PVEHK_SCAN_BODY;
         #[c_define] PVEHK_SCAN_BODY_SIZE = numbers::PVEHK_SCAN_BODY_SIZE;
         #[c_define] PVEHK_SCAN_POST_STUB = numbers::PVEHK_SCAN_POST_STUB;
+        #[c_define] PVEHK_SCAN_VIEW_SITE = numbers::PVEHK_SCAN_VIEW_SITE;
+        #[c_define] PVEHK_SCAN_VIEW_PROJECT = numbers::PVEHK_SCAN_VIEW_PROJECT;
+        #[c_define] PVEHK_SCAN_VIEW_STUB = numbers::PVEHK_SCAN_VIEW_STUB;
         #[c_define] PVEHK_FWD_LOOKUP_SIZE = x4::data::event_source::proposed::GET_LISTENERS_FOR_TYPE_SIZE;
         #[c_define] PVEHK_FWD_LISTENS_SIZE = numbers::PVEHK_FWD_LISTENS_SIZE;
         #[c_define] PVEHK_ENTER_SIZE = numbers::PVEHK_ENTER_SIZE;
@@ -1780,6 +1797,17 @@ x4::c_api! {
             linear: linear as Option<extern "C" fn(Opaque, *const f32, *const f32, f64, c_int) -> Opaque>,
             allocate: allocate as Option<extern "C" fn(usize, uintptr_t, uintptr_t, uintptr_t, c_uint) -> Opaque>
         };
+        #[c_typedef] type pvehk_exit_state = ExitState {
+            path_of: path_of as Option<extern "C" fn(*mut u8, c_uchar) -> *mut u8>,
+            assist: assist as Option<extern "C" fn(*mut u8, c_uchar)>,
+            reference: reference as Option<extern "C" fn(*mut u8, u64)>,
+            filter: filter as Option<extern "C" fn(*mut u8, *const u32, c_uchar, c_uchar, u64, c_uchar, c_uchar,
+                c_uchar, c_uchar, c_uchar, c_uchar, c_uchar, c_uchar, c_uchar, u64) -> *mut u8>,
+            first: first as Option<extern "C" fn(*mut u8, *mut *mut u8, *mut u8)>,
+            admit: admit as Option<extern "C" fn(*mut u8, *mut u8)>,
+            open: open as Option<extern "C" fn(*mut u8)>,
+            hatch_class: hatch_class as *const u32, counts: counts
+        };
         #[c_typedef] type psuit_functions = SuitFunctions {
             character: character as Option<extern "C" fn(Opaque) -> Opaque>,
             suit_macro: suit_macro as Option<extern "C" fn(Opaque) -> Opaque>,
@@ -1805,7 +1833,7 @@ x4::c_api! {
             seat_tick: seat_tick, ship: ship, suit_tick: suit_tick, suit: suit, in_suit: in_suit, lost: lost,
             losses: losses, out: out, home: home, ask: ask, ranged: ranged, range: range,
             dock_tick: dock_tick,
-            arrive: arrive, arrive_room: arrive_room
+            arrive: arrive, arrive_room: arrive_room, stays: stays, gone: gone
         };
         #[c_typedef] type pvehk_did_site = DidSite {
             site: site, target: target, block: block, stub: stub, vtable: vtable, size: size, sha: sha,

@@ -42,6 +42,10 @@ static float pstk_aim_replay[3];
 static unsigned char pstk_aim_steer_replay;
 static int pstk_aim_valid_replay, pstk_aim_installed;
 static uint64_t pstk_aim_tick;
+/* gate.pilot_stock's third argument (native_gate_pilot_aim_own_options): the aim assist words and
+ * the "shoot at the cursor" option are each player's own: neither held nor in the receipt; X4's
+ * player aim runs on the record's bits. */
+static int pstk_own_options;
 static volatile LONG pstk_aim_on;
 static volatile LONG64 pstk_aim_calls, pstk_aim_replaced, pstk_aim_neutral, pstk_aim_samples,
         pstk_aim_sample_failures, pstk_aim_foreign, pstk_aim_scoped;

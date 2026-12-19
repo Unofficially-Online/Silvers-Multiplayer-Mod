@@ -1,6 +1,7 @@
 /* MD presentation: what a mission's cue shows runs on its owner's client only.
  * MD runs on every client, so a cue one player owns showed its hints, menus, tint, fades and music to
- * every player. On the other clients the stock action is skipped; it changes no simulation state.
+ * every player. On the other clients the stock action is skipped; it changes no simulation state. Not
+ * the conversation's own menu: it marks the conversation manager, so it runs everywhere.
  * Also here: MD's player.isinfullscreenmenu answers false everywhere, so no script waits on one PC's menu.
  * Turn on: native_gate_missions_per_player, native_gate_help_per_player (both on); menu state: always.
  * Limits: spoken lines and the target monitor's picture run everywhere (speech_local.h, md_media.h).
@@ -123,7 +124,10 @@ static void mdp_run(unsigned i, void *node, void *exec, void *frame) {
             return;
         }
     }
-    if (mdp_foreign()) {
+    /* Not the conversation's own menu (open_conversation_menu): X4's action marks the manager (+0x1a5,
+     * simulation state), which waits for the menu only where the mark was made; conversation_owner hides
+     * the menu itself on the clients that do not own the conversation. */
+    if (mdp_foreign() && !(i == MDP_OPEN_MENU && !mdp_named_menu(node))) {
         InterlockedIncrement64(&mdp_skips[i]);
         return;
     }

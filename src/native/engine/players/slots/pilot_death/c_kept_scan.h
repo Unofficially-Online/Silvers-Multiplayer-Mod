@@ -81,6 +81,14 @@ static void pvehk_scan(unsigned char *player, unsigned char flag) {
 #ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_SCAN_POST_STUB 0x460u /* on the slots' near page, after the speech queue's (0x420, 0x440) */
 #endif
+/* A slot's player's scan judges a leak's place on the screen in that player's own view (Rust only:
+ * scan_view.rs; native_gate_pilot_scan_own_view): the body's call of the projection through this PC's
+ * camera goes to the stub. */
+#ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
+#define PVEHK_SCAN_VIEW_SITE 0x71d6aeu
+#define PVEHK_SCAN_VIEW_PROJECT 0x97ba70u
+#define PVEHK_SCAN_VIEW_STUB 0x480u /* on the slots' near page, after the scan posts' (0x460) */
+#endif
 #ifndef X4MP_RUST_PILOT_DEATH /* in Rust: state.rs */
 static const unsigned pvehk_scan_post_sites[PVEHK_SCAN_POSTS] = {0x71d9d2u, 0x71d9e8u, 0x71db78u, 0x71ed2au,
                                                                  0x71efd7u};

@@ -131,6 +131,7 @@ x4::c_api! {
         lua_view_points_max = lua_export::view_points_max;
     }
     imports {
+        fn company_vision_all() -> c_int = "fpres_vision_all()";
         fn cutscene_cameras_shown() -> c_uint = "vcam_shown";
         fn cutscene_anchors_place() = "vcam_anchors()";
         fn cutscene_shot_note(site: u32) = "vcam_note(site)";

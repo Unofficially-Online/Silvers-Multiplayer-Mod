@@ -28,6 +28,7 @@ pub fn status(row: &mut Row<'_>) {
     row.u64("foreign_other", STATE.foreign_other.get());
     row.u64("orphans", STATE.orphans.get());
     row.u64("macro_unknown", STATE.macro_unknown.get());
+    row.u64("connected", STATE.connected.get());
     row.u64("rehash", STATE.rehash.get());
     row.u64("imported", STATE.imported.get());
     row.u64("duplicate", STATE.duplicate.get());

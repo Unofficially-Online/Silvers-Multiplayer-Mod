@@ -9,7 +9,8 @@ use super::references_encode::encode_reference;
 use super::rows_write::write_row;
 use super::state::{STATE, bump};
 use super::types::{
-    ACTIVE, BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_SELECT, CODEC_NUMBER, CODEC_ONE, REF, TEXTURE_MAX,
+    ACTIVE, BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_OFFER, C_SELECT, CODEC_NUMBER, CODEC_ONE, REF,
+    TEXTURE_MAX,
 };
 
 /// Dialog keys have no arguments. Skip-line has no corresponding conversation global to count.
@@ -25,6 +26,49 @@ pub fn send_dialog(kind: u32) -> bool {
     }
     write_row(OP_CONVERSATION, kind, 0);
     true
+}
+
+/// What a raised interaction that is no question became at the capture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Offer {
+    /// Not a mission offer's interaction (or the monitor's offers are off): refused as before.
+    Not,
+    /// The offer travels: every PC raises it as the clicking player.
+    Pushed,
+    /// An offer's interaction whose cue cannot travel: refused.
+    Refused,
+}
+
+/// The event of a mission offer's interaction: its wire number, then the offer cue's reference.
+pub fn offer_event(reference: &[u8; REF]) -> [u8; 1 + REF] {
+    let mut data = [0u8; 1 + REF];
+    data[0] = C_OFFER;
+    data[1..].copy_from_slice(reference);
+    data
+}
+
+/// A mission offer's interaction (the monitor's click): its cue as a reference, raised on every PC as the clicking
+/// player (the Lua core's apply); any other interaction ID stays refused (uimis_offer_capture).
+fn encode_offer(name: CText, id: i32) -> Offer {
+    if STATE.offer_monitor.get() == 0 {
+        return Offer::Not;
+    }
+    let cue = c_api::offer_interaction(id);
+    if cue == 0 {
+        return Offer::Not;
+    }
+    let mut reference = [0u8; REF];
+    if !encode_reference(&mut reference, cue) {
+        bump(&STATE.counts.unmapped);
+        c_api::note_refusal(name, CText::of(c"offer_cue"));
+        return Offer::Refused;
+    }
+    if c_api::push(OP_CONVERSATION, &offer_event(&reference)) == 0 {
+        return Offer::Refused;
+    }
+    bump(&STATE.counts.offer_talks);
+    write_row(OP_CONVERSATION, u32::from(C_OFFER), cue);
+    Offer::Pushed
 }
 
 /// Slots 2+ only with missions per player, or as the conversation's owner: false when this call is not ours
@@ -98,6 +142,13 @@ fn encode_conversation(name: CText, frame: Address) -> bool {
             0.0
         };
         if seq.is_nan() || seq < 1.0 {
+            // Not a question: a mission offer's interaction (the target monitor's click) travels as its offer cue
+            if (1.0..=2_147_483_647.0).contains(&id) && math::floor(id) == id {
+                let offer = encode_offer(name, float::to_i32_c(id));
+                if offer != Offer::Not {
+                    return offer == Offer::Pushed;
+                }
+            }
             bump(&STATE.counts.unmapped);
             c_api::note_refusal(name, CText::of(c"not_a_question"));
             return false;
@@ -188,4 +239,26 @@ fn encode_mission(name: CText, frame: Address, ret: Word<u64>) -> bool {
         ret.set(1); // the menus do not read it; the call took
     }
     true
+}
+
+/// A mission offer's interaction travels as its wire number and the offer cue's reference, the shape the apply's
+/// check takes; a question's answer keeps its own shape.
+#[cfg(test)]
+mod offer_tests {
+    use super::super::events_verify::offer_shape;
+    use super::{C_ANSWER, C_OFFER, REF, offer_event};
+
+    /// The offer's event is its number and the reference, and only that shape passes as an offer.
+    #[test]
+    fn offer_interaction_encodes_its_cue() {
+        let reference: [u8; REF] = core::array::from_fn(|i| i as u8 + 1);
+        let data = offer_event(&reference);
+        assert_eq!(data[0], C_OFFER);
+        assert_eq!(&data[1..], &reference);
+        assert!(offer_shape(&data));
+        assert!(!offer_shape(&data[..REF]));
+        let mut answer = data;
+        answer[0] = C_ANSWER;
+        assert!(!offer_shape(&answer));
+    }
 }

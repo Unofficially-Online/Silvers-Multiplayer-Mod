@@ -12,7 +12,8 @@ use x4::data::game_class;
 use super::state::STATE;
 use super::types::*;
 use super::{
-    engine_check, flag_read, jobs_find, lua_export, result_write, save_apply, save_arm, volume_read,
+    engine_check, flag_read, jobs_find, lua_export, quit_save, result_write, save_apply, save_arm,
+    volume_read,
 };
 
 x4::c_api! {
@@ -45,6 +46,7 @@ x4::c_api! {
         fn psave_arm(tick: u64, folder: *const c_char, drop: u64, raw: c_int, level: c_int) -> c_int =
             save_arm::arm(tick, CText::from_c(folder), drop, raw, level);
         fn psave_boundary(completed: u64) = save_apply::boundary(completed);
+        fn psave_quit(held: c_int, completed: u64) -> c_int = quit_save::quit(held != 0, completed);
         fn psave_file(tick: u64, out: *mut c_char, capacity: usize) -> usize =
             result_write::file(tick, &mut x4::Row::begin_c(out, capacity));
         fn psave_result(tick: u64, out: *mut c_char, capacity: usize) -> usize =
@@ -80,6 +82,7 @@ x4::c_api! {
         fn job_run_c(index: usize) = "psave_job_run(&psave_jobs[index])";
         fn hex32_c(raw: *const u8, out: *mut c_char) = "hex32(raw, out)";
         fn area_window_at(tick: u64, now: u64) = "areaj_window_at(tick, now)";
+        fn note_c(text: *const c_char, n: c_int) = "crash_note_write(text, n)";
     }
     constants {
         PSAVE_IDLE = IDLE;
@@ -88,6 +91,10 @@ x4::c_api! {
         PSAVE_FAILED = FAILED;
         PSAVE_SAVED = SAVED;
         PSAVE_HASHING = HASHING;
+        PSAVE_QUIT_NONE = QUIT_NONE;
+        PSAVE_QUIT_WRITTEN = QUIT_WRITTEN;
+        PSAVE_QUIT_CANCELLED = QUIT_CANCELLED;
+        PSAVE_QUIT_UNFINISHED = QUIT_UNFINISHED;
         PSAVE_JOBS = JOBS;
         MAX_PATH = PATH_UNITS;
         PSAVE_GZIP_FREE = GZIP_FREE;
@@ -162,6 +169,11 @@ pub fn level_end(site: Opaque) {
 /// The kept C job run of job `index` (its hash, the older save's drop, its state).
 pub fn job_run(index: usize) {
     job_run_c(index);
+}
+
+/// One whole row into the crash note (crash_note_write; the quit's save row).
+pub fn crash_note(line: &[u8]) {
+    note_c(line.as_ptr().cast::<c_char>(), c_int::try_from(line.len()).unwrap_or(c_int::MAX));
 }
 
 /// hex32: the hash in hex into our 65 bytes.

@@ -59,6 +59,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(created_orphans), uint64_
 _Static_assert(_Generic(&(created_orphans), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state created_orphans: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(created_macro_unknown), uint64_t), "c_api.rs state created_macro_unknown: not the C type");
 _Static_assert(_Generic(&(created_macro_unknown), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state created_macro_unknown: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(created_connected), uint64_t), "c_api.rs state created_connected: not the C type");
+_Static_assert(_Generic(&(created_connected), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state created_connected: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(created_rehash), uint64_t), "c_api.rs state created_rehash: not the C type");
 _Static_assert(_Generic(&(created_rehash), volatile uint64_t *: 1, default: 0) == 0, "c_api.rs state created_rehash: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(created_imported), uint64_t), "c_api.rs state created_imported: not the C type");

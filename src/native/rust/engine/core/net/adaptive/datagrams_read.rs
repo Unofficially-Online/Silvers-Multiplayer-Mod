@@ -12,7 +12,9 @@ use super::c_api::{
     wait_game_delta, wait_game_time, window_closed,
 };
 use super::copies_decode::receive_copy;
+use super::directs_read::{Ready, drain_direct, receive_addresses, wait_either};
 use super::entries_set::refuse;
+use super::haves_answer::answer_have;
 use super::heads_encode::{encode_head, usable};
 use super::permits_apply::take;
 use super::permits_decode::receive_permit;
@@ -55,6 +57,14 @@ pub fn read_datagram(reply: &mut [u8], count: usize, held_us: u64) -> u32 {
     }
     if text.starts_with(b"NGFWD|5|") {
         return receive_copy(text);
+    }
+    if text.starts_with(b"NGP2PADDR|5|") {
+        receive_addresses(text); // peer-to-peer paths: the others' candidates (directs_read.rs)
+        return 0;
+    }
+    if text.starts_with(b"NGP2PHAVE|5|") {
+        answer_have(text); // a drop's harvest: the copies of the slot to drop this client holds (haves_answer.rs)
+        return 0;
     }
     if matches(text, "NGFWDW", &mut value) {
         // the relay's grant: wider only, within this client's rings
@@ -102,6 +112,11 @@ fn receive_error_stop() -> u32 {
 /// Every datagram already queued, without blocking and at most DRAIN_MAX per call (C's adapt_drain); a ping's hold
 /// is the time since the queue was last found empty. 0 or the stop reason.
 pub fn drain(reply: &mut [u8]) -> u32 {
+    super::paths_punch::poll(x4::net::tick_count_ms());
+    let reason = drain_direct();
+    if reason != 0 {
+        return reason;
+    }
     for _ in 0..DRAIN_MAX {
         let mut queued: u32 = 0;
         if relay_bytes_queued(&mut queued) != 0 {
@@ -167,6 +182,16 @@ pub fn wait(reply: &mut [u8]) -> u32 {
         blocked = true;
         // The queue was just found empty: what this receive returns arrived while it blocked (held 0).
         step_watch_wait();
+        // With peer-to-peer paths a direct copy wakes the wait too; off, Ready::Relay at once (the receive as before).
+        let ready = wait_either();
+        if ready != Ready::Relay {
+            step_watch_waited();
+            if ready == Ready::Nothing {
+                STATE.empty_qpc.set(x4::os::performance_counter());
+                STATE.idle.bump();
+            }
+            continue; // the next turn drains the P2P socket and tries the tick again
+        }
         let count = relay_recv(reply);
         step_watch_waited(); // diagnostics/watches/step_watch.h: the relay's wait
         let Ok(count) = usize::try_from(count) else {

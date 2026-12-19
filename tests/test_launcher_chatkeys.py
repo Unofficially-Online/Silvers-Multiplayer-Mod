@@ -1,5 +1,5 @@
 """The keys that open a player's chat (chatkeys.py, 13 Dec): the player's own choice (--chat-key, the page's, a /chatkey
-kept in the profile), the default '/' and '\\', and the automatic switch when the player's own X4 controls bind a chat key,
+kept in the profile), the default '/', '\\' and F11, and the automatic switch when the player's own X4 controls bind a chat key,
 down to the chat's start line. Synthetic input maps and profile folders only (made-up bindings); no player's profile is
 read and no X4 runs: this proves the launcher's choice and the chat's words, not X4's keyboard."""
 import json
@@ -42,34 +42,43 @@ class ChatKeys(unittest.TestCase):
         return chatkeys.resolve(given, self.profile, self.player)
 
     def test_default_keys_and_no_lines_without_a_binding(self):
-        self.assertEqual(self.resolve(), (('slash', 'backslash'), 'default', []))
+        self.assertEqual(self.resolve(), (('slash', 'backslash', 'f11'), 'default', []))
         self.controls(('INPUT_ACTION_TOGGLE_MAP', 'M'), ('INPUT_ACTION_X', 'SLASH_CONTROL'), ('INPUT_ACTION_Y', 'SLASH_ALT'))
-        self.assertEqual(self.resolve(), (('slash', 'backslash'), 'default', []))   # Ctrl or Alt: the chat ignores those
+        self.assertEqual(self.resolve(), (('slash', 'backslash', 'f11'), 'default', []))   # Ctrl or Alt: the chat ignores those
         self.assertEqual(chatkeys.session_lines('', self.profile, self.player), '')
 
     def test_a_bound_slash_leaves_the_other_key_and_says_so(self):
         self.controls(('INPUT_ACTION_TOGGLE_SCAN_MODE', 'SLASH'))
         keys, source, switched = self.resolve()
-        self.assertEqual((keys, source), (('backslash',), 'default'))
+        self.assertEqual((keys, source), (('backslash', 'f11'), 'default'))
         self.assertEqual(switched, [{'key': 'slash', 'action': 'INPUT_ACTION_TOGGLE_SCAN_MODE'}])
         logs = []
         text = chatkeys.session_lines('', self.profile, self.player, log=logs.append)
-        self.assertEqual(text, "X4LAN_CONFIG.native_gate_chat_keys = {'backslash'}\n"
+        self.assertEqual(text, "X4LAN_CONFIG.native_gate_chat_keys = {'backslash', 'f11'}\n"
                                "X4LAN_CONFIG.native_gate_chat_switched = {{key = 'slash', action = 'INPUT_ACTION_TOGGLE_SCAN_MODE'}}\n")
-        self.assertEqual(logs, ['lobby: chat keys backslash (slash is bound to INPUT_ACTION_TOGGLE_SCAN_MODE; default)'])
+        self.assertEqual(logs, ['lobby: chat keys backslash f11 (slash is bound to INPUT_ACTION_TOGGLE_SCAN_MODE; default)'])
         # with Shift it counts too (the chat opens on a press with Shift held); a removed binding does not
         self.controls(('INPUT_ACTION_A', 'SLASH_SHIFT'))
-        self.assertEqual(self.resolve()[0], ('backslash',))
+        self.assertEqual(self.resolve()[0], ('backslash', 'f11'))
         self.controls(removed=[('INPUT_ACTION_A', 'SLASH')])
-        self.assertEqual(self.resolve()[0], ('slash', 'backslash'))
+        self.assertEqual(self.resolve()[0], ('slash', 'backslash', 'f11'))
 
     def test_both_bound_takes_the_first_free_key_of_the_order(self):
         self.controls(('INPUT_ACTION_A', 'SLASH'), ('INPUT_ACTION_B', 'BACKSLASH'), ('INPUT_ACTION_C', 'RBRACKET'))
+        self.assertEqual(self.resolve()[0], ('f11',))                       # F11 is left
+        self.controls(('INPUT_ACTION_A', 'SLASH'), ('INPUT_ACTION_B', 'BACKSLASH'), ('INPUT_ACTION_C', 'RBRACKET'),
+                      ('INPUT_ACTION_D', 'F11'))
         keys, _source, switched = self.resolve()
         self.assertEqual(keys, ('lbracket',))
-        self.assertEqual([s['key'] for s in switched], ['slash', 'backslash'])
-        self.controls(*[(f'INPUT_ACTION_{k}', k.upper()) for k in chatkeys.KEY_ORDER])
-        self.assertEqual(self.resolve(), (('slash', 'backslash'), 'default', []))   # nothing free: as they were
+        self.assertEqual([s['key'] for s in switched], ['slash', 'backslash', 'f11'])
+        self.controls(*[(f'INPUT_ACTION_{k}', k.upper()) for k in (*chatkeys.KEY_ORDER, 'f11')])
+        self.assertEqual(self.resolve(), (('slash', 'backslash', 'f11'), 'default', []))   # nothing free: as they were
+
+    def test_x4s_debug_binding_of_f11_is_not_a_binding(self):
+        # every X4 9.00 default map binds F11 to INPUT_ACTION_DEBUG_F11 (nothing in a released game): F11 stays
+        self.controls(('INPUT_ACTION_DEBUG_F11', 'F11'), ('INPUT_ACTION_DEBUG_F10', 'F10'))
+        self.assertEqual(self.resolve(), (('slash', 'backslash', 'f11'), 'default', []))
+        self.assertNotIn('F11', chatkeys.bound_keys(self.profile))
 
     def test_the_players_own_choice_and_its_precedence(self):
         self.assertEqual(self.resolve('F7')[:2], (('f7',), 'given'))
@@ -104,7 +113,7 @@ class ChatKeys(unittest.TestCase):
         lines = chatkeys.session_lines('', self.profile, self.player)
         text = lobby.session_config(overlay, [], 2, 47000, 'cd' * 16, 2, 45850, 1800000000, '127.0.0.1', adaptive=False,
                                     chat_keys=lines)
-        self.assertIn("X4LAN_CONFIG.native_gate_chat_keys = {'backslash'}\n", text)
+        self.assertIn("X4LAN_CONFIG.native_gate_chat_keys = {'backslash', 'f11'}\n", text)
         self.assertIn('native_gate_chat_switched', text)
         self.assertNotIn('native_gate_chat_keys',
                          lobby.session_config(overlay, [], 2, 47000, 'cd' * 16, 2, 45850, 1800000000, '127.0.0.1',
@@ -119,11 +128,11 @@ class ChatKeys(unittest.TestCase):
               + 'cfg.native_gate_chat_keys=X4LAN_CONFIG.native_gate_chat_keys\n'
                 'cfg.native_gate_chat_switched=X4LAN_CONFIG.native_gate_chat_switched\n'
                 'X4LAN_CHAT.started=false section=X4LAN_CHAT.start{cfg=cfg,gate=gate,slot=2,clients=3}')
-        self.assertEqual(chat.items(x.M.chat_keys), [0xdc])
+        self.assertEqual(chat.items(x.M.chat_keys), [0xdc, 0x7a])
         x.apply(1, ['', '', ''])
         x.update(3)
-        self.assertEqual(chat.chat_texts(x), ['Your controls use / for toggle map: the chat opens with \\ for you.',
-                                              'Press \\ to chat with the other players.'])
+        self.assertEqual(chat.chat_texts(x), ['Your controls use / for toggle map: the chat opens with \\ or F11 for you.',
+                                              'Press \\ or F11 to chat with the other players.'])
 
 
 class PageRow(unittest.TestCase):
@@ -155,7 +164,7 @@ class PageRow(unittest.TestCase):
                                     log=lambda *_: None)
                 try:
                     self.assertEqual(flow.state.view()[3]['chat_keys'],
-                                     {'keys': 'slash backslash', 'source': 'default', 'from': 'the default'})
+                                     {'keys': 'slash backslash f11', 'source': 'default', 'from': 'the default'})
                     flow.request('CHATKEY|] F7')
                     self.assertEqual(flow.state.view()[3]['chat_keys'],
                                      {'keys': 'f7', 'source': 'page', 'from': 'your own; your controls use rbracket'})

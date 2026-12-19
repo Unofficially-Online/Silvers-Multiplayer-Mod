@@ -133,6 +133,7 @@ x4::c_api! {
         created_foreign_other: u64 = STATE.foreign_other;
         created_orphans: u64 = STATE.orphans;
         created_macro_unknown: u64 = STATE.macro_unknown;
+        created_connected: u64 = STATE.connected;
         created_rehash: u64 = STATE.rehash;
         created_imported: u64 = STATE.imported;
         created_duplicate: u64 = STATE.duplicate;

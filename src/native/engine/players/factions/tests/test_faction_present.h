@@ -15,6 +15,11 @@ static unsigned char tfp_known(void *set, void *faction) {
 }
 static void *tfp_owner;
 static unsigned tfp_info_asked;
+/* The fake player object's owner (its vtable's get_owner): tfp_owner. */
+static unsigned char *tfp_player_owner(unsigned char *player) {
+    (void)player;
+    return tfp_owner;
+}
 static void *tfp_owner_of(void *component) {
     (void)component;
     return tfp_owner;
@@ -52,6 +57,45 @@ static void *tfp_cast(void *definitions, void *tags, void *a3, unsigned char *fa
         memcpy(&tfp_cast_asked, data, 8);
     }
     return tfp_cast_asked;
+}
+static unsigned char *tfp_hostile_owner, *tfp_hostile_cover, *tfp_hostile_faction;
+/* What the stand-ins of X4's relation answer and hostility test saw: the universe's player object of the
+ * test, its true owner and cover, the component and the connection name the answer ran with; the calls. */
+static struct {
+    unsigned char object[X4_OFF_OBJECT_COVER + 8u];
+    unsigned char *owner, *cover;
+    uint64_t component;
+    const char *connection;
+    unsigned calls, hostile_calls;
+} tfp_seen;
+/* X4's hostility test in the test: remembers the faction and the object's true owner and cover it ran with;
+ * answers the flag plus one (the caller's arguments pass through). */
+static unsigned char tfp_hostile(unsigned char *faction, unsigned char *object, unsigned char flag) {
+    ++tfp_seen.hostile_calls;
+    tfp_hostile_faction = faction;
+    tfp_hostile_owner = tfp_hostile_cover = NULL;
+    if (object) {
+        memcpy(&tfp_hostile_owner, object + X4_OFF_OBJECT_TRUE_OWNER, sizeof(tfp_hostile_owner));
+        memcpy(&tfp_hostile_cover, object + X4_OFF_OBJECT_COVER, sizeof(tfp_hostile_cover));
+    }
+    return (unsigned char)(flag + 1u);
+}
+/* X4's relation answer of an object in the test: remembers the component, the connection name and the player
+ * object's true owner and cover it ran with; answers its record (the caller's arguments pass through). */
+static unsigned char *tfp_target(unsigned char *out, uint64_t component, const char *connection) {
+    ++tfp_seen.calls;
+    tfp_seen.component = component;
+    tfp_seen.connection = connection;
+    memcpy(&tfp_seen.owner, tfp_seen.object + X4_OFF_OBJECT_TRUE_OWNER, sizeof(tfp_seen.owner));
+    memcpy(&tfp_seen.cover, tfp_seen.object + X4_OFF_OBJECT_COVER, sizeof(tfp_seen.cover));
+    return out;
+}
+/* The universe's player object in the test: ours, or none. */
+static unsigned char *tfp_target_player(void) {
+    return tfp_seen.object;
+}
+static unsigned char *tfp_target_none(void) {
+    return NULL;
 }
 static unsigned char *tfp_list(unsigned char *list, void *faction, int inline_data, void **heap) {
     uint64_t capacity = inline_data ? 2 : 4, size = faction ? 1 : 0;
@@ -170,6 +214,61 @@ static void tfd_build(void) {
         memcpy(tfd_parts[i] + 0x70, &parent, 8);
     }
 }
+#ifdef X4MP_RUST_FACTION_PRESENT
+/* Company vision's objects: 0 player 2's scout, 1 player 1's ship, 2 an NPC only the scout sees, 3 an NPC
+ * only player 1's ship sees, 4 an NPC no radar has reported; each its runtime ID, owner and X4's answers. */
+#define TCV_OBJECTS 5u
+static _Alignas(16) unsigned char tcv_obj[TCV_OBJECTS][32];
+static void *tcv_owner[TCV_OBJECTS];
+static uint8_t tcv_x4_source[TCV_OBJECTS], tcv_x4_live[TCV_OBJECTS];
+static unsigned tcv_live_asked;
+static int tcv_index(void *object) {
+    for (unsigned i = 0; i < TCV_OBJECTS; i++) {
+        if (object == tcv_obj[i]) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+static uint64_t tcv_id(unsigned i) {
+    return 5000011ULL + 65536ULL * i;
+}
+static void *tcv_owner_of(void *component) {
+    const int i = tcv_index(component);
+    return i < 0 ? NULL : tcv_owner[i];
+}
+/* X4's source test (player-owned) and live-view test as the shared game answers them. */
+static uint8_t tcv_source(void *object) {
+    const int i = tcv_index(object);
+    return i < 0 ? 0 : tcv_x4_source[i];
+}
+static uint8_t tcv_live(void *object) {
+    const int i = tcv_index(object);
+    ++tcv_live_asked;
+    return i < 0 ? 0 : tcv_x4_live[i];
+}
+static void tcv_build(void) {
+    for (unsigned i = 0; i < TCV_OBJECTS; i++) {
+        const uint64_t id = tcv_id(i);
+        memset(tcv_obj[i], 0, sizeof(tcv_obj[i]));
+        memcpy(tcv_obj[i] + X4_OFF_COMPONENT_RUNTIME_ID, &id, 8);
+        tcv_owner[i] = tfp_faction(2); /* argon */
+        tcv_x4_source[i] = 0;
+        tcv_x4_live[i] = 1; /* the shared game's radar sees them all */
+    }
+    tcv_owner[0] = tfp_faction(1); /* x4lan_player2 */
+    tcv_owner[1] = tfp_faction(0); /* player */
+    tcv_x4_source[1] = 1;
+    tcv_x4_live[0] = 0; /* not the player faction's: X4 alone would not show it */
+}
+/* The sources' radar reports: the scout sees object 2, player 1's ship object 3 (a 0 contact is skipped). */
+static void tcv_stamp(void) {
+    const uint64_t scout[2] = {0, tcv_id(2)}, ship[1] = {tcv_id(3)}, npc[1] = {tcv_id(1)};
+    fpres_vision_stamp(tcv_id(0), scout, 2);
+    fpres_vision_stamp(tcv_id(1), ship, 1);
+    fpres_vision_stamp(tcv_id(4), npc, 1); /* not a source: nothing */
+}
+#endif
 static void test_faction_present(void) {
     static unsigned char before[sizeof(tfp_arena)];
     unsigned char *anchor = tfp_anchor();
@@ -263,6 +362,146 @@ static void test_faction_present(void) {
                fpres_known_shared == 1); /* its own knowledge: no second question */
         tfp_known_by[0] = tfp_faction(0);
         ui_thread = thread_was;
+    }
+    /* The UI's player faction (the side of the relation names and colours): the player object's owner
+     * through its slot; inside the scope on the UI thread the simulation's player faction answers as the
+     * slot's own, a cover's owner (another faction) and NULL as they are; off the UI thread or with the
+     * scope closed, X4's answer. */
+    {
+        static unsigned char *(*vtable[X4_SLOT_ENTITY_GET_OWNER + 1u])(unsigned char *);
+        unsigned char object[8];
+        const uintptr_t at = (uintptr_t)vtable;
+        const DWORD thread_was = ui_thread;
+        memcpy(object, &at, sizeof(at));
+        vtable[X4_SLOT_ENTITY_GET_OWNER] = tfp_player_owner;
+        ui_thread = GetCurrentThreadId();
+        fpres_ui_owner_answers = 0;
+        tfp_owner = tfp_faction(0);
+        assert(fpres_ui_owner(object) == tfp_faction(1) && fpres_ui_owner_answers == 1);
+        tfp_owner = tfp_faction(2);
+        assert(fpres_ui_owner(object) == tfp_faction(2) && fpres_ui_owner_answers == 1);
+        tfp_owner = NULL;
+        assert(fpres_ui_owner(object) == NULL && fpres_ui_owner_answers == 1);
+        tfp_owner = tfp_faction(0);
+        fpres_open = 0;
+        assert(fpres_ui_owner(object) == tfp_faction(0) && fpres_ui_owner_answers == 1);
+        fpres_open = 1;
+        ui_thread = 0;
+        assert(fpres_ui_owner(object) == tfp_faction(0) && fpres_ui_owner_answers == 1);
+        ui_thread = thread_was;
+        tfp_owner = NULL;
+        fpres_ui_owner_answers = 0;
+    }
+    /* The UI hostility test (the relation colours): inside the scope on the UI thread an object whose true
+     * owner or cover is the simulation's player faction is tested with the slot's own there and X4's back
+     * after; another owner or cover, no owner, no object, a closed scope (a stand-in opens none) or another
+     * thread: X4's test as it is. The arguments and the answer pass through. */
+    {
+        unsigned char object[X4_OFF_OBJECT_COVER + 8u] = {0};
+        unsigned char *owner = tfp_faction(0), *seen = NULL;
+        const DWORD thread_was = ui_thread;
+        fpres_hostile_test = tfp_hostile;
+        fpres_hostile_answers = 0;
+        tfp_seen.hostile_calls = 0;
+        ui_thread = GetCurrentThreadId();
+        memcpy(object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        assert(fpres_hostile(tfp_faction(2), object, 1) == 2 && tfp_hostile_faction == tfp_faction(2) &&
+               tfp_hostile_owner == tfp_faction(1) && fpres_hostile_answers == 1);
+        memcpy(&seen, object + X4_OFF_OBJECT_TRUE_OWNER, sizeof(seen));
+        assert(seen == tfp_faction(0));
+        owner = tfp_faction(2);
+        memcpy(object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        assert(fpres_hostile(tfp_faction(0), object, 0) == 1 && tfp_hostile_owner == tfp_faction(2) &&
+               fpres_hostile_answers == 1);
+        owner = NULL;
+        memcpy(object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        assert(fpres_hostile(tfp_faction(2), object, 0) == 1 && tfp_hostile_owner == NULL &&
+               fpres_hostile_answers == 1);
+        assert(fpres_hostile(tfp_faction(2), NULL, 0) == 1 && fpres_hostile_answers == 1);
+        /* a cover of the player faction (the cover-aware owner): the slot's own for the call; others stay */
+        owner = tfp_faction(2);
+        memcpy(object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        owner = tfp_faction(0);
+        memcpy(object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        assert(fpres_hostile(tfp_faction(3), object, 1) == 2 && tfp_hostile_owner == tfp_faction(2) &&
+               tfp_hostile_cover == tfp_faction(1) && fpres_hostile_answers == 2);
+        memcpy(&seen, object + X4_OFF_OBJECT_COVER, sizeof(seen));
+        assert(seen == tfp_faction(0));
+        owner = tfp_faction(2);
+        memcpy(object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        assert(fpres_hostile(tfp_faction(3), object, 1) == 2 && tfp_hostile_cover == tfp_faction(2) &&
+               fpres_hostile_answers == 2);
+        owner = NULL;
+        memcpy(object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        owner = tfp_faction(0);
+        memcpy(object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        fpres_open = 0;
+        assert(fpres_hostile(tfp_faction(2), object, 0) == 1 && tfp_hostile_owner == tfp_faction(0) &&
+               fpres_hostile_answers == 2);
+        fpres_open = 1;
+        ui_thread = 0;
+        assert(fpres_hostile(tfp_faction(2), object, 0) == 1 && tfp_hostile_owner == tfp_faction(0) &&
+               fpres_hostile_answers == 2);
+        ui_thread = thread_was;
+        assert(tfp_seen.hostile_calls == 8 && fpres_hostile_scoped == 0);
+        fpres_hostile_test = NULL;
+        fpres_hostile_answers = 0;
+    }
+    /* The relation answer of an object (the target monitor's value, LED, boost): inside the scope on the
+     * UI thread the universe's player object's true owner or cover that is the simulation's player faction
+     * is the slot's own for the call and X4's after; another faction there, no player object, a closed
+     * scope (a stand-in opens none) or another thread: X4's answer as it is. The record, the component and
+     * the connection name pass through. */
+    {
+        unsigned char record[16] = {0};
+        unsigned char *owner = tfp_faction(0), *seen = NULL;
+        const char *const name = "";
+        const DWORD thread_was = ui_thread;
+        fpres_target_test = tfp_target;
+        fpres_target_player_test = tfp_target_player;
+        fpres_target_answers = 0;
+        tfp_seen.calls = 0;
+        ui_thread = GetCurrentThreadId();
+        memset(tfp_seen.object, 0, sizeof(tfp_seen.object));
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        assert(fpres_target(record, 77u, name) == record && tfp_seen.component == 77u &&
+               tfp_seen.connection == name && tfp_seen.owner == tfp_faction(1) &&
+               tfp_seen.cover == NULL && fpres_target_answers == 1);
+        memcpy(&seen, tfp_seen.object + X4_OFF_OBJECT_TRUE_OWNER, sizeof(seen));
+        assert(seen == tfp_faction(0));
+        /* a cover of the player faction: the slot's own for the call; another owner stays */
+        owner = tfp_faction(2);
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        owner = tfp_faction(0);
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        assert(fpres_target(record, 78u, name) == record && tfp_seen.owner == tfp_faction(2) &&
+               tfp_seen.cover == tfp_faction(1) && fpres_target_answers == 2);
+        memcpy(&seen, tfp_seen.object + X4_OFF_OBJECT_COVER, sizeof(seen));
+        assert(seen == tfp_faction(0));
+        owner = tfp_faction(2);
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        assert(fpres_target(record, 79u, name) == record && tfp_seen.owner == tfp_faction(2) &&
+               tfp_seen.cover == tfp_faction(2) && fpres_target_answers == 2);
+        fpres_target_player_test = tfp_target_none;
+        assert(fpres_target(record, 80u, name) == record && tfp_seen.component == 80u &&
+               fpres_target_answers == 2);
+        fpres_target_player_test = tfp_target_player;
+        owner = tfp_faction(0);
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_TRUE_OWNER, &owner, sizeof(owner));
+        owner = NULL;
+        memcpy(tfp_seen.object + X4_OFF_OBJECT_COVER, &owner, sizeof(owner));
+        fpres_open = 0;
+        assert(fpres_target(record, 81u, name) == record && tfp_seen.owner == tfp_faction(0) &&
+               fpres_target_answers == 2);
+        fpres_open = 1;
+        ui_thread = 0;
+        assert(fpres_target(record, 82u, name) == record && tfp_seen.owner == tfp_faction(0) &&
+               tfp_seen.component == 82u && fpres_target_answers == 2);
+        ui_thread = thread_was;
+        assert(tfp_seen.calls == 6);
+        fpres_target_test = NULL;
+        fpres_target_player_test = NULL;
+        fpres_target_answers = 0;
     }
     /* A player's own property is unlocked for every kind: the slot's own faction inside the scope (its id is
      * "player" there), and the faction named x4lan_player<k> (player 1's, by the exchanged id, inside the scope).
@@ -410,7 +649,8 @@ static void test_faction_present(void) {
         char status[240];
         assert(fpres_status(status, sizeof(status)) > 0 &&
                !strcmp(status,
-                       "armed=1 open=0 slot=2 swaps=4 refused=3 changed=1 broken=0 known=0 info=0 sim=0 cast=0 discovered=0 why=not_listed"));
+                       "armed=1 open=0 slot=2 swaps=4 refused=3 changed=1 broken=0 known=0 info=0 sim=0 cast=0 discovered=0 ui_owner=0 owner=0 "
+                       "ui_hostile=0 hostile=0 hostile_scoped=0 ui_target=0 target=0 why=not_listed"));
     }
     /* A player's own faction discovers where its ship goes: a ship of x4lan_player2 (and of x4lan_player3) has its
      * zone, sector and cluster made known to that faction, in that order, nothing else; a ship of the player faction (X4
@@ -451,6 +691,152 @@ static void test_faction_present(void) {
         fpres_discover_on = 0;
         fpres_discovered = 0;
     }
+#ifdef X4MP_RUST_FACTION_PRESENT
+    /* Company vision, A: player 2's scout is a radar source of company 2 (X4 says no: it is not the player
+     * faction's); player 1's ship stays one of company 1; an NPC is none. What the scout sees is made known
+     * to x4lan_player2, not to "player"; what player 1's ship sees to "player"; an object nobody of ours
+     * saw, a stale stamp (older than 3 s of ticks), another faction's call, the switch off: X4's call. */
+    {
+        const DWORD thread_was = ui_thread;
+        const unsigned hz_was = gate_tick_hz;
+        const uint64_t issued_was = stats.issued;
+        tcv_build();
+        tfd_known_n = 0;
+        fpres_set_known_test = tfd_set_known;
+        fpres_owner_test = tcv_owner_of;
+        fpres_source_test = tcv_source;
+        fpres_live_test = tcv_live;
+        fpres_discover_on = 1;
+        fpres_vision_on = 1;
+        fpres_vision_clear();
+        gate_tick_hz = 30;
+        stats.issued = 100; /* stamps say 101 */
+        assert(fpres_vision_all() == 1);
+        assert(fpres_source(tcv_obj[0]) == 1 && fpres_vision_sources(2) == 1);
+        assert(fpres_source(tcv_obj[1]) == 1 && fpres_vision_sources(1) == 1);
+        assert(fpres_source(tcv_obj[2]) == 0 && fpres_vision_sources(1) == 1 && fpres_vision_sources(2) == 1);
+        tcv_stamp();
+        assert(fpres_vision_seen(1) == 1 && fpres_vision_seen(2) == 1 && !fpres_vision_seen(3));
+        fpres_credit(tcv_obj[2], tfp_faction(0), 1);
+        assert(tfd_known_n == 1 && tfd_known_space[0] == tcv_obj[2] &&
+               tfd_known_faction[0] == tfp_faction(1) && fpres_vision_credited(2) == 1 &&
+               !fpres_vision_credited(1));
+        fpres_credit(tcv_obj[3], tfp_faction(0), 1);
+        assert(tfd_known_n == 2 && tfd_known_space[1] == tcv_obj[3] &&
+               tfd_known_faction[1] == tfp_faction(0) && fpres_vision_credited(1) == 1 &&
+               fpres_vision_credited(2) == 1);
+        fpres_credit(tcv_obj[4], tfp_faction(0), 1); /* nobody of ours saw it */
+        assert(tfd_known_n == 3 && tfd_known_space[2] == tcv_obj[4] &&
+               tfd_known_faction[2] == tfp_faction(0) && fpres_vision_credited(1) == 1 &&
+               fpres_vision_credited(2) == 1);
+        fpres_credit(tcv_obj[2], tfp_faction(2), 1); /* another faction's call */
+        assert(tfd_known_n == 4 && tfd_known_faction[3] == tfp_faction(2) && fpres_vision_credited(2) == 1);
+        stats.issued = 190; /* 191 - 101 = 90 = 3 s x 30: still fresh */
+        fpres_credit(tcv_obj[2], tfp_faction(0), 1);
+        assert(tfd_known_n == 5 && tfd_known_faction[4] == tfp_faction(1) && fpres_vision_credited(2) == 2);
+        stats.issued = 191; /* 91: stale */
+        fpres_credit(tcv_obj[2], tfp_faction(0), 1);
+        assert(tfd_known_n == 6 && tfd_known_faction[5] == tfp_faction(0) && fpres_vision_credited(2) == 2);
+        stats.issued = 100;
+        fpres_vision_on = 0; /* off: X4's answers and calls, nothing counted */
+        assert(fpres_vision_all() == 0 && fpres_source(tcv_obj[0]) == 0 && fpres_vision_sources(2) == 1);
+        fpres_credit(tcv_obj[2], tfp_faction(0), 1);
+        assert(tfd_known_n == 7 && tfd_known_faction[6] == tfp_faction(0) && fpres_vision_credited(2) == 2);
+        tcv_stamp();
+        assert(fpres_vision_seen(1) == 1 && fpres_vision_seen(2) == 1);
+        /* Coop: every slot's ships are the player faction's: company 1's, as X4 has it. */
+        fpres_vision_on = 1;
+        fpres_vision_clear();
+        tcv_owner[0] = tfp_faction(0);
+        tcv_x4_source[0] = 1;
+        assert(fpres_source(tcv_obj[0]) == 1 && fpres_source(tcv_obj[1]) == 1 &&
+               fpres_vision_sources(1) == 2 && !fpres_vision_sources(2));
+        tcv_stamp();
+        assert(fpres_vision_seen(1) == 2 && !fpres_vision_seen(2));
+        fpres_credit(tcv_obj[2], tfp_faction(0), 1);
+        assert(tfd_known_n == 8 && tfd_known_faction[7] == tfp_faction(0) && fpres_vision_credited(1) == 1 &&
+               !fpres_vision_credited(2));
+        /* Coop, B: no company's own view: client 2's and client 1's maps get X4's shared answer. */
+        ui_thread = GetCurrentThreadId();
+        tcv_live_asked = 0;
+        tfp_slot_faction[2] = tfp_faction(0);
+        assert(!fpres_enter(2) && fpres_view_slot == 2 && fpres_live(tcv_obj[3]) == 1 && tcv_live_asked == 1);
+        fpres_leave();
+        assert(!fpres_view_slot && !fpres_enter(1) && fpres_view_slot == 1);
+        assert(fpres_live(tcv_obj[2]) == 1 && tcv_live_asked == 2);
+        fpres_leave();
+        tfp_slot_faction[2] = tfp_faction(1);
+        /* Own companies, B: client 2's map (the scope open, ids exchanged) shows its own scout and what the
+         * scout sees, not what only player 1's ship sees, nor player 1's ship; an unreported one is X4's. */
+        tcv_build();
+        fpres_vision_clear();
+        assert(fpres_source(tcv_obj[0]) == 1 && fpres_source(tcv_obj[1]) == 1);
+        tcv_stamp();
+        tcv_live_asked = 0;
+        {
+            const LONG64 own_was = fpres_view_company, shared_was = fpres_view_shared;
+            assert(fpres_enter(2) == 1 && fpres_open && fpres_view_slot == 2);
+            assert(fpres_live(tcv_obj[0]) == 1 && fpres_live(tcv_obj[2]) == 1);
+            assert(fpres_live(tcv_obj[3]) == 0 && fpres_live(tcv_obj[1]) == 0);
+            assert(fpres_live(tcv_obj[4]) == 1 && tcv_live_asked == 1);
+            assert(fpres_view_company == own_was + 4 && fpres_view_shared == shared_was + 1);
+            fpres_leave();
+            assert(!fpres_view_slot && !fpres_open && !memcmp(before, tfp_arena, sizeof(before)));
+        }
+        /* Client 1, the mirror: its own ship and what it sees; not the scout's find, nor the scout. */
+        assert(!fpres_enter(1) && fpres_view_slot == 1);
+        assert(fpres_live(tcv_obj[1]) == 1 && fpres_live(tcv_obj[3]) == 1);
+        assert(fpres_live(tcv_obj[2]) == 0 && fpres_live(tcv_obj[0]) == 0);
+        assert(fpres_live(tcv_obj[4]) == 1 && tcv_live_asked == 2);
+        fpres_leave();
+        /* Outside a frame, in a simulation scope, off the UI thread: the shared answer. */
+        assert(!fpres_view_slot && fpres_live(tcv_obj[3]) == 1 && fpres_live(tcv_obj[0]) == 0 &&
+               tcv_live_asked == 4);
+        fpres_view_slot = 2;
+        assert(fpres_sim_enter(tcv_obj[0]) == 1 && fpres_sim_slot == 2);
+        assert(fpres_live(tcv_obj[3]) == 1 && tcv_live_asked == 5);
+        fpres_sim_leave();
+        ui_thread = GetCurrentThreadId() + 1;
+        assert(fpres_live(tcv_obj[3]) == 1 && tcv_live_asked == 6);
+        fpres_view_slot = 0;
+        fpres_sim_scopes = 0;
+        /* The "either" rule inside client 2's scope holds for spaces only: a sector player 1 knows is known
+         * to x4lan_player2's map, a ship player 1 knows is not. */
+        {
+            static _Alignas(16) unsigned char sector_set[FPRES_KNOWN_SET_COMPONENT + 8],
+                    ship_set[FPRES_KNOWN_SET_COMPONENT + 8];
+            unsigned char *sector = tfd_parts[2], *ship = tfd_parts[0];
+            tfd_build();
+            memcpy(sector_set + FPRES_KNOWN_SET_COMPONENT, &sector, 8);
+            memcpy(ship_set + FPRES_KNOWN_SET_COMPONENT, &ship, 8);
+            ui_thread = GetCurrentThreadId();
+            fpres_known_test = tfp_known;
+            tfp_known_by[0] = tfp_faction(0);
+            tfp_known_by[1] = NULL;
+            assert(fpres_enter(2) == 1);
+            tfp_known_set = sector_set;
+            assert(fpres_known_to(sector_set, tfp_faction(1)) == 1);
+            tfp_known_set = ship_set;
+            assert(fpres_known_to(ship_set, tfp_faction(1)) == 0);
+            fpres_leave();
+            fpres_known_test = NULL;
+            fpres_known_shared = 0;
+            tfp_known_set = NULL;
+        }
+        fpres_vision_clear();
+        fpres_vision_on = 0;
+        fpres_discover_on = 0;
+        fpres_view_company = fpres_view_shared = 0;
+        fpres_set_known_test = NULL;
+        fpres_owner_test = NULL;
+        fpres_source_test = NULL;
+        fpres_live_test = NULL;
+        ui_thread = thread_was;
+        gate_tick_hz = hz_was;
+        stats.issued = issued_was;
+        printf("faction present: company vision: sources, credit, the live view per company; tests PASS\n");
+    }
+#endif
     fpres_anchor_test = NULL;
     fpres_cell_test = NULL;
     fpres_slot_faction_test = NULL;

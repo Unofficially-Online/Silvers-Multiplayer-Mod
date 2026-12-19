@@ -1,6 +1,6 @@
-//! The stubs' page and the seven sites: arming (page, stubs, one rel32 compare-and-swap per site through
+//! The stubs' page and the nine sites: arming (page, stubs, one rel32 compare-and-swap per site through
 //! view_points' view_cas_bytes, outside the patch registry), the per-tick check, the restore at the stop.
-use x4::data::{component, navigation_agent};
+use x4::data::{component, navigation_agent, spline_calculator};
 use x4::patch::{CodePage, CodeWriter};
 use x4::{Address, Ordering, OwnCells, gate};
 
@@ -124,11 +124,12 @@ fn site_swap(i: usize, expected: Address, value: Address) -> bool {
 }
 
 /// The functions and code around the sites are X4's studied ones: the hierarchy transform, GetTransformRelativeTo,
-/// the pathing walk, then the seven pinned argument setups and pass-time accesses (C's ptf_pinned, in its order).
+/// the pathing walk, then the pinned argument setups, pass-time accesses and route job (C's ptf_pinned, in its order).
 pub fn pinned() -> bool {
     if !x4::pin_ok(&component::proposed::function::GET_WORLD_TRANSFORM)
         || !x4::pin_ok(&component::proposed::pin::TRANSFORM_RELATIVE_TO_WHOLE)
         || !c_api::walk_pinned()
+        || !x4::pin_ok(&spline_calculator::function::RUN)
     {
         return false;
     }

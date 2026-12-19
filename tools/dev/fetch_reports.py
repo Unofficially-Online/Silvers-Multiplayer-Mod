@@ -29,8 +29,8 @@ on one screen, '*' at what differs (CPU vendor, threads, X4's workers, effect di
 
 Every report of 0.27.0 on has summary.json (src/lockstep/launcher/reportsummary.py): game prints the GAME SUMMARY
 first, one line per slot (release, X4 build and size and SHA-256, DLCs, language, first desync, base save) and what
-differs: BUILDS DIFFER, DLCS DIFFER, EXTENSIONS DIFFER, SWITCHES DIFFER, BASE SAVES DIFFER, ... (summary does the same
-for fetched folders)."""
+differs: BUILDS DIFFER, DLCS DIFFER, GAME EXTENSIONS DIFFER (what the game's X4 loaded), INSTALLED EXTENSIONS DIFFER
+(the X4 folders), SWITCHES DIFFER, BASE SAVES DIFFER, ... (summary does the same for fetched folders)."""
 import argparse
 import importlib.util
 import io

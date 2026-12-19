@@ -27,6 +27,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(pvehk_launch_why), const 
 _Static_assert(_Generic(&(pvehk_launch_why), volatile const char **: 1, default: 0) == 0, "c_api.rs state pvehk_launch_why: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pvehk_watch), pvehk_watch_slot[PILOT_SLOTS]), "c_api.rs state pvehk_watch: not the C type");
 _Static_assert(_Generic(&(pvehk_watch), volatile pvehk_watch_slot (*)[PILOT_SLOTS]: 1, default: 0) == 0, "c_api.rs state pvehk_watch: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(pvehk_x), pvehk_exit_state), "c_api.rs state pvehk_x: not the C type");
+_Static_assert(_Generic(&(pvehk_x), volatile pvehk_exit_state *: 1, default: 0) == 0, "c_api.rs state pvehk_x: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pdeath_slots), pdeath_slot[PILOT_SLOTS]), "c_api.rs state pdeath_slots: not the C type");
 _Static_assert(_Generic(&(pdeath_slots), volatile pdeath_slot (*)[PILOT_SLOTS]: 1, default: 0) == 0, "c_api.rs state pdeath_slots: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(pvehk_did_sites), pvehk_did_site[PVEHK_DID_SITES]), "c_api.rs state pvehk_did_sites: not the C type");

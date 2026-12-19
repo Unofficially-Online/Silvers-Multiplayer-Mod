@@ -49,6 +49,10 @@ int x4uikeys_lua_ui_key_map(lua_State *L);
 static int lua_ui_key_map(lua_State *L) {
     return x4uikeys_lua_ui_key_map(L);
 }
+int x4uikeys_lua_ui_char_key(lua_State *L);
+static int lua_ui_char_key(lua_State *L) {
+    return x4uikeys_lua_ui_char_key(L);
+}
 int x4uikeys_lua_ui_foreground(lua_State *L);
 static int lua_ui_foreground(lua_State *L) {
     return x4uikeys_lua_ui_foreground(L);

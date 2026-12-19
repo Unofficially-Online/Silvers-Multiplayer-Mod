@@ -330,11 +330,14 @@ def own_source(own, root=None):
 
 
 speech_lines = 0   # prepare(): the spoken line lengths written into the last profile (speechlengths.py)
+save_text = {}     # prepare() / stage(): the snapshot's written-out texts (savetext.copy's note)
 
 
 def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=None, fast=False, borderless=False, settings=(),
-            own=None, game=None):
+            own=None, game=None, language=None):
     """Fresh profile: windowed config, autosave and protected UI off, optional snapshot; settings: client_settings().
+    The snapshot goes in with its written-out texts in this PC's language (savetext.py; language: X4's id, None: the
+    game's lang.dat).
     own: a player path's own X4 profile (FIND_OWN: found, or a folder) whose window, graphics, sound and control settings
     are copied in (ownsettings.py); last_note says what came over. game: the game folder X4 runs from (a view): the table of
     spoken line lengths from its English text goes into the profile (speechlengths.py; speech_lines: its lines, 0 none)."""
@@ -381,7 +384,9 @@ def prepare(profile, extension_ids, width=1280, height=720, snapshot=None, root=
     if library_notes or locked_notes:
         last_note = '; '.join(filter(None, [*locked_notes, last_note] + library_notes))
     if snapshot:
-        shutil.copyfile(snapshot, path / 'save' / SNAPSHOT_SLOT)
+        global save_text
+        from . import savetext
+        save_text = savetext.copy(snapshot, path / 'save' / SNAPSHOT_SLOT, game, language)
     global speech_lines
     speech_lines = 0
     if game is not None:
@@ -478,11 +483,14 @@ def kept_libraries(path, source):
     return out, notes
 
 
-def stage(profile, snapshot, root=None):
-    """Put a save into the snapshot slot of a prepared profile (an early hot joiner: its X4 already waits in the start menu)."""
+def stage(profile, snapshot, root=None, game=None, language=None):
+    """Put a save into the snapshot slot of a prepared profile (an early hot joiner: its X4 already waits in the start menu),
+    its written-out texts in this PC's language when the game (the view) is given (savetext.py)."""
+    global save_text
+    from . import savetext
     staged = profile_dir(profile, root) / 'save' / SNAPSHOT_SLOT
     part = staged.with_name(staged.name + '.part')
-    shutil.copyfile(snapshot, part)
+    save_text = savetext.copy(snapshot, part, game, language)
     part.replace(staged)
     return staged
 

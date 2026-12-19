@@ -49,19 +49,22 @@ static int lua_computer_forward(lua_State *L) {
     return 1;
 }
 /* gate.pilot_death(delay, suit): a slot ship's death does not end the session; delay > 0: the slot comes back
- * after that many ticks, 0: it stays dead; suit 1: a dead slot 2..N waits in a spacesuit. After
+ * after that many ticks, 0: it stays dead; suit 1: a dead slot 2..N waits in a spacesuit (3: without
+ * the eject's later steps, the suit hatch). After
  * gate.pilot_stock, before the first tick. 1, or 0 and the reason. */
 static int lua_pilot_death(lua_State *L) {
     double delay = p_lua_tonumber(L, 1), suit = p_lua_tonumber(L, 2);
     pstk_arm_refuse("arguments");
-    if (!isfinite(delay) || delay < 0 || floor(delay) != delay || (suit != 0 && suit != 1)) {
+    /* suit + 4: the stay (PDEATH_SUIT_STAY) */
+    if (!isfinite(delay) || delay < 0 || floor(delay) != delay ||
+        (suit != 0 && suit != 1 && suit != 3 && suit != 5 && suit != 7)) {
         p_lua_pushnumber(L, 0);
         p_lua_pushlstring(L, pstk_arm_why, strlen(pstk_arm_why));
         return 2;
     }
     pstk_arm_refuse("thread");
     int ok = accept_ui() &&
-             pdeath_arm((unsigned)(delay > PILOT_TICK_MAX ? PILOT_TICK_MAX + 1u : delay), suit == 1);
+             pdeath_arm((unsigned)(delay > PILOT_TICK_MAX ? PILOT_TICK_MAX + 1u : delay), (int)suit);
     p_lua_pushnumber(L, ok);
     if (ok) {
         return 1;

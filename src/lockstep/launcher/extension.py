@@ -10,6 +10,7 @@ x4lan_net DLL for live inputs) plus generated content.xml/ui.xml/config.lua.
 """
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -35,14 +36,26 @@ CONTENT_STORY = (CONTENT_HEAD
                  + '</content>\n')
 
 
+ONE_ORDER_ENV = 'X4MP_HOST_ONE_ORDER'
+
+
+def one_order(environ=None):
+    """True (the default; X4MP_HOST_ONE_ORDER=0 turns it off): every session, the Multiplayer page's X4 and every capture
+    load this extension after the DLCs (CONTENT_STORY), so that a story session and a session without one take each
+    other's place in an X4 that runs already (host-fast, 18 Dec: 4 of the Host presses and 5 joins that day closed X4
+    for the load order alone). The DLC dependencies are optional: only the order changes; a story game ran it already."""
+    return (os.environ if environ is None else environ).get(ONE_ORDER_ENV, '1').strip() != '0'
+
+
 def content_text(after_dlcs=False, mod_ids=None):
-    """The extension's content.xml: CONTENT_STORY for a story or chains session, else CONTENT; with the game's mods
+    """The extension's content.xml: CONTENT_STORY for a story or chains session (and for every session while one_order),
+    else CONTENT; with the game's mods
     (mod_ids, default mods.ids(): the active ones) an optional dependency on each, so that X4 loads this extension after
     them and our patches of the base game's scripts apply on top of a mod's patches of the same files. No mods: as
     before, byte for byte."""
     from . import mods
     mod_ids = mods.ids() if mod_ids is None else list(mod_ids)
-    text = CONTENT_STORY if after_dlcs else CONTENT
+    text = CONTENT_STORY if after_dlcs or one_order() else CONTENT
     if not mod_ids:
         return text
     rows = ''.join(f'  <dependency id="{escape(name)}" optional="true" />\n' for name in mod_ids)
@@ -118,11 +131,13 @@ def plot_copies(overlay, target, game, cache=None):
         raise SystemExit(f'plot copies: {error}') from None
 
 
-def figure_macros(target, game, cache=None):
-    """The walking players' figures look like the players (tools/dev/native_gate_figure_macros.py): an NPC twin of
-    every player character of this PC's installed game, made here from its own game files and written into the
-    composed extension. A view without the game's catalogs (a test tree) gets none: the figures are crew characters
-    then. Returns the file written, or None."""
+FIGURE_MACROS = 'libraries/character_macros.xml'   # native_gate_figure_macros.TARGET: the figure macros' file
+
+
+def figure_macros_text(game, cache=None):
+    """The figure macros of this PC's installed game (`game`: the client's view): one NPC twin of every player character
+    of every start, made from its own game files; they do not depend on the session. '' for a view without the game's
+    catalogs (a test tree)."""
     import sys
     dev = Path(__file__).resolve().parents[3] / 'tools/dev'
     if str(dev) not in sys.path:
@@ -132,8 +147,23 @@ def figure_macros(target, game, cache=None):
     try:
         root = gamedata.unpack(game, cache or gamedata.default_cache(), log=lambda *_: None)
     except (SystemExit, OSError, ValueError):
-        return None
-    return figures.write(figures.generate(root), target)
+        return ''
+    return figures.generate(root)
+
+
+def figure_macros(target, game, cache=None):
+    """The walking players' figures look like the players (tools/dev/native_gate_figure_macros.py): an NPC twin of
+    every player character of this PC's installed game, made here from its own game files and written into the
+    extension: the composed one and the Multiplayer page's one (netlobby.install_page_only: X4 reads libraries/ at its
+    start, so a session taken in place finds them only there; 18 Dec: a joiner's page-started X4 had none, its figure
+    bodies took other created IDs and the fresh game split at its first world check). A view without the game's
+    catalogs (a test tree) gets none: the figures are crew characters then. Returns the file written, or None."""
+    import sys
+    dev = Path(__file__).resolve().parents[3] / 'tools/dev'
+    if str(dev) not in sys.path:
+        sys.path.insert(0, str(dev))
+    import native_gate_figure_macros as figures
+    return figures.write(figure_macros_text(game, cache), target)
 
 
 def compose(overlay, extensions, slot, port, token, clients, extra=None, config_tail='', profile_id=None):

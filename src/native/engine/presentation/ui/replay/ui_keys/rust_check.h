@@ -16,4 +16,5 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(ui_key_state), int (int v
 _Static_assert(__builtin_types_compatible_p(__typeof__(ui_focus_note), void (int front)), "c_api.rs function ui_focus_note: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_ui_key), int(lua_State *)), "c_api.rs lua lua_ui_key: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_ui_key_map), int(lua_State *)), "c_api.rs lua lua_ui_key_map: not a Lua method");
+_Static_assert(__builtin_types_compatible_p(__typeof__(lua_ui_char_key), int(lua_State *)), "c_api.rs lua lua_ui_char_key: not a Lua method");
 _Static_assert(__builtin_types_compatible_p(__typeof__(lua_ui_foreground), int(lua_State *)), "c_api.rs lua lua_ui_foreground: not a Lua method");

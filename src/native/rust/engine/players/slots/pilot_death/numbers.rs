@@ -154,6 +154,16 @@ pub(super) const PVEHK_SCAN_BODY_SIZE: u32 = 0x20b5;
 /// On the slots' near page, after the speech queue's (0x420, 0x440)
 pub(super) const PVEHK_SCAN_POST_STUB: u32 = 0x460;
 
+/// The scan body's call of the projection onto this PC's screen (its camera, the out pair, the leak): a 5-byte
+/// `call rel32` that crosses a 16-byte block; inside the pinned body.
+pub(super) const PVEHK_SCAN_VIEW_SITE: u32 = 0x71d6ae;
+
+/// The function that call reaches: a point's position on the screen through a camera (x, y from the centre).
+pub(super) const PVEHK_SCAN_VIEW_PROJECT: u32 = 0x97ba70;
+
+/// On the slots' near page, after the scan posts' (0x460) and before the area jobs' (0x4a0).
+pub(super) const PVEHK_SCAN_VIEW_STUB: u32 = 0x480;
+
 // ---- c_kept_shared_listeners ----
 
 /// Fwd listens size.

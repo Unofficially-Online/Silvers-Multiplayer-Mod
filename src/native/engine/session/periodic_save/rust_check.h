@@ -42,6 +42,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(psave_job_of), psave_job 
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_arm_at), void (uint64_t tick, uint64_t drop, const uint16_t *folder, size_t worker_tls)), "c_api.rs function psave_arm_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_arm), int (uint64_t tick, const char *folder, uint64_t drop, int raw, int level)), "c_api.rs function psave_arm: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_boundary), void (uint64_t completed)), "c_api.rs function psave_boundary: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(psave_quit), int (int held, uint64_t completed)), "c_api.rs function psave_quit: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_file), size_t (uint64_t tick, char *out, size_t capacity)), "c_api.rs function psave_file: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_result), size_t (uint64_t tick, char *out, size_t capacity)), "c_api.rs function psave_result: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(psave_gzip_volume), int (const uint16_t *folder)), "c_api.rs function psave_gzip_volume: not the C prototype");

@@ -189,6 +189,10 @@ pub struct State {
     pub caller_snap_count: Cell<u32>,
     /// The row the pass expects next; u32::MAX outside a pass.
     pub caller_snap_next: Cell<u32>,
+    /// native_gate_again_foreign (map_again's floor): 1 asked, 2 the head path ran, 3 the floor path ran.
+    pub again_foreign: Cell<i32>,
+    /// The free-list head before << 32 | the head the rebuild started from (0: refused).
+    pub floor_heads: Cell<u64>,
 }
 
 /// The one instance.
@@ -280,4 +284,6 @@ pub static STATE: State = State {
     caller_snap_late: Cell::new(0),
     caller_snap_count: Cell::new(0),
     caller_snap_next: Cell::new(u32::MAX),
+    again_foreign: Cell::new(0),
+    floor_heads: Cell::new(0),
 };

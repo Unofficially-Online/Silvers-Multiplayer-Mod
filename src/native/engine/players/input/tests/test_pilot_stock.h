@@ -83,7 +83,7 @@ static uint32_t test_pstk_bits(float f) {
 static unsigned char test_pstk_zone[64];
 static float test_pstk_seen_point[4], test_pstk_seen_distance;
 static void *test_pstk_seen_picked;
-static unsigned char test_pstk_seen_steer;
+static unsigned char test_pstk_seen_steer, test_pstk_seen_options[10];
 static unsigned test_pstk_aim_calls;
 static void test_pstk_transform(void *from, float *t, void *to, uint64_t flag) {
     assert(!flag && t[4] == 1.0f && t[9] == 1.0f && t[14] == 1.0f);
@@ -123,6 +123,9 @@ static unsigned char test_pstk_aim_original(void *controller, float *first, floa
     memcpy(&test_pstk_seen_distance, player + 0x6c80, 4);
     memcpy(&test_pstk_seen_picked, player + 0x6c88, 8);
     test_pstk_seen_steer = input[0x9053];
+    memcpy(test_pstk_seen_options, pnat_base + X4_RVA_OPTIONS_OPTION_AIM_ASSIST, 8); /* the assist words */
+    test_pstk_seen_options[8] = pnat_base[X4_RVA_PLAYER_CONTROLLER_INPUT_FIRE_AT_CURSOR];
+    test_pstk_seen_options[9] = pnat_base[X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR];
     ++test_pstk_aim_calls;
     memcpy(first, test_pstk_seen_point, 16);
     memcpy(second, test_pstk_seen_point, 16);
@@ -901,6 +904,37 @@ static void test_pilot_stock(void) {
         assert(test_pstk_weapon_aim(region, out) == 1 && test_pstk_seen_point[0] == 100.0f &&
                test_pstk_seen_point[1] == 0.0f && test_pstk_seen_point[2] == 50.0f &&
                test_pstk_seen_steer == 1 && pstk_aim_neutral == neutral && !input[0x9053]);
+        /* Own options: X4's aim sees the record's decisions (assist, manual), this PC's values after it. */
+        {
+            unsigned char *const o = pnat_base;
+            const size_t MODE = X4_RVA_OPTIONS_OPTION_AIM_ASSIST_MODE,
+                         OTHER = X4_RVA_OPTIONS_OPTION_AIM_ASSIST,
+                         FIRE = X4_RVA_PLAYER_CONTROLLER_INPUT_FIRE_AT_CURSOR,
+                         FORCE = X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR;
+            const unsigned char was[4] = {o[MODE], o[OTHER], o[FIRE], o[FORCE]};
+            const unsigned char steer_was = pstk_aim_steer_replay;
+            o[MODE] = 3; /* mode 3: the other word's, 0 (assist off on this PC) */
+            o[OTHER] = 0;
+            o[FIRE] = 0;
+            o[FORCE] = 1;
+            pstk_own_options = 1;
+            pstk_aim_steer_replay = 1u | PAIM_STEER_MANUAL | PAIM_STEER_ASSIST;
+            assert(test_pstk_weapon_aim(region, out) == 1 && test_pstk_seen_options[4] == 1 &&
+                   test_pstk_seen_options[0] == 1 && test_pstk_seen_options[8] == 1 &&
+                   !test_pstk_seen_options[9]);
+            assert(o[MODE] == 3 && !o[OTHER] && !o[FIRE] && o[FORCE] == 1); /* put back */
+            pstk_aim_steer_replay = 1u;
+            assert(test_pstk_weapon_aim(region, out) == 1 && !test_pstk_seen_options[4] &&
+                   !test_pstk_seen_options[0] && !test_pstk_seen_options[8] && !test_pstk_seen_options[9]);
+            pstk_own_options = 0;
+            assert(test_pstk_weapon_aim(region, out) == 1 && test_pstk_seen_options[4] == 3 &&
+                   test_pstk_seen_options[9] == 1); /* off: this PC's own, as before */
+            o[MODE] = was[0];
+            o[OTHER] = was[1];
+            o[FIRE] = was[2];
+            o[FORCE] = was[3];
+            pstk_aim_steer_replay = steer_was;
+        }
         InterlockedExchange(&pstk_aim_on, 0);
         unsigned calls = test_pstk_aim_calls;
         float marker = 7.0f;
@@ -1021,6 +1055,31 @@ static void test_pilot_stock(void) {
         }
         assert(!pstk_settings_poke(PSTK_HELD));
         test_pstk_preferences_in_menu(region, input, fp);
+        /* Own options (native_gate_pilot_aim_own_options): the aim assist words and "shoot at the cursor"
+         * are neither in the fingerprint nor held (each player's own); the other options are still held. */
+        pstk_own_options = 1;
+        {
+            const size_t MODE = X4_RVA_OPTIONS_OPTION_AIM_ASSIST_MODE,
+                         OTHER = X4_RVA_OPTIONS_OPTION_AIM_ASSIST,
+                         FORCE = X4_RVA_OPTIONS_OPTION_FORCE_SHOOT_AT_CURSOR,
+                         STOPSHIP = X4_RVA_OPTIONS_OPTION_STOP_SHIP_IN_MENUS;
+            const uint64_t own_fp = pstk_settings_using(region);
+            const LONG64 back = pstk_held_back;
+            region[MODE] ^= 1;
+            region[OTHER] ^= 2;
+            region[FORCE] ^= 1;
+            pstk_settings_after_ui();
+            pstk_settings_hold(region);
+            assert(pstk_settings_using(region) == own_fp && pstk_held_back == back);
+            region[STOPSHIP] ^= 1; /* stop ship in menus: still the session's */
+            pstk_settings_hold(region);
+            assert(pstk_held_back == back + 1 && pstk_settings_using(region) == own_fp);
+            region[MODE] ^= 1;
+            region[OTHER] ^= 2;
+            region[FORCE] ^= 1;
+        }
+        pstk_own_options = 0;
+        assert(pstk_settings_using(region) == fp);
         pnat_live = 0;
         region[0x2f4b9bf] ^= 1;
         pstk_settings_after_ui();

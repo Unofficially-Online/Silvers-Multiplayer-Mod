@@ -211,14 +211,18 @@ class FlowReports(FlowCase):
         self.assertTrue(wait_for(lambda: self.master.sent))
         self.assertEqual((self.master.sent[0]['game'], self.master.sent[0]['slot']), (GAME, 3))
 
-    def test_without_the_master_the_report_is_on_the_desktop(self):
+    def test_a_master_that_does_not_answer_keeps_the_report_and_sends_it_when_it_answers(self):
+        """18 Dec: a configured server that does not answer: the report is kept in the queue (no zip on the Desktop)
+        and the queue's sender sends it once the server answers again."""
         self.master.up = False
         flow = self.flow()
         flow.request('REPORT|0|error|')
-        self.assertTrue(wait_for(lambda: self.fields(flow)['report'].get('state') == 'saved'))
-        shown = self.fields(flow)['report']
-        self.assertTrue((self.root / shown['name']).is_file())
-        self.assertTrue(shown['name'].startswith('X4-Online-report-'))
+        self.assertTrue(wait_for(lambda: self.fields(flow)['report'].get('state') == 'kept'), self.fields(flow))
+        self.assertEqual(list(self.root.glob('X4-Online-report-*.zip')), [])
+        self.assertTrue(any(entry and entry.get('manual') for _path, entry in report.queued(self.local)))
+        self.master.up = True
+        self.assertTrue(wait_for(lambda: self.master.sent, 20))
+        self.assertEqual(self.master.sent[0]['kind'], 'error')
 
     def test_the_others_reports_and_a_desync(self):
         flow = self.flow()
@@ -264,6 +268,23 @@ class FlowReports(FlowCase):
         self.assertEqual(self.fields(flow)['report_auto'], {'on': True, 'notice': False})   # and no start-up line
         flow.game_over({'outcome': 'played'})
         self.assertTrue(wait_for(lambda: self.master.sent, timeout=15))
+
+    def test_an_end_from_outside_is_sent_as_ended_with_its_why(self):
+        # 18 Dec: the host's X4 ended by End task / taskkill /F (exit 1, no exit row, no crash row): no crash report; the
+        # report is kind 'ended' with the why line, and the page says it in plain words until the next session runs
+        run = self.local / 'runs' / '20261218-120000-lobby1'
+        (run / 'client1').mkdir(parents=True)
+        (run / 'client1' / 'x4lan-crash.txt').write_text('[X4LAN] NATIVE_GATE EXIT_NOTE what=left tick=9 state=3\r\n',
+                                                         encoding='utf-8')
+        flow = self.flow()
+        flow.game_over({'outcome': 'played', 'exited': {'client1': 1}}, run)
+        self.assertTrue(wait_for(lambda: self.master.sent, timeout=15))
+        self.assertEqual(self.master.sent[0]['kind'], 'ended')
+        self.assertIn('ended from outside', self.master.more[0]['report']['exit_why'])
+        self.assertTrue(any('ended from outside' in line for line in self.logs))
+        self.assertIn(report.OUTSIDE_END_LINES[0], flow.state.view()[2])
+        flow.session_running(run_dir=run)
+        self.assertEqual((flow.end_lines, flow.end_why), ((), ''))
 
     def test_turned_off_nothing_is_made_or_sent(self):
         self.send_on = False   # the player's off, from 0.27.0 on

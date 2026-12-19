@@ -73,6 +73,8 @@ uint64_t *x4wc_state_created_orphans(void);
 #define created_orphans (*x4wc_state_created_orphans())
 uint64_t *x4wc_state_created_macro_unknown(void);
 #define created_macro_unknown (*x4wc_state_created_macro_unknown())
+uint64_t *x4wc_state_created_connected(void);
+#define created_connected (*x4wc_state_created_connected())
 uint64_t *x4wc_state_created_rehash(void);
 #define created_rehash (*x4wc_state_created_rehash())
 uint64_t *x4wc_state_created_imported(void);

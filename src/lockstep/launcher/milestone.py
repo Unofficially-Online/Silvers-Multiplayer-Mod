@@ -267,10 +267,87 @@ def gz_lines(path):
     return io.BufferedReader(gzip.GzipFile(path, 'rb'), 1 << 20)
 
 
-def gz_writer(path, level=1):
+# resync-time-6 (18 Dec): the copy's deflate on several cores (X4MP_GZ_THREADS=N). OFF by default: savepack packs a session
+# save for the joiners by re-making its ONE deflate stream (PackError 'another one' for pieces), so a threaded save would go
+# unpacked (2.5x the upload) for ~1 s saved here.
+GZ_THREADS_SWITCH = 'X4MP_GZ_THREADS'
+GZ_PIECE = 4 << 20
+
+
+def gz_threads(environ=None):
+    """The threads that deflate a continued save: X4MP_GZ_THREADS (a number; 'auto': up to 4, one core left over); unset: 1."""
+    environ = os.environ if environ is None else environ
+    value = str(environ.get(GZ_THREADS_SWITCH, '')).strip()
+    if value.isdigit():
+        return max(1, min(16, int(value)))
+    return max(1, min(4, (os.cpu_count() or 1) - 1)) if value == 'auto' else 1
+
+
+import io as _io
+
+
+class _ParallelGzip(_io.RawIOBase):
+    """A raw writer of ONE gzip member whose deflate runs in pieces on threads (zlib frees the GIL), as pigz does: each
+    piece a raw deflate primed with the 32 KB before it (so a reference may reach back across pieces as in one stream),
+    ended by a sync flush (the last by the stream's end); the CRC-32 and length over the whole text in the trailer. Any
+    gzip reader reads it as one member; its text is the same as gzip.GzipFile's, its bytes are not."""
+
+    def __init__(self, path, level, threads, piece=None):
+        import concurrent.futures
+        import zlib
+        super().__init__()
+        self.zlib, self.level, self.piece = zlib, level, piece or GZ_PIECE
+        self.file = open(path, 'wb')
+        self.file.write(b'\x1f\x8b\x08\x00\x00\x00\x00\x00' + (b'\x04' if level == 1 else b'\x00') + b'\xff')
+        self.pool = concurrent.futures.ThreadPoolExecutor(threads)
+        self.waiting, self.most = [], threads * 2
+        self.buf, self.prior, self.crc, self.size, self.ended = bytearray(), b'', 0, 0, False
+
+    def _deflate(self, data, prior, last):
+        z = self.zlib
+        c = z.compressobj(self.level, z.DEFLATED, -15, 9, z.Z_DEFAULT_STRATEGY, *((prior,) if prior else ()))
+        return c.compress(data) + c.flush(z.Z_FINISH if last else z.Z_SYNC_FLUSH)
+
+    def _send(self, data, last):
+        self.waiting.append(self.pool.submit(self._deflate, data, self.prior, last))
+        self.prior = data[-32768:]
+        self.crc = self.zlib.crc32(data, self.crc)
+        self.size += len(data)
+        while len(self.waiting) > (0 if last else self.most):
+            self.file.write(self.waiting.pop(0).result())
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        self.buf += data
+        while len(self.buf) >= self.piece:
+            piece = bytes(self.buf[:self.piece])
+            del self.buf[:self.piece]
+            self._send(piece, False)
+        return len(data)
+
+    def close(self):
+        if self.ended:
+            return
+        self.ended = True
+        try:
+            self._send(bytes(self.buf), True)
+            self.file.write((self.crc & 0xffffffff).to_bytes(4, 'little') + (self.size & 0xffffffff).to_bytes(4, 'little'))
+        finally:
+            self.pool.shutdown(wait=True, cancel_futures=True)
+            self.file.close()
+            super().close()
+
+
+def gz_writer(path, level=1, threads=None):
     """The copy, written through one buffer (GzipFile.write is Python per call) at a fast level: a continued session's own file
-    (rf1, 7 Dec: level 5 and a write per line were a quarter of the copy's time). X4 loads any level."""
+    (rf1, 7 Dec: level 5 and a write per line were a quarter of the copy's time). X4 loads any level. threads: gz_threads()
+    when None; more than one: _ParallelGzip (resync-time-6: ~2.5 s of a 330 MB text on one core)."""
     import io
+    threads = gz_threads() if threads is None else threads
+    if threads > 1:
+        return io.BufferedWriter(_ParallelGzip(path, level, threads), 1 << 20)
 
     class Writer(io.BufferedWriter):
         def __init__(self, gz):
@@ -325,6 +402,152 @@ def stage_row(scan_s, copy_s, spans, runs, tally):
     lines, spanned = int(tally.get('lines') or 0), int(tally.get('run_lines') or 0)
     return (f"continue: stages: reference scan {scan_s:.1f} s (X4MP_SCAN_SPANS {'on' if spans else 'off'}), one-player copy "
             f"{copy_s:.1f} s (X4MP_COPY_RUNS {'on' if runs else 'off'}: {spanned} of {lines} lines copied in runs)")
+
+
+# resync-time-5 (18 Dec, the prepare cut): the reference scan and the one-player copy were one after the other, each one
+# core for ~8-10 s over the same save (rt1, second PC: 10.2 + 10.6 s of a 29.8 s prepare; cProfile on the kept rt1 save:
+# the scan's own loop and numbered_lines, the copy's span(); gunzip alone 0.5 s, the copy's level-1 deflate 1.3 s). The copy
+# needs the scan only for X4's own player object and for the edits it asks of the copy (each a source line written anew:
+# the session's refs block inserted before the list pool's end and after the MD's vars line in every kept save so far). So
+# a second Python process copies at once with the sidecar's player and no edits, uncompressed, noting where each source
+# line went (marks: runs and single lines); after the scan the edits are written into that copy at their lines (rewrite of
+# the line as the copy wrote it, as one_player does) and it is deflated at the copy's own level. Taken when the scan names
+# the same player and every edited line was written as it is; otherwise the copy runs after the scan as before (an edit
+# on a line the copy leaves out stays the old path's refusal). '0': the copy after the scan.
+BESIDE_SWITCH = 'X4MP_COPY_BESIDE_SCAN'
+
+
+def beside_on(environ=None):
+    environ = os.environ if environ is None else environ
+    return str(environ.get(BESIDE_SWITCH, '')).strip() != '0'   # unset (or empty) = on
+
+
+def _player_id(saved):
+    return None if not saved else f'{int(saved, 16):016x}'
+
+
+class Marks:
+    """Where one_player wrote each source line (marks=): add(first line number, offset in the copy or -1, lines)."""
+
+    def __init__(self):
+        from array import array
+        self.first, self.offset, self.count = array('q'), array('q'), array('q')
+
+    def add(self, first, offset, count):
+        self.first.append(first)
+        self.offset.append(offset)
+        self.count.append(count)
+
+    def place(self, number, data):
+        """(start, end) of source line `number` in the copy `data`, or None (left out, held, or not written as it is)."""
+        import bisect
+        i = bisect.bisect_right(self.first, number) - 1
+        if i < 0 or number >= self.first[i] + self.count[i] or self.offset[i] < 0:
+            return None
+        start = self.offset[i]
+        for _ in range(number - self.first[i]):   # within a run: its lines one by one
+            start = data.find(b'\n', start) + 1
+            if start <= 0:
+                return None
+        end = data.find(b'\n', start)
+        return start, len(data) if end < 0 else end + 1
+
+
+def _plain_writer(path):
+    return open(path, 'wb', buffering=1 << 20)
+
+
+class BesideCopy:
+    """one_player(save, plain copy, keep, rest, report, None, tally, marks) in a child process, started before the
+    reference scan. take(keep, edits, report, tally): (kept, removed) with the continued save written to `out` (the edits
+    in, deflated) and report / tally filled when the scan agrees; else None (the child ended, nothing written: the caller
+    copies as before). why: the reason of a None (for the log)."""
+
+    def __init__(self, save, out, keep, rest, popen=subprocess.Popen):
+        import pickle
+        self.keep, self.out, self.why = keep, Path(out), ''
+        self.box = self.out.parent / (self.out.name + '.beside')
+        self.box.mkdir(parents=True, exist_ok=True)
+        (self.box / 'args.pickle').write_bytes(pickle.dumps((str(save), str(out), keep, rest), protocol=4))
+        src = str(Path(__file__).resolve().parents[2])
+        code = 'import sys; sys.path.insert(0, sys.argv[1]); from lockstep.launcher import milestone; milestone.beside_child(sys.argv[2])'
+        with open(self.box / 'stderr.txt', 'wb') as err:
+            self.proc = popen([sys.executable, '-I', '-c', code, src, str(self.box)], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=err, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+    def end(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+        import shutil
+        shutil.rmtree(self.box, ignore_errors=True)
+
+    def take(self, keep, edits, report, tally):
+        import pickle
+        try:
+            if _player_id(keep) != _player_id(self.keep):
+                self.why = "the scan names another X4's own player"
+            elif self.proc.wait() != 0:
+                tail = (self.box / 'stderr.txt').read_bytes()[-300:].decode('utf-8', 'replace').strip().splitlines()
+                self.why = f'its process ended with {self.proc.returncode}' + (f' ({tail[-1]})' if tail else '')
+            else:
+                kept, removed, rep, tal, marks = pickle.loads((self.box / 'result.pickle').read_bytes())
+                if self.write(marks, edits):
+                    report.update(rep)
+                    tally.update(tal)
+                    return kept, removed
+        except (OSError, ValueError, EOFError, pickle.UnpicklingError) as error:
+            self.why = f'its result is unreadable ({error})'
+        finally:
+            self.end()
+        self.out.unlink(missing_ok=True)
+        return None
+
+    def write(self, marks, edits):
+        """The continued save: the child's copy with every edit at its line, deflated as gz_writer does. False (why
+        said) when an edited line is not in the copy as it is."""
+        import mmap
+        rewrite = tools_refs().rewrite if edits else None
+        with open(self.box / 'plain', 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) if \
+                os.fstat(f.fileno()).st_size else contextlib_null() as data:
+            pieces, at = [], 0
+            for number in sorted(edits):
+                place = marks.place(number, data) if data is not None else None
+                if place is None or place[0] < at:
+                    self.why = f'line {number} of an edit is not in the copy as it is'
+                    return False
+                pieces.append((at, place[0], rewrite(bytes(data[place[0]:place[1]]), edits[number])))
+                at = place[1]
+            view = memoryview(data) if data is not None else memoryview(b'')
+            try:
+                with gz_writer(self.out) as target:
+                    for start, end, line in pieces + [(at, len(view), b'')]:
+                        for piece in range(start, end, RUN_BLOCK):
+                            target.write(view[piece:min(end, piece + RUN_BLOCK)])
+                        target.write(line)
+            finally:
+                view.release()
+        return True
+
+
+class contextlib_null:   # an empty copy: no mapping (mmap refuses a file of 0 bytes)
+    def __enter__(self):
+        return None
+
+    def __exit__(self, *exc):
+        return False
+
+
+def beside_child(box):
+    """The child of BesideCopy: one_player as the old path calls it without edits, uncompressed, with its marks;
+    result.pickle = (kept, removed, report, tally, marks)."""
+    import pickle
+    box = Path(box)
+    save, out, keep, rest = pickle.loads((box / 'args.pickle').read_bytes())
+    report, tally, marks = {}, {}, Marks()
+    kept, removed = one_player(Path(save), box / 'plain', keep, rest, report, None, tally, writer=_plain_writer, marks=marks)
+    (box / 'result.pickle.t').write_bytes(pickle.dumps((kept, removed, report, tally, marks), protocol=4))
+    os.replace(box / 'result.pickle.t', box / 'result.pickle')
 
 
 class _Source:
@@ -452,7 +675,7 @@ REST_SPAN_STARTS = re.compile(rb'\n[^\S\n]*<(?:(/?)component\b|movement\b|script
                               rb'|/?connections?\b)')
 
 
-def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=None):
+def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=None, writer=None, marks=None):
     """Copies a session's save with X4's own player only; returns (kept saved ID, {removed saved ID: state}). keep: the
     saved ID of X4's own player; else the one player object with a name (the game start names X4's own player, the gate's
     have none). X4 writes one element per line, so a component is its line through the matching </component>; each
@@ -514,7 +737,7 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=N
     still, blank, dropping, drop_close, pending, connection = None, None, 0, False, None, None
     number, spanned = 0, 0
     runs = runs_on()
-    with gz_lines(save) as raw, gz_writer(out) as target:
+    with gz_lines(save) as raw, (writer or gz_writer)(out) as target:
         sink = _Sink(target) if resting else target
         source, figures = _Source(raw), _Figures()
         while True:
@@ -527,6 +750,8 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=N
                     and (not resting or sink.held is None) and not (stack and stack[-1][0] == 'engine'):
                 run, count = source.span(stack, resting, keep, min(edits) - number - 1 if edits else None)
                 if count:
+                    if marks is not None:
+                        marks.add(number + 1, target.tell(), count)
                     target.write(run)
                     number += count
                     spanned += count
@@ -645,7 +870,11 @@ def one_player(save, out, keep=None, rest=None, report=None, edits=None, tally=N
                 if number in edits:
                     sink.write(refs.rewrite(line, edits.pop(number)))
                     continue
+                before = target.tell() if marks is not None else 0
                 sink.write(line)
+                if marks is not None:   # the line's place in the copy; -1: held or left out by the sink (not written as it is)
+                    after = target.tell()
+                    marks.add(number, after - len(line) if after - before >= len(line) and not (sink is not target and sink.held is line) else -1, 1)
             if done:
                 break
         if resting:
@@ -1097,6 +1326,46 @@ def game_start_for_new(first, catalog):
     return base if copyable or not second else second
 
 
+def top_up_libraries(session, catalog, log=print):
+    """A continued factions session: each slot 2..N's saved library (the continue block's blueprints / research) gets
+    what X4 gives a new player on that slot's start and it lacks: the start's own <player> lists and X4's defaults for a
+    new game (gamestarts Catalog.defaults). Games made before 0.27.2 gave players 2..N the start's lists without the
+    defaults (X4 gives them to its own player alone), so their companies missed modules player 1 can build. Only adds,
+    never takes anything away; a library that has them already is left as it is (a game continued again adds nothing).
+    Coop: nothing (one shared library, X4's player's, in the save). Returns {slot: {'blueprints': [...], 'research':
+    [...]}} of what was added."""
+    _, _, _, session_start = tools()
+    gs = session_start.gamestarts
+    block = session.get('continue') or {}
+    if session.get('mode') != 'factions' or not isinstance(block.get('slots'), dict):
+        return {}
+    added = {}
+    for key in sorted(block['slots'], key=int):
+        if int(key) < 2:
+            continue
+        slot = (session.get('slots') or {}).get(key) or {}
+        start = slot.get('gamestart') or session.get('base_start')
+        try:
+            player = catalog.record(start).get('player') or {}
+            defaults = catalog.defaults(start) if callable(getattr(catalog, 'defaults', None)) else {}
+        except gs.CatalogError:
+            log(f'slot {key}: start {start} is not in this PC\'s game data: its library is continued as saved')
+            continue
+        saved = block['slots'][key]
+        got = {}
+        for part in ('blueprints', 'research'):
+            have = list(saved.get(part) or [])
+            missing = sorted((set(player.get(part) or ()) | set(defaults.get(part) or ())) - set(have))
+            if missing:
+                saved[part] = sorted(set(have) | set(missing))
+                got[part] = missing
+        if got:
+            added[int(key)] = got
+            log(f"slot {key}: its company's library gets what a new player on {start} has and it lacked: "
+                + '; '.join(f"{len(v)} {part} ({', '.join(v)})" for part, v in sorted(got.items())))
+    return added
+
+
 def late_slots(first, players, start, catalog):
     """{slot: session slot} of late slots first['players']+1..players: the start's own ship, place, loadout and kit as in a
     fresh game of that start (session_start.build_spec, ship-only form), offset along x by the slot as if every slot 2..N
@@ -1414,17 +1683,34 @@ def prepare(o, log=print):
             data['why'] = why[0] if why else (NO_X4_TEXT, NO_X4_HELP)
         return data['root']
     began = time.monotonic()
-    refs = player_refs(save, sidecar, first, keep, out, log, o.overlay, game_data)
-    scanned, tally = time.monotonic(), {}
+    beside = None
+    if beside_on():
+        try:
+            beside = BesideCopy(save, prepared, keep, rest)
+        except OSError as error:
+            log(f'one player: the copy beside the scan did not start ({error}): it runs after the scan')
     try:
-        kept, removed = one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'], tally)
+        refs = player_refs(save, sidecar, first, keep, out, log, o.overlay, game_data)
+    except BaseException:
+        if beside is not None:
+            beside.end()
+            prepared.unlink(missing_ok=True)
+        raise
+    scanned, tally = time.monotonic(), {}
+    took = beside.take(refs['keep'] or keep, refs['edits'], flight, tally) if beside is not None else None
+    if beside is not None:
+        log('one player: the copy made beside the scan is taken' if took else f'one player: the copy made beside the scan is '
+            f'not taken ({beside.why}): copied after the scan')
+    try:
+        kept, removed = took if took else one_player(save, prepared, refs['keep'] or keep, rest, flight, refs['edits'], tally)
     except ContinueError:
         if keep and not o.keep_player and not refs['keep']:   # the row's ID is not in the file: try X4's own by its name
             kept, removed = one_player(save, prepared, None, rest, flight, tally=tally)
         else:
             raise
     log(f"one player: X4's own player object {kept} kept" + (f", {len(removed)} other slot(s)' taken out ({', '.join(sorted(removed))})" if removed else ''))
-    log(stage_row(scanned - began, time.monotonic() - scanned, tools_refs().spans_on(), runs_on(), tally))
+    copied = time.monotonic()
+    log(stage_row(scanned - began, copied - scanned, tools_refs().spans_on(), runs_on(), tally))
     if o.keep_flight:
         log('flight: kept as saved (--keep-flight)')
     else:
@@ -1443,13 +1729,21 @@ def prepare(o, log=print):
     places = places_of(save, sidecar, first['players'])   # of the save: the copy's figures are ended (figures_off)
     ships += [v['room'] for v in places.values()]
     components = session_start.components(prepared, sorted(set(ships)))
+    looked = time.monotonic()
     session, states = continue_session(sidecar, first, prepared, header, removed, components, places, opened_before)
     session['continue']['missions'] = [k if k <= first['players'] else 0 for k in refs['missions']] \
         if isinstance(refs['missions'], list) else refs['missions']   # a slot left out owns nothing (leave_out)
     if refs['block'] is not None:
         session['continue']['refs'] = refs['block']
+    catalog = o.catalog
+    if session.get('mode') == 'factions':   # players 2..N's companies get their start's library where the save lacks it
+        if catalog is None and game_data() is not None:
+            catalog = start_catalog(log, game_data())
+        if catalog is None:
+            log("players 2..N's libraries continued as saved (no game data on this PC to read their starts from)")
+        else:
+            top_up_libraries(session, catalog, log)
     if late:
-        catalog = o.catalog
         if catalog is None:
             if game_data() is None:
                 raise no_game_data(data['why'])
@@ -1485,7 +1779,10 @@ def prepare(o, log=print):
     cmd = [sys.executable, str(ROOT / 'tools/build_play_overlay.py')] + \
         resume.overlay_command(recipe, prepared, out / SESSION_JSON, o.gate_dll, out / 'overlay', o.minutes, o.sets, o.save_every,
                                build_play_overlay.PLAY_LUA_BLOCK)
+    sessioned = time.monotonic()
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    log(f'continue: stages after the copy: header + places + components {looked - copied:.1f} s, session {sessioned - looked:.1f} s, '
+        f'overlay {time.monotonic() - sessioned:.1f} s (deflate threads {gz_threads()})')
     if result.returncode:
         sys.stdout.write(result.stdout[-3000:])
         sys.stderr.write(result.stderr[-3000:])

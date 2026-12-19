@@ -29,6 +29,14 @@ static int pstk_status(char *out, size_t capacity) {
     if (n <= 0 || (size_t)n >= capacity) {
         return 0;
     }
+    unsigned char own[3];
+    pstk_own_values(own);
+    int own_n = snprintf(out + n, capacity - (size_t)n, " own=%d/%u/%u/%u", pstk_own_options, own[0],
+                         own[1], own[2]);
+    if (own_n <= 0 || (size_t)own_n >= capacity - (size_t)n) {
+        return 0;
+    }
+    n += own_n;
     int more = pview_status(out + n, capacity - (size_t)n);
     if (!more) {
         return 0;

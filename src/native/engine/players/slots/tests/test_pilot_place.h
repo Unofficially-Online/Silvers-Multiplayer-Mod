@@ -986,14 +986,22 @@ static void test_shared_kinds(void) {
 /* Validate the scan entry and the ordered post calls against the untouched image. */
 static void test_pilot_scan_tables(void) {
     assert(!memcmp(X4P(PVEHK_SCAN), pvehk_scan_head, sizeof(pvehk_scan_head)));
-    for (unsigned i = 0; i < PVEHK_SCAN_POSTS; ++i) {
-        const unsigned site = pvehk_scan_post_sites[i];
+    /* The posts, then the screen test's call of the projection (scan_view.rs; before the posts): X4's
+     * call in the body, none sharing bytes; the projection's crosses a 16-byte block, its stub one cell. */
+    for (unsigned i = 0; i <= PVEHK_SCAN_POSTS; ++i) {
+        const int view = i == PVEHK_SCAN_POSTS;
+        const unsigned site = view ? PVEHK_SCAN_VIEW_SITE : pvehk_scan_post_sites[i];
+        const unsigned target = view ? PVEHK_SCAN_VIEW_PROJECT : PVEHK_EVENT_POST_NOW;
         assert(site >= PVEHK_SCAN_BODY && site <= PVEHK_SCAN_BODY + PVEHK_SCAN_BODY_SIZE - 5u);
-        assert(!i || pvehk_scan_post_sites[i - 1] + 5u <= site);
+        assert(!i || view || pvehk_scan_post_sites[i - 1] + 5u <= site);
+        for (unsigned j = 0; view && j < PVEHK_SCAN_POSTS; ++j) {
+            assert(pvehk_scan_post_sites[j] + 5u <= site || site + 5u <= pvehk_scan_post_sites[j]);
+        }
+        assert(!view || ((site & 15u) > 11u && (PVEHK_SCAN_VIEW_STUB & 31u) == 0));
         const unsigned char *call = X4P(site);
         int32_t rel;
         memcpy(&rel, call + 1, sizeof(rel));
-        assert(*call == 0xe8 && X4REL(site + 5u, rel) == PVEHK_EVENT_POST_NOW);
+        assert(*call == 0xe8 && X4REL(site + 5u, rel) == target);
     }
     /* Each notice owns one aligned cell on the slots' page. */
     for (unsigned i = 0; i < PVEHK_DID_SITES; ++i) {

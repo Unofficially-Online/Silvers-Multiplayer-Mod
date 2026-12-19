@@ -22,7 +22,11 @@ local function save_refusal()
   ..' notifications='..ask(function() return tonumber(C.GetNumNotifications()) end)
 end
 local path=ffi.string(C.GetSaveFolderPath()):gsub('\\','/'):gsub('/+$','')
-assert(cfg.test_profile=='45841' and path:sub(-#'/45841/save')=='/45841/save','snapshot outside disposable profile')
+-- The capture X4 is profile 45841; the host's own X4 capturing on its Multiplayer page (host-norestart: the launcher's
+-- page config sets native_gate_snapshot_menu_after) captures in its own disposable multiplayer profile, named in test_profile.
+local own=cfg.native_gate_snapshot_menu_after==true and type(cfg.test_profile)=='string' and cfg.test_profile:match('^%d+$')
+local want=own and cfg.test_profile or '45841'
+assert(cfg.test_profile==want and path:sub(-#('/'..want..'/save'))=='/'..want..'/save','snapshot outside disposable profile')
 assert(cfg.enabled==false,'snapshot requires disabled multiplayer gameplay')
 -- Optional: other player starts (tools/dev/native_gate_scenarios.py capture-overlay).
 local gamestart=cfg.native_gate_snapshot_gamestart
@@ -200,7 +204,35 @@ RegisterEvent('gameSaved',function(_,success)
  end
 end)
 RegisterEvent('X4LAN_NativeGate.Attention',function(_,count) nearby=tonumber(count) end)
+-- native_gate_snapshot_menu_after (X4MP_HOST_SAME_X4: the host's own X4 makes the capture, netlobby.SameX4Capture): once
+-- the launcher has put the page's config back (ui/config.lua no longer names a session: the save is copied, or the
+-- capture failed), this X4 leaves the new game for its start menu as X4's own Exit to main menu does, back on the page.
+local menu_after=cfg.native_gate_snapshot_menu_after==true
+local menu_seen,menu_left=0,false
+local function page_back()
+ local chunk=loadfile('./extensions/x4_lan_lab/ui/config.lua')
+ if not chunk then return false end
+ local env={};setfenv(chunk,env)
+ if not pcall(chunk) then return false end
+ local lobby=type(env.X4LAN_CONFIG)=='table' and env.X4LAN_CONFIG.lobby
+ return type(lobby)=='table' and not lobby.session
+end
+local function menu_watch()
+ if not menu_after or menu_left then return end
+ pcall(ffi.cdef,'const char* GetGameStartName(void);')
+ local okname,name=pcall(function() return ffi.string(C.GetGameStartName()) end)
+ if not okname or name=='startmenu' then return end   -- never a quit from the start menu itself
+ local t=getElapsedTime()   -- real time: the game's clock may be paused
+ if t-menu_seen<1 and t>=menu_seen then return end
+ menu_seen=t
+ if not page_back() then return end
+ menu_left=true
+ local ok,why=false,'no QuitModule'
+ if type(QuitModule)=='function' then ok,why=pcall(QuitModule) end
+ log('MENU_AFTER quit_module ok='..tostring(ok)..(why and ' why='..tostring(why) or ''))
+end
 local function frame()
+ menu_watch()
  if done then return end
  if fixed and not owner then owner=assert(fixed.start('fixed60'));log('FIXED60 armed') end
  if not C.IsPlayerValid() then

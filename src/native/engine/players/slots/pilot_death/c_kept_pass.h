@@ -4,6 +4,41 @@
 /* ---- The pass ---- */
 
 static int pstart_pass(unsigned k, uint64_t tick); /* players/slots/pilot_start.h */
+/* The spacesuit X4's controller flies (X4's eject made it for its own player), or NULL. */
+static unsigned char *pdeath_flown_suit(unsigned char *controller) {
+    void *vtable = NULL;
+    unsigned char *flown = NULL;
+    if (!controller || !read_local(controller + 0x28, &flown, 8) || !flown ||
+        !read_local(flown, &vtable, 8) || vtable != (void *)(X4B(pnat_base, PVEH_SUIT_VTABLE))) {
+        return NULL;
+    }
+    return flown;
+}
+/* The stay of slot 1: once X4's eject has put its player in a spacesuit, that suit is the slot's vehicle
+ * through
+ * the respawn's own seat (no new ship). Until then, or without a suit, the slot waits as before. 0: refused.
+ * */
+static int pdeath_stay_first(uint64_t tick, unsigned char *controller) {
+    pdeath_slot *d = &pdeath_slots[0];
+    uint64_t id = 0;
+    unsigned cls = 0;
+    if (d->state != PDEATH_DEAD || tick < d->dead_tick + PDEATH_SUIT_LAG) {
+        return 1;
+    }
+    pvehk_control_of(pdeath_flown_suit(controller), &id, &cls);
+    if (!id) {
+        return 1;
+    }
+    d->ship = id;
+    if (!pdeath_seat(1, controller)) {
+        return 0;
+    }
+    pveh_in_suit = 1;
+    ++d->stays;
+    pdeath_event("stay", 1);
+    pdeath_event("suit1", 1);
+    return 1;
+}
 /* First thing in a pass, before the pieces that rely on the slot ships. */
 static int pdeath_pass(uint64_t tick, unsigned char *controller) {
     uint64_t take = pilot_start - PILOT_SUPPRESS_LEAD;
@@ -33,10 +68,7 @@ static int pdeath_pass(uint64_t tick, unsigned char *controller) {
         pvehk_watch_row(k, tick);
         /* a save with X4's player in its own suit: slot 1 is in it from the start, as after an eject */
         if (k == 1 && tick == take + 2 && !pveh_in_suit && !s->dead && !d->lost && controller && pnat_ship) {
-            void *vtable = NULL;
-            unsigned char *flown = NULL;
-            if (read_local(controller + 0x28, &flown, 8) && flown == pnat_ship &&
-                read_local(pnat_ship, &vtable, 8) && vtable == (void *)(X4B(pnat_base, PVEH_SUIT_VTABLE))) {
+            if (pdeath_flown_suit(controller) == pnat_ship) {
                 pveh_in_suit = 1;
                 pdeath_event("suit1", 1);
                 pvehk_watch_start(1, pnat_ship, tick);
@@ -50,6 +82,13 @@ static int pdeath_pass(uint64_t tick, unsigned char *controller) {
         }
         if (k == 1 && d->lost && !s->dead && !controller && pveh_aboard_until && tick <= pveh_aboard_until) {
             (void)pveh_aboard(s, d); /* ...and on foot in a ship by now */
+        }
+        /* the stay: out in its suit, its ship destroyed: no ship to return to; it stays where it is */
+        if (k >= 2 && d->out == 2 && (pdeath_suit & PDEATH_SUIT_STAY) && d->home &&
+            !pdeath_find(pdeath_map, d->home, 4)) {
+            d->home = 0;
+            ++d->gone;
+            pdeath_event("homegone", k);
         }
         /* X4's entry check where its own player's flight byte keeps it off: a slot in its suit */
         if (k >= 2 && !s->dead && !d->lost && d->out == 2) {
@@ -74,6 +113,12 @@ static int pdeath_pass(uint64_t tick, unsigned char *controller) {
         }
         if (!s->dead) {
             continue;
+        }
+        if (k == 1 && (pdeath_suit & PDEATH_SUIT_STAY) && !pdeath_stay_first(tick, controller)) {
+            return 0;
+        }
+        if (!s->dead) {
+            continue; /* the stay: slot 1 in X4's eject suit */
         }
         if (pdeath_suit && k >= 2 && !pdeath_suit_pass(k, tick)) {
             return 0;

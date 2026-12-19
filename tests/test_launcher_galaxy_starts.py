@@ -107,8 +107,11 @@ class TableTests(unittest.TestCase):
             for mode in ('coop', 'factions'):
                 rows, refused = hoststarts.table(cat, {(1021, 500): 'The Fleet'}, mode)
                 self.assertEqual([row['id'] for row in rows], BASE_ROWS + ['mod_fleet_start'])
+                # near: the base start placed in the mod start's own sector (cluster_90): the others' default there
+                why = rows[-1].pop('players_why')   # its crew and fleet entries are of no form a copy reads: greyed for the others
+                self.assertIn('parts this reader does not know', why)
                 self.assertEqual(rows[-1], {'id': 'mod_fleet_start', 'label': 'The Fleet', 'story': False, 'galaxy': True,
-                                            'mod': MOD, 'page': 1021, 'line': 500})
+                                            'mod': MOD, 'near': ['alpha_start'], 'page': 1021, 'line': 500})
                 self.assertFalse([row for row in rows[:-1] if 'galaxy' in row])   # the base rows as before
                 self.assertIn("capture's docked form", refused['mod_docked_start'])
             with active('ws_999'):   # another mod is the game's: this one's starts are no galaxy starts
@@ -128,6 +131,17 @@ class TableTests(unittest.TestCase):
         for wrong in ('g', 'nope'):   # a galaxy start is nobody's but the host's
             with self.subTest(others=wrong), self.assertRaises(ValueError):
                 hoststarts.players_start(rows, 'g', wrong)
+
+    def test_in_a_mods_galaxy_the_others_start_in_the_hosts_known_space(self):
+        """After the Fall (atf-combo, 18 Dec): the Discover start's sector is the Xenon's in the mod's galaxy; a start
+        placed in the mod start's own sector or its known space comes first, DEFAULT only without one."""
+        rows = [{'id': 'a', 'story': False}, {'id': 'x4ep1_gamestart_discover', 'story': False}, {'id': 'b', 'story': False},
+                {'id': 'g', 'story': False, 'galaxy': True, 'mod': MOD, 'near': ['gone', 'b', 'a']}]
+        self.assertEqual(hoststarts.players_default(rows, rows[3])['id'], 'b')
+        self.assertEqual(hoststarts.players_start(rows, 'g'), (rows[3], rows[2]))
+        self.assertEqual(hoststarts.players_start(rows, 'g', 'a'), (rows[3], rows[0]))   # the host's own choice stands
+        rows[3]['near'] = ['gone']
+        self.assertEqual(hoststarts.players_default(rows, rows[3])['id'], 'x4ep1_gamestart_discover')
 
     def test_the_session_spec_of_a_galaxy_start(self):
         with tempfile.TemporaryDirectory() as d, active():

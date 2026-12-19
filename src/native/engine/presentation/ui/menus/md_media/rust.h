@@ -165,6 +165,10 @@ uint64_t x4mdv_mdv_question_actor(unsigned seq);
 static inline uint64_t mdv_question_actor(unsigned seq) {
     return x4mdv_mdv_question_actor(seq);
 }
+uint64_t x4mdv_mdv_offer_interaction(int id);
+static inline uint64_t mdv_offer_interaction(int id) {
+    return x4mdv_mdv_offer_interaction(id);
+}
 int x4mdv_mdv_pins(void);
 static inline int mdv_pins(void) {
     return x4mdv_mdv_pins();

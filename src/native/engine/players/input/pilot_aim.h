@@ -31,6 +31,10 @@
 /* Switches (session defaults: tools/dev/native_gate_defaults.lua).
  *   native_gate_pilot_aim          default on; needs pilot_fire = 'record' and pilot_stock
  *   native_gate_pilot_aim_assist   default on; needs native_gate_pilot_aim (gate.pilot_aim(1, 1))
+ *   native_gate_pilot_aim_source   default on: the cursor aims only after this PC's mouse fire, a stick, pad
+ *                                  or key fire aims straight with the assist, as X4 (gate.pilot_aim(1, a, 1))
+ *   native_gate_pilot_aim_own_options  default on: each player's own aim assist and "shoot at
+ *                                  the cursor" (gate.pilot_stock(c, s, 1): pstk_own_option)
  *   native_gate_pilot_aim_script   test: {{from, to, x, y, z, fire, mode}, ...}, scripted aims by the probe
  * No stop reason: a refused arm (paim_why) fails the probe's arming. Status: gate.pilot_aim_status. */
 

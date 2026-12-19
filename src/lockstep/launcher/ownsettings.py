@@ -99,8 +99,7 @@ SESSION_CONFIG = frozenset({
     'nosound', 'speaktargetname',
     # flight and combat options X4 reads in the replayed player control path (players/input/pilot_stock.h pstk_settings_using
     # fingerprints them into the per-tick receipt: differing values are a desync at the first tick) or in the death path
-    'autoroll', 'stopshipinmenu', 'aimassist', 'collisionassist', 'toggleboost2', 'forceshootatcursor',
-    'emergencyeject', 'fpusecameraforward',
+    'autoroll', 'stopshipinmenu', 'collisionassist', 'toggleboost2', 'emergencyeject', 'fpusecameraforward',
     # sticky full throttle (config.xml only, no menu line): PlayerController::vfunc33 0xd97e80, the step of every slot's
     # ship, reads it and then holds the throttle setpoint at full after a short full-throttle input (9 Dec sweep): a
     # player's own value would run on every slot's ship on that PC alone. Never imported: X4's default (off) everywhere.
@@ -129,7 +128,14 @@ SESSION_CONFIG = frozenset({
 #   options menu): a preference of the player's own clicks, whose orders reach every client as that player's commands.
 #   Now the player's own answer comes over; a player without one gets profile.config_xml's 'keep' (what X4's
 #   interaction menu does while the setting is unset, as every session did until now), so the question never shows.
-FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'orderqueue'})
+# - aimassist (options 0x2f4b9c0/0x2f4b9c4) and forceshootatcursor (0x38f52d8) (17 Dec, the owner: "per player is
+#   probably needed"): X4 reads them in the options menu, the HUD's aim assist icon, an input action and its player
+#   gun aim (PlayerShootController 0x7e8650 / 0x7e8e60). The gun aim of every player's ship is decided on that
+#   player's own PC and travels in the record (the manual and assist bits, players/input/pilot_aim); on the replayed
+#   path X4's aim reads the record's bits in their place (native_gate_pilot_aim_own_options: neither held nor in the
+#   receipt, pilot_stock/settings.h pstk_own_option).
+FORMER_SESSION_CONFIG = frozenset({'togglemouselook', 'gamepadmode', 'improvedcontrollermode', 'orderqueue',
+                                   'aimassist', 'forceshootatcursor'})
 # profile.config_xml: a menu keeps the ship flying; the target's name is not read aloud (speaktargetname, X4's default on:
 # U::Player 0x705b80 queues that line on the player's computer only when THIS PC's input steers by mouse (input +0x9053)
 # or the player stands, so the line, the computer's busy state and the MD instances its end makes were on one PC only:

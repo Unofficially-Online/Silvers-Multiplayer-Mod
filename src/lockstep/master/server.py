@@ -604,6 +604,7 @@ class Master:
         """A finished upload: keep it in the game (True for a join file), or drop it when the game ended meanwhile."""
         join_file = files.join_tick(name) is not None
         replaced = None
+        remade = False
         with self.lock:
             game.uploading.discard(name)
             game.uploading_bytes.pop(name, None)
@@ -616,6 +617,14 @@ class Master:
                     self.budget.release(previous.size)
                     if not join_file:
                         replaced = previous.path   # a join file is replaced in place, under its own name
+                if not join_file and previous and previous.sha256 != sha and game.state == 'lobby':
+                    # the host made the session again before the start (the players' own custom starts, 17 Dec): every
+                    # joiner fetches it again (the lobby answer's 'files') and says ready again with it
+                    remade = True
+                    for member in game.players.values():
+                        if not member.host:
+                            member.ready = member.page = False
+                    game.touch()
                 session_bytes = sum(stored.size for stored in game.files.values())
                 join_bytes = sum(stored.size for stored in game.join_sizes.values())
                 game.bytes_stored = session_bytes + join_bytes
@@ -625,7 +634,8 @@ class Master:
             raise ApiError(404, 'not_found', 'the game ended during the upload')
         if replaced:
             self.delete_later(replaced)
-        self.log(f'master: game {game.game_id}: {name} stored ({size >> 10} KiB)')
+        self.log(f'master: game {game.game_id}: {name} stored ({size >> 10} KiB)'
+                 + ('; the host made the session again: every joiner is unready until it has it' if remade else ''))
         return join_file
 
     def api_download(self, handler, route, query):
@@ -709,10 +719,11 @@ class Master:
         return int(values[0])
 
     def api_ready(self, handler, route, query):
-        body = handler.read_json()
+        body = handler.read_json(extra=games.CARD_MAX_BYTES)
         ready = body.get('ready', True)
         if not isinstance(ready, bool):
             raise ApiError(400, 'bad_request', 'ready: true or false')
+        card = self.parse(lambda body: games.card_of(body.get('card')), body) if 'card' in body else False
         with self.lock:
             game = self.game_or_404(route['game'])
             player = self.find_player(game, self.credentials(handler, body))
@@ -724,6 +735,10 @@ class Master:
             player.ready = ready
             player.ready_at = time.time()
             player.page = ready and body.get('page') is True   # a launcher since 9 Dec: its X4 shows the page
+            if card is not False:   # a ready without the field (an older launcher, an unready) keeps the last card
+                if game.state != 'lobby' and card != player.card:
+                    raise ApiError(409, 'state', 'a custom start card is chosen before the start')
+                player.card = card
             game.touch()
             starts = self.auto_start_due(game)
         if starts:
@@ -1722,11 +1737,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ApiError(400, 'bad_request', 'Content-Length: a byte count')
         return int(text)
 
-    def read_json(self):
-        """The JSON object of the request body ({} for none), at most MasterLimits.json_bytes_max bytes."""
+    def read_json(self, extra=0):
+        """The JSON object of the request body ({} for none), at most MasterLimits.json_bytes_max bytes (+ `extra`: a
+        ready's room for its custom start card)."""
         length = self.body_length()
-        if length > self.server.master.limits.json_bytes_max:
-            raise ApiError(413, 'too_large', f'a request has at most {self.server.master.limits.json_bytes_max >> 10} KiB')
+        most = self.server.master.limits.json_bytes_max + extra
+        if length > most:
+            raise ApiError(413, 'too_large', f'a request has at most {most >> 10} KiB')
         if length == 0:
             return {}
         data = b''

@@ -147,6 +147,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(rf_path_release), int (vo
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_previous), double (double now, double previous, double last, int set)), "c_api.rs function rf_tls_previous: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_step_at), void (unsigned char *tls)), "c_api.rs function rf_tls_step_at: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_tls_step), void (void)), "c_api.rs function rf_tls_step: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_quit_owed), int (void)), "c_api.rs function rf_quit_owed: not the C prototype");
+_Static_assert(__builtin_types_compatible_p(__typeof__(rf_quit_pay), int (void)), "c_api.rs function rf_quit_pay: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_worker_end), void (void)), "c_api.rs function rf_worker_end: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_slot10_done), void (int64_t ticks)), "c_api.rs function rf_slot10_done: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(rf_render), unsigned (void (*original)(void *, uint8_t), void *frame, uint8_t loading, int late, int64_t lateness)), "c_api.rs function rf_render: not the C prototype");

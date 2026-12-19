@@ -33,3 +33,11 @@ that ended meanwhile, a menu that closed) left the mouse dead until the next cha
 The fix: on X4's UI thread, the first gate.ui_foreground poll that finds the window in front again after one that did
 not runs X4's own refresh of that mode, 0xddb60 (the same evaluation as the callbacks' tail), on X4's input object.
 It touches this client's input object and cursor only. `ui_focus_refreshes` counts these refreshes.
+
+## gate.ui_char_key (18 Dec 2026)
+
+The owner: "people can't open the chat with / or \". The chat's two keys were the US keys of '/' and '\' by scan code
+(0x35, 0x2b): on German, French, Nordic and other layouts they type other characters, and '/' or '\' sits on another
+key with Shift or AltGr, which the chat refused (AltGr holds Ctrl+Alt). X4's UI Lua cannot call user32, so the gate
+now answers gate.ui_char_key(code point) with VkKeyScanW on X4's UI thread (the window's layout): the virtual key and
+the modifiers it needs. The chat polls that key and opens only with exactly those modifiers.

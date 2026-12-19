@@ -37,6 +37,9 @@ fn refuse(why: &'static core::ffi::CStr) -> bool {
 
 /// In pres_enter, last: the slot's faction in the player faction's place; true when it is (fpres_enter).
 pub fn enter(slot: u32) -> bool {
+    if STATE.armed.is_set() && x4::os::thread_id() == c_api::ui_thread() {
+        STATE.view_slot.set(slot); // every slot, slot 1 too: company vision's local company
+    }
     if !STATE.armed.is_set() || c_api::open() != 0 {
         return false;
     }
@@ -73,6 +76,7 @@ pub fn enter(slot: u32) -> bool {
 
 /// In pres_leave, first: every byte back (fpres_leave).
 pub fn leave() {
+    STATE.view_slot.set(0);
     if c_api::open() == 0 {
         return;
     }

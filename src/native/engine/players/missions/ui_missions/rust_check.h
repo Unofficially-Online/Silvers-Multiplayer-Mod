@@ -29,6 +29,10 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(uimis_unmapped), volatile
 _Static_assert(_Generic(&(uimis_unmapped), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uimis_unmapped: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uimis_rows_lost), volatile int64_t), "c_api.rs state uimis_rows_lost: not the C type");
 _Static_assert(_Generic(&(uimis_rows_lost), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uimis_rows_lost: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uimis_offer_talks), volatile int64_t), "c_api.rs state uimis_offer_talks: not the C type");
+_Static_assert(_Generic(&(uimis_offer_talks), volatile int64_t *: 1, default: 0) == 1, "c_api.rs state uimis_offer_talks: C's volatile is spelled x4::c::Volatile<T> there, and only then");
+_Static_assert(__builtin_types_compatible_p(__typeof__(uimis_offer_monitor), int), "c_api.rs state uimis_offer_monitor: not the C type");
+_Static_assert(_Generic(&(uimis_offer_monitor), volatile int *: 1, default: 0) == 0, "c_api.rs state uimis_offer_monitor: C's volatile is spelled x4::c::Volatile<T> there, and only then");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uimis_send_dialog), int (unsigned kind)), "c_api.rs function uimis_send_dialog: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uimis_read), int (const void *from, void *to, size_t n)), "c_api.rs function uimis_read: not the C prototype");
 _Static_assert(__builtin_types_compatible_p(__typeof__(uimis_cue), unsigned char *(uint64_t id)), "c_api.rs function uimis_cue: not the C prototype");

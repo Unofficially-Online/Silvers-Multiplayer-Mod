@@ -89,6 +89,13 @@ RUNS = {
     # the rooms test's --repeat (contrib/ferrite-tele-8 on), otherwise the run is an ERROR
     'rooms3': dict(scenario='rooms', args=['--repeat', '2'], minutes=8),
     'rooms3apart': dict(scenario='rooms', args=['--repeat', '2', '--apart'], minutes=8),
+    # the transporter to a room and back to the own ship's dock area (the row of its docking bay, picked by the bay's ID),
+    # own companies, the ships held docked: the 0.27.1 report (player 2 fell ~50 m), which C6 / C7 never travel
+    'roomshome': dict(scenario='rooms', args=['--next-room', '@home', '--hold', '--mode', 'factions'], minutes=9),
+    # own companies: each player gets up in its docked ship (the NPC pilot it came with, no hold) and walks to the pad; the
+    # ship stays docked with no Undock order (0.27.1: player 2's ship undocked at the get-up); coop is the control
+    'shipstays': dict(scenario='rooms', args=['--ship-stays', '--mode', 'factions'], minutes=9),
+    'shipstays_c': dict(scenario='rooms', args=['--ship-stays', '--mode', 'coop'], minutes=9),
     # REAL INPUT kind: the click / key goes into the client's window (tools/dev/fm_input_driver.py beside the run)
     'dockseat_in': dict(scenario='dockseat', args=['--input'], minutes=12, input=True),
     'talkin': dict(scenario='talkinput', args=['--players', '1,2', '--delay', '2:3000'], minutes=12, input=True),
@@ -191,6 +198,12 @@ CELLS = [
      'the last one arrived at; both players at the same booths', 'rooms3', ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
     ('C7', 'C', 'station transporter 3 trips in a row as C6, the players far apart (player 1 at another station)', 'rooms3apart',
      ['walked', 'menu', 'travelled', 'trip2', 'trip3'], (1, 2)),
+    ('C8', 'C', "station transporter to a room and back to the own ship's dock area (the row of its docking bay), own "
+     "companies: the player arrives in that dock area and stands (0.27.1: player 2 fell through the floor)", 'roomshome',
+     ['walked', 'menu', 'travelled', 'menu2', 'travel2', 'stands_h1', 'stands_h2'], (1, 2)),
+    ('C9', 'C', 'own companies: player 2 steps out of its docked ship (its NPC pilot aboard): the ship stays docked, no '
+     'Undock order, 600 ticks (0.27.1: it flew off the pad); player 1 the same', 'shipstays', ['out', 'shipstays'], (1, 2)),
+    ('C9C', 'C', "C9's control in coop: the ship stays", 'shipstays_c', ['out', 'shipstays'], (1, 2)),
     ('E1', 'E', "player 2 switches off 'NPC awaiting orders', player 1's ship arrives: the setting is the session's, no hail on one PC only", 'notifyhail', None, (1, 2)),
     ('E2', 'E', "the same with the box left on (the control): the hail on both clients", 'notifyhail_b', None, (1, 2)),
     ('E3', 'E', "E1, then player 1 switches it on again and the ship arrives once more", 'notifyhail_re', None, (1, 2)),

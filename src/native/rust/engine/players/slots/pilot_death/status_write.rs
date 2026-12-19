@@ -131,6 +131,8 @@ fn scan_poll_zone(row: &mut Row<'_>, piece: u32) {
             row.append_text(" scanposts=").append_int(c_api::scan_posts_installed());
             row.append_text("/").append_uint(SCAN_POSTS);
             row.append_text("/").append_i64(c_api::scan_posts_forwarded());
+            super::scan::probe_row(row);
+            super::scan_view::status(row);
         }
         1 => {
             row.append_text(" poll=").append_int(c_api::poll_on());
@@ -143,8 +145,8 @@ fn scan_poll_zone(row: &mut Row<'_>, piece: u32) {
     }
 }
 
-/// Slot 1's vehicle (adopted, suits left, in a suit, on foot into a ship), slots 2..N's airlock (into a suit,
-/// home again, dock keys given to X4, suit weapons grouped, faults) and suit kit (lists, launchers).
+/// Slot 1's vehicle (adopted, suits left, in a suit, on foot into a ship), 2..N's airlock (suit, home, dock
+/// keys, suit weapons, faults), the stays (deaths lived on, homes gone while out) and suit kit (lists, launchers).
 fn vehicle_airlock_kit(row: &mut Row<'_>, piece: u32) {
     match piece {
         0 => {
@@ -162,6 +164,13 @@ fn vehicle_airlock_kit(row: &mut Row<'_>, piece: u32) {
                 .append_u64(suit_state::STATE.weapons.get());
             row.append_text("/").append_uint(suit_state::STATE.equip_faults.get());
         }
+        2 => {
+            let slots = 1..=c_api::slot_count();
+            let stays = slots.clone().fold(0u32, |n, k| n.wrapping_add(c_api::slot_stays(k)));
+            let gone = slots.fold(0u32, |n, k| n.wrapping_add(c_api::slot_homes_gone(k)));
+            row.append_text(" stay=").append_uint(stays);
+            row.append_text("/").append_uint(gone);
+        }
         _ => {
             row.append_text(" suitkit=").append_u64(suit_state::STATE.lists.get());
             row.append_text("/").append_u64(suit_state::STATE.launchers.get());
@@ -178,6 +187,15 @@ fn launch(row: &mut Row<'_>) {
     row.format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(0)));
     row.append_text(",").format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(1)));
     row.append_text(",").format_f64(c"%.3f", f64::from(suit_state::STATE.launch_velocity.at(2)));
+}
+
+/// The eject's later steps given, suit hatches opened, ships without one.
+fn exit(row: &mut Row<'_>) {
+    let exits = suit_state::STATE.exit.get().counts;
+    row.append_text(" exit=").append_u64(exits[0]);
+    for count in &exits[1..] {
+        row.append_text("/").append_u64(*count);
+    }
 }
 
 /// The whole row (C's pdeath_status): its length, or 0 when it did not fit or a part answered 0.
@@ -219,13 +237,16 @@ pub fn status(row: &mut Row<'_>) -> c_int {
             scan_poll_zone(row, piece);
         }
     }
-    for piece in 0..3 {
+    for piece in 0..4 {
         if row.fits() {
             vehicle_airlock_kit(row, piece);
         }
     }
     if row.fits() {
         launch(row);
+    }
+    if row.fits() {
+        exit(row);
     }
     row.end()
 }

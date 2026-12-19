@@ -15,9 +15,12 @@ const PREV_MASK: u64 = 0xffff_ffff;
 
 /// Move the head to `base` (C's rid_apply); false with the stage set: nothing changed.
 pub fn apply(map: Address, base: u32) -> bool {
+    let at = map_read::field(map, id_registry::proposed::HEAD);
+    // A foreign universe that stayed in block 0.
+    let past = STATE.again_foreign.get() != 0 && (at == 0 || at > base);
     if STATE.again_on.get() != 0
         && !map.offset(id_registry::proposed::BANKS).load_plain::<Address>().is_null()
-        && !map.offset(id_registry::proposed::SECOND_BANK).load_plain::<Address>().is_null()
+        && (!map.offset(id_registry::proposed::SECOND_BANK).load_plain::<Address>().is_null() || past)
         && !super::map_again::rebuild(map, base)
     {
         return false;

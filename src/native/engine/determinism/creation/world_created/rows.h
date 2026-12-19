@@ -25,6 +25,7 @@ static int created_status(char *out, size_t capacity) {
     status_u64(&row, "foreign_other", created_foreign_other);
     status_u64(&row, "orphans", created_orphans);
     status_u64(&row, "macro_unknown", created_macro_unknown);
+    status_u64(&row, "connected", created_connected);
     status_u64(&row, "rehash", created_rehash);
     status_u64(&row, "imported", created_imported);
     status_u64(&row, "duplicate", created_duplicate);

@@ -21,6 +21,7 @@
 #ifndef X4MP_RUST_PILOT_DEATH /* in Rust: c_api.rs constants, #[c_define] (the shell defines them) */
 #define PVEHK_PLACE 0x4e7e50u
 #define PVEHK_PUSH 2.0f /* the transporter's "Use Spacesuit" (0xef3ca6: eject(player, 0, 1, 0, 0)) */
+#define PVEHK_ENTRY_DELAY 5.0 /* seconds a ship without a suit hatch raises its entry time by (the eject's) */
 #define PVEHK_VELOCITY 0x3dc040u /* (component, out velocity (8 floats), time, space, 0, 1, NULL) */
 #define PVEHK_LINEAR 0xe23440u /* U::LinearVelocityController(memory, &pose, &velocity, time, 1) */
 #define PVEHK_LINEAR_SIZE 0xb0u
@@ -35,6 +36,7 @@
 #endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_state.rs) */
 static pvehk_launch_fns pvehk_lf;
+static pvehk_exit_state pvehk_x;
 static pvehk_functions pvehk_fn;
 static uint64_t pvehk_weapons;
 static unsigned pvehk_equip_faults;
@@ -49,6 +51,14 @@ static void pvehk_use_image(void) {
             X4P(PVEHK_VELOCITY));
     pvehk_lf.linear = (void *(*)(void *, const float *, const float *, double, int))(X4P(PVEHK_LINEAR));
     pvehk_lf.allocate = (void *(*)(size_t, uintptr_t, uintptr_t, uintptr_t, unsigned))(X4P(PVEHK_ALLOCATE));
+    pvehk_x.path_of = (__typeof__(pvehk_x.path_of))(X4P(X4_RVA_SUIT_EXIT_PATH_OF));
+    pvehk_x.assist = (__typeof__(pvehk_x.assist))(X4P(X4_RVA_SUIT_EXIT_PATH_FLIGHT_ASSIST));
+    pvehk_x.reference = (__typeof__(pvehk_x.reference))(X4P(X4_RVA_SUIT_EXIT_PATH_FORCED_REFERENCE));
+    pvehk_x.filter = (__typeof__(pvehk_x.filter))(X4P(X4_RVA_SUIT_EXIT_CHILD_FILTER));
+    pvehk_x.first = (__typeof__(pvehk_x.first))(X4P(X4_RVA_SUIT_EXIT_FIRST_CHILD));
+    pvehk_x.admit = (__typeof__(pvehk_x.admit))(X4P(X4_RVA_SUIT_EXIT_HATCH_ADMIT));
+    pvehk_x.open = (__typeof__(pvehk_x.open))(X4P(X4_RVA_SUIT_EXIT_HATCH_OPEN));
+    pvehk_x.hatch_class = (const uint32_t *)(X4P(X4_RVA_SUIT_EXIT_HATCH_CLASS));
 }
 #endif
 #ifndef X4MP_RUST_PILOT_DEATH /* this part's C; Rust: src/native/rust/engine (suit_kit) */
@@ -471,9 +481,80 @@ static void pvehk_launch_skip(const char *why) {
     pvehk_launch_why = why;
     ++pvehk_launch_skips;
 }
-/* Slot k's suit, `ship` the one it leaves: X4's start (above). 1 given, 0 not (the why counted). */
+/* X4's exit pose and push from the ship, a linear controller of both set on the suit (the setter runs even
+ * when the constructor answers NULL): the controller, NULL when no memory; the velocity into `given`. */
+static unsigned char *pvehk_motion(unsigned char *suit, void **vtable, unsigned char *ship,
+                                   unsigned char *zone, double now, float given[3]) {
+    _Alignas(16) float pose[16], velocity[8];
+    memset(pose, 0, sizeof(pose));
+    pose[4] = pose[9] = pose[14] = 1.0f;
+    memset(velocity, 0, sizeof(velocity));
+    pvehk_lf.place(ship, pose, velocity, PVEHK_PUSH, zone, now);
+    unsigned char *memory = pvehk_lf.allocate(PVEHK_LINEAR_SIZE, 0, 0, 0, 0x10);
+    if (!memory) {
+        return NULL;
+    }
+    unsigned char *controller = pvehk_lf.linear(memory, pose, velocity, now, 1);
+    ((void (*)(void *, void *, unsigned char, unsigned char))vtable[PVEHK_SET_MOVEMENT])(suit, controller,
+                                                                                         1, 0);
+    memcpy(given, velocity, 3 * sizeof(float));
+    return controller;
+}
+/* The eject's later steps are on unless the arming's suit value has bit 2 (native_gate_pilot_death_suit_hatch
+ * false); every function there. */
+static int pvehk_exit_on(void) {
+    return !(pdeath_suit & 2);
+}
+static int pvehk_exit_ready(void) {
+    return pvehk_x.path_of && pvehk_x.assist && pvehk_x.reference && pvehk_x.filter && pvehk_x.first &&
+           pvehk_x.admit && pvehk_x.open && pvehk_x.hatch_class;
+}
+/* The suit's path as the eject leaves it: its mode through the path's slot, no flight assist, the ship left
+ * (its id) as the forced reference. */
+static void pvehk_exit_path(unsigned char *suit, uint64_t ship_id) {
+    unsigned char *path = pvehk_x.path_of(suit, 1), **table = NULL;
+    if (path && read_local(path, &table, 8) && table) {
+        ((void (*)(unsigned char *, unsigned))table[X4_SUIT_EXIT_PATH_MODE_SLOT])(path,
+                                                                                  X4_SUIT_EXIT_PATH_MODE);
+    }
+    pvehk_x.assist(suit, 0);
+    if ((path = pvehk_x.path_of(suit, 1))) {
+        pvehk_x.reference(path, ship_id);
+    }
+}
+/* The eject's steps after the controller, as X4 runs them for its own player: the suit's path, then the
+ * ship's suit hatch (the eject's filter) takes the suit and opens with its door animation (a ship without
+ * one: its entry time raised), the ship left noted on a suit with a body. */
+static void pvehk_exit(unsigned k, unsigned char *suit, unsigned char *ship, double now) {
+    uint64_t ship_id = 0, body = 0;
+    (void)read_local(ship + 8, &ship_id, 8);
+    pvehk_exit_path(suit, ship_id);
+    unsigned char *chosen = pvehk_x.filter(ship, pvehk_x.hatch_class, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0);
+    unsigned char *hatch = NULL;
+    pvehk_x.first(ship, &hatch, chosen);
+    if (hatch) {
+        pvehk_x.admit(hatch, suit);
+        pvehk_x.open(hatch);
+        ++pvehk_x.counts[1];
+        pdeath_event("hatch", k);
+    } else {
+        unsigned char **table = NULL;
+        if (read_local(ship, &table, 8) && table) {
+            ((void (*)(unsigned char *, double))table[X4_SLOT_CONTAINER_RAISE_OWN_ENTRY_TIME_TO_AT_LEAST])(
+                    ship, now + PVEHK_ENTRY_DELAY);
+        }
+        ++pvehk_x.counts[2];
+        pdeath_event("nohatch", k);
+    }
+    if (read_local(suit + X4_SUIT_EXIT_SUIT_BODY, &body, 8) && body) {
+        memcpy(suit + X4_SUIT_EXIT_SUIT_LEFT_SHIP, &ship_id, 8);
+        memcpy(suit + X4_SUIT_EXIT_SUIT_LEFT_TIME, &now, 8);
+    }
+    ++pvehk_x.counts[0];
+}
+/* Slot k's suit, `ship` the one it leaves: X4's start (above), then (on) the eject's later steps under
+ * their own guard. 1 given, 0 not (the why counted). */
 static int pvehk_launch(unsigned k, unsigned char *suit, unsigned char *ship) {
-    (void)k;
     if (!pvehk_lf.place || !pvehk_lf.velocity || !pvehk_lf.linear || !pvehk_lf.allocate) {
         pvehk_launch_skip("functions");
         return 0;
@@ -497,20 +578,11 @@ static int pvehk_launch(unsigned k, unsigned char *suit, unsigned char *ship) {
         pvehk_launch_skip("vtable");
         return 0;
     }
-    _Alignas(16) float pose[16], velocity[8];
+    float velocity[3] = {0, 0, 0};
     int fault = 0;
-    void *controller = NULL;
-    memset(pose, 0, sizeof(pose));
-    pose[4] = pose[9] = pose[14] = 1.0f;
-    memset(velocity, 0, sizeof(velocity));
+    unsigned char *controller = NULL;
     __try {
-        pvehk_lf.place(ship, pose, velocity, PVEHK_PUSH, zone, now);
-        void *memory = pvehk_lf.allocate(PVEHK_LINEAR_SIZE, 0, 0, 0, 0x10);
-        if (memory) {
-            controller = pvehk_lf.linear(memory, pose, velocity, now, 1);
-            ((void (*)(void *, void *, unsigned char, unsigned char))vtable[PVEHK_SET_MOVEMENT])(
-                    suit, controller, 1, 0);
-        }
+        controller = pvehk_motion(suit, vtable, ship, zone, now, velocity);
     } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
                                                                  : EXCEPTION_CONTINUE_SEARCH) {
         fault = 1;
@@ -522,6 +594,14 @@ static int pvehk_launch(unsigned k, unsigned char *suit, unsigned char *ship) {
     if (!controller) {
         pvehk_launch_skip("allocate");
         return 0;
+    }
+    if (pvehk_exit_on() && pvehk_exit_ready()) {
+        __try {
+            pvehk_exit(k, suit, ship, now);
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {
+            pdeath_event("exitfault", k);
+        }
     }
     memcpy(pvehk_launch_velocity, velocity, sizeof(pvehk_launch_velocity));
     pvehk_launch_why = "-";

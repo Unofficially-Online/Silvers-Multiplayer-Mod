@@ -105,7 +105,9 @@ local function md_args(step,found)
   -- per-player start steps (kit, wallet, reputation, blueprint, research, known_sector, known)
   gamestart=step.gamestart or '',op=step.op or '',mega=step.mega or 0,units=step.units or 0,other=step.other or '',ware=step.ware or '',
   knownsector=step.knownsector or '',count=step.count or 0,kfaction=step.kfaction or '',hasfaction=step.hasfaction or 0,
-  shipyards=step.shipyards or 0}
+  shipyards=step.shipyards or 0,
+  -- a slot ship's Wait order stays docked as a player-owned ship's (the stock default reads the true owner)
+  staydocked=cfg.native_gate_slot_ship_stay_docked==true and 1 or 0}
  if step.source=='saved' then a.object=ConvertStringToLuaID(found[step.ship]) end
  if step.source=='create' then
   local c=step.create

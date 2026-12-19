@@ -219,6 +219,11 @@ pub fn claim_scoped(claim: &Claim) -> bool {
     claim_scoped_c(claim) != 0
 }
 
+/// `claim` moves people between ships or posts (c_shared.h's crew names).
+pub fn claim_crew(claim: &Claim) -> bool {
+    claim_crew_c(claim) != 0
+}
+
 /// The guard's argument `i` of the call saved at `frame` (ui_guard's uiguard_arg).
 pub fn arg(frame: Address, i: usize) -> u64 {
     guard_arg(frame, i as u32)
@@ -699,11 +704,13 @@ x4::c_api! {
         fn capture_slot() -> u32 = "(uint32_t)pstk_capture_slot";
         fn own_armed() -> c_int = "mpp_armed";
         fn other_slot_ship(runtime: u64, slot: u32) -> c_int = "uirep_other_slot_ship(runtime, slot)";
+        fn ship_held_other(runtime: u64, slot: u32) -> c_int = "uirep_ship_held_other(runtime, slot)";
         fn slot_faction(slot: u32) -> Address = "(unsigned char *)uitrade_slot_faction(slot)";
         fn player_faction() -> Address = "(unsigned char *)*uitrade_player_faction()";
         fn owner_of(object: Address) -> Address = "(unsigned char *)uitrade_owner(object)";
         fn claim_index_c(claim: *const Claim) -> u32 = "(uint32_t)(claim - uibuild_claims)";
         fn claim_scoped_c(claim: *const Claim) -> c_int = "uibuild_claim_scoped(claim)";
+        fn claim_crew_c(claim: *const Claim) -> c_int = "uibuild_claim_crew(claim)";
         fn plan_out_c(w: *mut Writer, container: u64, holomap: u64) = "uicons_plan_out(w, container, holomap)";
     }
     constants {

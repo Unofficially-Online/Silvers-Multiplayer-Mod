@@ -18,7 +18,7 @@ use super::status_write::{REF_TEXT, ref_text, row_find, row_text_write, status_w
 use super::transforms_compose::{Context, is_on};
 use super::types::{
     Call, DEPTH, GATE_FORGET, GATES, GateCells, Matrix, Mode, Outcome, PortableRef, RING, ROWS_PER_TICK,
-    RowCells, SITE_DOCK, SITE_FORMATION, SITES, STOP_REASON,
+    RowCells, SITE_DOCK, SITE_FORMATION, SITE_ROUTE, SITES, STOP_REASON,
 };
 use super::{chains_read, lua_export};
 
@@ -218,14 +218,24 @@ extern "C" fn ptf_hook4(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64
     hook_call(4, a, out, b, flag)
 }
 
-/// Hook of site 5 (dock_point).
+/// Hook of site 5 (route).
 extern "C" fn ptf_hook5(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
     hook_call(5, a, out, b, flag)
 }
 
-/// Hook of site 6 (dock_frame).
+/// Hook of site 6 (route_obstacle).
 extern "C" fn ptf_hook6(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
     hook_call(6, a, out, b, flag)
+}
+
+/// Hook of site 7 (dock_point).
+extern "C" fn ptf_hook7(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(7, a, out, b, flag)
+}
+
+/// Hook of site 8 (dock_frame).
+extern "C" fn ptf_hook8(a: *mut c_void, out: *mut f32, b: *mut c_void, flag: u64) -> *mut c_void {
+    hook_call(8, a, out, b, flag)
 }
 
 /// The hook of site `i` (C's ptf_hook: the last one for any other index).
@@ -237,7 +247,9 @@ pub fn hook_code(i: usize) -> Code {
         3 => ptf_hook3,
         4 => ptf_hook4,
         5 => ptf_hook5,
-        _ => ptf_hook6,
+        6 => ptf_hook6,
+        7 => ptf_hook7,
+        _ => ptf_hook8,
     };
     Code::of::<HierFn>(hook)
 }
@@ -320,7 +332,7 @@ x4::c_api! {
         ptf_active: Volatile<c_long> = STATE.active;
         ptf_page: *mut u8 = STATE.page;
         ptf_stage: *const c_char = STATE.stage;
-        ptf_site_calls: [Volatile<i64>; 7] = STATE.counts.site_calls;
+        ptf_site_calls: [Volatile<i64>; 9] = STATE.counts.site_calls;
         ptf_outside: Volatile<i64> = STATE.counts.outside;
         ptf_trivial: Volatile<i64> = STATE.counts.trivial;
         ptf_spaces: Volatile<i64> = STATE.counts.spaces;
@@ -404,6 +416,7 @@ x4::c_api! {
     constants {
         PTF_DEPTH = DEPTH;
         PTF_SITES = SITES;
+        PTF_SITE_ROUTE = SITE_ROUTE;
         PTF_SITE_DOCK = SITE_DOCK;
         PTF_SITE_FORMATION = SITE_FORMATION;
         PTF_RING = RING;

@@ -195,22 +195,16 @@ static void *ptf_hook5(void *a, float *out, void *b, uint64_t flag) {
 static void *ptf_hook6(void *a, float *out, void *b, uint64_t flag) {
     return ptf_call(6, a, out, b, flag);
 }
-static void *ptf_hook(unsigned i) {
-    switch (i) {
-        case 0:
-            return (void *)ptf_hook0;
-        case 1:
-            return (void *)ptf_hook1;
-        case 2:
-            return (void *)ptf_hook2;
-        case 3:
-            return (void *)ptf_hook3;
-        case 4:
-            return (void *)ptf_hook4;
-        case 5:
-            return (void *)ptf_hook5;
-        default:
-            return (void *)ptf_hook6;
-    }
+static void *ptf_hook7(void *a, float *out, void *b, uint64_t flag) {
+    return ptf_call(7, a, out, b, flag);
 }
-_Static_assert(PTF_SITES == 7u, "one hook per site");
+static void *ptf_hook8(void *a, float *out, void *b, uint64_t flag) {
+    return ptf_call(8, a, out, b, flag);
+}
+/* The hook of site i (the last one for any other index). */
+static const ptf_hier_fn ptf_hooks[PTF_SITES] = {ptf_hook0, ptf_hook1, ptf_hook2, ptf_hook3, ptf_hook4,
+                                                 ptf_hook5, ptf_hook6, ptf_hook7, ptf_hook8};
+static void *ptf_hook(unsigned i) {
+    return (void *)ptf_hooks[i < PTF_SITES ? i : PTF_SITES - 1u];
+}
+_Static_assert(PTF_SITES == 9u, "one hook per site");

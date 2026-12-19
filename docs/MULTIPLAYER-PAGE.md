@@ -212,10 +212,13 @@ right.
   and factions modes). Relations (15 Dec, open with Own companies only): Companies friendly / neutral / hostile, how
   the players' companies stand to each other at the start (default friendly = allied; build_play_overlay.py
   --relations, kept in the recipe for joiners and continued games; an older factions session: neutral). Host the game
-  sends `HOST|<public>|<players>[+<drop-in>]|<name>[|<start>][|company=own][|seta=<rule>][|relations=neutral|hostile]`
-  (no company field: the launcher's default, shared; no relations field: friendly). A game mod's own start (`host_starts`
+  sends `HOST|<public>|<players>[+<drop-in>]|<name>[|<start>][|company=own][|seta=<rule>][|relations=neutral|hostile][|p2p=on|off]`
+  (no company field: the launcher's default, shared; no relations field: friendly). Direct connections (18 Dec): a
+  dropdown Direct connections between players: on / off (default off, netkit.P2P_DEFAULT; `p2p=` only when the choice
+  differs from it): on puts native_gate_p2p=true in the session recipe's settings, so every joiner's overlay has it
+  and the relay (the host's own, or a master that reads it) names the peers; a pair whose routers refuse stays via host. A game mod's own start (`host_starts`
   row with `galaxy = true`, docs/MODS.md) adds the Other players row (the starts without `galaxy`) and `|others=<start>`
-  to HOST. The mods: a row per mod On (`host_mods`), then Add a mod ... (the full list, Find a mod on Enter, Done); each
+  to HOST, and a Player k row per slot 2..players (`|slots=<k>:<start|host>,...` for the rows not left as the others). The mods: a row per mod On (`host_mods`), then Add a mod ... (the full list, Find a mod on Enter, Done); each
   change sends `MOD|<folder>|on|off`.
   Without a master server (`master = 'none'` or `'down'`, below) Public and Drop-in slots are inactive with the reason
   as mouse-over.

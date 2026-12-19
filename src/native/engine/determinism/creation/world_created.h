@@ -70,7 +70,7 @@ static volatile LONG64 created_calls, created_noted, created_unreadable, created
 static uint64_t created_frames, created_assigned, created_retired, created_transient, created_other,
         created_excluded;
 static uint64_t created_foreign_main, created_foreign_other, created_orphans, created_macro_unknown,
-        created_rehash;
+        created_connected, created_rehash;
 static uint64_t created_imported, created_duplicate, created_last_tick,
         created_digest = 0xcbf29ce484222325ULL;
 static unsigned created_last_assigned, created_peak;

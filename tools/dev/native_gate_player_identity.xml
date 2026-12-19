@@ -64,6 +64,13 @@
       <set_faction_identity faction="$f" name="$a.$name" shortname="$a.$short" prefixname="$a.$name" description="'Lockstep player slot (X4 LAN Lab): %s'.[$a.$name]"/>
       <set_faction_known faction="$f" known="true"/>
       <set_faction_active faction="$f" active="true"/>
+      <!-- Stay docked (native_gate_player_staydocked.xml): this company's ships wait at a pad as the player faction's. -->
+      <do_if value="$a.$staydocked == 1">
+       <do_if value="typeof @global.$X4LAN_Companies != datatype.table">
+        <set_value name="global.$X4LAN_Companies" exact="table[]"/>
+       </do_if>
+       <set_value name="global.$X4LAN_Companies.{'$' + $f.id}" exact="true"/>
+      </do_if>
       <set_value name="$changed" exact="0"/>
       <!-- Reputation at start: this slot faction takes the player's relations to every NPC
            faction that is not relation-locked (locked ones come from the library). -->
@@ -107,6 +114,13 @@
      </do_else>
     </do_elseif>
     <do_elseif value="$a.$step == 'ship'">
+     <!-- Stay docked (native_gate_slot_ship_stay_docked, a default): X4's Wait order keeps a docked ship at its pad
+          only when its 'allowdocked' is true, by default for a ship of the player faction (not a capital ship); else
+          X4's order start (aiscripts/orders.base) gives it an immediate Undock. A slot's ship holds Wait with its NPC
+          pilot, who resumes it when the player gets up: in own companies its owner is the slot's faction, so the
+          default was false and the ship left the pad under its player (bd1 / fr1b / dgR2, 18 Dec). Here the slot's
+          ship gets player 1's value; $stay counts the orders where it differs from the stock default (0 in coop). -->
+     <set_value name="$stay" exact="0"/>
      <set_value name="$f" exact="if $a.$faction == 'player' then faction.player else @State.$byId.{'$' + $a.$faction}"/>
      <do_if value="typeof $f != datatype.faction or ($a.$faction != 'player' and not @State.$isPool.{'$' + $a.$faction})">
       <set_value name="$result" exact="'refused_faction_invalid'"/>
@@ -123,6 +137,13 @@
       </do_elseif>
       <do_elseif value="$ship.owner == $f">
        <set_value name="$result" exact="'unchanged'"/>
+       <!-- A ship handed over before stay docked (a continued game) keeps its stored Wait: it gets the value again. -->
+       <do_if value="$a.$staydocked == 1 and $ship != player.occupiedship and @$ship.pilot and @$ship.defaultorder.id == 'Wait' and not @$ship.defaultorder.$allowdocked and not $ship.isplayerowned and not $ship.iscapitalship">
+        <set_value name="$stay" exact="1"/>
+        <create_order object="$ship" id="'Wait'" default="true">
+         <param name="allowdocked" value="true"/>
+        </create_order>
+       </do_if>
       </do_elseif>
       <do_else>
        <do_if value="$ship == player.occupiedship">
@@ -136,7 +157,10 @@
              player who just got out (rooms, 28 Nov). A slot's ship holds the Wait order instead, as the session's
              piloted hulls do (native_gate_session_start.py, piloted): getting out at a dock never sends it off. -->
         <do_if value="@$ship.pilot">
-         <create_order object="$ship" id="'Wait'" default="true"/>
+         <set_value name="$stay" exact="if $a.$staydocked == 1 and not $ship.isplayerowned and not $ship.iscapitalship then 1 else 0"/>
+         <create_order object="$ship" id="'Wait'" default="true">
+          <param name="allowdocked" value="$stay == 1 or ($ship.isplayerowned and not $ship.iscapitalship)"/>
+         </create_order>
         </do_if>
        </do_else>
        <set_value name="$result" exact="if $ship.owner == $f then 'applied' else 'refused_owner_readback'"/>
@@ -162,7 +186,10 @@
         <rotation yaw="($a.$yaw)deg"/>
        </create_ship>
        <do_if value="@$ship.isoperational">
-        <create_order object="$ship" id="'Wait'" default="true"/>
+        <set_value name="$stay" exact="if $a.$staydocked == 1 and not $ship.isplayerowned and not $ship.iscapitalship then 1 else 0"/>
+        <create_order object="$ship" id="'Wait'" default="true">
+         <param name="allowdocked" value="$stay == 1 or ($ship.isplayerowned and not $ship.iscapitalship)"/>
+        </create_order>
         <raise_lua_event name="'X4LAN_PlayerIdentity.Ship' + $a.$slotname" param="$ship"/>
         <set_value name="$result" exact="if $ship.owner == $f then 'applied' else 'refused_owner_readback'"/>
        </do_if>
@@ -175,7 +202,7 @@
       <set_value name="$result" exact="'refused_source_invalid'"/>
      </do_else>
      <do_if value="@$ship.isoperational">
-      <set_value name="$detail" exact="'owner=%s occupied=%s macro=%s'.[$ship.owner.id, $ship == player.occupiedship, $ship.macro.id]"/>
+      <set_value name="$detail" exact="'owner=%s occupied=%s macro=%s staydocked=%s'.[$ship.owner.id, $ship == player.occupiedship, $ship.macro.id, $stay]"/>
      </do_if>
     </do_elseif>
     <do_elseif value="$a.$step == 'start'">

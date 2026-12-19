@@ -111,6 +111,7 @@ const set_attention_size  0x64  status=proposed  -- pinned bytes of component_se
 field creation_mode  0x68  status=verified  -- dword hashed into topology (stored by Create)
 const class_container  0x6f  status=proposed  -- class id 0x6f: container
 const class_ship  0x70  status=proposed  -- class id 0x70: a ship (diagnosis)
+field parent_connection  0x78  status=audited  -- the parent's template connection the component hangs on (change_parent 0x3d7010 stores its third argument here); a U::Connection record, its name at +0x10
 const class_occupiable_ship  0x75  status=proposed  -- HUDW_SHIP_CLASS: the readers' occupied ship is the player's first parent of class 0x75
 const class_none  0x79  status=proposed  -- class id X4 writes for none in a control event
 const view_cache_size  0x80  status=audited  -- one view cache bank

@@ -51,6 +51,29 @@ static unsigned uimis_conv_kind_of(const char *name) {
     }
     return 0;
 }
+/* A mission offer's interaction (the target monitor's click on an offer: 'missionoffer interaction'):
+ * its offer cue as a reference, so that every PC raises the same interaction as the clicking player
+ * (the Lua core's apply); any other interaction ID stays refused. */
+enum { UIMIS_OFFER_NOT, UIMIS_OFFER_PUSHED, UIMIS_OFFER_REFUSED };
+static int uimis_offer_capture(const char *name, int id) {
+    unsigned char data[1 + UIMIS_REF];
+    const uint64_t cue = uimis_offer_monitor ? mdv_offer_interaction(id) : 0;
+    if (!cue) {
+        return UIMIS_OFFER_NOT;
+    }
+    data[0] = UIMIS_C_OFFER;
+    if (!uimis_put_cue(data + 1, cue)) {
+        InterlockedIncrement64(&uimis_unmapped);
+        uirep_note_refusal(name, "offer_cue");
+        return UIMIS_OFFER_REFUSED;
+    }
+    if (!uirep_push(UIMIS_OP_CONVERSATION, data, sizeof(data))) {
+        return UIMIS_OFFER_REFUSED;
+    }
+    InterlockedIncrement64(&uimis_offer_talks);
+    uimis_note(UIMIS_OP_CONVERSATION, UIMIS_C_OFFER, cue);
+    return UIMIS_OFFER_PUSHED;
+}
 /* The guard's argument reader, declared by presentation/ui/replay/ui_guard.h. */
 static uint64_t uiguard_arg(const uint64_t *frame, unsigned i);
 /* 1 = captured (X4's function does not run here, *ret is its answer), 0 = not ours: the guard refuses as before. */
@@ -88,6 +111,13 @@ static int uimis_guard(const char *name, int lua, const uint64_t *frame, uint64_
                                  ? (double)mdv_interaction_seq((int)id)
                                  : 0.0;
             if (!(seq >= 1.0)) {
+                /* Not a question: a mission offer's interaction travels as its offer cue */
+                const int offer = id >= 1.0 && id <= 2147483647.0 && floor(id) == id
+                                          ? uimis_offer_capture(name, (int)id)
+                                          : UIMIS_OFFER_NOT;
+                if (offer != UIMIS_OFFER_NOT) {
+                    return offer == UIMIS_OFFER_PUSHED;
+                }
                 InterlockedIncrement64(&uimis_unmapped);
                 uirep_note_refusal(name, "not_a_question");
                 return 0;

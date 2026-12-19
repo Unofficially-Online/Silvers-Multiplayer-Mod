@@ -1,6 +1,6 @@
 //! Guarded reads of X4's memory, the hook's thread class and an object's macro name (C's created_read,
 //! created_thread_class and created_macro).
-use x4::data::{component, r#macro, thread_state};
+use x4::data::{component, connection, r#macro, std_string, thread_state};
 use x4::{Address, guard, image, os, tls};
 
 use super::c_api;
@@ -96,4 +96,37 @@ pub fn macro_of(object: Address, name: &mut [u8; MACRO_NAME], hash: &mut u64) ->
     }
     *hash = text_hash(&name[..length]);
     MACRO_NAMED
+}
+
+/// The name hash of the parent connection `object` hangs on (X4 sets it at every parent change); 0 when it has none
+/// or its name is not 1..95 bytes of [a-z0-9_] (C's created_connection).
+pub fn connection_of(object: Address) -> u64 {
+    let Some(record) = read_address(object.offset(component::PARENT_CONNECTION)).filter(|r| !r.is_null())
+    else {
+        return 0;
+    };
+    let text = record.offset(connection::NAME);
+    let Some(length) = read_u64(text.offset(std_string::SIZE)).filter(|n| *n != 0 && *n < MACRO_NAME as u64)
+    else {
+        return 0;
+    };
+    let Some(capacity) = read_u64(text.offset(std_string::CAPACITY)).filter(|capacity| *capacity >= length)
+    else {
+        return 0;
+    };
+    let mut data = text;
+    if capacity >= SHORT_STRING {
+        match read_address(data) {
+            Some(pointer) if !pointer.is_null() => data = pointer,
+            _ => return 0,
+        }
+    }
+    let mut name = [0u8; MACRO_NAME];
+    let length = length as usize;
+    if !read_bytes(data, &mut name[..length])
+        || !name[..length].iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    {
+        return 0;
+    }
+    text_hash(&name[..length])
 }

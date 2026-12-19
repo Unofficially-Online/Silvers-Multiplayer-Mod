@@ -23,6 +23,7 @@ static void animl_restore(void); /* presentation/render/anim_listeners.h */
 static void udscr_restore(void); /* presentation/ui/undock_screen.h */
 static void fpres_restore(void); /* players/factions/faction_present.h */
 static void cacc_restore(void); /* players/factions/company_accounts.h */
+static void pown_restore(void); /* players/factions/price_owner.h */
 static void esc_restore(void); /* presentation/render/escort_present.h */
 static void odrag_restore(void); /* presentation/ui/menus/order_drag.h */
 static void pcol_restore(void); /* players/player_colours.h */

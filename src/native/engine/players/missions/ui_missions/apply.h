@@ -35,8 +35,9 @@ static int uimis_event_ok(unsigned slot, unsigned op, const unsigned char *data,
     if (op == UIMIS_OP_CONVERSATION) {
         if (!(uirep_families & UIREP_FAMILY_CONVERSATION) || (slot != 1 && !cvo_armed) || n < 2 || !data[0] ||
             (data[0] > UIMIS_CONV_GLOBALS && data[0] != UIMIS_C_HIRE_MONEY && data[0] != UIMIS_C_ANSWER &&
-             data[0] != UIMIS_C_SKIPLINE) ||
+             data[0] != UIMIS_C_SKIPLINE && data[0] != UIMIS_C_OFFER) ||
             (data[0] == UIMIS_C_SKIPLINE && (n != 2 || data[1])) ||
+            (data[0] == UIMIS_C_OFFER && n != 1 + UIMIS_REF) ||
             (data[0] == UIMIS_C_ANSWER &&
              ((slot != 1 && !cvo_armed) || n != 11 || data[1] != 1 || data[2] != 3))) {
             *why = "ui_conversation";

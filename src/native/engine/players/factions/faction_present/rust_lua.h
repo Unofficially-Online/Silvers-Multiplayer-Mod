@@ -17,3 +17,15 @@ int x4fpres_lua_faction_present_open(lua_State *L);
 static int lua_faction_present_open(lua_State *L) {
     return x4fpres_lua_faction_present_open(L);
 }
+int x4fpres_lua_faction_ui_owner(lua_State *L);
+static int lua_faction_ui_owner(lua_State *L) {
+    return x4fpres_lua_faction_ui_owner(L);
+}
+int x4fpres_lua_company_vision(lua_State *L);
+static int lua_company_vision(lua_State *L) {
+    return x4fpres_lua_company_vision(L);
+}
+int x4fpres_lua_company_vision_status(lua_State *L);
+static int lua_company_vision_status(lua_State *L) {
+    return x4fpres_lua_company_vision_status(L);
+}

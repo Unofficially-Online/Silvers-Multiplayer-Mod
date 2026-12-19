@@ -59,6 +59,14 @@ const OPTION_GROUPS: [(u32, u32); 7] = [
     (options::global::OPTION_FORCE_SHOOT_AT_CURSOR.rva, BYTE),
 ];
 
+/// A player's own option byte while `own` (pstk_own_options): the aim assist words and "shoot at the cursor",
+/// neither held nor in the receipt (C: pstk_own_option, which says why).
+const fn own_option(rva: u32, own: bool) -> bool {
+    let assist = options::global::OPTION_AIM_ASSIST.rva;
+    let force = options::global::OPTION_FORCE_SHOOT_AT_CURSOR.rva;
+    own && ((rva >= assist && rva < assist + 2 * WORD) || rva == force)
+}
+
 /// The input object's fields held, each with its length in bytes; every byte is held on its own (C:
 /// pstk_input_fields). Inverted steering is two bytes (one per axis), yaw into roll X4's int mode.
 const INPUT_GROUPS: [(usize, usize); 2] = [
@@ -173,7 +181,11 @@ pub fn settings_hold(base: Address) {
     };
     let set = STATE.held_set.get() != 0;
     let mut values = STATE.held_values.get();
+    let own = STATE.own_options.get() != 0;
     for (i, held) in TABLE.iter().enumerate() {
+        if matches!(held.place, Place::Option(rva) if own_option(rva, own)) {
+            continue;
+        }
         let at = held.at(base, objects);
         let mut now = [0u8; 8];
         if !c_api::sample_bytes(at, &mut now, held.bytes) {
@@ -223,9 +235,12 @@ pub fn settings_poke(i: u32) -> CText {
 pub fn settings_using(base: Address) -> u64 {
     let mut bytes = [0u8; HELD];
     let mut n = 0;
+    let own = STATE.own_options.get() != 0;
     for held in &TABLE {
         if let Place::Option(rva) = held.place {
-            if !c_api::sample_byte(image::address_in(base, rva), &mut bytes[n]) {
+            if own_option(rva, own) {
+                bytes[n] = 0;
+            } else if !c_api::sample_byte(image::address_in(base, rva), &mut bytes[n]) {
                 return 0;
             }
             n += 1;
@@ -262,9 +277,39 @@ pub fn settings_using(base: Address) -> u64 {
     h | 1
 }
 
+/// This PC's aim assist mode, the other aim assist word and "shoot at the cursor" (each one byte;
+/// 0 unread) for the status row's own= (C: pstk_own_values).
+pub fn own_values() -> [u8; 3] {
+    let mut values = [0u8; 3];
+    let base = c_api::native_base();
+    for (value, rva) in values.iter_mut().zip([
+        options::global::OPTION_AIM_ASSIST_MODE.rva,
+        options::global::OPTION_AIM_ASSIST.rva,
+        options::global::OPTION_FORCE_SHOOT_AT_CURSOR.rva,
+    ]) {
+        if base.is_null() || !c_api::sample_byte(image::address_in(base, rva), value) {
+            *value = 0;
+        }
+    }
+    values
+}
+
 /// X4's range handler maps a one-way throttle onto the forward half of a two-way axis.
 pub fn one_way_bits(value: u32) -> u32 {
     ((f32::from_bits(value) + 1.0) * 0.5).to_bits()
+}
+
+/// The own options are the eight aim assist bytes and "shoot at the cursor", and only with the setting on.
+#[test]
+fn own_options_are_the_aim_assist_and_shoot_at_cursor() {
+    let options = TABLE.iter().filter_map(|held| match held.place {
+        Place::Option(rva) => Some(rva),
+        _ => None,
+    });
+    assert_eq!(options.clone().filter(|&rva| own_option(rva, true)).count(), 9);
+    assert!(options.clone().all(|rva| !own_option(rva, false)));
+    assert!(!own_option(options::global::OPTION_TOGGLE_BOOST.rva, true));
+    assert!(!own_option(options::global::OPTION_COLLISION_ASSIST.rva, true));
 }
 
 /// Full travel of a one-way lever covers only the forward half of the replay axis.

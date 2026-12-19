@@ -193,6 +193,8 @@ static const char *uirep_ap_place(uint64_t a[UIREP_ARGS], float place[4], char *
 }
 /* Another player's ship (below): a slot ship that is not slot `slot`'s own. */
 static int uirep_other_slot_ship(uint64_t runtime, unsigned slot);
+/* Another player holds a post on that ship now (queue.h): the coop crew claims' rule. */
+static int uirep_ship_held_other(uint64_t runtime, unsigned slot);
 static volatile LONG64 uirep_other_ship_refused, uirep_other_ship_skipped;
 /* The generic calls whose component arguments (I, i) are the calling player's own objects: all but a dock
  * request's container. Naming another player's ship, such a call is refused at capture and skipped at the

@@ -19,6 +19,7 @@ import os
 import re
 import struct
 
+from native_gate_p2p import P2pBook
 from native_gate_relay import Barrier, blob_valid, canonical, LOOKAHEAD_MAX, settled_count, STATE_MAX, step_mismatch, elapsed_real_equal, SYNC_KICKED
 
 VERSION = 5
@@ -28,6 +29,8 @@ FOLLOW_MAX = 10**6       # ADAPT_EPOCH_MAX: one whose delay follows the step rat
 LOOK = 8                 # ADAPT_LOOK: the entries looked at around a tick
 NONCE_MAX = 10**12
 FORWARD_MAX = 16         # GATE_FORWARD_MAX in src/native/engine/core/net/wire.h: the widest forwarding window k+m
+HAVE_RESEND_S = 0.5      # a drop's harvest (P2P): the question again to a client whose answer is not all in
+HAVE_MAX = FORWARD_MAX+1+32   # the copies one answer holds at most (haves_answer.rs: the run ring + the copies ring)
 PING_EXPIRY = 5.0        # seconds an unanswered ping is remembered
 HELD_MAX_US = 10**9      # largest hold a pong may name
 HEX = frozenset('0123456789abcdef')
@@ -212,7 +215,7 @@ class AdaptiveBarrier(Barrier):
                  headroom=0, interval_seconds=2.0, settle=3, stall_report_ms=1000.0, stall_drop_ms=0.0, slack=0,
                  pilot_max=PILOT_DELAY_MAX, raise_settle=1, forward=False, forward_max=FORWARD_MAX, early=False, delay=False,
                  stand_in=(), delay_pace_loss=None, busy_drop_ms=0.0, grace_ms=0.0,
-                 load_alive_drop_ms=LOAD_ALIVE_DROP_S*1000.0):
+                 load_alive_drop_ms=LOAD_ALIVE_DROP_S*1000.0, p2p=False, p2p_pairs=None):
         if type(kmax) is not int or not 1 <= kmax <= LOOKAHEAD_MAX:
             raise ValueError('adaptive window maximum must be 1..8')
         if type(kmin) is not int or not 1 <= kmin <= kmax:
@@ -254,6 +257,15 @@ class AdaptiveBarrier(Barrier):
         # The window W = k+m: 8, or at the plan the widest one every client said it can run (NGFWDON|5|<token>|<slot>|<W>, sent
         # beside the '1' of every release) up to forward_max; the clients hear it beside the pings (NGFWDW). A client waits
         # when it is W steps past the newest tick confirmed by every report, so W steps must cover the slowest round trip.
+        # Peer-to-peer input paths (--adaptive-p2p, extension 3; native_gate_p2p.py): the clients also send each proposal
+        # direct; the relay tells them each other's candidates and sizes the delay from each pair's best path. Only with
+        # forwarding (the direct copies are copies of the same kind); the relay stays the one source of every permit.
+        if (p2p or p2p_pairs) and not forward:
+            raise ValueError('peer-to-peer paths need forwarding')
+        self.p2p = P2pBook(token, self.slots, percentile, p2p_pairs) if p2p or p2p_pairs else None
+        self.p2p_now = None                   # the newest relay time seen (the direct paths' freshness)
+        self.harvests = {}                    # slot to drop -> its harvest of direct copies (harvest_step, P2P only)
+        self.harvested = []                   # each finished harvest: slot, tick, copies, asked, answered, differ
         if type(forward_max) is not int or not LOOKAHEAD_MAX <= forward_max <= FORWARD_MAX:
             raise ValueError('the forwarding window must be 8..16')
         self.forward_max, self.fwd_total, self.fwd_can = forward_max, LOOKAHEAD_MAX, {}
@@ -351,6 +363,8 @@ class AdaptiveBarrier(Barrier):
             f = data.decode('ascii').split('|')
             if len(f) < 5 or not hmac.compare_digest(f[2], self.token):
                 return []
+            if f[0] in ('NGP2PHELLO', 'NGP2PRTT', 'NGP2PHAD') and f[1] == '5':
+                return self.p2p_receive(f, address, now)
             if f[0] == 'NGPONG':
                 return self.pong(f, address, now)
             if f[0] == 'NGALIVE':
@@ -467,15 +481,25 @@ class AdaptiveBarrier(Barrier):
         return []
 
     def alive(self, f, address, now):
-        """NGALIVE|5|token|slot|1: the slot's launcher says its X4 lives and its gate has not stopped (ALIVE_QUIET_S). From
-        the IP address of the slot's reports only (the launcher's own socket: another port); never answered."""
-        if len(f) != 5 or f[1] != '5' or f[4] != '1' or not canonical(f[3]):
+        """NGALIVE|5|token|slot|1: the slot's launcher says its X4 lives and its gate has not stopped (ALIVE_QUIET_S).
+        NGALIVE|5|token|slot|0: its X4 exited without its gate's stop row (End task, a crash: no NGLEAVE came), so the
+        slot counts as left (reason 0) and is dropped as soon as the others wait for it, the host too (HOST_LEFT), not
+        after the stall bound. From the IP address of the slot's reports only (the launcher's own socket: another port;
+        during the load by the token alone); never answered. A relay of an older release ignores the 0."""
+        if len(f) != 5 or f[1] != '5' or f[4] not in ('0', '1') or not canonical(f[3]):
             return []
         slot = int(f[3])
         peer = self.peers.get(slot)
         loading = peer is None and self.released < 0 and not self.schedule.entries   # its X4 still loads: no reports yet
-        if slot in self.slots and slot not in self.dropped and (loading or peer is not None and peer[0] == address[0]):
+        if slot not in self.slots or slot in self.dropped or not (loading or peer is not None and peer[0] == address[0]):
+            return []
+        if f[4] == '1':
             self.alive_at[slot] = now
+        elif slot not in self.left and not self.failed and not self.done:
+            self.left[slot] = 0
+            self.alive_at.pop(slot, None)
+            self.notices.append(f'NATIVE_GATE LEFT slot={slot} reason=0 why=process_gone released={self.released} '
+                                f'at={self.wall_at()}')
         return []
 
     def packet(self, kind, slot, tick):
@@ -542,7 +566,8 @@ class AdaptiveBarrier(Barrier):
 
     def check(self, tick):
         """Timestep, digest and clock checks of one complete tick among the slots still in the session."""
-        slots = self.active(tick)
+        # a dropped slot's harvested copies (harvest_finish) carry its proposal only: no state to compare
+        slots = [s for s in self.active(tick) if not self.states[tick].get(s, {}).get('harvested')]
         rows, first = self.states[tick], slots[0]
         if self.rate and self.rate_at(tick) != self.tick_hz:   # the dynamic step rate: the window plans at the step's rate
             self.tick_hz = self.rate_at(tick)
@@ -631,10 +656,53 @@ class AdaptiveBarrier(Barrier):
 
     def pair_trip(self, since=None, which='mid', fraction=.9):
         """Forwarding: the slowest pair's path, one client's proposal to the relay and on to the other (ms): half of each
-        one's p90 (fraction) round trip; None without two measured clients."""
+        one's p90 (fraction) round trip; with peer-to-peer paths each pair's best path (pair_paths); None without two
+        measured clients."""
+        pairs = self.pair_paths(since, which, fraction)
+        return max(pairs.values()) if pairs else None
+
+    def pair_paths(self, since=None, which='mid', fraction=.9, relayed_only=False):
+        """(i, j) -> the pair's one-way path in ms: through the relay half of each one's p90 (fraction) round trip; with
+        peer-to-peer paths the direct one instead where it is fresh and shorter (P2pBook.best_ms)."""
         p90 = {s: percentile(v, fraction) for s in self.active() for v in (self.rtt.values(s, since, which),) if v}
-        pairs = [(p90[i]+p90[j])/2 for i in p90 for j in p90 if i < j]
-        return max(pairs) if pairs else None
+        out = {}
+        for i in p90:
+            for j in p90:
+                if i < j:
+                    relayed = (p90[i]+p90[j])/2
+                    out[(i, j)] = (relayed if self.p2p is None or relayed_only else
+                                   self.p2p.best_ms(i, j, relayed, since, which, fraction, self.p2p_now))
+        return out
+
+    # ---- peer-to-peer paths (extension 3) ---------------------------------------------------------
+    def p2p_receive(self, f, address, now):
+        """NGP2PHELLO (a client's P2P socket: its candidates; answered with NGP2PADDR, and every other client hears
+        of a change) and NGP2PRTT (its direct round trips and counters). Nothing without --adaptive-p2p, in a failed
+        or finished session."""
+        if self.p2p is None or self.failed or self.done:
+            return []
+        self.p2p_now = now
+        if f[0] == 'NGP2PHAD':
+            return self.p2p_had(f, address)
+        slot = int(f[3]) if f[3].isdigit() else None
+        if f[0] == 'NGP2PRTT':
+            self.p2p.rtt_report(f, address, self.peers.get(slot), now)
+            return []
+        if slot in self.dropped:
+            return []
+        changed = self.p2p.hello(f, address, self.peers.get(slot))
+        if slot not in self.p2p.seen:
+            return []
+        told = [s for s in self.active() if s in self.peers and (changed or s == slot)]
+        return [(self.peers[s], self.p2p.addresses(s, self.peers[s], self.active(), self.peers)) for s in told]
+
+    def p2p_row(self, now):
+        """The P2P status row when it is due (P2pBook.due_row), into the notices; only while forwarding runs."""
+        if self.p2p is None or not self.forward_window():
+            return
+        row = self.p2p.due_row(now, self.active(), self.pair_paths(now-10.0, 'mid', .9, relayed_only=True))
+        if row:
+            self.notices.append(row)
 
     def plan_k(self, rtt):
         """The plan's window. It lasts the session, so with the dynamic step rate it is also the highest rate the session can
@@ -828,7 +896,7 @@ class AdaptiveBarrier(Barrier):
         for s in (missing if self.stall_drop else ()):
             if loading:
                 bound, alive = self.load_bound(s, now)
-                if waited >= bound:
+                if waited >= bound or s in self.left:   # (left during the load: its launcher said its X4 is gone)
                     gone.append(s)
                     why[s] = 'load'
                 elif alive and waited >= max(self.stall_drop, LOAD_DROP_S) and (s, -1) not in self.busy_seen:
@@ -847,12 +915,18 @@ class AdaptiveBarrier(Barrier):
                     self.busy_waits.append({'slot': s, 'tick': tick, 'waited_ms': round(1000*waited), 'why': why[s], 'at': at})
                     self.notices.append(f'NATIVE_GATE BUSY slot={s} tick={tick} waited_ms={1000*waited:.0f} why={why[s]} '
                                         f'drop_after_s={bound:g} at={at}')
+        if self.p2p is not None and not loading and tick > 0 and self.schedule.entries:
+            gone, asks = self.harvest_step(gone, missing, tick, now)
+            out += asks
         if gone and (loading or (tick > 0 and self.schedule.entries)):
             for s in gone:
-                self.dropped[s] = tick
-                self.notices.append(f'NATIVE_GATE DROP slot={s} tick={tick} waited_ms={1000*waited:.0f} '
+                at_tick, forwards = self.harvest_finish(s, tick, now) if s in self.harvests else (tick, [])
+                out += forwards
+                self.dropped[s] = at_tick
+                self.notices.append(f'NATIVE_GATE DROP slot={s} tick={at_tick} waited_ms={1000*waited:.0f} '
                                     f'remaining={",".join(map(str, self.active())) or "none"} at={self.wall_at()}'
-                                    + (f' why={why[s]}' if why.get(s) else ''))
+                                    + (f' why={why[s]}' if why.get(s) else '')
+                                    + (f' harvested={at_tick-tick}' if at_tick != tick else ''))
             self.load_measure(now)
             if self.host_slot in gone:   # the host: with --end-with-host the others get their time to save, then the session ends
                 self.host_left_note(tick, now, self.active())
@@ -861,6 +935,88 @@ class AdaptiveBarrier(Barrier):
                 return []
             out += self.advance(now)
         return out
+
+    # ---- a drop's harvest of direct copies (P2P, extension 3) ---------------------------------------------
+    def harvest_step(self, gone, missing, tick, now):
+        """Before slot s is dropped at proposal tick `tick`, the others may have run ticks on s's DIRECT copies, which
+        the relay never got: every other client that said hello is asked (NGP2PHAVE, again every HAVE_RESEND_S) for the
+        copies of s it holds from `tick` on, for at most one drop bound. (the slots to drop now, the packets): a slot
+        joins the first once every answer is in or the bound passed; one the relay hears again is not dropped."""
+        for s in [s for s, h in self.harvests.items() if s not in missing or h['tick'] != tick]:
+            del self.harvests[s]   # it came back (its report is here): no drop, no harvest
+        now_gone, out = [], []
+        for s in gone:
+            h = self.harvests.get(s)
+            if h is None:
+                asked = {c for c in self.active() if c not in missing and c in self.p2p.seen and c in self.peers}
+                if not asked:   # nobody can hold a direct copy of s: dropped at once, as without P2P
+                    now_gone.append(s)
+                    continue
+                h = self.harvests[s] = {'tick': tick, 'asked': asked, 'count': {}, 'got': {}, 'since': now,
+                                        'asked_at': -math.inf}
+            open_ = [c for c in sorted(h['asked']) if not self.harvest_answered(h, c)]
+            if not open_ or now-h['since'] >= self.stall_drop:
+                now_gone.append(s)
+            elif now-h['asked_at'] >= HAVE_RESEND_S:
+                h['asked_at'] = now
+                out += [(self.peers[c], f'NGP2PHAVE|5|{self.token}|{c}|{s}|{tick}'.encode('ascii')) for c in open_]
+        return now_gone, out
+
+    @staticmethod
+    def harvest_answered(h, client):
+        """Whether every row of client's answer is in (its count of copies, each index once)."""
+        count = h['count'].get(client)
+        return count is not None and all(i in h['got'].get(client, {}) for i in range(count))
+
+    def p2p_had(self, f, address):
+        """NGP2PHAD|5|<token>|<slot>|<s>|<from>|<count>|<index>|<blob>: copy number <index> of the <count> copies of s
+        (from proposal tick <from> on) slot holds; count 0: none (index 0, no blob). Only from slot's report address,
+        for an open harvest of s from that tick that asked slot; anything else is ignored."""
+        if len(f) != 9 or not all(canonical(v) for v in f[3:8]):
+            return []
+        slot, s, start, count, index = (int(v) for v in f[3:8])
+        h = self.harvests.get(s)
+        if h is None or slot not in h['asked'] or self.peers.get(slot) != address or start != h['tick'] or count > HAVE_MAX:
+            return []
+        if count == 0:
+            if index == 0 and f[8] == '':
+                h['count'][slot] = 0
+            return []
+        if index >= count or not f[8] or not blob_valid(f[8]):
+            return []
+        h['count'][slot] = max(count, h['count'].get(slot, 0))   # a later answer may hold more (copies still came)
+        h['got'].setdefault(slot, {})[index] = f[8]
+        return []
+
+    def harvest_finish(self, s, tick, now):
+        """The union of the answers: the copies of s from `tick` on, one after another while every answer that has a tick
+        agrees on it (two different copies of one tick: the harvest ends before it; a client that ran on either stops
+        114 at its permit, as without the harvest). Each becomes s's report of its tick (no state: check() leaves it out)
+        and is forwarded as the relay's own copy. (the drop tick = the first tick past them, the packets)."""
+        h = self.harvests.pop(s)
+        union = collections.defaultdict(set)
+        for rows in h['got'].values():
+            for index, blob in rows.items():
+                union[index].add(blob)
+        base = self.states.get(tick-1, {}).get(s)
+        n = 0
+        while base is not None and len(union.get(n, ())) == 1:
+            n += 1
+        out = []
+        for index in range(n):
+            t, blob = tick+index, next(iter(union[index]))
+            rows = self.states.setdefault(t, {})
+            if s not in rows:
+                rows[s] = dict(base, blob=blob, harvested=True)
+            self.arrivals.setdefault(t, now)
+            out += self.forward_out(s, t, rows[s]['blob'])
+        self.harvested.append({'slot': s, 'tick': tick, 'copies': n, 'asked': sorted(h['asked']),
+                               'answered': sorted(c for c in h['asked'] if self.harvest_answered(h, c)),
+                               'differ': int(len(union.get(n, ())) > 1)})
+        self.notices.append(f'NATIVE_GATE P2P_HARVEST slot={s} tick={tick} copies={n} asked={len(h["asked"])} '
+                            f'answered={len(self.harvested[-1]["answered"])} differ={self.harvested[-1]["differ"]} '
+                            f'at={self.wall_at()}')
+        return tick+n, out
 
     def load_bound(self, slot, now):
         """(seconds the others wait at the common load for slot, its launcher said lately that its X4 lives)."""
@@ -904,6 +1060,9 @@ class AdaptiveBarrier(Barrier):
                 if self.fwd_total > LOOKAHEAD_MAX and self.forward_window():
                     out.append((self.peers[s], f'NGFWDW|5|{self.token}|{s}|{self.fwd_total}'.encode('ascii')))
         self.policy(now)
+        if self.p2p is not None:
+            self.p2p_now = now
+            self.p2p_row(now)
         out += self.stall(now)
         self.host_left_due(now)
         self.resync_due(now)   # the restart after a desync: every client left, or its time is over
@@ -973,7 +1132,10 @@ class AdaptiveBarrier(Barrier):
                 'pongs': self.pongs, 'late_pongs': self.late_pongs,
                 'gap_permits': gaps,
                 'forward': self.forward_window() if self.forward else None, 'forward_window': self.fwd_total if self.forward else None,
-                'forwarded': self.forwarded}
+                'forwarded': self.forwarded,
+                **({'p2p': dict(self.p2p.summary(self.p2p_now, self.active(), self.pair_paths(relayed_only=True)),
+                                harvests=list(self.harvested))}
+                   if self.p2p is not None else {})}
 
     def sync_extra(self):
         entry = self.schedule.entries[-1] if self.schedule.entries else None

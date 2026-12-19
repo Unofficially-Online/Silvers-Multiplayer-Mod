@@ -36,6 +36,7 @@ pub fn install() -> bool {
     c_api::collect_install(); // what a slot's ship picks up
     c_api::scan_install(); // a slot's player's scan and unlock progress
     c_api::scan_posts_install(); // ...and its posts
+    super::scan_view::install(); // ...and its screen test in a slot's own view (after the posts: the body's pin)
     c_api::computer_install(); // a slot's ship computer's signals (after the UI replay's pins)
     c_api::guard_installed_set(1);
     true
@@ -49,6 +50,7 @@ pub fn restore() {
     c_api::now_restore();
     c_api::objcond_restore();
     c_api::computer_restore();
+    super::scan_view::restore();
     c_api::scan_posts_restore();
     c_api::scan_restore();
     c_api::did_restore();

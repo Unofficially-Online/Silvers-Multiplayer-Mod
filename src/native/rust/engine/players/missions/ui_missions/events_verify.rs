@@ -3,7 +3,8 @@ use core::ffi::CStr;
 
 use super::c_api::{self, FAMILY_CONVERSATION, FAMILY_MISSIONS, OP_CONVERSATION, OP_MISSION};
 use super::types::{
-    BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_HIRE_MONEY, C_SKIPLINE, CONV_GLOBALS, KINDS, REF, TEXTURE_MAX,
+    BRIEFING_START, BRIEFING_STOP, C_ANSWER, C_HIRE_MONEY, C_OFFER, C_SKIPLINE, CONV_GLOBALS, KINDS, REF,
+    TEXTURE_MAX,
 };
 
 /// A mission event's length from its kind and arguments, 0 when it cannot be one (uimis_mission_length).
@@ -27,7 +28,13 @@ pub fn verify_mission_length(data: &[u8]) -> u32 {
     at as u32
 }
 
+/// A mission offer's interaction: its wire number and the offer cue's reference, nothing more (uimis_offer_shape).
+pub fn offer_shape(data: &[u8]) -> bool {
+    data.len() == 1 + REF && data[0] == C_OFFER
+}
+
 /// Ok when `slot` may send this event of op 0x48 or 0x49 as it is; else the reason (uimis_event_ok).
+/// Slots 2+ send conversation events, an offer's interaction among them, only with conversation owners.
 pub fn verify_event(slot: u32, op: u32, data: &[u8]) -> Result<(), &'static CStr> {
     let families = c_api::families();
     let n = data.len();
@@ -46,8 +53,9 @@ pub fn verify_event(slot: u32, op: u32, data: &[u8]) -> Result<(), &'static CStr
             || n < 2
             || data[0] == 0
             || (u32::from(data[0]) > CONV_GLOBALS
-                && !matches!(data[0], C_HIRE_MONEY | C_ANSWER | C_SKIPLINE))
+                && !matches!(data[0], C_HIRE_MONEY | C_ANSWER | C_SKIPLINE | C_OFFER))
             || (data[0] == C_SKIPLINE && data != [C_SKIPLINE, 0])
+            || (data[0] == C_OFFER && !offer_shape(data))
             || (data[0] == C_ANSWER
                 && ((slot != 1 && c_api::conversation_owners() == 0)
                     || n != 11

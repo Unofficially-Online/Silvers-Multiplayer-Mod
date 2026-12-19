@@ -42,6 +42,8 @@ mod place;
 mod place_sites;
 mod respawn;
 mod scan;
+mod scan_log;
+mod scan_view;
 mod seat_events;
 mod shared_listeners;
 mod state;

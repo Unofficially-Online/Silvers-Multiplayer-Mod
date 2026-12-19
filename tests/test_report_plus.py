@@ -119,6 +119,24 @@ class Summary(unittest.TestCase):
         same = reportsummary.game_lines({1: a, 2: json.loads(inside(self.part(2), 'summary.json'))})
         self.assertIn('same builds', same[-1])
 
+    def test_the_game_extensions_are_the_views_not_the_x4_folders(self):
+        # 18 Dec (a players' desync game): a joiner's X4 folder held another version of a mod and one more extension
+        # than the host's; the summary named only the folders' lists. The game's X4 loads its view's extensions (the
+        # launcher's row): those are compared apart from the installed ones.
+        from lockstep.launcher import netlobby
+        rows = {}
+        for slot, names in ((1, 'ego_dlc_split, x4_lan_lab'), (2, 'ego_dlc_split, x4_lan_lab'), (3, 'ego_dlc_split, x4_lan_lab, some_mod')):
+            run = self.root / f'run{slot}'
+            write(run / 'launcher.log', netlobby.GAME_EXTENSIONS_ROW + 'ego_dlc_split\n' + netlobby.GAME_EXTENSIONS_ROW + names + '\n')
+            rows[slot] = reportsummary.make({}, {'slot': slot}, run=run)
+        self.assertEqual(rows[3]['session']['extensions'], ['ego_dlc_split', 'x4_lan_lab', 'some_mod'])
+        self.assertEqual(reportsummary.differences({1: rows[1], 2: rows[2]}), [])
+        found = dict(reportsummary.differences(rows))
+        self.assertEqual(sorted(found['GAME EXTENSIONS DIFFER']), [1, 2, 3])
+        installed = [{'x4': {'extensions': {'some_mod': v}}} for v in ('1', '2')]   # the summary's form (x4_of)
+        words = [w for w, _ in reportsummary.differences({1: dict(rows[1], **installed[0]), 2: dict(rows[2], **installed[1])})]
+        self.assertEqual(words, ['INSTALLED EXTENSIONS DIFFER'])
+
     def test_fetch_prints_the_game_summary_first(self):
         folders = []
         for slot, build in ((1, '9.00 HF1'), (2, '9.00')):

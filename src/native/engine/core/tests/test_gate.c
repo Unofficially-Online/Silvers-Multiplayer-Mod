@@ -1382,6 +1382,7 @@ static void test_actor_registry_roles(void) {
 #include "determinism/physics/tests/test_zone_pending.h"
 #include "players/factions/tests/test_faction_present.h"
 #include "players/factions/tests/test_company_accounts.h"
+#include "players/factions/tests/test_price_owner.h"
 #include "presentation/render/tests/test_escort_present.h"
 #include "presentation/ui/menus/tests/test_order_drag.h"
 #include "players/tests/test_player_colours.h"
@@ -1887,6 +1888,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_runtime_ids_local();
     test_runtime_ids_again();
     test_runtime_ids_again_evict();
+    test_runtime_ids_again_foreign();
     test_image_restore();
     test_again_values();
     test_players_drop();
@@ -2044,6 +2046,7 @@ __attribute__((noinline, optnone)) int main(int argc, char **argv) {
     test_unwind();
     test_faction_present();
     test_company_accounts();
+    test_price_owner();
     test_escort_present();
     test_order_drag();
     test_player_colours();

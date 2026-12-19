@@ -31,7 +31,7 @@
 -- tick the gate saw it, X4's kill method and killer, the cause's tick, the ship, where).
 X4LAN_CHAT_SAVED=X4LAN_CHAT_SAVED or {}   -- ui.xml's savedvariable (storage userdata): the name chosen with /name, keys with /chatkey
 X4LAN_CHAT={SCRIPT_OPS={chat=true,chat_me=true,chat_name=true,chat_open=true,chat_type=true,chat_send=true,chat_close=true,
- chat_look=true,chat_key=true,chat_notice=true}}
+ chat_look=true,chat_key=true,chat_char=true,chat_vk=true,chat_notice=true}}
 local M=X4LAN_CHAT
 M.LAYER=3                    -- X4's chat window layer (ego_chatwindow): over the menus (4..6), under context menus (2)
 M.VIEW_TYPE='Chat'           -- a menu that opens clears the views of type 'Helper' only
@@ -693,7 +693,15 @@ M.KEY_NAMES={slash={scan=0x35},backslash={scan=0x2b},rbracket={scan=0x1b},lbrack
  scroll={vk=0x91}}
 for n=1,12 do M.KEY_NAMES['f'..n]={vk=0x6f+n} end
 for n=0,9 do M.KEY_NAMES['numpad'..n]={vk=0x60+n} end
-M.DEFAULT_KEYS={'slash','backslash'}
+-- The characters of the two names (18 Dec, the owner: "people can't open the chat with / or \"): 'slash' and
+-- 'backslash' are the keys that TYPE '/' and '\' on this player's layout, with the Shift or AltGr they need there
+-- (German '/' = Shift+7, '\' = AltGr+ß; French '/' = Shift+':', '\' = AltGr+8; UK '\' left of Z), asked of the gate
+-- (gate.ui_char_key: VkKeyScanW); a gate without that export: the US key by its scan code, as before.
+M.KEY_CHARS={slash=0x2f,backslash=0x5c}
+-- F11 as well: one key at the same place on every keyboard, bound in X4 9.00's default maps to a debug action only
+-- (INPUT_ACTION_DEBUG_F11, nothing in a released game; F9 is Quickload in some maps, F10 is Windows' menu key, F12
+-- Steam's screenshot key, Pause and Scroll Lock X4's pause and VR reset).
+M.DEFAULT_KEYS={'slash','backslash','f11'}
 M.KEY_ORDER={'slash','backslash','rbracket','lbracket','semicolon','apostrophe','equals','minus'}   -- the switch's order
 -- Virtual keys of the scan codes on a US layout (no keyboard map: tests, a Lua without the gate's export)
 M.US_VK={[0x35]=0xbf,[0x2b]=0xdc,[0x1b]=0xdd,[0x1a]=0xdb,[0x27]=0xba,[0x28]=0xde,[0x0d]=0xbb,[0x0c]=0xbd,[0x29]=0xc0,
@@ -706,14 +714,45 @@ local function one_char(text)
  if #text==3 and b1>=0xe0 and b1<0xf0 then return (b1-0xe0)*4096+(b2-0x80)*64+(b3-0x80) end
  return nil
 end
+local function utf8_char(c)
+ if c<0x80 then return string.char(c) end
+ if c<0x800 then return string.char(0xc0+math.floor(c/64),0x80+c%64) end
+ return string.char(0xe0+math.floor(c/4096),0x80+math.floor(c/64)%64,0x80+c%64)
+end
+-- A key that types a character with Shift or AltGr is kept as vk + 256 * the modifiers it needs (VkKeyScanW's bits: 1
+-- Shift, 2 Ctrl, 4 Alt; AltGr is Ctrl+Alt), a plain key as its virtual key; M.KEY_CHAR names a character's key by it.
+M.KEY_CHAR={}
+-- The key of this layout that types code point cp (gate.ui_char_key, on X4's UI thread: the window's layout), nil
+-- without the export, a key or with Ctrl or Alt alone (shortcuts, never text).
+function M.char_key(cp)
+ local g=M.gate
+ if type(g)~='table' or type(g.ui_char_key)~='function' then return nil end
+ local ok,v=pcall(g.ui_char_key,cp)
+ if not ok or type(v)~='number' or v<0 or v%1~=0 then return nil end
+ local vk,mods=v%256,math.floor(v/256)%8
+ if vk==0 or vk==255 or mods==2 or mods==4 or mods==3 or mods==5 then return nil end
+ local key=vk+256*mods
+ M.KEY_CHAR[key]=utf8_char(cp)
+ return key
+end
+-- Whether a press of key (M.key_code's number) counts with the modifiers held now (mods: 1 Shift + 2 Ctrl + 4 Alt): a
+-- plain key without Ctrl and Alt (Shift either way, as before); a key of a character exactly with what that needs
+-- (German '/': Shift and nothing else; '\': Ctrl+Alt, as AltGr holds them, without Shift).
+function M.key_match(key,mods)
+ local need=math.floor(key/256)
+ if need==0 then return mods<2 end
+ return mods==need
+end
 -- One key's virtual key: a virtual key code, one character (the key that types it here), or a name of M.KEY_NAMES (or
--- X4's INPUT_KEYCODE_<NAME>); nil for anything else. No spec: '/' by its scan code.
+-- X4's INPUT_KEYCODE_<NAME>); nil for anything else. No spec: '/'. A key that needs Shift or AltGr: see M.KEY_CHAR.
 function M.key_code(spec)
  if spec==nil then spec='slash' end
  if type(spec)=='number' and spec>=1 and spec<=254 and spec%1==0 then return spec end
  if type(spec)~='string' then return nil end
  local cp=one_char(spec)
  if cp then
+  local typed=M.char_key(cp)   -- this layout's own key for it, Shift or AltGr included
+  if typed then return typed end
   for _,s in pairs(M.KEY_NAMES) do   -- the key of this layout that types it (the gate's map; X4's UI Lua has no user32)
    if s.scan then
     local v=key_map(s.scan,1)
@@ -731,9 +770,12 @@ function M.key_code(spec)
   if spec:match('%w') then return spec:upper():byte() end
   return nil
  end
- local s=M.KEY_NAMES[spec:lower():gsub('^input_keycode_','')]
+ local name=spec:lower():gsub('^input_keycode_','')
+ local s=M.KEY_NAMES[name]
  if not s then return nil end
  if s.vk then return s.vk end
+ local typed=M.KEY_CHARS[name] and M.char_key(M.KEY_CHARS[name])   -- 'slash': the key that types '/' here
+ if typed then return typed end
  local vk=key_map(s.scan,1)   -- MAPVK_VSC_TO_VK
  if vk and vk>0 then return vk end
  return M.US_VK[s.scan]
@@ -755,16 +797,13 @@ function M.key_codes(spec)
  if #out==0 then out[1]=M.key_code('slash') end
  return out
 end
-local function utf8_char(c)
- if c<0x80 then return string.char(c) end
- if c<0x800 then return string.char(0xc0+math.floor(c/64),0x80+c%64) end
- return string.char(0xe0+math.floor(c/4096),0x80+math.floor(c/64)%64,0x80+c%64)
-end
 local VK_NAMES={[0x2d]='Insert',[0x24]='Home',[0x23]='End',[0x21]='Page Up',[0x22]='Page Down',[0x13]='Pause',
  [0x91]='Scroll Lock'}
 -- The key's label on this keyboard layout ('/', '#', 'ö', 'F7'), 'the chat key' when there is none.
 function M.key_name(vk)
  if type(vk)~='number' then return 'the chat key' end
+ if M.KEY_CHAR[vk] then return M.KEY_CHAR[vk] end   -- the key of a character (M.char_key): that character
+ if vk>255 then return M.key_name(vk%256) end
  if vk>=0x70 and vk<=0x7b then return 'F'..(vk-0x6f) end
  if vk>=0x60 and vk<=0x69 then return 'Numpad '..(vk-0x60) end
  if VK_NAMES[vk] then return VK_NAMES[vk] end
@@ -781,7 +820,7 @@ function M.set_keys(keys)
 end
 function M.keys_hex()
  local t={}
- for _,vk in ipairs(M.chat_keys or {M.key}) do t[#t+1]=string.format('0x%02x',vk) end
+ for _,vk in ipairs(M.chat_keys or {M.key}) do t[#t+1]=string.format(vk>255 and '0x%04x' or '0x%02x',vk) end
  return table.concat(t,',')
 end
 -- The answer key never equals a chat key (the chat key opens the box).
@@ -819,7 +858,7 @@ end
 function M.chat_key_command(rest)
  rest=tostring(rest or ''):gsub('^%s+',''):gsub('%s+$','')
  if rest=='' then
-  M.notice('The chat opens with '..M.keys_text()..'. /chatkey <key> [<key>] to change it, /chatkey default for / and \\.')
+  M.notice('The chat opens with '..M.keys_text()..'. /chatkey <key> [<key>] to change it, /chatkey default for /, \\ and F11.')
   return true,'chatkey'
  end
  if rest:lower()=='default' then
@@ -929,24 +968,44 @@ local function a_menu_open()
  return false
 end
 -- Every frame: the key's press (down now and not at the last frame, or tapped between two frames: the low bit) opens the
--- box, in the window that has the focus, without Ctrl or Alt, when no other edit box takes the keys.
+-- box, in the window that has the focus, with the modifiers M.key_match takes (a plain key without Ctrl or Alt; the key
+-- of '/' or '\' with the Shift or AltGr this layout needs for it), when no other edit box takes the keys.
 -- Each chat key the same way (M.chat_keys); a chat key pressed while the box is open types its character there.
+M.VK_SHIFT=0x10
+-- A player who switches the keyboard layout in the game (Win+Space): every LAYOUT_FRAMES frames the chat keys are
+-- found again from the same names (the key of '/' moves with the layout); row CHAT_KEYS_LAYOUT when they changed.
+M.LAYOUT_FRAMES=60
+function M.poll_layout()
+ if not M.key_spec_used or (M.frames or 0)%M.LAYOUT_FRAMES~=0 then return false end
+ local keys=M.key_codes(M.key_spec_used)
+ local same=#keys==#(M.chat_keys or {})
+ for i,k in ipairs(keys) do same=same and M.chat_keys[i]==k end
+ if same then return false end
+ local was=M.keys_hex()
+ M.set_keys(keys)
+ M.fix_answer_key()
+ log('CHAT_KEYS_LAYOUT was='..was..' keys='..M.keys_hex()..' names='..K.pct(M.keys_text()))
+ return true
+end
 function M.poll_key()
  M.keys_down=M.keys_down or {}
- local pressed=false
- for _,vk in ipairs(M.chat_keys or {M.key}) do
-  local s=key_state(vk)
+ local pressed={}
+ for _,key in ipairs(M.chat_keys or {M.key}) do
+  local s=key_state(key%256)
   local down=s<0 or (s%65536)>=32768
   local tapped=s%2==1
-  local was=M.keys_down[vk]
-  M.keys_down[vk]=down
+  local was=M.keys_down[key]
+  M.keys_down[key]=down
   -- the first read only primes the state (an old press's low bit opens nothing)
-  if was~=nil and ((down and not was) or (tapped and not down and not was)) then pressed=true end
+  if was~=nil and ((down and not was) or (tapped and not down and not was)) then pressed[#pressed+1]=key end
  end
- if M.input or not pressed then return false end
+ if M.input or #pressed==0 then return false end
  if not (M.keys or M.key_api=='gate' or focused()) then return false end   -- the gate's read is the foreground's only
  local function held(vk) local v=key_state(vk);return v<0 or (v%65536)>=32768 end
- if held(M.VK_CONTROL) or held(M.VK_MENU) then return false end
+ local mods=(held(M.VK_SHIFT) and 1 or 0)+(held(M.VK_CONTROL) and 2 or 0)+(held(M.VK_MENU) and 4 or 0)
+ local match=false
+ for _,key in ipairs(pressed) do match=match or M.key_match(key,mods) end
+ if not match then return false end
  if M.typing_elsewhere then
   if a_menu_open() then return false end
   M.typing_elsewhere=nil
@@ -954,6 +1013,31 @@ function M.poll_key()
  return M.open_input('key')
 end
 
+-- The test op chat_char: the key of code point cp on this layout (M.char_key, the real gate's answer), pressed with
+-- exactly the modifiers it needs by a stand-in key state (M.keys) through M.poll_key: the same path as a press.
+function M.press_char(cp)
+ local key=M.char_key(cp)
+ if not key then return 'no_key' end
+ return M.press_key(key)
+end
+-- The test op chat_vk: key = vk + 256 * the modifiers held (1 Shift, 2 Ctrl, 4 Alt) pressed the same way (F11 = 0x7a;
+-- a wrong modifier, as '7' without Shift on a German layout = 0x37, must open nothing).
+function M.press_key(key)
+ local need,down=math.floor(key/256),false
+ local mods={[M.VK_SHIFT]=need%2==1,[M.VK_CONTROL]=need%4>=2,[M.VK_MENU]=need>=4}
+ local stock=M.keys
+ M.keys=function(vk)
+  if (vk==key%256 and down) or mods[vk] then return -32768 end
+  return 0
+ end
+ M.poll_key()   -- primes the key's state
+ down=true
+ local opened=M.poll_key()
+ down=false
+ M.poll_key()
+ M.keys=stock
+ return (opened and 'opened' or 'not_opened')..' key='..string.format('0x%04x',key)..' keys='..M.keys_hex()
+end
 -- The answer key of the target monitor's question (11 Dec hand test of 0.26.5.1: the Hyperion sighting's call showed
 -- "Press F" on the host and F did nothing: no action reached X4's dispatch, no answer reached the gate). A mission's
 -- picture with a question is the simulation's (presentation/ui/menus/md_media.h): its answer travels as the notification's sequence
@@ -1404,6 +1488,7 @@ function M.update()
   if M.switched_text then M.notice(M.switched_text) end   -- only when this player's key changed (chatkeys.py)
   if M.hint then M.notice('Press '..M.keys_text()..' to chat with the other players.') end
  end
+ M.poll_layout()
  M.poll_key()
  M.poll_answer()
  M.poll_foreground()
@@ -1484,6 +1569,7 @@ function M.start(o)
   for k in saved:gmatch('[^ ]+') do list[#list+1]=k end
   spec=setmetatable({keys=list},{__index=spec})
  end
+ M.key_spec_used={keys=spec.keys,key=spec.key}   -- (M.poll_layout: the same names on a layout switched since)
  M.set_keys(M.key_codes(spec))
  M.answer_key=spec.answer_key~=false and M.key_code(spec.answer_key or M.ANSWER_KEY) or nil
  M.cfg_answer_key=M.answer_key
@@ -1506,6 +1592,9 @@ end
 --   {T,'chat',TEXT[,NAME]}   this client's player says TEXT (as NAME: the name of its lines from now on)
 --   {T,'chat_me',TEXT}       /me TEXT                   {T,'chat_name',NAME}   /name NAME
 --   {T,'chat_key'}           the chat key's press (the key's own path, without the keyboard)
+--   {T,'chat_char',CP}       the typed character's path on this X4's real layout (gate.ui_char_key): its key and
+--                            modifiers pressed by a stand-in key state through M.poll_key; 'opened key=0x....'
+--   {T,'chat_vk',KEY}        the same for KEY = vk + 256 * modifiers (F11 = 0x7a; Shift 1, Ctrl 2, Alt 4)
 --   {T,'chat_open'}          the box opens              {T,'chat_type',TEXT}   TEXT in the open box (as typed)
 --   {T,'chat_send'}          Enter in the box           {T,'chat_close'}       Esc in the box
 --   {T,'chat_notice',TEXT}   a system line on this client only
@@ -1518,6 +1607,8 @@ function M.script_call(e,tools)
  if op=='chat_me' then return function() return tostring(M.say('me',text(3))) end end
  if op=='chat_name' then return function() return tostring(M.set_name(text(3))) end end
  if op=='chat_key' then return function() return tostring(M.open_input('key')) end end
+ if op=='chat_char' then return function() return M.press_char(tonumber(e[3]) or 0x2f) end end
+ if op=='chat_vk' then return function() return M.press_key(tonumber(e[3]) or 0x7a) end end
  if op=='chat_open' then return function() return tostring(M.open_input('op')) end end
  if op=='chat_type' then return function()
    M.draft=text(3) or ''

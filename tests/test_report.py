@@ -342,6 +342,31 @@ class Sending(unittest.TestCase):
             time.sleep(1.1)   # the next zip gets another name
         self.assertEqual(outcome.why, 'no answer')
 
+    def test_a_configured_server_that_does_not_answer_keeps_the_report_and_sends_it_later(self):
+        """18 Dec: a Send report from a Steam-started X4 timed out at the master and the player saw no outcome they
+        could act on. With a server configured the report stays in the queue (a 'manual' entry) and goes when the
+        server answers; nothing lands on the Desktop."""
+        desktop = self.root / 'Desktop'
+        desktop.mkdir()
+        for client in (None, FakeClient(fail=MasterError('unreachable', 'timed out'))):
+            outcome = report.make_and_send(self.sources, {'release': 'r1', 'kind': 'manual'}, master=client,
+                                           master_url='https://lobby.invalid', log=lambda _t: None,
+                                           desktop=lambda: desktop, show=self.shown.append, names=False,
+                                           errors=(MasterError, OSError))
+            self.assertEqual(outcome.state, 'kept')
+            self.assertEqual(Path(outcome.path).parent, report.queue_folder(self.local))
+            time.sleep(1.1)
+        self.assertEqual(outcome.why, 'timed out')
+        self.assertEqual((list(desktop.iterdir()), self.shown), ([], []))
+        self.assertEqual(list((self.local / 'reports').glob('*.zip')), [])   # the work zip went into the queue
+        entries = [entry for _path, entry in report.queued(self.local)]
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(all(entry['manual'] and entry['meta']['kind'] == 'manual' for entry in entries))
+        client = FakeClient()
+        sent = report.send_queue(self.local, client, log=lambda _t: None, errors=(MasterError, OSError))
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(report.queued(self.local), [])
+
 
 class Queue(unittest.TestCase):
     def setUp(self):
@@ -581,6 +606,37 @@ class Queue(unittest.TestCase):
         self.assertEqual(report.game_end_kind({}, run), 'crash')
         note.write_text(rows + '[X4LAN] NATIVE_GATE CRASH code=c0000005\r\n', encoding='utf-8')
         self.assertEqual(report.game_end_kind(result, run), 'crash')
+
+    def test_an_end_from_outside_is_no_crash(self):
+        # 18 Dec (reports I, N, Q, W, AI, D): the host's X4 ended by End task / taskkill /F right after his save: exit
+        # code 1, the note with its quit's rows but no exit row and no crash row: the game ended, with the why line
+        run = self.local / 'runs' / '20261218-120000-lobby1'
+        note = run / 'client1' / 'x4lan-crash.txt'
+        note.parent.mkdir(parents=True)
+        rows = ('[X4LAN] NATIVE_GATE CRASH_FILTER tick=0 replaced_by=x4 teardown=0\r\n'
+                '[X4LAN] NATIVE_GATE EXIT_NOTE what=left tick=2505 state=3 world=whole\r\n'
+                '[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n=1 ms=0 flag=1 active=0 main=x4 frame=x4\r\n')
+        note.write_text(rows, encoding='utf-8')
+        result = {'outcome': 'played', 'exited': {'client1': 1}}
+        self.assertFalse(report.crash_noted(result, run))
+        self.assertEqual(report.game_end_kind(result, run), 'ended')
+        why = report.outside_end_why(result, run)
+        self.assertEqual(list(why), ['client1'])
+        self.assertIn('ended from outside', why['client1'])
+        self.assertEqual(report.outside_end_why(dict(result, exit_why={'client1': 'the row'}), run), {'client1': 'the row'})
+        self.assertEqual(report.game_end_kind(dict(result, first_desync=5), run), 'desync')   # a desync stays one
+        # code 9 (this launcher's end of a stalled X4) and other codes stay crashes
+        for code in (9, 3221225477, 2):
+            self.assertEqual(report.game_end_kind({'exited': {'client1': code}}, run), 'crash', code)
+            self.assertEqual(report.outside_end_why({'exited': {'client1': code}}, run), {})
+        # code 1 with X4's own exit row (it ended itself with 1) or with a crash row: a crash
+        note.write_text(rows + '[X4LAN] NATIVE_GATE EXIT_NOTE what=process_exit exit_code=1 teardown=1 filter=none\r\n',
+                        encoding='utf-8')
+        self.assertEqual(report.game_end_kind(result, run), 'crash')
+        note.write_text(rows + '[X4LAN] NATIVE_GATE CRASH code=c0000005 at=X4.exe+12\r\n', encoding='utf-8')
+        self.assertEqual(report.game_end_kind(result, run), 'crash')
+        self.assertEqual(report.outside_end_why(result, run), {})
+        self.assertEqual(report.outside_end_why(result, None), {})
 
     def test_the_game_of_a_report_is_remembered(self):
         report.remember_game(self.local, 'abcdef0123456789', 2, 3, 'join')

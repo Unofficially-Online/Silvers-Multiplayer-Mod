@@ -74,6 +74,10 @@ K.GUARDS={
  end},
 }
 K.NOTICE_TICKS=90
+-- A claim that names another player's ship (why=other_slot_ship: rename, sell, store, upgrade, mod of that player's own
+-- ship; a crew change on a ship another player is at the controls of, in coop only that) is refused with its own line:
+-- a player's report of 18 Dec (captains could not be reassigned) saw only the general one.
+K.OTHER_SHIP_REFUSED="Multiplayer: that ship is another player's, or another player is at its controls - nothing happened."
 -- Long transfers (lockstep_ui_build.h uibuild_long, native_gate_ui_build_long): a batch of at least K.SEND_NOTICE_PARTS
 -- parts (a large station plan: one part a step) tells its sender that it is being sent, at the start and every
 -- K.SEND_NOTICE_TICKS steps with the parts arrived; a batch dropped on the way (the check, the stall sweep) tells it that
@@ -587,7 +591,7 @@ function K.session(p)
   if R and R.tell_length and X4LAN_UI_REPLAY_CORE.LENGTH_WHY[tostring(why)] then return R.tell_length('build',what) end   -- too large: the line for length
   if p.notify and (not notice_at or (tick or 0)-notice_at>=K.NOTICE_TICKS) then
    notice_at=tick or 0
-   pcall(p.notify,'Multiplayer: '..what..' is not shared for your slot yet - nothing happened.')
+   pcall(p.notify,tostring(why)=='other_slot_ship' and K.OTHER_SHIP_REFUSED or 'Multiplayer: '..what..' is not shared for your slot yet - nothing happened.')
   end
  end
  -- A Lua record into this client's open batch (the native half orders it with the claimed calls); inside a station

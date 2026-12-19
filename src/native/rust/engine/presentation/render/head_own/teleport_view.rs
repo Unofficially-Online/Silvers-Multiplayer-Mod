@@ -14,7 +14,7 @@ use core::ffi::{CStr, c_uint};
 
 use x4::patch::{self, CodeWriter};
 use x4::thread::{CONTROL, sleep};
-use x4::{Address, CText, image};
+use x4::{Address, CText, Ordering, image};
 
 use super::c_api;
 use super::camera_owner::{reachable, site};
@@ -187,10 +187,40 @@ pub fn restore(base: Address) {
     STATE.tele_tried.set(false);
 }
 
+/// The presentation action X4's cockpit-view key runs (F1), this client's own (pstk_local_press).
+pub const OWN_VIEW_KEY: c_uint = 0xb4;
+
+/// Due: own slot 2..N, a reset kept since the last frame (on client k, X4's reset for its player leaves the view
+/// detached until the slot's cockpit-view action; slot 1's, X4's own player's, is right).
+pub const fn own_view_due(own: u32, kept: i64, seen: i64) -> bool {
+    own >= 2 && kept > seen
+}
+
+/// Every frame (UI thread, before the scopes): after this client's own player's kept reset, slot 2..N's
+/// cockpit-view action once, queued for the next pass as its own key would be.
+pub fn own_view() {
+    let (kept, seen) = (c_api::tele_kept(), STATE.tele_seen.get());
+    if kept == seen {
+        return;
+    }
+    STATE.tele_seen.set(kept);
+    if own_view_due(super::owners_resolve::own(), kept, seen) && c_api::own_view_press(OWN_VIEW_KEY) != 0 {
+        STATE.own_views.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 /// The site's patch is the judge's shape: the call, then a two-byte nop before the next instruction.
 mod tests {
     use super::*;
+
+    /// Only this client's own slot 2..N presses, once per kept reset; a cleared counter presses nothing.
+    #[test]
+    fn own_view_after_own_reset() {
+        assert!(own_view_due(2, 1, 0) && own_view_due(8, 3, 2));
+        assert!(!own_view_due(1, 1, 0) && !own_view_due(0, 1, 0));
+        assert!(!own_view_due(2, 1, 1) && !own_view_due(2, 0, 4));
+    }
 
     /// The stub fits between the blur's stub and the page's end; the skip returns onto the nop.
     #[test]

@@ -57,7 +57,8 @@ static const char *uimis_why = "-";
 static uimis_row uimis_rows[UIMIS_RING];
 static unsigned uimis_row_head, uimis_row_tail;
 /* Counters of the status row: interlocked. */
-static volatile LONG64 uimis_answers;
+static volatile LONG64 uimis_answers, uimis_offer_talks;
+static int uimis_offer_monitor; /* native_gate_offer_monitor: a mission offer's interaction travels */
 static volatile LONG64 uimis_captured[UIMIS_KINDS], uimis_conv_captured[UIMIS_CONV_KINDS], uimis_applied,
         uimis_gone, uimis_unmapped, uimis_rows_lost;
 

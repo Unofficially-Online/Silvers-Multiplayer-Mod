@@ -1571,3 +1571,83 @@ static void test_runtime_ids_again_evict(void) {
     test_rid_finish_reuse(&a, &b, saved_map);
     puts("runtime IDs after eviction PASS");
 }
+
+/* native_gate_again_foreign: the host's own X4 made a universe without runtime IDs before its session.
+ * A head past the base restarts after the highest slot used below it; the load then matches a fresh X4. */
+static void test_rid_universe(test_rid_process *p, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        test_rid_insert(p);
+    }
+    for (uint32_t slot = 1; slot <= p->blocks * RID_BLOCK_LAST; slot++) {
+        if ((slot < 301u || slot > 340u) && rid_slot_used(p->map, slot)) { /* the menu's 301..340 stay */
+            const uint64_t id = ((uint64_t)rid_slot_generation(p->map, slot) << 25) | slot;
+            assert(test_rid_remove_native(p->map, id));
+        }
+    }
+}
+/* Mode 2 as today, then a live object in a high slot (a menu object after the quit): refused, unchanged. */
+static void test_rid_foreign_refused(test_rid_process *a, uint32_t base) {
+    const rid_counts_t x = rid_counts(a->map);
+    assert(!rid_apply(a->map, base) && !strcmp(rid_stage, "again_head") && !rid_again_foreign);
+    rid_counts_t now = rid_counts(a->map);
+    assert(!memcmp(&x, &now, sizeof(x)));
+    rid_again_foreign = 1;
+    const uint64_t late = test_rid_insert(a);
+    const rid_counts_t y = rid_counts(a->map);
+    assert(!rid_apply(a->map, base) && !strcmp(rid_stage, "again_foreign_used") && rid_again_used == 1);
+    assert(!rid_again_evicted && rid_again_foreign == 3 && rid_floor_heads == (uint64_t)y.head << 32);
+    now = rid_counts(a->map);
+    assert(!memcmp(&y, &now, sizeof(y)) && rid_slot_used(a->map, (uint32_t)(late % (1u << 25))));
+    assert(test_rid_remove_native(a->map, late));
+}
+static void test_runtime_ids_again_foreign(void) {
+    unsigned char *saved_map = test_rid_map();
+    test_rid_process a = test_rid_new(), b = test_rid_new(), c = test_rid_new();
+    const uint32_t base = 65536u;
+    uint64_t old[40], menu_a[40], menu_c[40];
+    static uint64_t keep_a[512], keep_b[512];
+    test_rid_preload(&a, menu_a, 40, 300);
+    test_rid_universe(&a, 1500000);
+    test_rid_preload(&c, menu_c, 40, 300);
+    test_rid_universe(&c, 900000); /* a universe that stayed in block 0 */
+    assert(a.blocks == 2 && c.blocks == 1 && rid_counts(a.map).head > RID_BLOCK_LAST);
+    assert(rid_counts(c.map).head > base);
+    test_rid_preload(&b, old, 40, 900);
+    rid_remove_native = test_rid_remove_native;
+    InterlockedExchange(&rid_active, 1);
+    InterlockedExchange(&rid_local_on, 0);
+    rid_failures = 0;
+    rid_base = base;
+    rid_again_on = 0;
+    assert(rid_apply(b.map, base)); /* the fresh X4's load */
+    test_rid_select(b.map);
+    const uint64_t fresh = test_rid_load(&b, old, 0, 1100000, keep_b, 512);
+    test_rid_select(a.map);
+    rid_again_on = rid_again_evict = 1; /* the kit's switches (mode 6) */
+    test_rid_foreign_refused(&a, base);
+    const uint32_t before = rid_counts(a.map).head; /* none left: the run from 341, the head at the base */
+    assert(rid_apply(a.map, base) && !strcmp(rid_stage, "set") && rid_head_before == 341 && !rid_again_used);
+    assert(rid_again_foreign == 3 && rid_floor_heads == ((uint64_t)before << 32 | 341u));
+    {
+        char s[1024], want[64];
+        snprintf(want, sizeof(want), "/foreign:2:%u->341", (unsigned)before);
+        assert(rid_status(s, sizeof(s)) && strstr(s, want));
+    }
+    for (unsigned i = 0; i < 40; i++) {
+        assert(rid_slot_used(a.map, (uint32_t)(menu_a[i] % (1u << 25))));
+    }
+    a.blocks = 1;
+    rid_mode = RID_SET;
+    rid_below_base = 0;
+    assert(rid_walk(a.map));
+    const uint64_t second = test_rid_load(&a, old, 0, 1100000, keep_a, 512);
+    assert(second == fresh && !memcmp(keep_a, keep_b, sizeof(keep_a)) && !rid_failures);
+    rid_again_foreign = 1; /* block 0 only: the floor without a second block */
+    assert(rid_apply(c.map, base) && !strcmp(rid_stage, "set") && rid_head_before == 341);
+    assert(rid_again_foreign == 3);
+    rid_again_foreign = rid_again_evict = 0;
+    rid_floor_heads = 0;
+    test_rid_free_process(&c);
+    test_rid_finish_reuse(&a, &b, saved_map);
+    puts("runtime IDs after a foreign universe PASS");
+}

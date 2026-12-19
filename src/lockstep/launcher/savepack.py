@@ -28,6 +28,8 @@ SEGMENT = 16 << 20                   # XML bytes per xz stream (format 2): prese
 HEADER_MAX = 64 * 1024
 CHUNK = 1 << 20                      # the XML goes to the deflater in blocks of this size, on both sides
 XZ_PRESET = 2                        # 453 MB of XML: 26.7 MB in about 8 s of one core (preset 6: 22 MB, 54 s)
+XZ_SLOW_PRESET = 6                   # a slow uplink's (nethost.pack_preset): 18 Dec, a 71.6 MB save: preset 2 33.9 MB in
+                                     # 4.7 s on 3 threads, preset 6 27.1 MB (-20 %) in 27.8 s; unpack 2.2 s either way
 PROBE_BYTES = 4 << 20                # the XML at the start that picks the deflate level before the whole pass
 GZIP_MAGIC = b'\x1f\x8b'
 
@@ -154,7 +156,7 @@ def pick_level(path, head_len, xfl):
     return None if whole else candidate_levels(xfl)[0]   # a save this small: the whole pass decides
 
 
-def pack(source, dest, progress=None, check=None):
+def pack(source, dest, progress=None, check=None, preset=None):
     """Pack the gzip session save `source` into `dest` (see the module). Returns the header (dict). PackError when the
     save cannot be given back byte for byte; progress(fraction) as the save is read; check() may raise to cancel."""
     source, dest = Path(source), Path(dest)
@@ -174,7 +176,7 @@ def pack(source, dest, progress=None, check=None):
     xml_size = 0
     tail = b''
     try:
-        with open(source, 'rb') as handle, open(part, 'wb') as out, XzSegments(out) as xz:
+        with open(source, 'rb') as handle, open(part, 'wb') as out, XzSegments(out, preset=preset) as xz:
             out.write(MAGIC + bytes(4) + bytes(HEADER_MAX))   # the header's room: written last, the room cut to its size
             body_at = out.tell()
             blocks = Blocks(lambda block: same.add_again(again.compress(block)))
@@ -244,8 +246,9 @@ class XzSegments:
     """XML in, xz out to `out` in order: one xz stream per SEGMENT bytes, compressed on pack_threads() threads below
     normal priority; at most threads + 2 segments held at once. with: the threads end (unfinished work dropped)."""
 
-    def __init__(self, out, threads=None, segment=None):
+    def __init__(self, out, threads=None, segment=None, preset=None):
         self.out, self.segment = out, segment or SEGMENT
+        self.preset = XZ_PRESET if preset is None else int(preset)
         self.threads = threads or pack_threads()
         self.pool = ThreadPoolExecutor(self.threads, thread_name_prefix='save-pack-xz', initializer=lower_this_thread)
         self.held = bytearray()
@@ -261,7 +264,7 @@ class XzSegments:
         return False
 
     def _submit(self, data):
-        self.pending.append(self.pool.submit(lzma.compress, data, lzma.FORMAT_XZ, -1, XZ_PRESET))
+        self.pending.append(self.pool.submit(lzma.compress, data, lzma.FORMAT_XZ, -1, self.preset))
         self.streams += 1
         while len(self.pending) > self.threads + 1:
             self._write(self.pending.popleft().result())
@@ -307,9 +310,10 @@ class PackJob:
     """pack() on a thread of its own at below-normal priority, started as soon as the session save is known (the host's
     other steps go on meanwhile: X4's start, the ports, the master's registration); wait() takes the result."""
 
-    def __init__(self, source, dest):
+    def __init__(self, source, dest, preset=None):
         import threading
         self.source, self.dest = Path(source), Path(dest)
+        self.preset = XZ_PRESET if preset is None else int(preset)
         self.done = 0.0
         self.header = None
         self.error = None
@@ -324,7 +328,7 @@ class PackJob:
         lower_this_thread()
         began = time.monotonic()
         try:
-            self.header = pack(self.source, self.dest, progress=self.moved, check=self.still_wanted)
+            self.header = pack(self.source, self.dest, progress=self.moved, check=self.still_wanted, preset=self.preset)
         except (PackError, Cancelled) as error:
             self.error = error
         except Exception as error:   # a thread's failure is the host's to report, never lost

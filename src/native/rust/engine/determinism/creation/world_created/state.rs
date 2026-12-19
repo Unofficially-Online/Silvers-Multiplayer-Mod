@@ -94,6 +94,8 @@ pub struct State {
     pub orphans: Cell<u64>,
     /// Macros that could not be read.
     pub macro_unknown: Cell<u64>,
+    /// Candidates keyed by their parent connection's name.
+    pub connected: Cell<u64>,
     /// Salts tried again.
     pub rehash: Cell<u64>,
     /// Notes of imported objects.
@@ -183,6 +185,7 @@ pub static STATE: State = State {
     foreign_other: Cell::new(0),
     orphans: Cell::new(0),
     macro_unknown: Cell::new(0),
+    connected: Cell::new(0),
     rehash: Cell::new(0),
     imported: Cell::new(0),
     duplicate: Cell::new(0),

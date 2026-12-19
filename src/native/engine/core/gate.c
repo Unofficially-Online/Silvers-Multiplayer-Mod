@@ -651,6 +651,7 @@ static uint64_t gate_rate_frame_us(void) {
 #include "determinism/random/load_keys.h"
 #include "session/periodic_save.h" /* every client saves at the same tick boundaries */
 #include "players/factions/research_owner.h" /* research per faction: a finished module credits its owner */
+#include "players/factions/price_owner.h" /* a player's price modifiers count for its own company */
 #include "session/join/join_passes.h" /* hot join: the joiner's pass of T at its admission */
 #include "session/join/join_pctl.h" /* hot join: X4's own PlayerController's values at T */
 
@@ -852,6 +853,7 @@ static int lua_fast_reads(lua_State *L) {
 #include "determinism/physics/lua/zone_pending_lua.h"
 #include "players/factions/faction_present/faction_present_lua.h"
 #include "players/factions/lua/company_accounts_lua.h"
+#include "players/factions/lua/price_owner_lua.h"
 #include "presentation/render/lua/escort_present_lua.h"
 #include "presentation/ui/menus/lua/order_drag_lua.h"
 #include "determinism/random/lua/swarm_seed_lua.h"
@@ -1122,12 +1124,14 @@ static int imr_unhook_session(int used_now, int active_now, int menu) {
 }
 
 #ifndef X4MP_RUST_GATE
-/* Pass 2 to opt in to eviction before setting the next registry. */
+/* Pass 2 to opt in to eviction before setting the next registry; 4 (6 with eviction): a foreign universe. */
 static int lua_runtime_ids_again(lua_State *L) {
     const int ok = !rid_mode || rid_again_on;
     if (ok) {
+        const double n = p_lua_tonumber(L, 1);
         rid_again_on = 1;
-        rid_again_evict = p_lua_tonumber(L, 1) == 2;
+        rid_again_evict = n == 2 || n == 6;
+        rid_again_foreign = n == 4 || n == 6;
     }
     p_lua_pushnumber(L, ok);
     return 1;

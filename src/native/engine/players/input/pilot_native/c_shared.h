@@ -115,9 +115,25 @@ static uint64_t pnat_req_tick;
 static pnat_refusal pnat_refusals[PNAT_REFUSAL_RING];
 static unsigned pnat_refusal_head, pnat_refusal_tail;
 static unsigned char pnat_range_active[64];
-/* Fire inputs refused while live still set the record's trigger bits: 0..3 primary, 4..7 secondary.
- * Cleared when SPACE leaves. */
-static unsigned char pnat_fire_held[8];
+/* The fire inputs of this PC.
+ * held: refused while live, they still set the record's trigger bits: 0..3 primary, 4..7 secondary
+ *   (latches 0, 1, 4, 5: FIRE_PRIMARY, its AT_CURSOR form, FIRE_SECONDARY, its AT_CURSOR form).
+ *   Cleared when SPACE leaves.
+ * cursor, primary: the fire source as X4's trigger handler keeps it for its player; the refused states
+ *   never reach that handler, so X4's own fire-at-cursor byte never changes in a session. cursor 1: the
+ *   guns aim at the cursor (X4's start value; an AT_CURSOR press: the mouse); 0: straight ahead and the
+ *   aim assist (a FIRE_PRIMARY or FIRE_SECONDARY press: a stick, pad or key). primary: the primary
+ *   trigger as that handler holds it.
+ * source: pilot_aim's capture asks cursor (gate.pilot_aim's third argument;
+ *   native_gate_pilot_aim_source).
+ * straight, at_cursor, differs: presses that switched the source either way; captures whose answer
+ *   X4's own differed from. */
+typedef struct {
+    unsigned char held[8], cursor, primary;
+    int source;
+    volatile LONG64 straight, at_cursor, differs;
+} pnat_fire_state;
+static pnat_fire_state pnat_fire = {.cursor = 1};
 /* Seen at the last pass, for the status row (2: not seen yet). */
 static unsigned pnat_natural = 2, pnat_flight_seen = 2, pnat_assist = 2, pnat_stop_in_menu = 2;
 /* Counters of the status row. */

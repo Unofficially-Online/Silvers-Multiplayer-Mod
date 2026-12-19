@@ -71,6 +71,10 @@ pub struct State {
     pub head_vtable: Cell<usize>,
     /// A C test's own slot for this client, 0: the capture slot's (tests).
     pub own_test: Cell<u32>,
+    /// The teleport's kept resets up to the last frame (teleport_view::own_view's mark).
+    pub tele_seen: Cell<i64>,
+    /// Slots 2..N: the cockpit-view presses queued after this client's own player's kept reset (interlocked).
+    pub own_views: AtomicI64,
 }
 
 /// The one state.
@@ -105,4 +109,6 @@ pub static STATE: State = State {
     unlink: Cell::new(None),
     head_vtable: Cell::new(0),
     own_test: Cell::new(0),
+    tele_seen: Cell::new(0),
+    own_views: AtomicI64::new(0),
 };

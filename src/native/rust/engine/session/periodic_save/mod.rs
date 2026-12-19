@@ -10,6 +10,7 @@ mod flag_read;
 mod jobs_apply;
 mod jobs_find;
 mod lua_export;
+mod quit_save;
 mod result_write;
 mod save_apply;
 mod save_arm;

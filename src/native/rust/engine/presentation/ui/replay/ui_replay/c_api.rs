@@ -795,6 +795,8 @@ x4::c_api! {
         fn uirep_other_slot_ship(runtime: u64, slot: c_uint) -> c_int =
             flag(ships_check::other_slot_ship(runtime, slot));
         fn uirep_slot_ship_for(runtime: u64, slot: c_uint) -> c_int = flag(ships_check::slot_ship_for(runtime, slot));
+        fn uirep_ship_held_other(runtime: u64, slot: c_uint) -> c_int =
+            flag(ships_check::held_by_other(runtime, slot));
         fn uirep_queue_call(hook: c_uint, a: *mut u64) -> u64 = queue_call_c(hook, a);
         fn uirep_queue_run(slot: c_uint, data: *const u8, n: c_uint, what: *mut c_char, capacity: usize) -> c_int =
             queue_run_c(slot, data, n, what, capacity);

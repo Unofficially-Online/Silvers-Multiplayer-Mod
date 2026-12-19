@@ -43,6 +43,19 @@ pub fn interaction_seq(id: i32) -> u32 {
     0
 }
 
+/// The offer cue's ID when interaction `id` is a mission offer's here (the monitor's 'missionoffer interaction'),
+/// checked against X4's handle table; 0 for any other ID (C: mdv_offer_interaction).
+pub fn offer_interaction(id: i32) -> u64 {
+    if id <= 0 || !c_api::has_interaction_find() {
+        return 0;
+    }
+    let interaction = c_api::interaction(id);
+    if interaction.is_null() || interaction.offset(interaction_descriptor::ID).read::<i32>() != Some(id) {
+        return 0;
+    }
+    x4_needs::offer(interaction).unwrap_or(0)
+}
+
 /// The caller's component ID, only after validating the live interaction handle (C: mdv_question_actor).
 pub fn actor(seq: u32) -> u64 {
     if !live() || seq == 0 {

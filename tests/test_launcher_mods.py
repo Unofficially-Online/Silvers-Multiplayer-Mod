@@ -242,6 +242,20 @@ class JoinCheckTest(Fixture):
         job, _ = self.job(mods.installed(self.install))
         job.check_mods({}, Path(self.tmp.name) / 'none.xml.gz')
         self.assertEqual(mods.active(), [])
+        self.assertIn('uses no mods', job.flow.log.call_args[0][0])   # the joiner's log says so (a report reads it)
+
+    def test_another_version_of_the_games_mod_stops_the_join(self):
+        # 18 Dec: a players' desync game had a joiner with another version of a mod than the host's: a listed mod of
+        # another version (or other files) is refused before X4 starts, with a line naming the mod and both versions
+        local = mods.installed(self.install)
+        record = mods.record([dict(mods.with_hash(local['ws_3306781107']), version='999')])
+        job, _ = self.job(local)
+        with mock.patch.object(mods, 'default_cache', lambda: mods.HashCache(None)), \
+                self.assertRaises(netplay.JobFailed) as caught:
+            job.check_mods({'mods': record}, Path(self.tmp.name) / 'none.xml.gz')
+        self.assertIn('version 999', caught.exception.lines[0])
+        self.assertIn('this PC has version', caught.exception.lines[0])
+        self.assertEqual(mods.active(), [])
 
     def test_the_same_mods_become_active(self):
         local = mods.installed(self.install)
@@ -614,6 +628,29 @@ class FlowModsTest(Fixture):
         with mock.patch.object(mods, 'chosen', lambda local=None: []):
             self.assertEqual(flow.activate_host_mods(), [])
         self.assertEqual(mods.active(), [])
+
+
+# host-fast (18 Dec): these tests keep the older behaviour they were written for: two load orders (a story session's
+# and the plain one: X4MP_HOST_ONE_ORDER=0) and a capture beside X4 tried once more with X4 closed after any failure
+# (X4MP_HOST_KEEP_OPEN=0). The new defaults are tests/test_launcher_host_fast.py's.
+_HOST_FAST_ENV = {'X4MP_HOST_ONE_ORDER': '0', 'X4MP_HOST_KEEP_OPEN': '0', 'X4MP_HOST_PREPARE_LAST': '0'}
+_HOST_FAST_SAVED = {}
+
+
+def setUpModule():
+    import os
+    for name, value in _HOST_FAST_ENV.items():
+        _HOST_FAST_SAVED[name] = os.environ.get(name)
+        os.environ[name] = value
+
+
+def tearDownModule():
+    import os
+    for name, value in _HOST_FAST_SAVED.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
 
 if __name__ == '__main__':

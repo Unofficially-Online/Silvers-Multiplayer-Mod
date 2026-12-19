@@ -117,6 +117,7 @@ static void test_near_page(void) {
     NEAR_STUB("speech queue", SPL_QUEUE_STUB, 0x20);
     NEAR_STUB("speech queue trampoline", SPL_QUEUE_TRAMPOLINE, 0x20);
     NEAR_STUB("scan post", PVEHK_SCAN_POST_STUB, 0x20);
+    NEAR_STUB("scan view", PVEHK_SCAN_VIEW_STUB, 0x20);
     for (unsigned i = 0; i < AREAJ_SITES; i++) {
         NEAR_STUB("area job", areaj_sites[i].stub, 0x20);
     }
@@ -129,6 +130,9 @@ static void test_near_page(void) {
     NEAR_STUB("faction known to trampoline", FPRES_KNOWN_TRAMPOLINE, 0x20);
     NEAR_STUB("faction character lookup", FPRES_CAST_STUB, 0x20);
     NEAR_STUB("faction character lookup trampoline", FPRES_CAST_TRAMPOLINE, 0x20);
+    NEAR_STUB("faction ui owner", FPRES_UI_OWNER_STUB, 0x20);
+    NEAR_STUB("faction hostility", FPRES_HOSTILE_STUB, 0x20);
+    NEAR_STUB("faction hostility trampoline", FPRES_HOSTILE_TRAMPOLINE, 0x20);
     NEAR_STUB("zone pending", ZPEND_STUB, 0x20);
     NEAR_STUB("controller end", PSLOT_CTL_END_STUB, 0x20);
     NEAR_STUB("controller end trampoline", PSLOT_CTL_END_TRAMPOLINE, 0x20);

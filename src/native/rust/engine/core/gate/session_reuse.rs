@@ -16,11 +16,14 @@ fn reply(lua: &mut Lua, value: i32) -> i32 {
 }
 
 /// Enable reuse before the registry is set. A second call may change the eviction flag.
+/// 4 (6 with eviction): this X4 made a universe before (map_again's floor).
 pub fn runtime_ids_again(lua: &mut Lua) -> i32 {
     let allowed = c::reuse_mode_c() == 0 || c::reuse_on_c() != 0;
     if allowed {
+        let n = lua.number(1);
         c::enable_reuse_c();
-        c::evict_reused_c(i32::from(lua.number(1) == 2.0));
+        c::evict_reused_c(i32::from(n == 2.0 || n == 6.0));
+        c::foreign_reused_c(i32::from(n == 4.0 || n == 6.0));
     }
     reply(lua, i32::from(allowed))
 }

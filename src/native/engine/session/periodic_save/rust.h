@@ -73,6 +73,10 @@ void x4psave_psave_boundary(uint64_t completed);
 static inline void psave_boundary(uint64_t completed) {
     x4psave_psave_boundary(completed);
 }
+int x4psave_psave_quit(int held, uint64_t completed);
+static inline int psave_quit(int held, uint64_t completed) {
+    return x4psave_psave_quit(held, completed);
+}
 size_t x4psave_psave_file(uint64_t tick, char *out, size_t capacity);
 static inline size_t psave_file(uint64_t tick, char *out, size_t capacity) {
     return x4psave_psave_file(tick, out, capacity);

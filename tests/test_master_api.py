@@ -1,6 +1,7 @@
 """The master's HTTP API v1 (docs/NETPLAY.md): every endpoint, its answers and its errors, against a real server on
 127.0.0.1 (tests/master_support.py). The public IPs of the players are simulated with the X-Test-Client-IP hook."""
 import contextlib
+import hashlib
 import io
 import math
 import socket
@@ -1198,3 +1199,94 @@ class VirtualLanPathOffTests(MasterCase):
         answer = self.call('POST', f'/api/v1/games/{game["game_id"]}/start',
                            {'secret': game['secret'], 'reached': [games.reach_key(joined['ticket'])]}, ip=HOST_IP)
         self.assertEqual(answer.json['mode'], 'relay')
+
+
+class CustomStartCardTest(MasterCase):
+    """17 Dec (custom starts): a joiner's ready carries its custom start card; the host's lobby rows give it whole, the
+    other players' rows its name only; an older launcher's ready (no field) changes nothing; too big or not an object: 400."""
+
+    CARD = {'card': 1, 'name': 'Paranid fighter', 'base': 'custom_creative', 'xml': '<gamestart/>', 'sha256': '0' * 64,
+            'dropped': []}
+
+    def ready(self, game, ticket, **fields):
+        return self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': ticket, **fields}, ip=PLAYER_IP)
+
+    def test_the_host_gets_the_card_the_others_its_name(self):
+        game = self.host_game(players_max=3)
+        second = self.join(game).json
+        third = self.join(game, ip=OTHER_IP).json
+        self.assertEqual(self.ready(game, second['ticket'], card=self.CARD).status, 200)
+        host = self.lobby(game, game['host_ticket']).json
+        self.assertTrue(host['cards'])
+        row = next(p for p in host['players'] if p['slot'] == second['slot'])
+        self.assertEqual(row['card'], self.CARD)
+        self.assertEqual(row['card_name'], 'Paranid fighter')
+        other = self.lobby(game, third['ticket'], ip=OTHER_IP).json
+        row = next(p for p in other['players'] if p['slot'] == second['slot'])
+        self.assertEqual(row['card_name'], 'Paranid fighter')
+        self.assertNotIn('card', row)
+        self.assertTrue(all('card_name' not in p for p in other['players'] if p['slot'] != second['slot']))
+
+    def test_a_ready_without_the_field_keeps_the_card_and_null_drops_it(self):
+        game = self.host_game()
+        second = self.join(game).json
+        self.ready(game, second['ticket'], card=self.CARD)
+        self.ready(game, second['ticket'], ready=False)   # an older launcher's unready / ready: no 'card' field
+        rows = self.lobby(game, game['host_ticket']).json['players']
+        self.assertEqual(next(p for p in rows if p['slot'] == second['slot'])['card'], self.CARD)
+        self.ready(game, second['ticket'], card=None)
+        rows = self.lobby(game, game['host_ticket']).json['players']
+        self.assertTrue(all('card' not in p and 'card_name' not in p for p in rows))
+
+    def test_a_card_too_big_or_not_an_object_is_refused(self):
+        game = self.host_game()
+        second = self.join(game).json
+        self.assertError(self.ready(game, second['ticket'], card='<gamestart/>'), 400, 'bad_request')
+        big = dict(self.CARD, xml='x' * games.CARD_MAX_BYTES)
+        self.assertError(self.ready(game, second['ticket'], card=big), 400, 'bad_request')
+        self.assertEqual(self.ready(game, second['ticket'], card=dict(self.CARD, xml='x' * 60000)).status, 200)
+
+    def test_an_older_launcher_ready_still_works(self):
+        game = self.host_game()
+        second = self.join(game).json
+        self.assertEqual(self.ready(game, second['ticket']).status, 200)
+        rows = self.lobby(game, game['host_ticket']).json['players']
+        self.assertTrue(all('card' not in p for p in rows))
+
+    def test_a_session_made_again_before_the_start_unreadies_the_joiners_and_lists_its_files(self):
+        game = self.host_game(players_max=3)
+        second = self.join(game).json
+        third = self.join(game, ip=OTHER_IP).json
+        self.upload(game, 'session.json', b'{"x": 1}')
+        files = self.lobby(game, second['ticket']).json['files']
+        self.assertEqual(files['session.json']['sha256'], hashlib.sha256(b'{"x": 1}').hexdigest())
+        self.ready(game, second['ticket'], card=self.CARD)
+        self.call('POST', f'/api/v1/games/{game["game_id"]}/ready', {'ticket': third['ticket']}, ip=OTHER_IP)
+        self.upload(game, 'session.json', b'{"x": 1}')   # the same bytes again: nobody is made unready
+        rows = self.lobby(game, game['host_ticket']).json['players']
+        self.assertTrue(all(p['ready'] for p in rows if not p['host']))
+        self.upload(game, 'session.json', b'{"x": 2}')   # made again (the players' own starts): every joiner unready
+        answer = self.lobby(game, second['ticket']).json
+        self.assertTrue(all(not p['ready'] for p in answer['players'] if not p['host']))
+        self.assertEqual(answer['files']['session.json']['sha256'], hashlib.sha256(b'{"x": 2}').hexdigest())
+        host = next(p for p in self.lobby(game, game['host_ticket']).json['players'] if p['slot'] == second['slot'])
+        self.assertEqual(host['card'], self.CARD)   # the card stays: the ready again needs no new card
+
+    def test_the_real_client_sends_its_card_and_an_old_master_answer_gives_the_notice(self):
+        from lockstep.launcher import customstarts, masterclient, netjoin
+        client = masterclient.MasterClient(f'http://127.0.0.1:{self.port}', timeout=10)
+        game = client.create_game('Cards', True, RELEASE, 2, 'c' * 64, open_slots=(), want='auto')
+        joined = client.join(game['game_id'], RELEASE)
+        client.ready(game['game_id'], joined['ticket'], card=self.CARD)
+        answer = client.lobby(game['game_id'], game['host_ticket'], wait=0)
+        self.assertTrue(answer['cards'])
+        self.assertEqual(next(p for p in answer['players'] if p['slot'] == joined['slot'])['card'], self.CARD)
+        logged = []
+        job = netjoin.JoinJob.__new__(netjoin.JoinJob)
+        job.flow = type('Flow', (), {'log': staticmethod(logged.append)})()
+        self.assertIsNone(job.lobby_cards_notice(answer))   # no card sent: nothing to say
+        job.card_sent = self.CARD['sha256']
+        self.assertIsNone(job.lobby_cards_notice(answer))   # a master since 17 Dec
+        old = {k: v for k, v in answer.items() if k != 'cards'}
+        self.assertEqual(job.lobby_cards_notice(old), customstarts.OLD_MASTER_NOTICE)
+        self.assertIsNone(job.lobby_cards_notice(old))      # once

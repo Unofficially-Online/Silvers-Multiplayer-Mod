@@ -1,0 +1,81 @@
+"""exitwhy.reason: who ended a client's X4 and why, from its exit code and its crash note (synthetic notes shaped
+like the 18 Dec reports' and a normal window close's; no X4 runs)."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'src'))
+from lockstep.launcher import exitwhy  # noqa: E402
+
+FILTER = '[X4LAN] NATIVE_GATE CRASH_FILTER tick=0 replaced_by=x4 teardown=0\r\n'
+HANG = ('[X4LAN] NATIVE_GATE STEP_HANG tick=1031 ms=2175 sample=1 at=2026-12-18T16:15:50.935Z where=gate loading=0 '
+        'teardown=0 held=2 ws_mb=8128\r\n')
+SAMPLE = ('[X4LAN] NATIVE_GATE TEARDOWN_SAMPLE n={n} ms={ms} at=2026-12-18T16:05:08.566Z flag=1 active=1 '
+          'main=ntdll.dll+166474>KERNELBASE.dll+1427f>x4lan_gate_64.dll+2284df>1226a10>12adb30 frame=-\r\n')
+EXIT = ('[X4LAN] NATIVE_GATE EXIT_NOTE what=process_exit exit_code={code} teardown={teardown} filter=none '
+        'tick=115639 code=00000000 at=x4lan_gate_64.dll+3b15c6 thread=main\r\n')
+
+
+class ReasonTest(unittest.TestCase):
+    def test_ended_from_outside_after_the_quit_began(self):
+        """Reports N and AI: X4's quit had begun (one teardown sample), then code 1 with no fault and no exit row."""
+        why = exitwhy.reason(1, FILTER + SAMPLE.format(n=1, ms=0))
+        self.assertTrue(why.startswith('X4 was ended from outside without a fault: TerminateProcess with code 1'))
+        self.assertIn('End task', why)
+        self.assertIn('taskkill /F', why)
+        self.assertIn("X4's own quit had begun", why)
+        self.assertIn('within 250 ms', why)
+
+    def test_ended_from_outside_mid_step(self):
+        """Reports Q and W: code 1 in the middle of a step (a save's hang sample), no quit begun."""
+        why = exitwhy.reason(1, FILTER + HANG)
+        self.assertIn('ended from outside without a fault', why)
+        self.assertNotIn('quit had begun', why)
+
+    def test_normal_quit(self):
+        """A window close: many teardown samples, then the gate's exit row with code 0."""
+        note = FILTER + ''.join(SAMPLE.format(n=n, ms=250 * n) for n in range(1, 30)) + EXIT.format(code=0, teardown=1)
+        self.assertEqual(exitwhy.reason(0, note),
+                         'X4 ended itself after its own quit (its window was closed, Alt+F4 or Quit), exit code 0')
+        left = FILTER + '[X4LAN] NATIVE_GATE EXIT_NOTE what=left tick=41987 state=3 world=whole\r\n'
+        self.assertIn('after the player quit', exitwhy.reason(0, left + EXIT.format(code=0, teardown=1)))
+        self.assertIn('X4 ended itself, exit code 3', exitwhy.reason(3, FILTER + EXIT.format(code=3, teardown=0)))
+
+    def test_crash_row(self):
+        note = FILTER + '[X4LAN] NATIVE_GATE CRASH tick=7004 code=c0000005 at=X4.exe+719f77 thread=main\r\n'
+        why = exitwhy.reason(0xC0000005, note)
+        self.assertEqual(why, 'X4 crashed (exit code 0xc0000005): an access violation at X4.exe+719f77; '
+                              'the crash note has its CRASH row')
+        self.assertIn('an access violation', exitwhy.reason(1, '[X4LAN] NATIVE_GATE CRASH code=0xc0000005\r\n'))
+
+    def test_first_chance_rows_are_no_crash_row(self):
+        note = FILTER + ('[X4LAN] NATIVE_GATE CRASH_FIRST_CHANCE_GATE tick=6856 code=c0000005 '
+                         'at=x4lan_gate_64.dll+48de8c access=0\r\n')
+        self.assertIn('ended from outside', exitwhy.reason(1, note))
+
+    def test_exception_codes_without_a_row(self):
+        """A fail-fast ends with its code and runs no filter; Python gives a negative returncode on some builds."""
+        self.assertIn('a fail-fast', exitwhy.reason(0xC0000409, FILTER))
+        self.assertIn('an access violation', exitwhy.reason(0xC0000005 - (1 << 32), FILTER))
+
+    def test_our_own_end_and_other_codes(self):
+        self.assertIn('this launcher ends a process so', exitwhy.reason(9, FILTER))
+        self.assertIn('TerminateProcess with code 15', exitwhy.reason(15, FILTER))
+        self.assertIn('wrote no crash note', exitwhy.reason(1, ''))
+        self.assertIn('no exit row', exitwhy.reason(0, FILTER))
+        self.assertEqual(exitwhy.reason(None, FILTER), 'X4 ended; its exit code is not known')
+
+    def test_note_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'x4lan-crash.txt'
+            self.assertEqual(exitwhy.note_text(path), '')
+            path.write_bytes(b'x' * (exitwhy.NOTE_TAIL + 10) + FILTER.encode())
+            text = exitwhy.note_text(path)
+            self.assertEqual(len(text), exitwhy.NOTE_TAIL)
+            self.assertTrue(text.endswith(FILTER))
+
+
+if __name__ == '__main__':
+    unittest.main()

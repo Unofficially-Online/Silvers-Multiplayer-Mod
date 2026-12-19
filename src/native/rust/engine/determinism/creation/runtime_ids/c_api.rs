@@ -95,6 +95,8 @@ x4::c_api! {
         rid_again_blocks: u32 = STATE.again_blocks;
         rid_again_evict: c_int = STATE.again_evict;
         rid_again_evicted: u32 = STATE.again_evicted;
+        rid_again_foreign: c_int = STATE.again_foreign;
+        rid_floor_heads: u64 = STATE.floor_heads;
         rid_mode: c_int = STATE.mode;
         rid_installed: c_int = STATE.installed;
         rid_restored: c_int = STATE.restored;

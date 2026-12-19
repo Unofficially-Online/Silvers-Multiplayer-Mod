@@ -251,12 +251,21 @@ terraforming buttons for slots 2..N in factions mode (X4 keeps those for the pla
 licences and research are each company's own with the library per faction); a trade of more than 60 different wares in one click (a trade of up to 60 goes out in
 parts that change nothing by themselves and runs whole with its last event).
 
+Crew of slots 2..N in factions mode (18 Dec, a player's report "i cant reasign people to other ships as captains"):
+the crew claims (`AssignHiredActor`, `PerformCrewExchange2`, `ReassignPeople`, `RemovePerson`,
+`ReleasePersonFromCrewTransfer`) run in the slot's faction scope, as a ship's purchase, upgrade, repair and sale do since
+30 Nov; before, every one of them was refused (`why=factions`). The personnel page's "Promote to captain" on a ship that
+has one (`SignalObjectWithNPCSeed` with the old pilot, MD makes the swap) is the inventory family's kind 13 with a fourth
+field, applied for every slot. In coop the players share one company: a crew claim is refused (`other_slot_ship`, its
+own notice) only on a ship another player holds a post on right now (`uirep_ship_held_other`: at its helm or another
+control post); the ship a player flew earlier and left (it stays that slot's ship until the player takes another) is
+free to crew for everyone. In factions mode another player's ship stays refused for crew claims too.
+
 No stock menu of X4 9.00 calls `ClearTradeQueue`, `MakeRepairPriority`, `ToggleFactionTradeRestriction`,
 `SetNPCSkill` or `AddUnits` (the UI Lua has no caller), so there is nothing to share there; the guard keeps
 refusing them. Still open:
 `CreateNPCFromPerson` (a crew member made pilot of a
-ship without one: it needs `SetEntityToPost` of the fleet entries in the same click), crew for slots 2..N in factions
-mode (a ship's purchase, upgrade, repair and sale run in the slot's faction scope since 30 Nov), and the paint mod list of the ship configuration on clients 2..N (the native reader
+ship without one: it needs `SetEntityToPost` of the fleet entries in the same click) and the paint mod list of the ship configuration on clients 2..N (the native reader
 `GetInventoryPaintMods` answers slot 1's there; the equipment mods use the Lua reader and are per slot).
 
 Evidence. Run inv1 (11 Nov, two X4 on one PC, slots 1 and 2 of the ns8 session, scripted clicks through the

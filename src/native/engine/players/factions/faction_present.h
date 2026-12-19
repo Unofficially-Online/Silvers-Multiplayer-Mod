@@ -18,6 +18,8 @@
 /* Entry points (Lua methods in players/factions/faction_present/faction_present_lua.h; other callers named).
  *   fpres_arm()                       gate.faction_present(1): the probe, at arming; asserts
  *   fpres_discover_on = 1             gate.faction_discover(1): after faction_present armed
+ *   fpres_ui_owner_install(), fpres_hostile_install(), fpres_target_install()
+ *                                     gate.faction_ui_owner(1): after faction_present armed
  *   fpres_restore()                   players/input/pilot_native.h: the restore at the session's end
  *   fpres_enter(slot), fpres_leave()  players/slots/pilot_present.h: last in pres_enter, first in pres_leave
  *   fpres_sim_enter(c), fpres_sim_leave()
@@ -25,8 +27,15 @@
  *   fpres_pool_faction(faction)       players/factions/company_accounts.h: is it a player's own faction
  *   fpres_discover(object)            view points' view_after_connect, after a view point's ship re-parents
  *   fpres_status(out, capacity)       gate.faction_present_status(): the FACTION_PRESENT row
+ *   fpres_vision_stamp(id, ids, n)    gravidar's unit apply: a radar source's contacts (company vision, Rust)
+ *   fpres_vision_all()                view points' after-connect rule: every re-parented object (Rust)
+ *   fpres_source, fpres_credit, fpres_live
+ *                                     called by X4 through company vision's own near page (Rust only)
  *   fpres_known_to, fpres_info, fpres_cast
  *                                     called by X4: the three function entries, through the near page
+ *   fpres_ui_owner                    called by X4: the UI player faction's tail jump, through the near page
+ *   fpres_hostile                     called by X4: the UI hostility test's entry, through the near page
+ *   fpres_target                      called by X4: the relation answer of an object, through its own page
  * fpres_open and fpres_canonical are read by gate.faction_present_open(), research_owner.h, ui_faction.h and
  * presentation/ui/menus/player_settings.h. */
 
@@ -34,9 +43,17 @@
  *   native_gate_faction_present     on by default; needs native_gate_pilot_stock_slots and
  *                                   native_gate_pilot_present
  *   native_gate_faction_discover    on by default; needs native_gate_faction_present; off in mixed games
+ *   native_gate_faction_ui_owner    on by default; needs native_gate_faction_present (presentation only)
+ *   native_gate_company_vision      on by default; needs native_gate_faction_discover; off in mixed games;
+ *                                   status gate.company_vision_status(): the COMPANY_VISION row
  *   Stop reason: none of its own; the probe asserts on a refused arming, which stops the session.
  *   Status: fpres_status, one row: swaps, refused, changed and broken count the exchange; known, info, sim,
- *   cast and discovered count the answers of each part; why says the last refusal. */
+ *   cast and discovered count the answers of each part; ui_owner says the UI player faction's jump is ours,
+ *   owner counts its answers as the slot's own faction, hostile the hostility tests (relation colours) asked
+ *   with the slot's own faction as the player object's owner, hostile_scoped those that opened the scope for
+ *   the call; ui_target says the relation answer's entry is ours, target counts the answers (the target
+ *   monitor's value) asked with the slot's own faction as the player object's owner; why says the last
+ *   refusal. */
 
 /* Parts, in include order (each needs only the ones above it):
  *   players/factions/faction_present/answers.h   the entries' answers: knowledge, info, builds, people
@@ -48,25 +65,41 @@
 #include "players/factions/faction_present/types.h"
 #include "players/factions/faction_present/c_shared.h" /* the pins' table, the heads (tests read them) */
 
+/* ---- X4's six patches: each jump as written, ours or not (UI thread at arming and restore) ---- */
+
+static struct {
+    unsigned char known[5], info[5], cast[5], ui_owner[5], hostile[5], target[5];
+    int known_on, info_on, cast_on, ui_owner_on, hostile_on, target_on;
+    volatile LONG64 ui_owner_answers; /* the UI player faction answered as the slot's own (interlocked) */
+    volatile LONG64 hostile_answers;  /* hostility tests asked with the slot's own owner (interlocked) */
+    volatile LONG64 hostile_scoped;   /* hostility tests that opened the scope for the call (interlocked) */
+    volatile LONG64 target_answers;   /* relation answers asked with the slot's own owner (interlocked) */
+    unsigned char *page;              /* our own near page: the relation answer's stub and trampoline */
+    fpres_target_fn target_test;      /* tests: X4's relation answer of an object */
+    unsigned char *(*target_player_test)(void); /* tests: the universe's player object */
+} fpres_entries;
+#define fpres_ui_owner_answers (fpres_entries.ui_owner_answers)
+#define fpres_hostile_answers (fpres_entries.hostile_answers)
+#define fpres_hostile_scoped (fpres_entries.hostile_scoped)
+static fpres_hostile_fn fpres_hostile_test; /* tests: X4's hostility test */
+#define fpres_target_answers (fpres_entries.target_answers)
+#define fpres_page (fpres_entries.page)
+#define fpres_target_test (fpres_entries.target_test)
+#define fpres_target_player_test (fpres_entries.target_player_test)
+
 /* ---- X4's "known to" entry ---- */
 
-static unsigned char fpres_known_patched[5];
-static int fpres_known_installed;
 static volatile LONG64 fpres_known_shared;
 static fpres_known_fn fpres_known_test; /* tests: X4's function */
 
 /* ---- X4's "info unlocked" entry ---- */
 
-static unsigned char fpres_info_patched[5];
-static int fpres_info_installed;
 static volatile LONG64 fpres_info_own;
 static fpres_info_fn fpres_info_test; /* tests: X4's function */
 static void *(*fpres_owner_test)(void *component); /* tests: a component's owner */
 
 /* ---- X4's character lookup entry ---- */
 
-static unsigned char fpres_cast_patched[5];
-static int fpres_cast_installed;
 static volatile LONG64 fpres_cast_player;
 static fpres_cast_fn fpres_cast_test; /* tests: X4's function */
 
@@ -89,6 +122,60 @@ static void *(*fpres_slot_faction_test)(unsigned slot);
 #include "players/factions/faction_present/install.h"
 #include "players/factions/faction_present/discover.h"
 #include "players/factions/faction_present/arming.h"
+/* Company vision is the Rust module's only: the C module answers "off" to its two callers. */
+static int fpres_vision_all(void) {
+    return 0;
+}
+static void fpres_vision_stamp(uint64_t observer_id, const uint64_t *contact_ids, size_t count) {
+    (void)observer_id;
+    (void)contact_ids;
+    (void)count;
+}
+/* The rest of the Rust module's company vision names, so its shell's type checks (rust_check.h) compile
+ * against the C module: never installed here (no page, no patch), all off, nothing counted. */
+__attribute__((unused)) static struct {
+    int on;
+    int installed;
+    unsigned view_slot;
+    volatile int64_t view_company;
+    volatile int64_t view_shared;
+    uint8_t (*source_test)(void *);
+    uint8_t (*live_test)(void *);
+} fpres_vision_c;
+#define fpres_vision_on (fpres_vision_c.on)
+#define fpres_vision_installed (fpres_vision_c.installed)
+#define fpres_view_slot (fpres_vision_c.view_slot)
+#define fpres_view_company (fpres_vision_c.view_company)
+#define fpres_view_shared (fpres_vision_c.view_shared)
+#define fpres_source_test (fpres_vision_c.source_test)
+#define fpres_live_test (fpres_vision_c.live_test)
+__attribute__((unused)) static uint8_t fpres_source(void *object) {
+    (void)object;
+    return 0;
+}
+__attribute__((unused)) static void fpres_credit(void *object, void *faction, uint8_t flag) {
+    (void)object;
+    (void)faction;
+    (void)flag;
+}
+__attribute__((unused)) static uint8_t fpres_live(void *object) {
+    (void)object;
+    return 0;
+}
+__attribute__((unused)) static void fpres_vision_clear(void) {
+}
+__attribute__((unused)) static int64_t fpres_vision_seen(unsigned company) {
+    (void)company;
+    return 0;
+}
+__attribute__((unused)) static int64_t fpres_vision_credited(unsigned company) {
+    (void)company;
+    return 0;
+}
+__attribute__((unused)) static int64_t fpres_vision_sources(unsigned company) {
+    (void)company;
+    return 0;
+}
 #else
 #include "players/factions/faction_present/rust.h"
 #endif

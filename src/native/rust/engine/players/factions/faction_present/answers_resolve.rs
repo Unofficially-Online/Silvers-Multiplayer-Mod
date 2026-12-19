@@ -1,7 +1,8 @@
-//! The three entries' answers: shared knowledge, own property's info, a player faction's people; whose player
-//! faction the simulation has; a session's pool factions.
+//! The six patches' answers: shared knowledge, own property's info, a player faction's people, the UI's player
+//! faction, its hostility test and the relation answer of an object; whose player faction the simulation has; a
+//! session's pool factions.
 use x4::c::{Opaque, c_int};
-use x4::data::{character_faction_list as list, faction};
+use x4::data::{character_faction_list as list, faction, object};
 use x4::{Address, Ordering};
 
 use super::c_api;
@@ -15,7 +16,7 @@ const LIST_BYTES: usize = list::proposed::SIZE + 8;
 const POOL_ID_MIN: u64 = POOL_PREFIX.len() as u64;
 
 /// The "known to" entry: X4's own test; inside the scope the slot's own faction also knows what the simulation's
-/// player faction knows (fpres_known_to).
+/// player faction knows (with company vision on: of spaces only) (fpres_known_to).
 pub fn known_to(set: Opaque, faction_at: Opaque) -> u8 {
     let original = c_api::known_original();
     let mut known = c_api::known_call(original, set, faction_at);
@@ -23,6 +24,7 @@ pub fn known_to(set: Opaque, faction_at: Opaque) -> u8 {
         && c_api::open() != 0
         && faction_at.value() == STATE.own.get().value()
         && x4::os::thread_id() == c_api::ui_thread()
+        && super::vision_apply::either_allowed(set)
         && c_api::known_call(original, set, c_api::canonical()) != 0
     {
         STATE.known_shared.fetch_add(1, Ordering::SeqCst);
@@ -73,6 +75,91 @@ pub fn info(manager: Opaque, kind: c_int, component: Address) -> u8 {
         }
     }
     c_api::info_call(c_api::info_original(), manager, kind, component)
+}
+
+/// X4's tail call of the player object's owner (a cover's when covered), the UI's player faction: in client k's
+/// scope on the UI thread the true player faction answers as the slot's own (presentation only; fpres_ui_owner).
+pub fn ui_owner(player: Address) -> Address {
+    let owner = c_api::owner_through_slot(player);
+    if !owner.is_null()
+        && c_api::open() != 0
+        && owner.value() == c_api::canonical().value()
+        && x4::os::thread_id() == c_api::ui_thread()
+    {
+        STATE.ui_owner_answers.fetch_add(1, Ordering::SeqCst);
+        return STATE.own.get();
+    }
+    owner
+}
+
+/// X4's UI hostility test toward the player object (relation colours): on the UI thread in client k's scope (opened
+/// for the call), an owner or cover that is the true player faction reads as the slot's own (fpres_hostile).
+pub fn hostile(faction_at: Address, object_at: Address, flag: u8) -> u8 {
+    let original = c_api::hostile_original();
+    if object_at.is_null() || !STATE.armed.is_set() || x4::os::thread_id() != c_api::ui_thread() {
+        return c_api::hostile_call(original, faction_at, object_at, flag);
+    }
+    let mut entered = 0;
+    // a test's stand-in: no scope
+    if c_api::open() == 0 && STATE.hostile_test.get().is_none() {
+        entered = c_api::local_enter();
+        STATE.hostile_scoped.fetch_add(i64::from(entered), Ordering::SeqCst);
+    }
+    let fields = [object_at.offset(object::TRUE_OWNER), object_at.offset(object::COVER)];
+    let canonical = c_api::canonical().value();
+    let own = STATE.own.get();
+    let was = fields.map(|field| field.load_plain::<usize>());
+    let swap = was.map(|value| c_api::open() != 0 && !own.is_null() && value != 0 && value == canonical);
+    for (field, on) in fields.iter().zip(swap) {
+        if on {
+            field.store_plain::<usize>(own.value());
+        }
+    }
+    let swapped = swap.contains(&true);
+    STATE.hostile_answers.fetch_add(i64::from(swapped), Ordering::SeqCst);
+    let answer = c_api::hostile_call(original, faction_at, object_at, flag);
+    for ((field, on), value) in fields.iter().zip(swap).zip(was) {
+        if on {
+            field.store_plain::<usize>(value);
+        }
+    }
+    c_api::local_leave(entered);
+    answer
+}
+
+/// X4's relation answer of an object (the target monitor's value, LED, boost): it reads the universe's player
+/// object's owner through its slot directly; on the UI thread in client k's scope (opened for the call), that
+pub fn target(out: Opaque, component: u64, connection: Opaque) -> Opaque {
+    // object's owner or cover that is the true player faction reads as the slot's own for the call (fpres_target).
+    let original = c_api::target_original();
+    if !STATE.armed.is_set() || x4::os::thread_id() != c_api::ui_thread() {
+        return c_api::target_call(original, out, component, connection);
+    }
+    let mut entered = 0;
+    // a test's stand-in: no scope
+    if c_api::open() == 0 && STATE.target_test.get().is_none() {
+        entered = c_api::local_enter();
+    }
+    let player = c_api::target_player();
+    let canonical = c_api::canonical().value();
+    let own = STATE.own.get();
+    let fields = [player.offset(object::TRUE_OWNER), player.offset(object::COVER)];
+    let was = fields.map(|field| if player.is_null() { 0 } else { field.load_plain::<usize>() });
+    let swap = was.map(|value| c_api::open() != 0 && !own.is_null() && value != 0 && value == canonical);
+    for (field, on) in fields.iter().zip(swap) {
+        if on {
+            field.store_plain::<usize>(own.value());
+        }
+    }
+    STATE.target_answers.fetch_add(i64::from(swap.contains(&true)), Ordering::SeqCst);
+    let answer = c_api::target_call(original, out, component, connection);
+    for ((field, on), value) in fields.iter().zip(swap).zip(was) {
+        if on {
+            field.store_plain::<usize>(value);
+        }
+    }
+    c_api::local_leave(entered);
+    answer
 }
 
 /// The character lookup's entry: one faction that is a player's own is asked as the player faction (fpres_cast).

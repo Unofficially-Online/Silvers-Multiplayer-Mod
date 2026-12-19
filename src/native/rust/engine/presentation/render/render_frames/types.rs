@@ -4,6 +4,13 @@ use core::ffi::{c_int, c_uint};
 
 /// The stop reason of a render-only frame that went wrong (C's RF_STOP_REASON).
 pub const STOP_REASON: c_uint = 182;
+
+/// rf_quit_pay: no render-only kick was owed, or X4's pathing manager was not waiting for it (RF_QUIT_UNOWED).
+pub const QUIT_UNOWED: i32 = 0;
+/// rf_quit_pay: the owed kick's done token was given (RF_QUIT_PAID).
+pub const QUIT_PAID: i32 = 1;
+/// rf_quit_pay: the owed kick's ReleaseSemaphore failed (RF_QUIT_PAY_FAILED).
+pub const QUIT_PAY_FAILED: i32 = 2;
 /// The highest frame cap gate.render_frames accepts (C's RF_FPS_MAX).
 pub const FPS_MAX: c_uint = 360;
 /// How long the release of the pass holds waits for the MoveWorker to park, in ms (C's RF_PARK_MS).

@@ -79,13 +79,44 @@ version or file mismatch of a Workshop mod is offered the same button: X4's sync
 
 ## The mod's own starts
 A game mod's own game starts (After the Fall's three: a carrier or a scrapper with a fleet, crews, stations, known space)
-are the host's alone: the host's start decides the galaxy. They are in the Host form's Start list while their mod is On,
-after the base game's. Player 1 (the host) gets the start exactly as X4 makes it in single player: the session's save is
-made by X4's own new game with that start (the capture), so the fleets, stations and crews are X4's and every player
-loads them. The other players do not get copies of it: each starts in a start of the base game that places a player (its
-ship, place and kit, beside the mod's galaxy), chosen on the Host form's **Other players** row (default Discover; a
-start with a story gives each of them their own copy of it). In coop the host's fleets and stations are the shared
-company's; with own companies they are player 1's. New players of a continued game take the start player 2 took.
+are in the Host form's Start list while their mod is On, after the base game's, and every player may take them. Player 1
+(the host) gets its start exactly as X4 makes it in single player: the session's save is made by X4's own new game with
+that start (the capture), so its fleets, stations and crews are X4's and every player loads them.
+
+The other players' start is chosen on the Host form's **Other players** row. It lists the base game's starts and every
+start of the game's mods that a player can be given a copy of; the default is a start placed in the host start's own
+sector or known space, else Discover (whose sector the mod's galaxy may give to the Xenon). With a start of the base game
+as the host's, the row is there too when a mod has such a start (default: the host's own start, as before). A player who
+takes a mod's start gets **its own copy** of it, made in the same capture, so it is in the save every PC loads:
+
+- its ship with the start's loadout (also the editor's grouped shields and turrets, drones and crew settings) and its crew
+  (the start's people with their fill), at the start's place;
+- its money, inventory, blueprints, relations (own companies: that player's company's; coop: the one shared company's, as any
+  player's start sets them) and the sectors of its known space;
+- the start's stations (each by its construction plan, built and working, at the start's position) and its further ships
+  (each with its own loadout, crew and an NPC pilot, followers under their commander as the start sets them), owned by
+  the shared company in coop and by the player's own company with own companies.
+
+Two players of one start never build into each other: the n-th copy of a start (the host's own is copy 0) has its ship
+300 m along x from the one before and its stations and placed ships n x 20 km along x; ships without a position of their
+own are placed near their player's ship. The parts of a start that are not copied are named in the start's tooltip on
+the page before the game ("Not copied (the host's alone): ..."): the objects it shows on the map, its story states, its
+settings of other factions. A station made from the player headquarters' macro is a station of its copy's company, not
+X4's headquarters (research stays where X4 put it: the host's). `--omit K=copies` (session tools) gives slot K the start's
+ship and kit without the copies.
+
+A mod's start whose copy cannot be read (an entry of a form this reader does not know, a station without a construction
+plan or position) stays the host's and is listed greyed on the Other players row with the reason.
+
+**One start per player.** Under the Other players row the Host form has a **Player k** row for every slot 2..players:
+"As the other players" (the default), "Same as the host" (a copy of the host's start when it is a mod's), or any start of
+the Other players list. So one game can have the host in a mod's start A, player 2 in its start B and player 3 in its start
+C, each with its own copy (HOST's `slots=<k>:<start|host>,...`; the launcher checks every start against the list and
+names a refused one). A **joiner** can also pick its own on its page ("Your custom start" lists the game's starts beside its
+own editor starts): the pick goes with its ready as its custom start card does (nothing new through the lobby server), the
+host checks it against the same list at its Start and makes the game again with it; a pick comes before the host's row
+for that slot. A pick changed after the host began preparing the game is not taken: the joiner's page says which start it
+plays. The kept session's key holds every slot's start.
 
 A start in a galaxy of its own (a total conversion's, as SW Interworlds' starts: their location names the mod's galaxy
 macro) is hosted too: the session's galaxy follows the host's start. The other players then take a start of that same
@@ -94,8 +125,9 @@ row lists only those, every other start greyed with "Another galaxy than the hos
 parts a copy cannot take (a zone whose name does not name its sector) is greyed with that reason. The default galaxy
 behaves as before.
 
-What does not work: another player in a copy of the mod's start (its crews, fleets and owned stations cannot be made per
-player); a mod start that begins docked or on foot (the hosted capture takes those for no start yet).
+What does not work: the copies for a new player of a continued game (it gets the start's ship and kit; its stations and
+further ships are made only with the session's capture); a mod start that begins docked or on foot (the hosted capture takes those for no start yet); a copy
+for a player of a start in a galaxy of its own (there the other players take that galaxy's starts as before).
 
 The starts are found, not listed by hand: the launcher reads the game's data as the game's mods make it, the way X4
 does (`gamedata.py`: the base game's and each DLC's catalogs, every mod's catalogs and its loose files over them, the

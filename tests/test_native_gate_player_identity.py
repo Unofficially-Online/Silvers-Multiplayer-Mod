@@ -556,6 +556,43 @@ class MdScriptTests(unittest.TestCase):
         results = set(re.findall(r"'(refused_[a-z_]+|applied|unchanged)'", text))
         self.assertTrue({'applied', 'unchanged', 'refused_md_sequence', 'refused_occupied_ship', 'refused_pool_missing'} <= results)
 
+    def test_a_slot_ship_stays_docked_as_player_ones(self):
+        # Own companies (bd1 / fr1b / dgR2, 18 Dec): the slot ship's Wait default order took X4's stock 'allowdocked'
+        # default (true only for a ship of the player faction), so at its player's stand-up its pilot's order start
+        # gave it an immediate Undock. Every Wait the slot ship gets says it, with the stock value when the setting is off.
+        stock = '$stay == 1 or ($ship.isplayerowned and not $ship.iscapitalship)'
+        respawn = (DEV / 'native_gate_pilot_respawn.xml').read_text(encoding='utf-8')
+        for text in (MD.read_text(encoding='utf-8'), respawn):
+            root = ET.fromstring(text)
+            waits = [o for o in root.iter('create_order') if o.get('id') == "'Wait'" and o.get('default') == 'true']
+            self.assertTrue(waits)
+            for order in waits:
+                params = {p.get('name'): p.get('value') for p in order.findall('param')}
+                self.assertIn(params.get('allowdocked'), (stock, 'true'))
+            self.assertIn('staydocked=', text)
+        stays = [s.get('exact') for s in ET.fromstring(MD.read_text(encoding='utf-8')).iter('set_value') if s.get('name') == '$stay']
+        self.assertEqual(stays[0], '0')
+        for exact in stays[2:]:
+            self.assertEqual(exact, 'if $a.$staydocked == 1 and not $ship.isplayerowned and not $ship.iscapitalship then 1 else 0')
+        # the fix-up of a stored Wait (a continued game) only where it said no, never for the occupied ship
+        self.assertIn('not @$ship.defaultorder.$allowdocked', MD.read_text(encoding='utf-8'))
+        self.assertIn("staydocked=cfg.native_gate_slot_ship_stay_docked==true and 1 or 0", (DEV / 'native_gate_player_identity.lua').read_text(encoding='utf-8'))
+        self.assertIn("staydocked=cfg.native_gate_slot_ship_stay_docked==true and 1 or 0", (DEV / 'native_gate_probe.lua').read_text(encoding='utf-8'))
+        defaults = (DEV / 'native_gate_defaults.lua').read_text(encoding='utf-8')
+        self.assertIn("{'native_gate_slot_ship_stay_docked',true,'native_gate_player_identity',", defaults)
+        # Every company ship: the Wait's Stay docked default of a listed company is the player faction's; the faction step
+        # lists the company only with the setting on (nothing listed: the stock expression decides alone).
+        import native_gate_defaults as session_defaults
+        self.assertEqual(session_defaults.MD_PATCHES['aiscripts/order.wait.xml'], 'native_gate_player_staydocked.xml')
+        patch = ET.fromstring((DEV / 'native_gate_player_staydocked.xml').read_text(encoding='utf-8'))
+        self.assertEqual([(e.tag, e.get('sel')) for e in patch], [('replace', "/aiscript/order/params/param[@name='allowdocked']/@default")])
+        self.assertEqual(patch[0].text, "(this.ship.isplayerowned or (@global.$X4LAN_Companies.{'$' + this.ship.owner.id} == true)) "
+                                        "and not this.ship.iscapitalship")
+        faction_step = [e for e in ET.fromstring(MD.read_text(encoding='utf-8')).iter('do_elseif') if e.get('value') == "$a.$step == 'faction'"][0]
+        listed = [e for e in faction_step.iter('do_if') if e.get('value') == '$a.$staydocked == 1']
+        self.assertEqual(len(listed), 1)
+        self.assertEqual([s.get('name') for s in listed[0].iter('set_value')], ['global.$X4LAN_Companies', "global.$X4LAN_Companies.{'$' + $f.id}"])
+
     def test_a_starts_standings_are_set_quietly(self):
         # A stock start has its standings from the first frame. Set at run time they looked like reputation earned in
         # play: the ticker, the promotion notices with a ceremony mission, a discount notice (the user, 11 Nov). Every
@@ -601,7 +638,7 @@ class MdScriptTests(unittest.TestCase):
         self.assertEqual(sorted(defaults.MD_PATCHES), ['aiscripts/build.shiptrader.xml', 'aiscripts/interrupt.disengage.xml',
                                                        'aiscripts/lib.target.selection.xml', 'aiscripts/masstraffic.generic.xml',
                                                        'aiscripts/masstraffic.police.xml', 'aiscripts/masstraffic.watchdog.xml',
-                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml',
+                                                       'aiscripts/move.seekenemies.xml', 'aiscripts/order.fight.protect.ship.xml', 'aiscripts/order.wait.xml',
                                                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml', 'md/conversations.xml', 'md/cover.xml', 'md/encounters.xml', 'md/genericmissions.xml', 'md/guidance.xml',
                                                        'md/lib_generic.xml', 'md/notifications.xml', 'md/npc_instantiation.xml', 'md/playerreputation.xml', 'md/rml_barterwares.xml', 'md/setup.xml', 'md/signal_leaks.xml', 'md/tutorial_global.xml'])
         cues = {'md/playerreputation.xml': "/mdscript/cues/cue[@name='TrackPlayerReputation']/cues/cue[@name='Base']/conditions",
@@ -759,10 +796,11 @@ class MdScriptTests(unittest.TestCase):
             if name in ('md/tutorial_global.xml', 'md/setup.xml', 'aiscripts/build.shiptrader.xml', 'md/guidance.xml',
                         'aiscripts/order.fight.protect.ship.xml', 'md/cover.xml', 'md/genericmissions.xml', 'md/npc_instantiation.xml', 'md/signal_leaks.xml',
                         'md/encounters.xml', 'md/lib_generic.xml', 'md/conversations.xml', 'md/rml_barterwares.xml',
-                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml') or name in COMBAT_AI_PATCHES:
+                        'extensions/ego_dlc_mini_01/md/story_hyperion.xml', 'aiscripts/order.wait.xml') or name in COMBAT_AI_PATCHES:
                 # the combat AI's: test_native_gate_player_combat_ai.py; md/cover.xml's: test_native_gate_cover_slots.py (npc_instantiation: _npc_spaces;
                 # encounters: _encounter_players; lib_generic: _approach_players; conversations: _player_askway;
-                # rml_barterwares: test_native_gate_barter_throttle.py; story_hyperion: test_native_gate_hyperion_quiet.py)
+                # rml_barterwares: test_native_gate_barter_throttle.py; story_hyperion: test_native_gate_hyperion_quiet.py;
+                # order.wait: test_a_slot_ship_stays_docked_as_player_ones)
                 continue
             diff = ET.fromstring((DEV / source).read_text(encoding='utf-8'))
             self.assertEqual(diff.tag, 'diff')

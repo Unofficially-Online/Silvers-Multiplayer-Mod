@@ -145,6 +145,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_mission_waypoint=false',  # no Linux twin of players/missions/mission_waypoint.h
                                'native_gate_engine_event=false',  # no Linux twin of determinism/scripts/engine_event.h
                                'native_gate_offer_discovery=false',  # no Linux twin of players/missions/offer_discovery.h
+                               'native_gate_offer_monitor=false',  # no Linux twin (players/missions/ui_missions.h UIMIS_C_OFFER)
                                'native_gate_shared_chains=false',  # no Linux twin (players/slots/pilot_death.h chains)
                                'native_gate_shared_groups=false',  # no Linux twin (players/missions/mission_owners.h groups)
                                'native_gate_conversation_ends=false',  # no Linux twin (presentation/ui/replay/conversation_owner.h ends)
@@ -155,6 +156,7 @@ MIXED_PLATFORM_WINDOWS_SETS = ('native_gate_actor_rng_ml=false',  # the Linux al
                                'native_gate_area_jobs_defer=false',  # no Linux twin (determinism/threads/area_jobs.h's deferred area job)
                                'native_gate_tick_dynamic=false',  # no Linux twin (core/tick_rate.h: the Linux gate keeps one rate)
                                'native_gate_faction_discover=false',  # no Linux twin (players/factions/faction_present.h fpres_discover)
+                               'native_gate_company_vision=false',  # no Linux twin (players/factions/faction_present.h company vision)
                                # No Linux twin either; it only chooses the threads (the simulation of the inline mode
                                # exactly), so it is off here because the Linux gate cannot arm it, not to keep the two sides
                                # equal. A mixed run with it on the Windows side only: native_gate_path_parallel_test = {slot, ...}.

@@ -279,6 +279,42 @@ def parse_where(text):
     return out
 
 
+# The resync's own timetable (resync-time, 18 Dec): one launcher.log row per step, 'resync: <step> <ms>' = milliseconds
+# since this PC heard of the resync (the host: its press; a joiner: its first restart mark), across the rounds of one
+# helper process, until the continued game's first step. Every report then carries the ledger. X4MP_RESYNC_ROWS=0: none.
+RESYNC_ROWS_SWITCH = 'X4MP_RESYNC_ROWS'
+RESYNC_T0 = [None]               # time.monotonic() of the press / of the joiner's first mark; None: no resync running
+RESYNC_SEEN = set()              # steps already written in this resync (each once)
+RESYNC_START_MARKS = ('pressed', 'saving', 'restart', 'join_told', 'ended', 'stopped')   # 'desync' alone is no resync
+
+
+def resync_rows_on(environ=None):
+    return (os.environ if environ is None else environ).get(RESYNC_ROWS_SWITCH, '1') != '0'
+
+
+def resync_begin(clock=None):
+    """This PC hears of a resync now (kept when one runs already)."""
+    if RESYNC_T0[0] is None:
+        RESYNC_T0[0] = (clock or time.monotonic)()
+        RESYNC_SEEN.clear()
+
+
+def resync_step(log, what, clock=None, end=False):
+    """'resync: <what> <ms>' once per step while a resync runs (nothing otherwise). end: the last row (the continued
+    game's first step): the timetable closes."""
+    t0 = RESYNC_T0[0]
+    if t0 is None or what in RESYNC_SEEN:
+        return
+    RESYNC_SEEN.add(what)
+    if resync_rows_on():
+        try:
+            log(f'resync: {what} {int(round(((clock or time.monotonic)() - t0) * 1000))}')
+        except Exception:   # noqa: BLE001 - a timing row is never worth the resync
+            pass
+    if end:
+        RESYNC_T0[0] = None
+
+
 def desync_save(run_dir):
     """The newest desync save this PC collected in this run (savedgames.entry of RUN/saves/player/desync-t<T>.json, its
     file gzipped and checked), or None."""
@@ -702,6 +738,8 @@ class Watch:
                                                 'save' if restart else 'pressed Resync: the game is saved and restarted for everyone'))
                 self.restart_now = bool(restart)
                 self.manual = True
+                RESYNC_T0[0] = None   # a new press: a new timetable
+                self.mark('pressed')
                 self.phase = 'play'
                 self.before = None   # a desync save from before the press (the split's) is not this restart's
                 self.offer = None
@@ -798,6 +836,9 @@ class Watch:
     # ---- the steps ----
     def mark(self, what):
         self.times.setdefault(what, self.clock())
+        if what in RESYNC_START_MARKS:
+            resync_begin()
+        resync_step(self.log, what)
 
     def text(self, key):
         """TEXT[key], or its in-sync form when no split is known or it matched again (the host's resync of a game in sync)."""

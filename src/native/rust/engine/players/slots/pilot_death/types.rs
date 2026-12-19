@@ -71,6 +71,10 @@ pub struct DeathSlot {
     pub arrive: c_uint,
     /// ...this room, or none.
     pub arrive_room: Address,
+    /// Deaths it lived on from in its spacesuit where it died (the suit rule's stay bit).
+    pub stays: c_uint,
+    /// Out in its suit, its ship destroyed: the home cleared (no ship to return to).
+    pub gone: c_uint,
 }
 
 impl DeathSlot {
@@ -96,6 +100,8 @@ impl DeathSlot {
         dock_tick: 0,
         arrive: 0,
         arrive_room: Address::NULL,
+        stays: 0,
+        gone: 0,
     };
 }
 

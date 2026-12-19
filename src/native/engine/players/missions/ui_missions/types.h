@@ -53,6 +53,8 @@ enum {
  * the trade family holds TransferPlayerMoneyTo. */
 #define UIMIS_C_ANSWER 17u
 #define UIMIS_C_SKIPLINE 18u /* dialog handler, no Lua global */
+/* A mission offer's interaction raised (the target monitor's click), as the offer cue's reference. */
+#define UIMIS_C_OFFER 19u
 #define UIMIS_C_HIRE_MONEY 16u
 typedef uint64_t (*uimis_call_fn)(uint64_t, uint64_t, uint64_t);
 typedef struct {

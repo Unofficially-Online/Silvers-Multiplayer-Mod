@@ -174,7 +174,7 @@ static void pnat_space(int context, unsigned char active) {
             ((volatile double *)(X4B(pnat_base, PNAT_TIMERS)))[i] = now + 0.5;
         }
         input[0x9062] = 0;
-        memset(pnat_fire_held, 0, sizeof(pnat_fire_held));
+        memset(pnat_fire.held, 0, sizeof(pnat_fire.held));
         InterlockedIncrement64(&pnat_space_off);
     }
     pnat_fn.refresh((char)(pnat_fn.controller(X4B(pnat_base, PNAT_CONTROLLER_KEY)) != NULL));

@@ -6,6 +6,7 @@ publish, so it is short, printable and escaped wherever it is shown; nothing per
 public IP each request comes from (it decides who may send to a relay and who sees a host's LAN addresses)."""
 from dataclasses import dataclass, field
 import ipaddress
+import json
 import re
 import threading
 import time
@@ -63,6 +64,8 @@ class Player:
     launcher: str = ''       # the joining launcher's own id (lobbyfix-3, 12 Dec; '' from an older one): its next join
                              # retakes this slot (an earlier attempt that died half-way never locks it out)
     beat_s: float = 0.0      # the heartbeat period its join announced (0: an older launcher, player_idle_s applies)
+    card: dict | None = None # its custom start card (its ready's 'card', 17 Dec; None: none or an older launcher). Data
+                             # passed to the host only; the host's launcher checks it against its own rules and game data
 
 
 @dataclass
@@ -463,6 +466,31 @@ def summary(game, release, now):
             **({'gamestart': game.gamestart} if game.gamestart else {})}
 
 
+CARD_MAX_BYTES = 64 * 1024   # a custom start card as JSON (the launcher's own limit is the same)
+CARD_NAME_MAX = 64
+
+
+def card_of(value):
+    """A ready's 'card', checked as data only: a JSON object of at most CARD_MAX_BYTES, or None (no card). The master
+    never reads its content beyond the name; the host's launcher checks the card itself. BadRequest names why."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise BadRequest('card: an object or null')
+    size = len(json.dumps(value, separators=(',', ':')).encode('utf-8'))
+    if size > CARD_MAX_BYTES:
+        raise BadRequest(f'card: {size} bytes, at most {CARD_MAX_BYTES}')
+    return value
+
+
+def card_name(card):
+    """The card's name for every player's lobby row: printable, at most CARD_NAME_MAX characters ('' when it has none)."""
+    name = card.get('name') if isinstance(card, dict) else None
+    if not isinstance(name, str):
+        return ''
+    return ''.join(c for c in name if c.isprintable())[:CARD_NAME_MAX]
+
+
 def lobby_answer(game, player, pending_joins=None, now=None):
     """GET .../lobby for `player`: the players, the state, the start. Additions to the contract's fields: `slot` (the
     asker's own); for the host of a direct game each player's `ip` (its relay's --allow-file, learned by the master);
@@ -479,12 +507,20 @@ def lobby_answer(game, player, pending_joins=None, now=None):
             row['ip'] = member.ip
         if member.step is not None and (not member.host or game.state == 'started'):   # the host's: its load (loadui-1)
             row['step'] = step_row(member.step, member.step_at, now)
+        if member.card is not None:
+            row['card_name'] = card_name(member.card)
+            if player.host:
+                row['card'] = member.card   # the whole card to the host only: it makes the session
         rows.append(row)
     answer = {'ok': True, 'stamp': game.stamp, 'state': game.state, 'slot': player.slot, 'players': rows,
               'start': game.start, 'host_starts': game.host_starts,
               'slot_choice': True,   # 9 Dec: POST .../slot moves a joiner to a free slot before the start
               'host_move': True,     # 11 Dec (slotui-1): POST .../move: the host moves or swaps joiners before the start
-              'load_steps': True}    # 11 Dec (loadui-1): the host's step too once the game has started (its load)
+              'load_steps': True,    # 11 Dec (loadui-1): the host's step too once the game has started (its load)
+              'cards': True}         # 17 Dec: a ready's 'card' (a player's custom start) reaches the host
+    if game.state == 'lobby' and game.files:   # 17 Dec: the session files as now (the host may make them again before the
+        # start with the players' own custom starts: a joiner fetches them again and says ready again)
+        answer['files'] = {name: {'size': stored.size, 'sha256': stored.sha256} for name, stored in sorted(game.files.items())}
     if game.slot_names:
         answer['slot_names'] = {str(slot): name for slot, name in sorted(game.slot_names.items())}
     if game.new_slots:

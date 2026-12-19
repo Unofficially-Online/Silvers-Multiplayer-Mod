@@ -533,14 +533,27 @@ def _ship_parts(ship):
         elif child.tag == 'people' and len(child.attrib) == 1 and set(child.attrib) <= {'people', 'ref'} and not own \
                 and people is None:
             people = child.get('people') or child.get('ref')
+        elif child.tag == 'people' and 'fillpercent' in child.attrib and set(child.attrib) <= {'people', 'ref', 'fillpercent'} \
+                and not own and people is None:
+            # the custom game start editor's form (a game mod's starts are made with it): a people ref with its fill
+            people = child.get('people') or child.get('ref') or ''
+            fill = _num(child.get('fillpercent'), 'people fillpercent')
+            if not 0 <= fill <= 100:
+                extra.append('ship people fillpercent out of 0..100')
+            people = (people, round(fill, 4))
         else:
             extra.append(f'ship {child.tag}')
     return paint, mods, people, extra
 
 
+LOADOUT_GROUPS = ('shields', 'turrets')   # a loadout's <groups>: equipment by connection group (the editor's form)
+CREW_ROLES = re.compile(r'[a-z]{1,32}')
+
+
 def _ship(ship):
     loadout = ship.find('loadout')
     equipment, ammunition, software, thrusters, extra = [], {}, [], [], []
+    groups, units, crew = [], {}, []
     loadout_ref = None
     if loadout is not None:
         if loadout.get('ref'):
@@ -560,7 +573,25 @@ def _ship(ship):
             elif child.tag == 'ammunition':
                 for a in child:
                     if isinstance(a.tag, str):
-                        ammunition[a.get('macro')] = ammunition.get(a.get('macro'), 0) + int(a.get('exact', '1'))
+                        into = units if a.tag == 'unit' else ammunition   # drones are <unit> entries (create_loadout's own)
+                        into[a.get('macro')] = into.get(a.get('macro'), 0) + int(a.get('exact', '1'))
+            elif child.tag == 'groups':
+                for g in child:
+                    if not isinstance(g.tag, str):
+                        continue
+                    if g.tag not in LOADOUT_GROUPS or not g.get('macro') or not g.get('group'):
+                        extra.append(f'loadout groups {g.tag}')
+                        continue
+                    groups.append({'kind': g.tag, 'macro': g.get('macro'), 'group': g.get('group'),
+                                   'exact': int(g.get('exact', '1'))})
+            elif child.tag == 'crew':
+                for c in child:
+                    if not isinstance(c.tag, str):
+                        continue
+                    if c.tag != 'crew' or not CREW_ROLES.fullmatch(c.get('role') or ''):
+                        extra.append(f'loadout crew {c.tag}')
+                        continue
+                    crew.append({'role': c.get('role'), 'exact': int(c.get('exact', '0'))})
             elif child.tag == 'software':
                 software += [s.get('ware') for s in child if isinstance(s.tag, str)]
             elif child.tag == 'virtualmacros':
@@ -568,9 +599,88 @@ def _ship(ship):
             else:
                 extra.append(f'loadout {child.tag}')
     paint, mods, people, unknown = _ship_parts(ship)
+    fill = None
+    if isinstance(people, tuple):
+        people, fill = people
+        people = people or None
     return {'macro': ship.get('macro'), 'equipment': equipment, 'ammunition': ammunition, 'software': software,
             'thrusters': thrusters, 'loadout_ref': loadout_ref, 'mods': mods, 'people': people, 'paint': paint,
+            'groups': groups, 'units': units, 'crew': crew, 'people_fill': fill,
             'unsupported': extra + unknown}
+
+
+PROPERTY_ID = re.compile(r'[A-Za-z0-9_]{1,96}')   # also an MD table key of the capture's copies
+NAME_MACRO = re.compile(r'[a-z][a-z0-9_]{0,95}')
+COUNT = re.compile(r'(\d{1,4})(m)?')   # an editor count; '1m' (After the Fall's) reads as X4's number with a unit: 1
+
+
+def _count(text, what):
+    m = COUNT.fullmatch((text or '1').strip())
+    if not m or not 1 <= int(m[1]) <= 200:
+        raise CatalogError(f'{what}: count {text!r} (1..200)')
+    return int(m[1])
+
+
+def _place(node, what):
+    """{sector, x, y, z} of a property entry's <location sector=...><position .../></location> (no position: None)."""
+    loc = node.find('location')
+    if loc is None and node.tag == 'ship':   # no location: X4 puts it beside the player's ship (the copy: beside slot k's)
+        return {'sector': None, 'position': None}
+    if loc is None or not loc.get('sector') or set(loc.attrib) - {'sector'}:
+        raise CatalogError(f'{what}: a location naming its sector (and nothing else) is needed')
+    pos = loc.find('position')
+    place = {'sector': loc.get('sector'), 'position': None}
+    if pos is not None:
+        place['position'] = [int(round(_num(pos.get(a, '0'), f'{what} position'))) for a in 'xyz']
+    return place
+
+
+def _property(node):
+    """A start's <player><property> (the custom game start editor's form): {'stations': [...], 'ships': [...]} with
+    each entry's own parts, or CatalogError naming what this reader does not know. A station: macro, its construction
+    plan by name, its place; a ship: macro, count, commander (another entry's id), place, loadout (as the player
+    ship's), crew (people ref and fill). A station's manager skills are not read (no manager is made)."""
+    stations, ships = [], []
+    for entry in node:
+        if not isinstance(entry.tag, str):
+            continue
+        what = f"property {entry.tag} {entry.get('id')}"
+        if entry.tag not in ('station', 'ship') or not PROPERTY_ID.fullmatch(entry.get('id') or ''):
+            raise CatalogError(f'{what}: not a station or ship with an id')
+        if not NAME_MACRO.fullmatch(entry.get('macro') or ''):
+            raise CatalogError(f'{what}: macro {entry.get("macro")!r}')
+        if entry.tag == 'station':
+            if set(entry.attrib) - {'id', 'macro'}:
+                raise CatalogError(f'{what}: attributes {sorted(set(entry.attrib) - {"id", "macro"})}')
+            plan = entry.find('construction')
+            if plan is None or not PROPERTY_ID.fullmatch(plan.get('ref') or '') or set(plan.attrib) != {'ref'}:
+                raise CatalogError(f'{what}: a construction plan by name (construction ref=...) is needed')
+            for part in entry:
+                if isinstance(part.tag, str) and part.tag not in ('location', 'construction', 'manager'):
+                    raise CatalogError(f'{what}: part {part.tag}')
+            place = _place(entry, what)
+            if place['position'] is None:
+                raise CatalogError(f'{what}: a station needs its position')
+            stations.append({'id': entry.get('id'), 'macro': entry.get('macro'), 'plan': plan.get('ref'), **place})
+            continue
+        if set(entry.attrib) - {'id', 'macro', 'count', 'commander', 'name'}:
+            raise CatalogError(f'{what}: attributes {sorted(set(entry.attrib) - {"id", "macro", "count", "commander", "name"})}')
+        ship = _ship(entry)
+        # its location is read below; its <pilot> (skills) is made by the capture's own pilot (the skills not copied)
+        rest = [u for u in ship.pop('unsupported') if u not in ('ship location', 'ship pilot')]
+        if rest or ship['loadout_ref'] or ship['mods']:
+            raise CatalogError(f'{what}: parts this reader does not know: ' + '; '.join(rest or ['library loadout or mods']))
+        if ship['people'] is not None and not PROPERTY_ID.fullmatch(ship['people']):
+            raise CatalogError(f'{what}: people {ship["people"]!r}')
+        ships.append({'id': entry.get('id'), 'count': _count(entry.get('count'), what), 'commander': entry.get('commander'),
+                      **_place(entry, what), **{k: v for k, v in ship.items() if k not in ('paint', 'loadout_ref', 'mods')}})
+    ids = {e['id'] for e in stations + ships}
+    if len(ids) != len(stations) + len(ships):
+        raise CatalogError('property: two entries with one id')
+    for s in ships:
+        if s['commander'] and s['commander'] not in ids:
+            raise CatalogError(f"property ship {s['id']}: commander {s['commander']} is no entry of the start")
+    return {'stations': stations, 'ships': ships}
 
 
 def describe(start, god=(), md=()):
@@ -643,6 +753,20 @@ def describe(start, god=(), md=()):
                     rec['presentation'].append(f'player {part.tag}')
                 elif part.tag == 'knownspace':
                     rec['world'].append('known space (player/knownspace)')
+                    player['known_space'] = [s.get('sector') for s in part
+                                             if isinstance(s.tag, str) and NAME_MACRO.fullmatch(s.get('sector') or '')]
+                elif part.tag == 'knownobjects':   # map knowledge of objects: not copied (the shared map keeps the host's)
+                    rec['world'].append('known objects (player/knownobjects)')
+                elif part.tag == 'property':
+                    # stations and further ships (the editor's form): world parts of the start (X4 makes them for slot 1);
+                    # a slot 2..N that takes the start gets its own copy of them (COPIES, native_gate_session_start)
+                    try:
+                        player['property'] = _property(part)
+                        own = player['property']
+                        rec['world'].append(f"player property ({len(own['stations'])} stations, "
+                                            f"{sum(s['count'] for s in own['ships'])} ships)")
+                    except CatalogError as error:
+                        rec['unknown'].append(f'player property: {error}')
                 else:
                     rec['unknown'].append(f'player {part.tag}')
         elif tag == 'universe':
@@ -800,6 +924,43 @@ def hostable(rec, mode='coop'):
     return session_base_refusal(rec) or per_player_refusal(rec, world=True, galaxy=galaxy_of(rec))
 
 
+# X4 gives the player of every new game more than its start's <player> lists: the stock setup script's grant cue (signalled
+# at every game start) adds blueprints and research of its own, except for the starts it names and, when it says so, the
+# scenario starts (every one of them 'nosave'). Measured 18 Dec (players' own-company games): X4's player held its start's
+# 17 blueprints + 8 and 1 research more, slots 2..N the start's 17 alone. Read from the game data at session setup (never
+# copied into git), so a game version that changes the grant changes the kits with it.
+DEFAULT_GRANTS_FILE = ('base', 'md', 'setup.xml')
+DEFAULT_GRANTS_CUE = 'EnableVentures'
+_GRANT_WARE = re.compile(r'\bware\.([A-Za-z0-9_]+)')
+_GRANT_EXCEPT = re.compile(r"player\.module\s*!=\s*'([A-Za-z0-9_]+)'")
+
+
+def default_grants(scripts):
+    """{'blueprints', 'research', 'except', 'scenario'} of the stock grant cue under the scripts root; all empty when the
+    file or the cue is not there (synthetic catalogs, another game version)."""
+    none = {'blueprints': [], 'research': [], 'except': [], 'scenario': False}
+    path = Path(scripts).joinpath(*DEFAULT_GRANTS_FILE)
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return none
+    cue = next((c for c in root.iter('cue') if c.get('name') == DEFAULT_GRANTS_CUE), None)
+    if cue is None:
+        return none
+    blueprints, research, excepted, scenario = [], [], [], False
+    for el in cue.iter():
+        if el.tag == 'add_blueprints':
+            blueprints += _GRANT_WARE.findall(el.get('wares') or '')
+        elif el.tag == 'add_research':
+            research += _GRANT_WARE.findall(el.get('ware') or '')
+        elif el.tag in ('do_if', 'do_elseif', 'check_value'):
+            value = el.get('value') or ''
+            excepted += _GRANT_EXCEPT.findall(value)
+            scenario = scenario or 'isscenario' in value
+    return {'blueprints': sorted(set(blueprints)), 'research': sorted(set(research)), 'except': sorted(set(excepted)),
+            'scenario': scenario}
+
+
 class Catalog:
     """Every stock start of one game data set."""
 
@@ -869,6 +1030,20 @@ class Catalog:
             raise CatalogError(f'unknown gamestart {sid!r}')
         return self.records[sid]
 
+    def defaults(self, sid):
+        """{'blueprints': [...], 'research': [...]}: what X4 gives the player of a new game on start sid beyond the start's
+        own <player> lists (default_grants: the stock setup script's grant to every new game). X4 gives it to its own
+        player (slot 1) only; a slot 2..N with a company of its own gets it with its kit (slot_kit defaults)."""
+        if not hasattr(self, '_defaults'):
+            self._defaults = default_grants(self.scripts)
+        grants = self._defaults
+        g = self.starts.get(sid)
+        tags = set(((g.get('tags') if g is not None else '') or '').split())
+        if not grants['blueprints'] and not grants['research'] or sid in grants['except'] \
+                or (grants['scenario'] and 'nosave' in tags):
+            return {'blueprints': [], 'research': []}
+        return {'blueprints': list(grants['blueprints']), 'research': list(grants['research'])}
+
     def story(self, sid):
         """The start's own story script, or None: the one root cue 'Start' with module="<id>" of an MD file gs_*.xml
         whose only condition is another cue's signal (every stock start has this shape). A per-player story
@@ -932,7 +1107,8 @@ def template(catalog, sid, world=False, galaxy=None):
                      'thrusters': list(ship['thrusters']),
                      **({'loadout_ref': ship['loadout_ref']} if ship.get('loadout_ref') else {}),
                      **({'mods': list(ship['mods'])} if ship.get('mods') else {}),
-                     **({'people': ship['people']} if ship.get('people') else {})},
+                     **({'people': ship['people']} if ship.get('people') else {}),
+                     **({k: ship[k] for k in ('groups', 'units', 'crew', 'people_fill') if ship.get(k)})},
             'place': {'zone': loc.get('zone') or None, 'sector': zone_sector(loc['zone']) if loc.get('zone') else loc['sector'],
                       'x': x, 'y': y, 'z': z, 'yaw': yaw - 360 if yaw > 180 else yaw,
                       **({'near': True} if loc.get('kind') in NEAR_KINDS or (world and sector_centre(loc)) else {})},
@@ -941,14 +1117,42 @@ def template(catalog, sid, world=False, galaxy=None):
             'money': p.get('money', 0), 'inventory': dict(sorted(p.get('inventory', {}).items())),
             'blueprints': sorted(set(p.get('blueprints', []))), 'research': sorted(set(p.get('research', []))),
             'reputation': dict(sorted(p.get('reputation', {}).items())),
-            'known': known[0] if known else None,
+            'known': known[0] if known else ({'part': 'map uncover', 'source': 'player knownspace', 'sectors': list(p['known_space']),
+                                              'shipyards': False} if world and p.get('known_space') else None),
+            **({'copies': copies_of(p['property'])} if world and p.get('property') else {}),
             'presentation': sorted(set(rec['presentation']) | ({'player encyclopedia'} if p.get('encyclopedia') else set()))}
 
 
-def slot_kit(tpl, mode, slot, omit=()):
+COPY_OFFSET = 20000   # metres along x between the copies of one start's stations and placed ships (copy n: n x this)
+
+
+def copies_of(prop):
+    """The parts of a start's property a slot 2..N gets its own copy of (deep copies of the reader's entries)."""
+    return {'stations': [dict(s, position=list(s['position'])) for s in prop['stations']],
+            'ships': [dict(s, position=list(s['position']) if s['position'] else None, equipment=[dict(e) for e in s['equipment']],
+                           groups=[dict(g) for g in s['groups']], crew=[dict(c) for c in s['crew']],
+                           ammunition=dict(s['ammunition']), units=dict(s['units']), software=list(s['software']),
+                           thrusters=list(s['thrusters'])) for s in prop['ships']]}
+
+
+def not_copied(rec):
+    """The world parts of a start a slot's copy does not get (plain words for the page): every world part but the
+    property (copied) and the known space (the slot's kit uncovers its sectors)."""
+    out = []
+    for part in rec['world']:
+        if part.startswith(('player property', 'known space (player')):
+            continue
+        out.append(part)
+    return out
+
+
+def slot_kit(tpl, mode, slot, omit=(), defaults=None):
     """The identity plan kit of slot k (2..N) from a resolved template (native_gate_player_identity kits). Every
     non-empty part that cannot be applied for this mode must be named in omit; otherwise the start is refused,
-    naming the slot, the start and the parts (a start is never applied in part without saying so)."""
+    naming the slot, the start and the parts (a start is never applied in part without saying so). defaults: what X4
+    gives every new player beyond the start's lists (Catalog.defaults), added to the kit's blueprints and research
+    unless the part is omitted: in factions mode the slot's company would not have it otherwise (coop: X4's player,
+    the one shared library, has it already)."""
     if mode not in APPLIES:
         raise CatalogError(f'mode {mode!r}')
     if not isinstance(slot, int) or slot < 2:
@@ -967,8 +1171,9 @@ def slot_kit(tpl, mode, slot, omit=()):
     if 'reputation' in APPLIES[mode] and 'reputation' not in omit and tpl['reputation']:
         kit['reputation'] = [{'faction': f, 'value': int(round(v * 1_000_000))} for f, v in sorted(tpl['reputation'].items())]
     for part in ('blueprints', 'research'):
-        if part in APPLIES[mode] and part not in omit and tpl[part]:
-            kit[part] = sorted(tpl[part])
+        wares = set(tpl[part] or ()) | set((defaults or {}).get(part) or ())
+        if part in APPLIES[mode] and part not in omit and wares:
+            kit[part] = sorted(wares)
     if 'inventory' not in omit and tpl['inventory']:
         kit['inventory'] = [{'ware': ware, 'amount': int(amount)} for ware, amount in sorted(tpl['inventory'].items())]
     if 'known' in APPLIES[mode] and 'known' not in omit and tpl['known']:

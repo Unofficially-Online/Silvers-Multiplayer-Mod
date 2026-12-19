@@ -1,14 +1,16 @@
 //! Path transforms' constants, modes, outcomes, sites and records (C: determinism/navigation/path_transforms/types.h).
-use x4::data::{navigation_agent, steering_flight_control_model};
+use x4::data::{navigation_agent, spline_calculator, steering_flight_control_model};
 use x4::facts::Site;
 use x4::{Address, AtomicI64, Cell};
 
 /// Links a live chain is followed at most.
 pub const DEPTH: usize = 32;
-/// Sites redirected: five pathing calls and the Steering step's two dock calls.
-pub const SITES: usize = 7;
+/// Sites redirected: five pathing calls, the route calculator's two calls and the Steering step's two dock calls.
+pub const SITES: usize = 9;
+/// The route calculator's first call; it and the next are on the calculator's thread, outside any pass.
+pub const SITE_ROUTE: u32 = 5;
 /// The first dock site; sites from here on are the Steering step's.
-pub const SITE_DOCK: u32 = 5;
+pub const SITE_DOCK: u32 = 7;
 /// The formation call, whose calls of the window's ticks are rows.
 pub const SITE_FORMATION: u32 = 4;
 /// Rows kept in the ring.
@@ -108,13 +110,15 @@ pub struct SiteCall {
     pub name: &'static str,
 }
 
-/// The seven calls of the hierarchy transform, in C's order (ptf_sites).
+/// The nine calls of the hierarchy transform, in C's order (ptf_sites).
 pub const SITE_CALLS: [SiteCall; SITES] = [
     SiteCall { site: &navigation_agent::proposed::site::PATHING_HIERARCHY_WALK_CALL_NEXT, name: "walk" },
     SiteCall { site: &navigation_agent::proposed::site::PATHING_HIERARCHY_WALK_CALL_END, name: "walk_end" },
     SiteCall { site: &navigation_agent::site::POINT_SPACE_TRANSFORM_CALL, name: "point_space" },
     SiteCall { site: &navigation_agent::proposed::site::FN_E93FD0_CALL_AGENT_SPACE, name: "agent_space" },
     SiteCall { site: &navigation_agent::proposed::site::WINGMAN_TARGET_CALL, name: "formation" },
+    SiteCall { site: &spline_calculator::proposed::site::RUN_TRANSFORM_CALL_SITE, name: "route" },
+    SiteCall { site: &spline_calculator::proposed::site::RUN_TRANSFORM_CALL_SITE_2, name: "route_obstacle" },
     SiteCall { site: &steering_flight_control_model::proposed::site::DOCK_POINT_CALL, name: "dock_point" },
     SiteCall { site: &steering_flight_control_model::proposed::site::DOCK_FRAME_CALL, name: "dock_frame" },
 ];

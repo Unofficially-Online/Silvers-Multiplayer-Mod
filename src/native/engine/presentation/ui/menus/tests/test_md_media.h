@@ -1,5 +1,6 @@
 /* presentation/ui/menus/md_media.h on synthetic memory: the start in the UI's place, the owner, what the UI's four functions are
  * answered, the timeout, the table's upkeep, the refusals and the restore. */
+#include "x4/md_media/test_offer.h"
 #define TMDV_NOTES 6u
 static unsigned char test_mdv_manager[0x100], test_mdv_notes[0x60], test_mdv_sentinel[0x18];
 static unsigned char test_mdv_note[TMDV_NOTES][0x90], test_mdv_desc[TMDV_NOTES][0xb0],
@@ -498,6 +499,29 @@ static void test_md_media(void) {
         tmdv.ask_id = aid;
         assert(mdv_interaction_seq(0x5001) == 4 && !mdv_interaction_seq(0x5002) && !mdv_interaction_seq(0) &&
                mdv_question() == 0x5001);
+        /* A mission offer's interaction (the target monitor's click) is no question: it names the
+         * offer's cue, laid out as X4's CreateInteractionDescriptor2 does (the name, the offer's ID). */
+        {
+            static mdv_test_offer_t offer;
+            unsigned char *const saved = tmdv.ask;
+            const int oid = aid + 2, saved_id = tmdv.ask_id;
+            const uint64_t cid = 673022u;
+            mdv_test_offer(&offer, oid, cid);
+            tmdv.ask = offer.descriptor;
+            tmdv.ask_id = oid;
+            assert(mdv_offer_interaction(oid) == cid && !mdv_offer_interaction(oid + 1) &&
+                   !mdv_interaction_seq(oid));
+            offer.chars[0] = 'M'; /* another interaction's name */
+            assert(!mdv_offer_interaction(oid));
+            offer.chars[0] = 'm';
+            mdv_test_offer_component(&offer, 1); /* a component (an actor), not a cue */
+            assert(!mdv_offer_interaction(oid));
+            mdv_test_offer_component(&offer, 0);
+            assert(mdv_offer_interaction(oid) == cid);
+            tmdv.ask = saved;
+            tmdv.ask_id = saved_id;
+            assert(!mdv_offer_interaction(aid)); /* the question's descriptor names no offer */
+        }
         /* Only the visible client can answer via the chat key. The probe sees the actual owner. */
         {
             mdv_t *q = NULL;

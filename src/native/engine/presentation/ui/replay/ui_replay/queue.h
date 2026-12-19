@@ -86,6 +86,19 @@ static int uirep_ship_held(const unsigned char *object) {
     }
     return 0;
 }
+/* Another player than slot `slot`'s holds a post on the component of `runtime` now. Coop crew claims are
+ * refused by this rule alone: a ship a player flew earlier and left is the shared company's to crew. */
+static int uirep_ship_held_other(uint64_t runtime, unsigned slot) {
+    unsigned char *object = runtime ? uirep_component(runtime) : NULL;
+    for (unsigned k = 1; object && k <= pilot_slot_count && k <= PILOT_SLOTS; k++) {
+        int unknown = 0;
+        unsigned char *ship = k != slot ? uirep_post_ship(k, &unknown) : NULL;
+        if (k != slot && (ship == object || (unknown && pilot_slots[k - 1].object == object))) {
+            return 1;
+        }
+    }
+    return 0;
+}
 /* A ship whose orders no click of slot `slot` may change: another player's ship, or any ship a player holds a
  * post on. A player's own ship it holds no post on is a fleet ship as X4 has it then. */
 static int uirep_slot_ship_for(uint64_t runtime, unsigned slot) {

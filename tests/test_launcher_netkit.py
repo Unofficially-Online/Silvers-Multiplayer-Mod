@@ -4,6 +4,7 @@ from the host's recipe with this kit's own gate DLL. The builder and new-session
 import hashlib
 import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -173,6 +174,50 @@ class JoinerFiles(unittest.TestCase):
         with self.assertRaisesRegex(netkit.KitError, 'could not be built here'):
             netkit.joined_session(kit, self.joined, recipe, log=lambda text: None, run=fails)
 
+    def test_a_kit_given_as_a_relative_folder_builds_with_absolute_paths(self):
+        """18 Dec, report X: a lobby with --kit . named sessions\\joined-...\\build-session.json relatively, and
+        build_play_overlay (run in session.ROOT) did not find it."""
+        fakes.release_kit(self.folder.path / 'kit')
+        here = os.getcwd()
+        os.chdir(self.folder.path)
+        try:
+            kit = netkit.Kit('kit')
+            self.assertTrue(kit.root.is_absolute() and kit.sessions.is_absolute())
+            recipe = netkit.check_session_files(Path('joined'), self.dll_sha)
+            calls, found = [], []
+            build = fakes.fake_build(calls)
+
+            def elsewhere(command, cwd=None, **kwargs):   # as build_play_overlay: another working folder
+                os.chdir(self.joined.parent.parent)
+                try:
+                    found.append(Path(command[command.index('--session') + 1]).is_file())
+                    return build(command, cwd=cwd, **kwargs)
+                finally:
+                    os.chdir(self.folder.path)
+            netkit.joined_session(kit, Path('joined'), recipe, log=lambda text: None, run=elsewhere)
+        finally:
+            os.chdir(here)
+        self.assertEqual(found, [True])
+        self.assertTrue(Path(calls[0][calls[0].index('--session') + 1]).is_absolute())
+
+    def test_a_failed_or_cut_short_build_leaves_nothing_a_second_join_reuses(self):
+        kit = netkit.Kit(fakes.release_kit(self.folder.path / 'kit'))
+        recipe = netkit.check_session_files(self.joined, self.dll_sha)
+        calls = []
+        build = fakes.fake_build(calls)
+
+        def half(command, **kwargs):   # the overlay with its recipe written, then the build failed
+            build(command, **kwargs)
+            return types.SimpleNamespace(returncode=1, stdout='', stderr='Traceback')
+        with self.assertRaisesRegex(netkit.KitError, 'could not be built here'):
+            netkit.joined_session(kit, self.joined, recipe, log=lambda text: None, run=half)
+        self.assertFalse((self.joined / 'overlay').exists())
+        netkit.joined_session(kit, self.joined, recipe, log=lambda text: None, run=build)
+        (self.joined / 'overlay' / 'x4lane-manifest.json').unlink()   # a build cut short before its manifest
+        netkit.joined_session(kit, self.joined, recipe, log=lambda text: None, run=build)
+        self.assertEqual(len(calls), 3)   # built again, not reused
+        self.assertTrue((self.joined / 'overlay' / 'x4lane-manifest.json').is_file())
+
 
 class HostSessions(unittest.TestCase):
     def setUp(self):
@@ -215,6 +260,25 @@ class HostSessions(unittest.TestCase):
             def kill(self):
                 pass
         return Proc
+
+    def test_new_sessions_leftover_rows_reach_the_launchers_log(self):
+        # 18 Dec lobby2: Host went on past a stale record and an orphaned capture view, and the launcher's log said
+        # nothing: new-session's rows of what it cleaned are now the launcher's; its other output stays out
+        base = self.popen([])
+
+        def popen(command, **kwargs):
+            proc = base(command, **kwargs)
+            proc.stdout = io.StringIO('cleaned the record of an ended session C:\\k\\.local\\runs\\old\n'
+                                      "C:\\lanes\\capture: an ended session's game copy no record named was removed\n"
+                                      + proc.stdout.getvalue())
+            return proc
+        logs = []
+        netkit.make_session(self.kit, 2, log=logs.append, popen=popen)
+        rows = [line for line in logs if line.startswith('netplay: new-session: ')]
+        self.assertEqual(len(rows), 2)
+        self.assertIn('cleaned the record of an ended session', rows[0])
+        self.assertIn('no record named was removed', rows[1])
+        self.assertFalse(any('capture client pid' in line for line in logs))
 
     def test_made_once_then_cached(self):
         self.assertIsNone(netkit.cached_session(self.kit, 3))

@@ -156,3 +156,18 @@ cone uses exact roots where X4 uses rsqrtss, which differs between processors.
 gate.pilot_aim_script(1, x, y, z, fire) makes this client's own record carry that point (its ship's frame) as a manual
 aim, with the assist bit as X4's option gives it with mouse steering, and the primary trigger when fire is 1, whatever
 the focus; (2, ...) carries the assist bit alone; (3, ...) the manual aim without the assist bit; (0) ends it.
+
+## 17 Dec: each player's own aim assist and "shoot at the cursor"
+
+The two options were the session's: the launcher took them out of each player's import and pilot_stock held them and
+put them in every step's receipt, because X4's own player aim (PlayerShootController slot 21 `0x7e8650`, and slot 15
+`0x7e8e60` inside it) reads them when it runs through pstk_aim. Their readers in X4 9.00: that aim (the mode `0x2f4b9c4`
+and the other word `0x2f4b9c0`; "shoot at the cursor" `0x38f52d8` through slot 15), the options menu's Lua
+(GetAimAssistOption, GetForceShootingAtCursorOption), the HUD's GetAimAssistState and an input action; no script reads
+them. Every slot's gun aim is decided on its own player's PC (the capture: the manual and assist bits, from that PC's
+options) and replayed from the record, so native_gate_pilot_aim_own_options (default on, needs pilot_aim) takes them out
+of the hold and the receipt, and pstk_aim gives X4's aim the record's decisions around its call (the aim assist words 1
+or 0 by the assist bit, the fire-at-cursor byte by the manual bit, "shoot at the cursor" off) and puts this PC's values
+back after it. The stock status row's own=on/mode/other/force shows the setting and this PC's values. Not covered: a
+PlayerShootController's slot 15 asked by Weapon::Move outside pstk_aim (only before the fire lease takes a seat's guns)
+reads this PC's "shoot at the cursor" with its own live mouse switch, as before.

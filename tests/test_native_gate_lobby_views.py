@@ -238,7 +238,7 @@ class Views(unittest.TestCase):
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
         dropdowns = drawn.of_type('dropdown')
-        start, company, relations, seta, visibility, players, drop_in = dropdowns
+        start, company, relations, seta, p2p, visibility, players, drop_in = dropdowns
         self.assertEqual([o.text for o in fake.lua_list(seta.options)],
                          ['SETA: all players vote', 'SETA: a majority votes', 'SETA: the host decides', 'SETA off'])
         self.assertEqual(g.props_of(seta.properties).startOption, 'all')
@@ -268,6 +268,18 @@ class Views(unittest.TestCase):
         seta.handlers.onDropDownConfirmed(None, 'all')              # the default: no field
         drawn.press('Host the game')
         self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
+        self.assertEqual([o.text for o in fake.lua_list(p2p.options)],
+                         ['Direct connections between players: on', 'Direct connections between players: off'])
+        self.assertEqual(g.props_of(p2p.properties).startOption, 'off')   # the default (netkit.P2P_DEFAULT)
+        p2p.handlers.onDropDownConfirmed(None, 'on')                # direct connections: the session's own setting
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own|p2p=on')
+        p2p.handlers.onDropDownConfirmed(None, 'maybe')             # not a choice: kept as it was
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own|p2p=on')
+        p2p.handlers.onDropDownConfirmed(None, 'off')               # the default: no field
+        drawn.press('Host the game')
+        self.assertEqual(self.requests(g)[-1], 'HOST|1|5+3|Friday night|x4ep1_gamestart_trade|company=own')
         self.assertEqual([o.text for o in fake.lua_list(relations.options)],
                          ['Companies friendly', 'Companies neutral', 'Companies hostile'])
         self.assertEqual(g.props_of(relations.properties).startOption, 'friendly')
@@ -295,7 +307,7 @@ class Views(unittest.TestCase):
         lua, g = self.start(extra=MODULES)
         drawn = self.show(lua, g, state_of(preview('idle-host-starts')))
         self.clean(g)
-        start, company, relations, seta, visibility, players, drop_in = drawn.of_type('dropdown')
+        start, company, relations, seta, p2p, visibility, players, drop_in = drawn.of_type('dropdown')
         props = g.props_of(drop_in.properties)
         self.assertEqual((bool(props.active), props.startOption, props.mouseOverText), (False, '0', 'Drop-in joins are turned off in this version while we fix them'))
         self.assertEqual([o.id for o in fake.lua_list(players.options)], [str(k) for k in range(2, 9)])
@@ -324,7 +336,7 @@ class Views(unittest.TestCase):
         self.assertNotIn('not drawn', texts)
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|0|0123456789abcdef|Friday coop')
-        drawn.of_type('dropdown')[3].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here; Company, Relations, SETA)
+        drawn.of_type('dropdown')[4].handlers.onDropDownConfirmed(None, 'public')   # the Host form's Visibility (no Start here; Company, Relations, SETA, Direct connections)
         drawn.of_type('editbox')[1].handlers.onTextChanged(None, 'Saturday')
         drawn.press('Continue')
         self.assertEqual(self.requests(g)[-1], 'CONTINUE|1|0123456789abcdef|Saturday')
@@ -1221,6 +1233,40 @@ class SessionPage(unittest.TestCase):
         self.assertEqual(g.quits, 1)
         self.assertIn('SESSION_LEAVE slot=p2 to=page', fake.lua_list(g.logs))
 
+    def test_the_session_page_says_direct_or_via_host_per_pair_from_the_relays_p2p_row(self):
+        row = ('NATIVE_GATE P2P pairs=2/6 1-2=-/89.7 1-3=-/57.2 1-4=-/60.0 2-3=40.0/146.5 2-4=-/150.1 3-4=99.0/90.0 '
+               'first=78/5 mismatched=0 refused=0 sent=120 hellos=6')
+        paths = launcher_netplay.p2p_paths(row)
+        self.assertEqual(paths, [{'pair': '2-3', 'way': 'direct'}, {'pair': '2-4', 'way': 'via host'},
+                                 {'pair': '3-4', 'way': 'via host'}])   # no host pairs; a slower direct: via host
+        self.assertIsNone(launcher_netplay.p2p_paths('NATIVE_GATE PLAN k=3'))
+        self.assertEqual(launcher_netplay.p2p_paths('NATIVE_GATE P2P pairs=0/1 1-2=-/80.0 first=0/0'), [])
+        flow = type('Flow', (), {'state': launcher_netplay.State()})()   # the host's relay_hook puts it on the page
+        launcher_netplay.Flow.relay_line(flow, '12:00:01 ' + row)
+        self.assertEqual(flow.state.view()[3]['p2p_paths'], paths)
+        launcher_netplay.Flow.relay_line(flow, 'NATIVE_GATE P2P pairs=0/1 1-2=-/80.0 first=0/0')
+        self.assertNotIn('p2p_paths', flow.state.view()[3])
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(
+            7, 'session', ['You are player 1 of 4.'], code='K7QX-3FNA', network={'mode': 'direct', 'ping_ms': 20},
+            players=[{'slot': s, 'ready': True, 'host': s == 1} for s in (1, 2, 3, 4)],
+            p2p_paths=paths + [{'pair': '2-x', 'way': 'direct'}, {'pair': '3-4', 'way': 'sideways'}])   # junk: no row
+        lua.execute("cfg = {slot = 'p1', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}")
+        lua.execute(MP_BLOCK + '\nreturn mp_menu.install')()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        texts = drawn.texts()
+        at = texts.index('Players 2 and 3')
+        self.assertEqual(texts[at:at+6], ['Players 2 and 3', 'direct', 'Players 2 and 4', 'via host', 'Players 3 and 4',
+                                          'via host'])
+        self.assertEqual(len([t for t in texts if t.startswith('Players ') and ' and ' in t]), 3)
+        self.assertFalse([t for t in texts + drawn.tips() if '40.0' in t or '146' in t])   # one word, no ms
+
     def test_the_session_page_saves_the_game_and_sets_the_autosave(self):
         """The Save section (the probe's ticklog.save_status/save_request): Save game with the typed name, what became of
         the last save, and the autosave interval for every player."""
@@ -1259,6 +1305,35 @@ class SessionPage(unittest.TestCase):
         self.assertIn('Saving is off in this game (a Linux PC or drop-in slots).', drawn.texts())
         self.assertNotIn('Save game', drawn.buttons())
 
+    def test_the_session_page_opens_the_chat_by_the_mouse(self):
+        """The Chat section (18 Dec, the owner: "people can't open the chat with / or \\"): the chat's keys by this
+        keyboard's names and Open chat, which closes the menu as its Close does and opens the chat's box."""
+        lua = LuaRuntime()
+        lua.execute(SESSION + fake.WIDGETS + fake.MENU + '\nmenu.isStartmenu = false\n')
+        lua.execute("X4LAN_CONFIG = {lobby = {files = {}, session = true}}")
+        lua.execute(LOBBY)
+        g = lua.globals()
+        g.files['./extensions/x4_lan_lab/lobby/state.lua'] = launcher_lobby.state_text(3, 'session', [], code='K7QX-3FNA')
+        lua.execute("""cfg = {slot = 'p2', native_gate_tick_hz = 30, host = '127.0.0.1', port = 47000, lobby = {files = {}, session = true}}
+          ticklog = {save_clock = function(tick) return tick end}
+          seen = {}
+          menu.onCloseElement = function(how) seen[#seen + 1] = 'close ' .. tostring(how) end
+          X4LAN_CHAT = {started = true, keys_text = function() return '/, \\\\ or F11' end,
+                        open_input = function(by) seen[#seen + 1] = 'open ' .. by return true end}""")
+        install = lua.execute(MP_BLOCK + '\nreturn mp_menu.install')
+        install()
+        g.menu.submenuHandler('x4lan_mp')
+        drawn = fake.Drawn(lua, g)
+        self.assertEqual(fake.lua_list(g.widget_errors), [])
+        self.assertIn('Chat', drawn.texts())
+        self.assertIn('Opens with /, \\ or F11', drawn.texts())
+        drawn.press('Open chat')
+        self.assertEqual(fake.lua_list(g.seen), ['close close', 'open page'])
+        # no chat in this game (off, or not started yet): no section
+        lua.execute("X4LAN_CHAT = nil")
+        g.menu.submenuHandler('x4lan_mp')
+        self.assertNotIn('Open chat', fake.Drawn(lua, g).buttons())
+
     def test_the_session_page_has_the_hosts_resync_button_and_everyones_resync_state(self):
         """Item 21 (7 Dec): a host-only Resync button while a desync is flagged, active while no resync runs; the resync's
         state for every player (the resync module's X4LAN_RESYNC_UI: state(), start())."""
@@ -1283,12 +1358,12 @@ class SessionPage(unittest.TestCase):
             return lua, g, drawn
         lua, g, drawn = page(1, '{flagged = true}')
         self.assertIn('Resync', drawn.texts())
-        self.assertIn('Out of sync: press Resync when you are ready (the game is saved and restarted for everyone, about 4 minutes).',
+        self.assertIn('Out of sync: press Resync when you are ready (the game is saved and loaded again for everyone, about 2 minutes).',
                       drawn.texts())
         drawn.press('Resync')
         self.assertEqual(g.started, 1)
         lua, g, drawn = page(3, '{flagged = true}')   # a player: told to ask the host, no button (9 Dec: host only)
-        self.assertIn('Out of sync: only the host can resync. Ask the host to resync when ready (about 4 minutes for everyone).',
+        self.assertIn('Out of sync: only the host can resync. Ask the host to resync when ready (about 2 minutes for everyone).',
                       drawn.texts())
         self.assertNotIn('Resync', drawn.buttons())
         offer = "{flagged = true, running = true, phase = 'saving', offer = {label = 'autosave', tick = 1800}}"
@@ -1308,11 +1383,11 @@ class SessionPage(unittest.TestCase):
         self.assertNotIn('Resync', drawn.buttons())
         self.assertNotIn('Cancel the resync', drawn.buttons())
         lua, g, drawn = page(1, '{flagged = false}')   # in sync (10 Dec, the owner): the host's Resync, asked once
-        self.assertIn('In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 3 minutes).',
+        self.assertIn('In sync. If the game is stuck, Resync restarts it for everyone from a save taken now (about 2 minutes).',
                       drawn.texts())
         drawn.press('Resync')                          # the first press asks: nothing restarts
         self.assertEqual(g.started, 0)
-        self.assertIn('Restart the game for everyone from a save taken now? (about 3 minutes) Press Yes, restart to confirm.',
+        self.assertIn('Restart the game for everyone from a save taken now? (about 2 minutes) Press Yes, restart to confirm.',
                       drawn.texts())
         drawn.press('Yes, restart')                    # the same press clicked twice (lobbyfix-1): not a confirmation
         self.assertEqual(g.started, 0)
@@ -1528,6 +1603,10 @@ class ReportViews(unittest.TestCase):
         drawn = self.show(lua, g, "{stamp = 3, phase = 'idle', lines = {}, report = {state = 'saved', "
                                   "name = 'X4-Online-report-20261201-120000.zip'}}")
         self.assertTrue([t for t in drawn.texts() if 'on your Desktop as X4-Online-report-20261201-120000.zip' in t])
+        drawn = self.show(lua, g, "{stamp = 5, phase = 'idle', lines = {}, report = {state = 'kept', "
+                                  "why = 'the lobby server cannot be reached'}}")   # 18 Dec: the master did not answer
+        self.assertTrue([t for t in drawn.texts() if 'your report is kept on this PC' in t])
+        self.assertTrue([t for t in drawn.texts() if 'sends it by itself' in t])
         drawn = self.show(lua, g, "{stamp = 4, phase = 'idle', lines = {}, report_last = {code = 'R-9XYZ', auto = true}}")
         self.assertIn("Last game's logs: R-9XYZ", drawn.texts())
         drawn.press('Copy')

@@ -1,8 +1,9 @@
-//! Pins and the three entries' installs: each entry's jump to its wrapper and its trampoline on pilot_slots' near
-//! page in one write session, then the entry's jump by one 16-byte compare-and-swap.
+//! Pins and the six patches' installs: each entry's jump to its wrapper and its trampoline on pilot_slots' near
+//! page (the relation answer's on our own page) in one write session, then the entry's jump by one 16-byte
+//! compare-and-swap.
 use core::ffi::CStr;
 
-use x4::data::{character_library, faction_table, info_manager, known_set};
+use x4::data::{character_library, faction_table, info_manager, known_set, ui_player};
 use x4::hook::Code;
 use x4::patch::{self, CodeWriter};
 use x4::{Address, CText, image};
@@ -171,5 +172,104 @@ pub fn info_install() -> bool {
         return false;
     }
     STATE.info_installed.set(true);
+    true
+}
+
+/// The UI player faction's tail jump through the near page's stub to its wrapper; the jump's other two bytes stay
+/// (fpres_ui_owner_install).
+pub fn ui_owner_install() -> bool {
+    if STATE.ui_owner_installed.is_set() {
+        return true;
+    }
+    let Some(page) = slots_page() else {
+        return false;
+    };
+    let base = c_api::pnat_base();
+    let site = ui_player::proposed::site::FACTION_OF_PLAYER_ENTITY_OWNER_JUMP;
+    let head = &site.original()[..JUMP_BYTES];
+    if !c_api::pin_holds_in(base, &ui_player::proposed::pin::FACTION_OF_PLAYER_ENTITY)
+        || !image::bytes_are_in(base, site.rva, head)
+    {
+        return refuse(c"ui_owner_pin");
+    }
+    let owner: Code = c_api::ui_owner_code();
+    if !page.write(|code| code.jump(UI_OWNER_STUB, owner)) {
+        return refuse(c"protect");
+    }
+    if !entry_swap(site.rva, UI_OWNER_STUB, head, &STATE.ui_owner_patched, c"ui_owner_entry") {
+        return false;
+    }
+    STATE.ui_owner_installed.set(true);
+    true
+}
+
+/// The UI hostility test's entry through the near page's stub to its wrapper, its first instruction on a
+/// trampoline (fpres_hostile_install).
+pub fn hostile_install() -> bool {
+    if STATE.hostile_installed.is_set() {
+        return true;
+    }
+    let Some(page) = slots_page() else {
+        return false;
+    };
+    let base = c_api::pnat_base();
+    let entry = ui_player::proposed::site::HOSTILE_TO_PLAYER_ENTRY;
+    let head = &entry.original()[..JUMP_BYTES];
+    if !c_api::pin_holds_in(base, &ui_player::proposed::pin::HOSTILE_TO_PLAYER)
+        || !image::bytes_are_in(base, entry.rva, head)
+    {
+        return refuse(c"hostile_pin");
+    }
+    let resume = image::address_in(base, entry.rva).offset(JUMP_BYTES);
+    let hostile: Code = c_api::hostile_code();
+    let written = page.write(|code| {
+        code.jump(HOSTILE_STUB, hostile)
+            && code.copy(HOSTILE_TRAMPOLINE, head)
+            && code.jump_back(HOSTILE_TRAMPOLINE + JUMP_BYTES as u32, resume)
+    });
+    if !written {
+        return refuse(c"protect");
+    }
+    if !entry_swap(entry.rva, HOSTILE_STUB, head, &STATE.hostile_patched, c"hostile_entry") {
+        return false;
+    }
+    STATE.hostile_installed.set(true);
+    true
+}
+
+/// The relation answer's entry (GetRelationStatus3) through faction present's own page's stub to its wrapper, its
+/// first instructions on a trampoline there: the slots' near page has no room left (fpres_target_install).
+pub fn target_install() -> bool {
+    if STATE.target_installed.is_set() {
+        return true;
+    }
+    let Some(page) = c_api::own_code_page() else {
+        return refuse(c"page");
+    };
+    let base = c_api::pnat_base();
+    let entry = ui_player::proposed::site::RELATION_OF_COMPONENT_ENTRY;
+    let head = &entry.original()[..TARGET_HEAD];
+    if !c_api::pin_holds_in(base, &ui_player::proposed::pin::RELATION_OF_COMPONENT)
+        || !image::bytes_are_in(base, entry.rva, head)
+    {
+        return refuse(c"target_pin");
+    }
+    let resume = image::address_in(base, entry.rva).offset(TARGET_HEAD);
+    let target: Code = c_api::target_code();
+    let written = page.write(|code| {
+        code.jump(TARGET_STUB, target)
+            && code.copy(TARGET_TRAMPOLINE, head)
+            && code.jump_back(TARGET_TRAMPOLINE + TARGET_HEAD as u32, resume)
+    });
+    if !written {
+        return refuse(c"protect");
+    }
+    let at = page.address_at(TARGET_STUB).expect("fpres_page stub");
+    let patched = patch::jump_bytes(patch::rel32(image::address_in(base, entry.rva), at));
+    STATE.target_patched.set(patched);
+    if !patch::swap_block(base, entry.rva, &head[..JUMP_BYTES], &patched) {
+        return refuse(c"target_entry");
+    }
+    STATE.target_installed.set(true);
     true
 }

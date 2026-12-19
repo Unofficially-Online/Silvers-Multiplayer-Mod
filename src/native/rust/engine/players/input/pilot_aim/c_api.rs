@@ -720,6 +720,13 @@ x4::c_api! {
             "paimp_locked_answer(controller, from, answered)";
         fn present_restore() = "paimp_restore()";
         fn row_done_c(out: *mut c_char, cap: usize, n: c_int) -> c_int = "srow_done(\"pilot_aim_status\", out, cap, n)";
+        fn fire_source() -> c_int = "pnat_fire.source";
+        fn set_fire_source(on: c_int) = "(void)(pnat_fire.source = on)";
+        fn own_fire_cursor() -> u8 = "pnat_fire.cursor";
+        fn fire_straight() -> i64 = "(long long)pnat_fire.straight";
+        fn fire_at_cursor() -> i64 = "(long long)pnat_fire.at_cursor";
+        fn fire_differs() -> i64 = "(long long)pnat_fire.differs";
+        fn count_fire_differs() = "(void)InterlockedIncrement64(&pnat_fire.differs)";
     }
     constants {
         PILOT_SLOTS = SLOTS;

@@ -87,6 +87,19 @@ def start(command, log, env=None):
                             creationflags=BELOW_NORMAL if os.name == 'nt' else 0)
 
 
+def role_env(env, pairs):
+    """env with one role's own KEY=VALUE pairs (--host-env / --joiner-env); env itself unchanged."""
+    if not pairs:
+        return env
+    out = dict(env if env is not None else os.environ)
+    for pair in pairs:
+        key, sep, value = pair.partition('=')
+        if not sep or not key.strip():
+            raise SystemExit(f'not KEY=VALUE: {pair!r}')
+        out[key.strip()] = value
+    return out
+
+
 def own_x4(lanes):
     """pids of the X4s started from these lanes (never another's)."""
     found = []
@@ -230,9 +243,11 @@ def game(args):
         # the request, or with 'page' the host's own page chooses (opened by itself); either way the full game starts
         # without the host's Start (--auto-start: without it a --request lobby waits for a Start on the page)
         chosen = ['--show'] if args.request.strip().lower() == 'page' else ['--request', args.request] + (['--show'] if args.show else [])
-        procs.append(start([*command, 'lobby', '--kit', str(host_kit), '--lane', '1', *chosen, '--auto-start',
+        first = ['--page-first'] if getattr(args, 'page_first', False) else []
+        procs.append(start([*command, 'lobby', '--kit', str(host_kit), '--lane', '1', *chosen, *first, '--auto-start',
                             '--chat-name', names[0], '--port', str(args.port), '--state-mirror', str(mirror),
-                            '--display', str(args.display), *common], work / 'host.log', env))
+                            '--display', str(args.display), *common], work / 'host.log',
+                           role_env(env, getattr(args, 'host_env', []))))
         print(f'host: lane 1 started ({work})', file=sys.stderr, flush=True)
         code, deadline = None, time.time() + args.join_wait
         while code is None and time.time() < deadline:
@@ -256,9 +271,9 @@ def game(args):
                 joiner = [part for i, part in enumerate(common) if part != '--game' and (i == 0 or common[i - 1] != '--game')]
                 joiner += ['--game', str(args.joiner_game)]
             procs.append(start([*command, 'lobby', '--kit', str(kit), '--lane', str(lane), '--request', f'JOINCODE|{code}',
-                                *(['--show'] if args.show else []),
+                                *(['--show'] if args.show else []), *first,
                                 '--chat-name', names[lane - 1], '--display', str(args.display), *joiner],
-                               work / f'join{lane}.log', env))
+                               work / f'join{lane}.log', role_env(env, getattr(args, 'joiner_env', []))))
             deadline = time.time() + args.join_wait
             while time.time() < deadline:
                 time.sleep(3)
@@ -534,6 +549,13 @@ def main(argv=None):
     g.add_argument('--show', action='store_true',
                    help="every lane's lobby with --show besides its request, as the Steam helper starts it: the page opens "
                         "by itself, also in an X4 restarted for a story session's files (the lobby X4 logs SHOW)")
+    g.add_argument('--page-first', action='store_true',
+                   help="every lane's lobby with --page-first: X4 opens on the page before its host or join (a test's page "
+                        "picks, X4LS_TEST_PAGE_PICKS, go through the page's own rows before that request)")
+    g.add_argument('--host-env', action='append', default=[], metavar='KEY=VALUE',
+                   help="an environment variable of the host's lobby only (e.g. its page picks)")
+    g.add_argument('--joiner-env', action='append', default=[], metavar='KEY=VALUE',
+                   help="an environment variable of the joiners' lobbies only (e.g. a joiner's custom start pick)")
     for name in ('first-host', 'prepare'):
         f = sub.add_parser(name)
         f.add_argument('--kit', type=Path, required=True)

@@ -37,6 +37,7 @@ from pathlib import Path
 import platform
 import re
 import socket
+import shutil
 import subprocess
 import sys
 import time
@@ -961,7 +962,7 @@ def send_with(master, path, meta, names=False, auto=False, rate=None):
 
 @dataclass
 class Outcome:
-    state: str                 # 'sent', 'saved', 'failed'
+    state: str                 # 'sent', 'kept' (queued: sent when the server answers), 'saved', 'failed'
     code: str = ''
     path: str = ''
     why: str = ''
@@ -972,8 +973,11 @@ class Outcome:
 
 def make_and_send(sources, meta, names=False, master=None, master_url='', work=None, log=print,
                   desktop=None, show=None, errors=(OSError,)):
-    """The whole Send report: collect into work/, send to `master` (a MasterClient or None); without the master's
-    answer the zip goes to the Desktop and Explorer shows it. Returns an Outcome."""
+    """The whole Send report: collect into work/, send to `master` (a MasterClient or None). A server is configured
+    (master_url) and did not answer or take it: the report is KEPT in the queue (.local/reports/queue, a 'manual' entry,
+    send_queue sends it when the server answers: at the next start or within RETRY_S; 18 Dec, a Send report from a
+    Steam-started X4 timed out and was gone from the player's view). No server configured: the zip goes to the Desktop
+    and Explorer shows it. Returns an Outcome."""
     desktop = desktop or desktop_folder
     show = show or show_in_explorer
     work = Path(work or Path(sources.local) / 'reports')
@@ -996,6 +1000,15 @@ def make_and_send(sources, meta, names=False, master=None, master_url='', work=N
         except errors as error:
             why = str(getattr(error, 'why', '') or error)[:160]
             log(f'report: the server did not take it: {why}')
+    elif master_url:
+        why = 'the lobby server cannot be reached'
+    if master_url:
+        try:
+            kept = keep_manual(sources.local, zip_path, meta, manifest, names, master_url)
+            log(f'report: kept in the queue as {kept.name} ({why}): it is sent when the server answers')
+            return Outcome('kept', path=str(kept), why=why, manifest=manifest)
+        except OSError as error:
+            log(f'report: not kept in the queue ({error}): on the Desktop instead')
     try:
         target = Path(desktop()) / zip_path.name
         target.write_bytes(zip_path.read_bytes())
@@ -1403,6 +1416,21 @@ def queue_desync(sources, meta, tick, part=1, sent=(), window_at=None, master_ur
     return zip_path, entry, info
 
 
+def keep_manual(local, zip_path, meta, manifest, names=False, master_url=''):
+    """A Send report the server did not take now, into the queue as a 'manual' entry (send_queue sends it as the player
+    made it: names as chosen, not as an auto report; even with automatic sending off). Returns the queued zip."""
+    target = queue_path(queue_folder(local), 'manual')
+
+    def make(path):
+        shutil.copyfile(zip_path, path)
+        return {'meta': {'kind': 'manual', **meta}, 'made': time.time(), 'tries': 0, 'next_at': 0,   # as sent at once
+                'what': manifest.summary() if manifest else 'a report', 'manual': True, 'names': bool(names),
+                'keep_ips': sorted(master_addresses(master_url))}, None
+    make_queued(target, make)
+    Path(zip_path).unlink(missing_ok=True)
+    return target
+
+
 def queue_logs(local, code, token, meta, logs, names=False, master_url='', log=print):
     """The whole logs of a report sent already (Send report): a queue entry with the code and no zip to send (an
     empty zip holds its place), so the queue sends them as any auto report's. Returns its path."""
@@ -1648,17 +1676,57 @@ def crash_noted(result, run_dir):
     for note in sorted(Path(run_dir).glob('client*/x4lan-crash.txt')):
         client = note.parent.name
         code = exited.get(client)
-        if code is None and ended.get(client):
-            pass   # paused on its ended page, then closed after the session's end: its note decides
-        elif code != 0:
-            return True
         try:
             lines = note.read_text(encoding='utf-8', errors='replace').splitlines()
         except OSError:
             return True
+        if code is None and ended.get(client):
+            pass   # paused on its ended page, then closed after the session's end: its note decides
+        elif code != 0 and not ended_outside(code, lines):
+            return True
         if any(line.strip() and not any(kind in line for kind in NOTE_ONLY) for line in lines):
             return True
     return False
+
+
+def ended_outside(code, lines):
+    """X4 was ended from outside without a fault: exit code 1 (Task Manager's or the taskbar's End task, taskkill /F),
+    no exit row (it never reached its own end) and no crash row. Not a crash: no fault happened in X4 (18 Dec, reports I,
+    N, Q, W, AI, D: one host's seven 'crashes' were all this, each after a save he asked). Code 9 is this launcher's
+    own end (exitwhy.OURS) and stays a crash (a stall it ended)."""
+    from . import exitwhy
+    if exitwhy.unsigned(code) != 1:
+        return False
+    return not any(exitwhy.PROCESS_EXIT.search(line) or exitwhy.CRASH.search(line) for line in lines)
+
+
+def outside_end_why(result, run_dir):
+    """{client: the why line} of the clients whose X4 was ended from outside (ended_outside), from the result's
+    exit_why (session.monitor_play's rows) or else read again from the crash note; {} when none was."""
+    from . import exitwhy
+    result = result if isinstance(result, dict) else {}
+    exited = result.get('exited') if isinstance(result.get('exited'), dict) else {}
+    whys = result.get('exit_why') if isinstance(result.get('exit_why'), dict) else {}
+    found = {}
+    if run_dir is None:
+        return found
+    for note in sorted(Path(run_dir).glob('client*/x4lan-crash.txt')):
+        client = note.parent.name
+        code = exited.get(client)
+        if code is None:
+            continue
+        text = exitwhy.note_text(note)
+        if ended_outside(code, text.splitlines()):
+            found[client] = str(whys.get(client) or exitwhy.reason(code, text))
+    return found
+
+
+# The page's plain words for an X4 ended from outside (outside_end_why): what happened, that the saves are kept, how to
+# leave instead.
+OUTSIDE_END_LINES = ('X4 was closed from outside (Task Manager, End task or a tool that ends programs), not by a crash: '
+                     'your saves are kept.',
+                     'To leave a game, use Escape > Quit or the window\'s close button and wait about 10 seconds for X4 '
+                     'to close.')
 
 
 def game_end_kind(result, run_dir=None):

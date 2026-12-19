@@ -4,7 +4,8 @@
 //! library swap, pilot_slots' near page, view points' after-connect hook, the status registry.
 use x4::c::*;
 use x4::data::{
-    character_library, component, faction, faction_table, faction_tree_node as node, info_manager, known_set,
+    character_library, component, entity, faction, faction_table, faction_tree_node as node, info_manager,
+    known_set,
 };
 use x4::facts::Function;
 use x4::hook::Code;
@@ -14,7 +15,7 @@ use x4::{Address, CText, image};
 use super::state::STATE;
 use super::types::*;
 use super::{answers_resolve, discover_apply, entries_install, lua_export, presence_arm, scope_apply};
-use super::{status_write, tree_read, tree_write};
+use super::{status_write, tree_read, tree_write, vision_apply, vision_install};
 
 /// X4's "known to": (set, faction) -> known (fpres_known_fn).
 pub type KnownFn = extern "C" fn(*mut void, *mut void) -> u8;
@@ -22,6 +23,14 @@ pub type KnownFn = extern "C" fn(*mut void, *mut void) -> u8;
 pub type InfoFn = extern "C" fn(*mut void, c_int, *mut u8) -> u8;
 /// X4's character lookup: (definitions, tags, a3, factions, flag, a6) -> definition (fpres_cast_fn).
 pub type CastFn = extern "C" fn(*mut void, *mut void, *mut void, *mut u8, u8, *mut void) -> *mut void;
+/// X4's UI hostility test: (faction, object, cover flag) -> hostile (fpres_hostile_fn).
+pub type HostileFn = extern "C" fn(*mut u8, *mut u8, u8) -> u8;
+/// X4's relation answer of an object: (answer, component, connection name) -> answer (fpres_target_fn).
+pub type TargetFn = extern "C" fn(*mut u8, u64, *const c_char) -> *mut u8;
+/// A C test's player object of the universe (fpres_target_player_test).
+pub type PlayerFn = extern "C" fn() -> *mut u8;
+/// X4's owner of an object through its vtable: (object) -> faction.
+type OwnerSlotFn = extern "C" fn(*mut u8) -> *mut u8;
 /// A C test's owner of a component (fpres_owner_test).
 pub type OwnerFn = extern "C" fn(*mut void) -> *mut void;
 /// A C test's tree anchor (fpres_anchor_test).
@@ -30,6 +39,10 @@ pub type AnchorFn = extern "C" fn() -> Address;
 pub type SlotFactionFn = extern "C" fn(c_uint) -> *mut void;
 /// A C test's SetKnown (fpres_set_known_test).
 pub type SetKnownFn = extern "C" fn(*mut void, *mut void);
+/// X4's source test and live-view test: (object) -> yes (fpres_source_test, fpres_live_test).
+pub type LiveFn = extern "C" fn(*mut void) -> u8;
+/// X4's SetKnown at the live-view entry as it calls it: (object, faction, flag) (fpres_credit).
+pub type CreditFn = extern "C" fn(*mut void, *mut void, u8);
 /// X4's IsClass through a space's vtable: (space, class) -> byte answer.
 type IsClassFn = extern "C" fn(*mut void, c_int) -> u8;
 /// X4's SetKnown through a space's vtable: (space, faction, 1).
@@ -46,6 +59,15 @@ pub fn pin_holds_in(base: Address, pin: &Function) -> bool {
 /// pilot_slots' near page (pslot_page), None when there is none.
 pub fn slots_code_page() -> Option<CodePage<PAGE_BYTES>> {
     CodePage::from_c(slots_page().as_c())
+}
+
+/// Faction present's own near page (the relation answer's stub and trampoline), allocated on the first ask
+/// (pslot_alloc_page); None when there is none.
+pub fn own_code_page() -> Option<CodePage<PAGE_BYTES>> {
+    if STATE.own_page.get().is_null() {
+        STATE.own_page.set(own_page_alloc());
+    }
+    CodePage::from_c(STATE.own_page.get().as_c())
 }
 
 /// The tree node that holds a faction (C's `faction - FPRES_N_FACTION`).
@@ -161,6 +183,61 @@ pub fn is_class(vtable: Address, space: Address, class: u32) -> u8 {
     call(space.as_c().cast(), class as c_int)
 }
 
+/// X4's owner of the object through its vtable (entity slot 706 get_owner: a cover's owner when covered).
+pub fn owner_through_slot(object: Address) -> Address {
+    let vtable = Address::new(object.load_plain::<usize>());
+    let entry = vtable.offset(entity::slot::GET_OWNER.offset()).load_plain::<usize>();
+    let call = Address::new(entry).as_c_fn::<OwnerSlotFn>().expect("get_owner entry");
+    Address::new(call(object.as_c()) as usize)
+}
+
+/// The UI player faction's wrapper its tail jump's stub reaches.
+pub fn ui_owner_code() -> Code {
+    Code::of::<OwnerSlotFn>(c_functions::fpres_ui_owner)
+}
+
+/// The UI hostility test as the entry calls it: a C test's, else X4's through the trampoline.
+pub fn hostile_original() -> HostileFn {
+    STATE.hostile_test.get().unwrap_or_else(|| trampoline::<HostileFn>(HOSTILE_TRAMPOLINE))
+}
+
+/// One call of the UI hostility test.
+pub fn hostile_call(original: HostileFn, faction_at: Address, object: Address, flag: u8) -> u8 {
+    original(faction_at.as_c(), object.as_c(), flag)
+}
+
+/// The UI hostility test's wrapper its entry's stub reaches.
+pub fn hostile_code() -> Code {
+    Code::of::<HostileFn>(c_functions::fpres_hostile)
+}
+
+/// The relation answer as the entry calls it: a C test's, else X4's through the trampoline on our own page.
+pub fn target_original() -> TargetFn {
+    STATE.target_test.get().unwrap_or_else(|| {
+        Address::new(STATE.own_page.get().value().wrapping_add(TARGET_TRAMPOLINE as usize))
+            .as_c_fn::<TargetFn>()
+            .expect("fpres_page trampoline")
+    })
+}
+
+/// One call of the relation answer (the answer record and the connection name pass through unread).
+pub fn target_call(original: TargetFn, out: Opaque, component: u64, connection: Opaque) -> Opaque {
+    Opaque::of_value(original(out.value() as *mut u8, component, connection.value() as *const c_char) as usize)
+}
+
+/// The universe's player object the relation answer reads: a C test's, else X4's (none: null).
+pub fn target_player() -> Address {
+    match STATE.target_player_test.get() {
+        Some(player) => at(player()),
+        None => universe_player(),
+    }
+}
+
+/// The relation answer's wrapper its entry's stub reaches.
+pub fn target_code() -> Code {
+    Code::of::<TargetFn>(c_functions::fpres_target)
+}
+
 /// X4's SetKnown(owner, 1) through the space's vtable (slot 758 set_known).
 pub fn set_known(vtable: Address, space: Address, owner: Address) {
     let entry = vtable.offset(component::slot::SET_KNOWN.offset()).load_plain::<usize>();
@@ -171,6 +248,65 @@ pub fn set_known(vtable: Address, space: Address, owner: Address) {
 /// A C test's SetKnown in X4's place.
 pub fn set_known_by_test(test: SetKnownFn, space: Address, owner: Address) {
     test(space.as_c().cast(), owner.as_c().cast());
+}
+
+/// Company vision's own near page, None before its first arming.
+pub fn vision_page() -> Option<CodePage<PAGE_BYTES>> {
+    CodePage::from_c(STATE.vision_page.get().as_c())
+}
+
+/// X4's source test at the owner update (owned by the player faction): a C test's, else X4's own function.
+pub fn source_call(object: Opaque) -> u8 {
+    let call = STATE.source_test.get().unwrap_or_else(|| {
+        image::address_in(pnat_base(), vision_install::SOURCE_TARGET)
+            .as_c_fn::<LiveFn>()
+            .expect("source test")
+    });
+    call(object.value() as *mut void)
+}
+
+/// X4's live-view test: a C test's, else X4's through company vision's trampoline.
+pub fn live_call(object: Opaque) -> u8 {
+    let call = STATE.live_test.get().unwrap_or_else(|| {
+        let at = vision_page().and_then(|page| page.address_at(VIEW_TRAMPOLINE)).expect("view trampoline");
+        at.as_c_fn::<LiveFn>().expect("view trampoline")
+    });
+    call(object.value() as *mut void)
+}
+
+/// X4's SetKnown(faction, flag) on an object through its vtable (slot 758), or a C test's.
+pub fn set_known_flag(object: Address, faction_at: Address, flag: u8) {
+    if let Some(test) = STATE.set_known_test.get() {
+        return set_known_by_test(test, object, faction_at);
+    }
+    let vtable = Address::new(object.load_plain::<usize>());
+    let entry = vtable.offset(component::slot::SET_KNOWN.offset()).load_plain::<usize>();
+    let call = Address::new(entry).as_c_fn::<SetKnownSlotFn>().expect("set_known entry");
+    call(object.as_c().cast(), faction_at.as_c().cast(), flag);
+}
+
+/// The source test's wrapper the stub reaches.
+pub fn source_code() -> Code {
+    Code::of::<LiveFn>(c_functions::fpres_source)
+}
+
+/// The SetKnown call's wrapper the stub reaches.
+pub fn credit_code() -> Code {
+    Code::of::<CreditFn>(c_functions::fpres_credit)
+}
+
+/// The live-view test's wrapper the stub reaches.
+pub fn live_code() -> Code {
+    Code::of::<LiveFn>(c_functions::fpres_live)
+}
+
+/// The COMPANY_VISION status text: `out[0] = 0`, the row, srow_done; the length kept, 0 when none.
+pub fn vision_status_done(out: &mut [u8; STATUS_BYTES]) -> usize {
+    out[0] = 0;
+    let pointer = out.as_mut_ptr().cast::<c_char>();
+    let answer = row(pointer, STATUS_BYTES, status_write::vision_status);
+    let n = srow_done(CText::of(c"company_vision_status"), pointer, STATUS_BYTES, answer);
+    usize::try_from(n).unwrap_or(0)
 }
 
 /// The Lua status method's text: `out[0] = 0`, the row, srow_done; the length kept, 0 when none.
@@ -204,6 +340,12 @@ x4::c_api! {
         fpres_changed: Volatile<i64> = STATE.changed;
         fpres_discover_on: c_int = STATE.discover_on;
         fpres_discovered: Volatile<i64> = STATE.discovered;
+        fpres_hostile_answers: Volatile<i64> = STATE.hostile_answers;
+        fpres_hostile_scoped: Volatile<i64> = STATE.hostile_scoped;
+        fpres_hostile_test: Option<extern "C" fn(*mut u8, *mut u8, u8) -> u8> = STATE.hostile_test;
+        fpres_target_answers: Volatile<i64> = STATE.target_answers;
+        fpres_target_player_test: Option<extern "C" fn() -> *mut u8> = STATE.target_player_test;
+        fpres_target_test: Option<extern "C" fn(*mut u8, u64, *const c_char) -> *mut u8> = STATE.target_test;
         fpres_info_own: Volatile<i64> = STATE.info_own;
         fpres_info_test: Option<extern "C" fn(*mut void, c_int, *mut u8) -> u8> = STATE.info_test;
         fpres_known_shared: Volatile<i64> = STATE.known_shared;
@@ -215,7 +357,15 @@ x4::c_api! {
         fpres_slot_faction_test: Option<extern "C" fn(c_uint) -> *mut void> = STATE.slot_faction_test;
         fpres_slot_last: c_uint = STATE.slot_last;
         fpres_swaps: Volatile<i64> = STATE.swaps;
+        fpres_ui_owner_answers: Volatile<i64> = STATE.ui_owner_answers;
         fpres_why: CText = STATE.why;
+        fpres_vision_on: c_int = STATE.vision_on;
+        fpres_vision_installed: c_int = STATE.vision_installed;
+        fpres_view_slot: c_uint = STATE.view_slot;
+        fpres_view_company: Volatile<i64> = STATE.view_company;
+        fpres_view_shared: Volatile<i64> = STATE.view_shared;
+        fpres_source_test: Option<extern "C" fn(*mut void) -> u8> = STATE.source_test;
+        fpres_live_test: Option<extern "C" fn(*mut void) -> u8> = STATE.live_test;
     }
     functions {
         #[hook] fn fpres_known_to(set: *mut void, faction: *mut void) -> u8 =
@@ -226,6 +376,23 @@ x4::c_api! {
             a6: *mut void) -> *mut void = answers_resolve::cast(
                 Opaque::of_value(definitions as usize), Opaque::of_value(tags as usize), Opaque::of_value(a3 as usize),
                 at(factions), flag, Opaque::of_value(a6 as usize)).value() as *mut void;
+        #[hook] fn fpres_ui_owner(player: *mut u8) -> *mut u8 = answers_resolve::ui_owner(at(player)).as_c();
+        #[hook] fn fpres_hostile(faction: *mut u8, object: *mut u8, flag: u8) -> u8 =
+            answers_resolve::hostile(at(faction), at(object), flag);
+        #[hook] fn fpres_target(out: *mut u8, component: u64, connection: *const c_char) -> *mut u8 =
+            answers_resolve::target(Opaque::of_value(out as usize), component,
+                Opaque::of_value(connection as usize)).value() as *mut u8;
+        #[hook] fn fpres_source(object: *mut void) -> u8 = vision_apply::source(Opaque::of_value(object as usize));
+        #[hook] fn fpres_credit(object: *mut void, faction: *mut void, flag: u8) =
+            vision_apply::credit(Opaque::of_value(object as usize), Opaque::of_value(faction as usize), flag);
+        #[hook] fn fpres_live(object: *mut void) -> u8 = vision_apply::live(Opaque::of_value(object as usize));
+        fn fpres_vision_stamp(observer: u64, ids: *const u64, count: usize) =
+            vision_apply::stamp(observer, at(ids.cast()), count);
+        fn fpres_vision_all() -> c_int = flag(vision_apply::on());
+        fn fpres_vision_clear() = vision_apply::clear();
+        fn fpres_vision_seen(company: c_uint) -> i64 = vision_apply::counter(&vision_apply::SEEN, company);
+        fn fpres_vision_credited(company: c_uint) -> i64 = vision_apply::counter(&vision_apply::CREDITED, company);
+        fn fpres_vision_sources(company: c_uint) -> i64 = vision_apply::counter(&vision_apply::SOURCES, company);
         fn fpres_arm() -> c_int = flag(presence_arm::arm());
         fn fpres_restore() = presence_arm::restore();
         fn fpres_enter(slot: c_uint) -> c_int = flag(scope_apply::enter(slot));
@@ -253,11 +420,16 @@ x4::c_api! {
         lua_faction_present = lua_export::faction_present;
         lua_faction_present_status = lua_export::faction_present_status;
         lua_faction_present_open = lua_export::faction_present_open;
+        lua_faction_ui_owner = lua_export::faction_ui_owner;
+        lua_company_vision = lua_export::company_vision;
+        lua_company_vision_status = lua_export::company_vision_status;
     }
     imports {
         fn pnat_base() -> Address = "pnat_base";
         fn slots_page() -> Address = "pslot_page";
         fn slots_page_alloc() -> Address = "(pslot_page = pslot_alloc_page())";
+        fn own_page_alloc() -> Address = "pslot_alloc_page()";
+        fn universe_player() -> Address = "(unsigned char *)x4_universe_player(x4_universe_get()).raw";
         fn open() -> c_int = "fpres_open";
         fn set_open(on: c_int) = "(void)(fpres_open = on)";
         fn canonical() -> Opaque = "fpres_canonical";
@@ -291,6 +463,11 @@ x4::c_api! {
         fn pin_size(i: c_uint) -> u8 = "fpres_pin_table[i].size";
         fn pin_byte(i: c_uint, j: c_uint) -> u8 = "fpres_pin_table[i].bytes[j]";
         fn ui_thread() -> u32 = "ui_thread";
+        fn local_enter() -> c_int = "pres_local_enter()";
+        fn local_leave(entered: c_int) = "pres_local_leave(entered)";
+        fn tick() -> u64 = "stats.issued";
+        fn tick_hz() -> c_uint = "gate_tick_hz";
+        fn alloc_page() -> Address = "pslot_alloc_page()";
         fn accept_ui() -> c_int = "accept_ui()";
         fn srow_done(name: CText, out: *mut c_char, capacity: usize, n: c_int) -> c_int =
             "srow_done(name, out, capacity, n)";
@@ -323,7 +500,14 @@ x4::c_api! {
         FPRES_CAST_SIZE = character_library::proposed::function::FIND_DEFINITION.size;
         FPRES_CAST_STUB = CAST_STUB;
         FPRES_CAST_TRAMPOLINE = CAST_TRAMPOLINE;
+        FPRES_UI_OWNER_STUB = UI_OWNER_STUB;
+        FPRES_HOSTILE_STUB = HOSTILE_STUB;
+        FPRES_HOSTILE_TRAMPOLINE = HOSTILE_TRAMPOLINE;
+        FPRES_TARGET_STUB = TARGET_STUB;
+        FPRES_TARGET_TRAMPOLINE = TARGET_TRAMPOLINE;
+        FPRES_TARGET_HEAD = TARGET_HEAD;
         FPRES_SET_KNOWN_SLOT = component::slot::SET_KNOWN.0;
         FPRES_IS_CLASS_SLOT = component::slot::IS_CLASS.0;
+        #[c_define] FPRES_KNOWN_SET_COMPONENT = KNOWN_SET_COMPONENT;
     }
 }

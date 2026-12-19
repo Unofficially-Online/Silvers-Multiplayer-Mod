@@ -250,12 +250,42 @@ def _junction(target, link):
     _winapi.CreateJunction(str(target), str(link))
 
 
-def create_view(game, view, junction=_junction, leave_out=()):
+# The players' lines when a view's path is taken (18 Dec, player reports: a capture view left by a killed capture whose
+# record had been deleted by hand refused every Host with 'already exists; remove it with x4ls clean'). No tool named.
+STILL_RUNNING = 'a game of yours is still running on this PC: close that X4 or let it end, then try again'
+NOT_A_VIEW = ('{view} is in the way of this game and is not one of this app\'s game copies, so it is kept: do not '
+              'delete game folders by hand; move that folder elsewhere or ask for help in the mod\'s channel')
+
+
+def clear_view_path(view, log=print, running=None):
+    """Before a view is made at `view`: an x4ls view there (its marker; never a link) that no running X4 holds is an
+    ended session's leftover no record names any more: it is removed with remove_view and a row says so. A view a
+    running X4 holds refuses with STILL_RUNNING; a link, or a folder without the marker, is never touched (NOT_A_VIEW).
+    Returns True when something was removed."""
+    view, log = Path(view), log or print
+    if not os.path.lexists(view):
+        return False
+    if is_link_or_reparse(view) or not view.is_dir() or not (view / MARKER).is_file():
+        raise SystemExit(NOT_A_VIEW.format(view=view))
+    if view_holders(view, running):
+        raise SystemExit(STILL_RUNNING)
+    try:
+        remove_view(view)
+    except OSError as error:   # a file in it is still open (an X4 not in the process list, a virus scanner)
+        log(f'{view}: an ended game copy could not be removed yet: {error}')
+        raise SystemExit(STILL_RUNNING)
+    log(f'{view}: an ended session\'s game copy no record named was removed')
+    return True
+
+
+def create_view(game, view, junction=_junction, leave_out=(), log=print):
     """Build a view of `game` at `view` (new directory on the same drive). leave_out: official DLCs this view does not
-    link either (a session whose save was made without them: leave_out_for)."""
+    link either (a session whose save was made without them: leave_out_for). A leftover view at `view` goes first
+    (clear_view_path)."""
     game, view = Path(game).resolve(), Path(view)
-    if view.exists():
-        raise SystemExit(f'{view} already exists; remove it with x4ls clean')
+    clear_view_path(view, log)
+    if os.path.lexists(view):
+        raise SystemExit(NOT_A_VIEW.format(view=view))
     if os.path.splitdrive(str(game))[0].lower() != os.path.splitdrive(str(view.resolve()))[0].lower():
         raise SystemExit(f'views must be on the game drive ({os.path.splitdrive(str(game))[0]}) for hard links')
     view.mkdir(parents=True)

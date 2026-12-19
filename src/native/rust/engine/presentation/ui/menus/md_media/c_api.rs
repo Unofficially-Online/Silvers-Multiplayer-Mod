@@ -383,6 +383,7 @@ x4::c_api! {
         fn mdv_question() -> c_int = questions_find::question();
         fn mdv_answer_as(seq: c_uint, slot: c_uint) -> c_int = answer_apply::answer(seq, slot);
         fn mdv_question_actor(seq: c_uint) -> u64 = questions_find::actor(seq);
+        fn mdv_offer_interaction(id: c_int) -> u64 = questions_find::offer_interaction(id);
         fn mdv_pins() -> c_int = flag(pins_verify::pins());
         fn mdv_arm() -> c_int = flag(session_arm::arm());
         fn mdv_frame() -> c_int = frame_apply::frame();

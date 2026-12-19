@@ -81,6 +81,21 @@ class control_post_entry
 const size  0x10  status=proposed  -- one entry of a ship's post table (ship control_posts, a vector by post index): X4 asks a ship for its pilot there
 field entity  0x8  type=address  status=proposed  -- the entity at the post (the pilot post's: the ship's pilot)
 
+area suit_exit
+function path_of  0x6e0160  pin=0  status=proposed  -- an object's path (object, 1): none when it has none; the eject asks for the new suit's (pinned 0x1a4)
+function path_flight_assist  0x6e1ac0  pin=0  status=proposed  -- queues a flight assist order on an object's path (object, on): the eject's (object, 0) (pinned 0x75)
+function path_forced_reference  0xea3b70  pin=0  status=proposed  -- queues a forced reference component order on a path (path, component id): the eject names the ship left (pinned 0x6f)
+function child_filter  0x417160  pin=0  status=proposed  -- a cached child filter of a class (object, &class id, 13 flags): the eject's filter for the ship's suit hatch (pinned 0x184)
+function first_child  0x3f6ec0  pin=0  status=proposed  -- an object's first child through a filter (object, &out, filter) (pinned 0x184)
+function hatch_admit  0x53d530  pin=0  status=proposed  -- a hatch takes a suit (hatch, suit): the eject's and the dock grant's (pinned 0x551)
+function hatch_open  0x53e2f0  pin=0  status=proposed  -- a hatch opens: its state 6 and its door animation at the game time (hatch) (pinned 0x106)
+global hatch_class  0x395cbc0  status=proposed  -- the class id the eject's hatch filter names (a u32 set at the start)
+const path_mode_slot  51  status=proposed  -- the path's vtable slot the eject calls with path_mode right after the suit's controller (+0x198)
+const path_mode  6  status=proposed  -- ...that call's value
+const suit_body  0x260  status=proposed  -- a suit's word the eject tests (not 0) before it notes the ship left in the two below
+const suit_left_ship  0xc70  status=proposed  -- the component id of the ship the suit left (u64)
+const suit_left_time  0xc78  status=proposed  -- the game time it was left (f64)
+
 class component_children
 field blocks_begin  0x8  type=address  status=proposed  -- the first block of child pointers (component children +0xa8 points here)
 field blocks_end  0x10  type=address  status=proposed  -- one past the last block

@@ -1,6 +1,7 @@
 //! The decision for one call of a site and the composition: on a pathing job inside a joined pass, the
 //! transform is composed up the live parent chain at the pass's game time ('sim'), by X4's own pathing walk for the
-//! dock sites, or compared with X4's view-cache result ('observe'); every other call keeps X4's.
+//! dock sites, or compared with X4's view-cache result ('observe'); every other call keeps X4's. The route
+//! calculator's two calls (its own thread) compose a chain holding an object without an Agent at the pass's time.
 use x4::data::{pathing_manager, thread_state};
 use x4::guard::{self, Filter};
 use x4::{Address, AtomicI64, Ordering, gate};
@@ -9,7 +10,7 @@ use super::c_api::{self, GtrFn, HierFn};
 use super::chains_read::{Chain, ChainObject, chain_read, is_ancestor, published_differs};
 use super::rows_write::{CallRow, call_row_write};
 use super::state::{STATE, stage_set};
-use super::types::{Call, DEPTH, IDENTITY, MATRIX, Matrix, Mode, Outcome, SITE_DOCK};
+use super::types::{Call, DEPTH, IDENTITY, MATRIX, Matrix, Mode, Outcome, SITE_DOCK, SITE_ROUTE};
 
 /// The gate's boot phase of admitted frames (C's `boot_phase != 3`: outside).
 const ADMITTED_PHASE: i32 = 3;
@@ -94,9 +95,29 @@ fn outside_time(context: &Context, call: &Call) -> Option<f64> {
     context.tls.offset(thread_state::GAME_TIME).read::<f64>().filter(|time| time.is_finite())
 }
 
-/// The time a call is composed at: the pass's, or outside a pass the thread's ('all+outside').
+/// One of the route calculator's two calls (the request's component, then each obstacle).
+fn is_route(call: &Call) -> bool {
+    call.site == SITE_ROUTE || call.site == SITE_ROUTE + 1
+}
+
+/// A route call's time in admitted frames: the pass's game time (the calculator runs at the spline phase's points,
+/// where every client has the same pass), None when it stays X4's.
+fn route_time(context: &Context) -> Option<f64> {
+    if !is_on() || !gate::active() || gate::boot_phase() != ADMITTED_PHASE {
+        return None;
+    }
+    pass_time(context.manager)
+}
+
+/// The time a call is composed at: a route's, the pass's, or outside a pass the thread's ('all+outside').
 fn call_time(context: &Context, call: &Call) -> Option<f64> {
-    if in_joined_pass(context) { pass_time(context.manager) } else { outside_time(context, call) }
+    if is_route(call) {
+        route_time(context)
+    } else if in_joined_pass(context) {
+        pass_time(context.manager)
+    } else {
+        outside_time(context, call)
+    }
 }
 
 /// The matrix X4 passed in `out` (C's plain memcpy).
@@ -338,7 +359,12 @@ fn in_joined_pass(context: &Context) -> bool {
 
 /// One call of a site (C's ptf_call_core): the result X4's caller gets, and what was done in `outcome`.
 pub fn call_compose(context: &Context, call: &Call, outcome: &mut Outcome) -> Address {
-    if !in_joined_pass(context) {
+    let route = is_route(call);
+    if route {
+        if route_time(context).is_none() {
+            return keep_native(context, call, outcome, Outcome::OUTSIDE, &STATE.counts.outside);
+        }
+    } else if !in_joined_pass(context) {
         if outside_time(context, call).is_none() {
             return keep_native(context, call, outcome, Outcome::OUTSIDE, &STATE.counts.outside);
         }
@@ -359,6 +385,17 @@ pub fn call_compose(context: &Context, call: &Call, outcome: &mut Outcome) -> Ad
         if published_differs(call.a) || published_differs(call.b) {
             STATE.counts.parent_differs.fetch_add(1, Ordering::SeqCst);
         }
+    }
+    // A route keeps X4's call unless the chain up to its space holds an object without an Agent (a drifting
+    // wreck or fragment, whose published pose each client wrote at its own frame time).
+    if route && (chain != Chain::Ancestor || found.object.is_null()) {
+        return match chain {
+            Chain::Navigated => keep_native(context, call, outcome, Outcome::NAV, &STATE.counts.nav),
+            Chain::NotAncestor => {
+                keep_native(context, call, outcome, Outcome::NOT_ANCESTOR, &STATE.counts.not_ancestor)
+            }
+            Chain::Ancestor => keep_native(context, call, outcome, Outcome::SPACES, &STATE.counts.spaces),
+        };
     }
     if call.site >= SITE_DOCK
         && chain != Chain::NotAncestor

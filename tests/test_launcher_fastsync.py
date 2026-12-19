@@ -59,6 +59,26 @@ class GameOverTest(unittest.TestCase):
         worker.join(5)
         self.assertTrue(any('OSError: disk full' in line for line in lines))
 
+    def test_a_resync_with_x4_restarted_makes_it_beside_the_next_round(self):
+        """resync-net: X4 restarts (not handed over) but a resync's next round follows: the report goes beside it too,
+        with its timing row (g9: the continue waited 28 s for it)."""
+        flow, lines = SlowFlow(seconds=0.5), []
+        began = time.monotonic()
+        worker = netlobby.game_over(flow, {'outcome': 'desync'}, Path('run'), False, lines.append, beside=True)
+        self.assertLess(time.monotonic() - began, 0.3)
+        worker.join(5)
+        self.assertTrue(any('(resync, X4 restarted)' in line for line in lines), lines)
+        self.assertTrue(any(line.startswith("resync net: the ended round's report ") for line in lines), lines)
+
+    def test_resync_follows_only_for_a_resync_round_and_when_on(self):
+        host = {'rejoin': {'role': 'host', 'save_id': 'abc'}, 'rejoin_info': {'name': 'G', 'slot': 1}}
+        self.assertTrue(netlobby.resync_follows(host))
+        self.assertFalse(netlobby.resync_follows({'outcome': 'played'}))
+        self.assertFalse(netlobby.resync_follows({'rejoin': {'role': 'host'}, 'rejoin_info': {}}))   # no save: no round
+        self.assertFalse(netlobby.resync_follows(None))
+        with mock.patch.dict('os.environ', {'X4MP_RESYNC_NET': '0'}):
+            self.assertFalse(netlobby.resync_follows(host))
+
     def test_the_thread_runs_at_the_lowest_priority(self):
         flow = SlowFlow()
         with mock.patch('lockstep.launcher.report.low_priority') as low:

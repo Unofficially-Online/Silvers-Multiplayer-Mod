@@ -1769,6 +1769,44 @@ class JoinWithMaster(FlowCase):
             job.reach_host([('10.9.9.9', 47761)], 1.0)
         self.assertTrue(str(failed.exception.args[0]).startswith('Could not reach the host.'))   # nobody answers: at once
 
+    def test_a_pc_name_that_does_not_resolve_is_said_plainly(self):
+        """Report V (18 Dec): a host PC's name typed into the join box to rejoin; the page said 'getaddrinfo failed'."""
+        def lookup(host, port, *args):
+            if host[0].isdigit():
+                return [(2, 1, 6, '', (host, port))]
+            raise socket.gaierror(11001, 'getaddrinfo failed')
+
+        def connect(address, timeout=None):
+            raise ConnectionRefusedError(10061, 'refused')
+        with mock.patch.object(netjoin.netlan.socket, 'getaddrinfo', lookup), \
+                mock.patch.object(netjoin.netlan.socket, 'create_connection', connect):
+            with self.assertRaises(netjoin.netlan.NameNotFound):
+                netjoin.netlan.connect_first([('SOMEPC', 47001)], 1.0, log=lambda line: None)
+            with self.assertRaises(OSError) as mixed:   # a name and an address that refused: not 'no such PC'
+                netjoin.netlan.connect_first([('SOMEPC', 47001), ('10.9.9.9', 47001)], 1.0, log=lambda line: None)
+            self.assertNotIsInstance(mixed.exception, netjoin.netlan.NameNotFound)
+            joiner = self.flow('joiner', fakes.network(fakes.FakeMaster(reachable=False)))
+            job = netjoin.JoinJob.__new__(netjoin.JoinJob)
+            job.flow, job.show, job.sleep = joiner, lambda *a, **k: None, lambda seconds: None
+            with self.assertRaises(netplay.JobFailed) as failed:
+                job.reach_host([('SOMEPC', 47001)], 1.0)
+        self.assertEqual(failed.exception.args[0], netjoin.NAME_NOT_FOUND)
+        self.assertNotIn('getaddrinfo', ' '.join(map(str, failed.exception.args)))
+        self.assertIn('join code', netjoin.NAME_NOT_FOUND)
+
+    def test_browse_says_the_lobby_server_cannot_be_reached_never_zero_games(self):
+        """18 Dec: a Steam-started X4's BROWSE logged '0 public game(s)' while the master did not answer."""
+        master = fakes.FakeMaster(reachable=False)
+        browser = self.flow('browser', fakes.network(master))
+        with mock.patch.object(netplay, 'BROWSE_REFRESH_S', 0.2):
+            browser.request('BROWSE')
+            self.assertTrue(fakes.wait_for(lambda: netplay.UNREACHABLE_LINES[0] in browser.state.lines), browser.state.lines)
+            self.assertFalse(any('public game(s)' in line or 'Nobody is hosting' in line for line in browser.state.lines))
+            master.reachable = True   # it answers again: asked again at the next refresh
+            self.assertTrue(fakes.wait_for(lambda: any(line.startswith('0 public game(s)') for line in browser.state.lines)),
+                            browser.state.lines)
+        browser.request('CANCEL')
+
     def test_from_the_public_list_and_from_the_lan_list(self):
         master, host, game = self.hosted()
         lan = fakes.FakeLandisco([{'ip': '192.168.10.9', 'candidates': ['192.168.10.9'], 'release': self.RELEASE,
@@ -2191,6 +2229,26 @@ class HandOver(FlowCase):
         self.assertEqual(helper.take_handover(), 'JOINCODE|192.168.10.9:47001,10.1.2.3:47001')
         helper.request('JOINGAME|g7')
         self.assertEqual(helper.take_handover(), 'JOINGAME|g7')
+
+    class ProfileRestarting(fakes.FakeBackend):
+        def restart_for(self, request):
+            return request.kind in ('HOST', 'MPPROFILE') or request.joins
+
+    def test_the_multiplayer_profile_button_restarts_once_without_a_game(self):
+        # host-norestart: MPPROFILE in the Steam helper: the restart notice ('profile'), the hand-over text MPPROFILE;
+        # an X4 already in its multiplayer profile (no restart for it) only says so
+        helper = self.flow('helper', fakes.network(fakes.FakeMaster()))
+        helper.backend.__class__ = self.ProfileRestarting
+        helper.request('MPPROFILE')
+        self.assertEqual(helper.state.phase, 'restart')
+        self.assertEqual(helper.state.view()[3]['restart_for'], 'profile')
+        self.assertEqual(helper.take_handover(), 'MPPROFILE')
+        page = self.flow('page', fakes.network(fakes.FakeMaster()))
+        before = page.state.phase
+        page.request('MPPROFILE')
+        self.assertEqual(page.state.phase, before)
+        self.assertIn('multiplayer profile already', page.state.view()[2][-1])
+        self.assertIsNone(page.take_handover())
 
 
 

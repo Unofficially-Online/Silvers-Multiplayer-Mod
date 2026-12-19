@@ -143,6 +143,8 @@ int *x4pstk_state_pstk_aim_installed(void);
 #define pstk_aim_installed (*x4pstk_state_pstk_aim_installed())
 uint64_t *x4pstk_state_pstk_aim_tick(void);
 #define pstk_aim_tick (*x4pstk_state_pstk_aim_tick())
+int *x4pstk_state_pstk_own_options(void);
+#define pstk_own_options (*x4pstk_state_pstk_own_options())
 volatile long *x4pstk_state_pstk_aim_on(void);
 #define pstk_aim_on (*x4pstk_state_pstk_aim_on())
 volatile int64_t *x4pstk_state_pstk_aim_calls(void);

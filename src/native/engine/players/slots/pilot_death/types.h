@@ -12,6 +12,7 @@
 #define PDEATH_STUB 0x80u /* on the slots' near page, after the presentation's */
 #define PDEATH_PLAYER_KILLED_SLOT 9u
 #define PDEATH_SUIT_LAG 5u /* the MD answer came in MD's own frame in the respawn runs */
+#define PDEATH_SUIT_STAY 4 /* the suit rule's stay bit: a dead player lives on in its suit where it died */
 #define PDEATH_KILL_SLOT (0x1548u / 8u) /* component vtable: Kill */
 #define PDEATH_KILL_REMOVED 13u /* what vfunc76 kills the player's old suit with */
 enum {
@@ -36,6 +37,8 @@ typedef struct {
     uint64_t dock_tick; /* in its suit: its last dock key or dock request, given to X4's handler */
     unsigned arrive;
     unsigned char *arrive_room; /* in its suit: X4 asked to put its player into a ship (this room, or none) */
+    unsigned stays;      /* deaths it lived on from in its suit where it died (the suit rule's stay bit) */
+    unsigned gone;       /* out in its suit, its ship destroyed: the home cleared */
 } pdeath_slot;
 #endif
 /* The last kill of a slot's ship as X4's KillEvent named it (the cause's part; the chat's death lines). */
@@ -78,6 +81,21 @@ typedef struct {
     void *(*linear)(void *memory, const float *pose, const float *velocity, double time, int flag);
     void *(*allocate)(size_t size, uintptr_t a, uintptr_t b, uintptr_t c, unsigned alignment);
 } pvehk_launch_fns;
+/* ...and the eject's later steps (the suit's path, the ship's suit hatch) and their counts (pvehk_exit) */
+typedef struct {
+    unsigned char *(*path_of)(unsigned char *object, unsigned char one);
+    void (*assist)(unsigned char *object, unsigned char on);
+    void (*reference)(unsigned char *path, uint64_t component);
+    unsigned char *(*filter)(unsigned char *object, const uint32_t *cls, unsigned char a, unsigned char b,
+                             uint64_t c, unsigned char d, unsigned char e, unsigned char f, unsigned char g,
+                             unsigned char h, unsigned char i, unsigned char j, unsigned char l,
+                             unsigned char m, uint64_t n);
+    void (*first)(unsigned char *object, unsigned char **out, unsigned char *filter);
+    void (*admit)(unsigned char *hatch, unsigned char *suit);
+    void (*open)(unsigned char *hatch);
+    const uint32_t *hatch_class;
+    uint64_t counts[3]; /* given, hatches opened, ships without one */
+} pvehk_exit_state;
 typedef struct {
     void (*install)(void *ship, void **weapon,
                     void *description); /* 4d08a0: the ship's weapon of the macro, or none */

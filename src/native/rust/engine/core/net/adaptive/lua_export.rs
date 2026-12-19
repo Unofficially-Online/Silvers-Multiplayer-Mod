@@ -37,10 +37,12 @@ pub fn lookahead_adaptive(lua: &mut Lua) -> i32 {
     1
 }
 
-/// gate.adaptive_forward(on) (C's lua_adaptive_forward): 1 when forwarding is set (on = 0 or 1 exactly).
+/// gate.adaptive_forward(on) (C's lua_adaptive_forward): 1 when set (on = 0 or 1 exactly; 2: forwarding with
+/// peer-to-peer paths, paths_punch.rs).
 pub fn adaptive_forward(lua: &mut Lua) -> i32 {
     let on = lua.number(1);
-    lua.push_flag((on == 0.0 || on == 1.0) && arm_forward(on == 1.0));
+    let valid = on == 0.0 || on == 1.0 || on == 2.0;
+    lua.push_flag(valid && arm_forward(on != 0.0) && super::paths_punch::arm(on == 2.0));
     1
 }
 

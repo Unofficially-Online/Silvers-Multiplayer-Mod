@@ -63,6 +63,7 @@ class RelaySettings:
     measured: bool = False   # a drop-in game whose host asked: the server sets lookahead from the pings (start.lookahead)
     host_slot: int = 1       # relay --host-slot: a continued game hosted by its player K (hostslot, 7 Dec)
     stand_in: tuple = ()     # relay --stand-in: a continued game's saved players nobody joined, parked from tick 0
+    p2p: bool = False        # relay --adaptive-p2p: an adaptive game whose recipe sets native_gate_p2p=true (the host's switch)
 
     @property
     def present(self):
@@ -169,7 +170,8 @@ def recipe_settings(data, players_max, open_slots, adaptive=False):
         raise RecipeError('an adaptive window needs a game without drop-in slots on one platform')
     if recipe_window == 'adaptive' or (adaptive and recipe_window is None and not fixed_only):
         return RelaySettings(players=players, open_slots=(), ticks=window[1] + session.PLAY_TAIL_TICKS, tick_hz=tick_hz,
-                             lookahead=session.ADAPTIVE_KMAX, adaptive=True, tick_dynamic=tick_dynamic)
+                             lookahead=session.ADAPTIVE_KMAX, adaptive=True, tick_dynamic=tick_dynamic,
+                             p2p=set_value(sets, 'native_gate_p2p') == 'true')
     lookahead = int_setting(sets, 'native_gate_lookahead', range(1, LOOKAHEAD_MAX + 1))
     return RelaySettings(players=players, open_slots=tuple(sorted(set(opened))),
                          ticks=window[1] + session.PLAY_TAIL_TICKS, tick_hz=tick_hz, lookahead=lookahead, tick_dynamic=tick_dynamic,
@@ -191,6 +193,8 @@ def relay_command(settings, port, token, run_dir, bind, addresses, allow_file, s
                            host_slot=getattr(settings, 'host_slot', 1), stand_in=tuple(getattr(settings, 'stand_in', ())))
     command = session.relay_command(play, port, token, Path(run_dir))
     command += ['--allow-file', str(allow_file), '--journal-mb', str(JOURNAL_MB)]
+    if getattr(settings, 'p2p', False) and settings.adaptive and '--adaptive-forward' in command and '--adaptive-p2p' not in command:
+        command.append('--adaptive-p2p')   # the players' direct connections: the relay names the peers (no recipe folder here)
     if settings.open_slots:
         given = ('--join-max-pause', '--join-catchup-limit')
         command += hotjoin.relay_join_args(list(settings.open_slots), settings.present, given=given, observe=True)

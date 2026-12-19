@@ -379,6 +379,83 @@ class InPlace(unittest.TestCase):
             self.assertIn('graphics device', flow.state.stick.call_args.kwargs['resync']['text'])
         self.assertEqual(sum('a lost device' in line for line in self.lines), 2)   # once per Watch
 
+    def test_the_free_memory_is_judged_at_the_start_menu(self):
+        # g9 (18 Dec): under 3 GB free while X4 still held the ended game -> X4 restarted (102 s). Now the check waits
+        # for the start menu, where the unloaded game's memory is free again: the resync stays in place.
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        netlobby.make_copies(self.game.target, self.log)
+        self.game.played = 1
+        asked, menu = [], []
+        leave = netlobby.to_start_menu
+
+        def to_menu(*args, **kwargs):
+            why = leave(*args, **kwargs)
+            menu.append(why is None)
+            return why
+
+        def free_now():   # 1 GB while X4 holds its game (never asked now), 6 GB once it is at its start menu
+            asked.append(bool(menu))
+            return (6 << 30) if menu else (1 << 30)
+        clock = iter(range(1000))
+        with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                mock.patch.object(netlobby, 'INPLACE_MENU_WAIT_S', 5), \
+                mock.patch.object(netlobby, 'to_start_menu', side_effect=to_menu), \
+                mock.patch.object(netkit, 'available_memory', side_effect=free_now):
+            thread = self.menu_reached_later()
+            self.assertTrue(netlobby.hand_over(Options(), flow, self.game, self.result(), self.log))
+            thread.join()
+        self.assertTrue(asked and all(asked))   # asked only at the menu
+        self.assertIs(netlobby.HANDED[0], self.game)
+        self.assertFalse(any(netkit.RESTART_MARK in line for line in self.lines))
+        # the poll itself, by a fake clock: 1 GB, 1 GB, then 6 GB within the wait -> None, said in the log
+        free = iter([1 << 30, 1 << 30, 6 << 30, 6 << 30])
+        sleeps = []
+        with mock.patch.object(netkit, 'available_memory', side_effect=lambda: next(free)):
+            self.assertIsNone(netlobby.free_refusal_at_menu(self.log, wait_s=5, clock=lambda: next(clock),
+                                                            sleep=sleeps.append))
+        self.assertEqual(len(sleeps), 2)
+        self.assertTrue(any('6.0 GB of memory free at the start menu' in line for line in self.lines))
+        # still short at the end of the wait: the refusal of before (X4 restarts from its menu)
+        with mock.patch.object(netkit, 'available_memory', return_value=1 << 30):
+            ticks = iter([0, 1, 2, 3, 6])
+            why = netlobby.free_refusal_at_menu(self.log, wait_s=5, clock=lambda: next(ticks), sleep=lambda s: None)
+        self.assertEqual(why, 'less than 3 GB of memory free')
+        self.assertTrue(netlobby.memory_refusal(why))
+
+    def test_the_free_memory_at_the_menu_refuses_and_x4_restarts(self):
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        netlobby.make_copies(self.game.target, self.log)
+        self.game.played = 1
+        with mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                mock.patch.object(netlobby, 'INPLACE_MENU_WAIT_S', 5), \
+                mock.patch.object(netlobby, 'FREE_AT_MENU_WAIT_S', 0), \
+                mock.patch.object(netkit, 'available_memory', return_value=1 << 30):
+            thread = self.menu_reached_later()
+            self.assertFalse(netlobby.hand_over(Options(), flow, self.game, self.result(), self.log))
+            thread.join()
+        self.assertTrue(any(netkit.RESTART_MARK in line and 'less than 3 GB' in line for line in self.lines))
+        self.assertTrue(flow.state.stick.call_args.kwargs['resync']['text'].startswith(netlobby.MEMORY_RESTART_TEXT))
+
+    def test_the_free_memory_switch_off_keeps_the_check_before_the_leave(self):
+        flow = mock.Mock()
+        flow.state.text.return_value = 'return {}\n'
+        netlobby.make_copies(self.game.target, self.log)
+        self.game.played = 1
+        self.assertTrue(netlobby.free_after_menu_on({}))
+        self.assertFalse(netlobby.free_after_menu_on({netlobby.FREE_AFTER_MENU_SWITCH: '0'}))
+        with mock.patch.dict('os.environ', {netlobby.FREE_AFTER_MENU_SWITCH: '0'}), \
+                mock.patch.object(netlobby.rejoin, 'next_round', return_value='JOINCODE|ABCD'), \
+                mock.patch.object(netlobby, 'to_start_menu') as leave, \
+                mock.patch.object(netkit, 'available_memory', return_value=1 << 30), \
+                mock.patch.object(netlobby.time, 'sleep'):
+            self.assertFalse(netlobby.hand_over(Options(), flow, self.game, self.result(), self.log))
+        leave.assert_not_called()   # the old order: refused before X4 leaves its game
+        self.assertIsNone(netlobby.inplace_refusal(self.game, free=False))
+        with mock.patch.object(netkit, 'available_memory', return_value=1 << 30):
+            self.assertIn('memory free', netlobby.inplace_refusal(self.game))
+
     def test_hand_over_keeps_x4_or_says_the_restart(self):
         flow = mock.Mock()
         flow.state.text.return_value = 'return {}\n'

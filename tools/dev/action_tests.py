@@ -110,6 +110,9 @@ Scenarios (the snapshot is the two-player one: both ships side by side in a sect
           manual aim on it, a manual aim beside it and the aim assist alone, then targets the other player's ship and
           clears its target. The guns' aims are in the receipt (players/input/pilot_aim.h): an aim that differs between the
           clients parts the digest at once (manual 0.24.0 game 2 of 1 Dec: the cone split first, the hits later).
+  aim     the host, then client 2, with the pointer far off the centre: before any press the guns aim at the cursor (the
+          control), after a stick / pad / key fire press straight or by the aim assist as in X4, after a mouse button
+          fire press at the cursor again (native_gate_pilot_aim_source; --expect bug: the released DLL's cursor aim).
   accelerator (--session: a Terran Cadet session) each player flies through one of Mars' accelerators by hand, player 2
           first while player 1 waits 363 km away in the same sector, then on the autopilot to a gate beyond it.
   apart   player 1 leaves for a station in another cluster while player 2 stays (--swap: the other way round); then
@@ -262,6 +265,10 @@ def parse(log):
             into = out.setdefault('quiet', {}) if ' quiet=1' in line else out['refused']
             into[key] = into.get(key, 0) + 1
             continue
+        m = re.search(r'TRANSFER_RESULT kind=(\w+) from=(\d+) to=(\d+) result=(\w+) credits=(\d+)', line)
+        if m:          # scenario give: MD's answer to a transfer between players (native_gate_transfer.lua), on every client
+            out.setdefault('transfers', []).append((m.group(1), int(m.group(2)), int(m.group(3)), m.group(4), int(m.group(5))))
+            continue
         m = re.search(r'UI_REPLAY_SLOTS tick=(\d+) (\S+)', line)
         if m:          # scenario apxtalk: every slot's activity/target/autopilot as the receipt's column changes
             out.setdefault('slot_rows', []).append((int(m.group(1)), m.group(2)))
@@ -299,6 +306,25 @@ def parse(log):
             # played:dropped (the last row; installed as it was while the session ran: the row after the restore says 0)
             got = tuple(int(v) for v in m.groups())
             out['collect'] = (max(got[0], out.get('collect', (0,))[0]),) + got[1:]
+        m = re.search(r' exit=(\d+)/(\d+)/(\d+)', line) if 'PILOT_DEATH_STATUS' in line else None
+        if m:          # scenario shiftd --way suit: X4's eject's later steps for slots 2..N (given/hatches/none; last row)
+            out['exit'] = tuple(int(v) for v in m.groups())
+        m = re.search(r'NATIVE_GATE PILOT_DEATH tick=(\d+) (\S+)', line)
+        if m:          # a suit's first second (suitv:k@x/y/z, m/s) and its exit steps (hatch:k, nohatch:k, exitfault:k)
+            for item in m.group(2).split(','):
+                v = re.match(r'suitv:(\d+)@(-?[\d.]+)/(-?[\d.]+)/(-?[\d.]+)$', item)
+                if v:
+                    speed = math.sqrt(sum(float(x) ** 2 for x in v.groups()[1:]))
+                    out.setdefault('suitv', []).append((int(m.group(1)), int(v.group(1)), round(speed, 3)))
+                e = re.match(r'(hatch|nohatch|exitfault):(\d+)$', item)
+                if e:
+                    out.setdefault('suit_exit', []).append((int(m.group(1)), int(e.group(2)), e.group(1)))
+                d = re.match(r'(die|lost|suit|insuit|stay|create|live|suited|homegone|board|aboard1|left1):(\d+)$', item)
+                if d:          # scenario suitdeath: a death's steps per slot (tick, slot, kind)
+                    out.setdefault('death_kinds', []).append((int(m.group(1)), int(d.group(2)), d.group(1)))
+        m = re.search(r'PILOT_RESPAWN_SUIT_EQUIP slot=(\d+) wares=(\S*) .*weapons=(\d+) macros=(\S*)', line)
+        if m:          # scenario suitdeath: the suit X4LAN_PilotRespawn built for slot 2..N (wares given/asked, its weapons)
+            out.setdefault('suit_equip', []).append((int(m.group(1)), m.group(2), int(m.group(3)), m.group(4)))
         m = re.search(r'UI_REPLAY_STATUS tick=\d+ .* act=(\S+)', line)
         if m:          # the last activity starts and stops: captured, or X4's own outside the replay, with their callers
             out.setdefault('act', set()).update(m.group(1).split(';'))
@@ -331,6 +357,9 @@ def parse(log):
             v = re.search(r' stream=(\d+)/(\d+)', line)
             if v:      # scenario livestream: the live stream's judged UI controller and zoom (skipped/kept)
                 out['stream'] = tuple(int(n) for n in v.groups())
+            w = re.search(r' own_view=(\d+)', line)
+            if w:      # scenario shiftd: slot 2..N's own cockpit-view presses after its own kept reset
+                out['own_view'] = int(w.group(1))
             continue
         if 'FRIENDLY_' in line:          # scenario provoke: the fixture's ship (setup, watch, attacked, fires back)
             out.setdefault('friendly', []).append(line.split('[X4LAN] ')[-1].strip())
@@ -2014,6 +2043,179 @@ class CrewMove:
             check('arrived', came, 'player %d: %s' % (k, 'the crew member is aboard the other ship (%s -> %s aboard, by tick %s; the ships are %s m apart)' %
                   (before, after, row['tick'] if row else '?', CrewMove.apart(first, second)) if came else
                   'the crew member is %s (aboard %s -> %s; %s)' % ('listed for the other ship, not aboard it' if listed else 'not on the other ship', before, after, shown(c, 'end_to', 260))))
+
+
+# ---- captains ------------------------------------------------------------------------------------------------------
+class Captain:
+    """Captains for every player (a player's report of 18 Dec: captains could not be reassigned). Each player, on two
+    fleet ships of its company (CrewMove's: A gives, B takes): (a) "Work somewhere else" of a crew member of A as B's
+    captain (first, while B has room for its old pilot), (c) a crew transfer B -> A, (b) the personnel page's "Promote
+    to captain" of a crew member of B, which has a pilot then; after (a) and (b) the ship's pilot is that person on both
+    clients and the ship flies a "Fly to".
+    Coop: player 1 also tries to put a captain on player 2's ship while player 2 sits at its helm (refused, the notice)
+    and after player 2 stood up (allowed). Own companies: each player's question for the other company's ship B (X4's
+    own answer refuses it) and the call itself, which changes nothing there. The UI calls are the menus' own (the test's
+    ops crew_assign, personnel_promote, crew_move), not clicks."""
+    name = 'captain'
+    minutes = 14
+    marks = ('transferred', 'assigned', 'promoted')
+    FROM, TO = CrewMove.FROM, CrewMove.TO
+    sets = CrewMove.sets
+    SECTOR = '0000000000000729'       # Argon Prime: the fleet ships' sector (Orders, LoopCollect)
+    # (a)'s person: ROQ-362's marine (it has a marine and a service crew member); RVS-616 has two service crew
+    ROLE = {1: 'marine', 2: 'service'}
+    GET_UP = 0x115                    # the get-up key (pfslot_get_up)
+    STAND_AT = 600                    # ticks into player 2's chain (coop): it stands up after player 1's first try
+    LIMIT = 23000
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def fly(ship, word, dx, dz):
+        return [(word + '_base', 'op', 'ship_moved', ship, 300),
+                (word + '_fly', 'op', 'move_by', ship, Captain.SECTOR, dx, 0, dz),
+                (word + '_flies', 'try', 'moved=true', 30, 3000, 'ship_moved', ship, 300)]
+
+    @staticmethod
+    def chain(k, a):
+        coop = getattr(a, 'mode', 'coop') != 'factions'
+        ship_a, ship_b = Captain.FROM[k], Captain.TO[k]
+        other = Captain.TO[3 - k] if 3 - k in Captain.TO else None
+        first = []
+        if coop and k == 1:      # player 2 sits at its helm: refused, nothing moves
+            first = [('held_try', 'op', 'crew_assign', ship_a, 2, Captain.ROLE[1]), ('held_wait', 'wait', 90),
+                     ('held_look', 'op', 'ship_look', ship_a)]
+        if coop and k == 2:      # stands up after player 1's first try and stays on foot aboard
+            first = [('settle', 'wait', Captain.STAND_AT), ('stand_up', 'op', 'input', 'action', Captain.GET_UP, 0),
+                     ('stand_wait', 'wait', 240), ('stood', 'op', 'foot_where')]
+        steps = [('look_a', 'op', 'ship_look', ship_a), ('look_b', 'op', 'ship_look', ship_b)] + first + [
+            # (a) "Work somewhere else" as B's captain, first: B still has room for its old pilot (cap1: player 2's B,
+            # full after the transfer, got X4's 'nofreespace')
+            ('ask', 'op', 'crew_assign', ship_a, ship_b, Captain.ROLE[k], True),
+            ('assign', 'op', 'crew_assign', ship_a, ship_b, Captain.ROLE[k]),
+            ('assigned', 'try', 'same=true', 30, 6000, 'pilot_look', ship_b, True),
+            # the watch (both clients' readings) takes one every WATCH_EVERY ticks: hold (a)'s pilot past one (cap1b:
+            # player 2's promote came within 300 ticks of its (a), no reading in between)
+            ('assigned_seen', 'wait', WATCH_EVERY + 30),
+            ('assign_left', 'op', 'ship_look', ship_a),
+        ] + Captain.fly(ship_b, 'b', 3000, 0) + [
+            # (c) the crew transfer's Confirm, a service crew member B -> A (A has room since (a): two people then)
+            ('move', 'op', 'crew_move', ship_b, ship_a, 'service'),
+            ('transferred', 'try', 'people=2/', 10, 900, 'ship_look', ship_a),
+            ('move_look', 'op', 'ship_look', ship_a),
+            # (b) "Promote to captain" of B's first crew member (any role: B's own or its old pilot)
+            ('promote', 'op', 'personnel_promote', ship_b, '*'),
+            ('promoted', 'try', 'same=true', 30, 3000, 'pilot_look', ship_b, True),
+            ('back_wait', 'wait', 60),       # MD puts the dismissed pilot back in the crew
+            ('promote_look', 'op', 'ship_look', ship_b),
+        ] + Captain.fly(ship_b, 'p', 0, 3000)
+        if coop and k == 1:      # player 2 on foot: its ship is the shared company's to crew
+            # past player 2's stand-up whenever this chain gets here (cap1b: (a) first made it early, the try came
+            # while player 2 still sat at its helm and was refused)
+            steps += [('free_wait', 'wait', Captain.STAND_AT + 600), ('free_try', 'op', 'crew_assign', ship_b, 2, '*'),
+                      ('free', 'try', 'same=true', 30, 6000, 'pilot_look', 2, True)]
+        if not coop and other:   # the other company's ship: X4's own answer, then the call (nothing may change there)
+            steps += [('cross_wait', 'wait', 1800), ('cross_ask', 'op', 'crew_assign', ship_b, other, '*', True),
+                      ('cross_try', 'op', 'crew_assign', ship_b, other, '*'), ('cross_wait2', 'wait', 600),
+                      ('cross_look', 'op', 'pilot_look', other)]
+        return steps + [('end_a', 'op', 'ship_look', ship_a), ('end_b', 'op', 'ship_look', ship_b)]
+
+    @staticmethod
+    def watch(a):
+        ships = [ship for group in (Captain.FROM, Captain.TO) for ship in (group[1], group[2])]
+        return [('pilot_look', ship) for ship in ships + [2]] + [('ship_look', ship) for ship in ships]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', Captain.LIMIT, Captain.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def pilots(clients, n, ship):
+        """Client n's readings of that ship's pilot: [(tick, name)] (the watch's pilot_look rows)."""
+        rows = [(tick, text) for tick, ok, text in clients[n]['ops'].get('pilot_look', []) if ok]
+        return [(tick, rig.field(text, 'name')) for tick, text in rows if rig.field(text, 'ship') == ship]
+
+    @staticmethod
+    def person(row):
+        """(seed, name) of a crew_assign / personnel_promote answer, or (None, None)."""
+        m = re.search(r'(?:assigned|promoted|check)=(\d+) role=\S+ name=(\S+)', row['text']) if row else None
+        return (m.group(1), m.group(2)) if m else (None, None)
+
+    @staticmethod
+    def report(check, clients, a):
+        coop = getattr(a, 'mode', 'coop') != 'factions'
+        cells = {}
+        for k in PLAYERS:
+            c = clients[k]
+            first = fleet_check(check, c, k, 'look_a', 'ship that gives (two crew wanted)', 2)
+            second = fleet_check(check, c, k, 'look_b', 'ship that takes')
+            ship_b = rig.field(second, 'ship') if second else None
+            # (c) the transfer
+            moved = last_answer(c, 'move')
+            seed = (re.search(r'moved=(\d+)', moved['text']) or [None, None])[1] if moved else None
+            there = last_answer(c, 'move_look')
+            done_c = bool(seed) and bool(held(c, 'transferred', 'people=2/')) and bool(there) and seed in there['text']
+            check('transfer', done_c, 'player %d: %s' % (k, 'crew member %s moved to the other ship' % seed if done_c else
+                  'not moved (%s; the ship: %s)' % (shown(c, 'move'), shown(c, 'move_look'))))
+            # (a) and (b): the pilot is that person on both clients
+            for word, step, wait, fly in (('assigned', 'assign', 'assigned', 'b_flies'), ('promoted', 'promote', 'promoted', 'p_flies')):
+                who, name = Captain.person(last_answer(c, step))
+                answered = bool(last_answer(c, step)) and 'answer=-' in last_answer(c, step)['text'] if step == 'assign' else \
+                    bool(last_answer(c, step)) and 'answer=false' not in last_answer(c, step)['text']
+                waited = held(c, wait, 'same=true')
+                seen = [[t for t, x in Captain.pilots(clients, n, ship_b) if x == name] for n in PLAYERS]
+                both = bool(name) and name != '-' and all(seen)
+                check(word, answered and bool(waited) and both, 'player %d: %s' % (k, '%s (%s) is the pilot of %s on both clients (from tick %s / %s)' %
+                      (name, who, ship_b, seen[0][0], seen[1][0]) if answered and waited and both else
+                      'the call answered %s; the wait %s; the readings of client 1 / 2 with that pilot: %s / %s' %
+                      (shown(c, step), 'met' if waited else 'not met', len(seen[0]), len(seen[1]))))
+                flown = held(c, fly, 'moved=true')
+                check(word + ' fly', bool(flown), 'player %d: the ship after %s: %s' % (k, word, shown(c, fly)))
+                cells.setdefault(k, []).append(answered and bool(waited) and both and bool(flown))
+            left = last_answer(c, 'assign_left')
+            who, _ = Captain.person(last_answer(c, 'assign'))
+            check('left', bool(left) and bool(who) and who not in left['text'],
+                  'player %d: the new captain %s left the first ship: %s' % (k, who, shown(c, 'assign_left')))
+            # after (b): (a)'s person, the pilot (b) dismissed, is back in B's crew
+            back = last_answer(c, 'promote_look')
+            check('back', bool(back) and bool(who) and who in back['text'],
+                  'player %d: the dismissed pilot %s back in the crew of B: %s' % (k, who, shown(c, 'promote_look')))
+            cells[k].append(done_c)
+            # the replayed calls of this player on both clients, the same
+            calls = [[x for x in clients[n]['built'] if x[1] == k and x[2].startswith(('AssignHiredActor', 'PerformCrewExchange2'))]
+                     for n in PLAYERS]
+            check('replayed', bool(calls[0]) and calls[0] == calls[1], 'player %d: %d crew calls replayed on client 1, %d on client 2%s' %
+                  (k, len(calls[0]), len(calls[1]), '' if calls[0] == calls[1] else ' (they differ)'))
+        check('parity', cells.get(1) == cells.get(2), 'player 1 vs player 2 (assigned, promoted, transferred): %s / %s' % (cells.get(1), cells.get(2)))
+        intended = {'AssignHiredActor (other_slot_ship)'} if coop else set()
+        for k in PLAYERS:
+            other = {key: n for key, n in clients[k]['refused'].items() if key not in intended}
+            check('no refusal', not other, "player %d's client: %s" % (k, other or 'no other refusal'))
+        if coop:
+            c = clients[1]
+            refusals = clients[1]['refused'].get('AssignHiredActor (other_slot_ship)', 0)
+            look = last_answer(c, 'held_look')
+            check('held', refusals == 1 and bool(look) and Crew.people(look['text']) == 2,
+                  "player 1's captain for player 2's ship while player 2 sat at its helm: refused x%d (other_slot_ship), "
+                  'the giving ship kept its people: %s' % (refusals, shown(c, 'held_look')))
+            _, name = Captain.person(last_answer(c, 'free_try'))
+            free = held(c, 'free', 'same=true')
+            ship2 = rig.field(free['text'], 'ship') if free else None
+            seen = [[t for t, x in Captain.pilots(clients, n, ship2) if x == name] for n in PLAYERS]
+            check('free', bool(free) and bool(name) and all(seen),
+                  "player 1's captain %s for player 2's ship after player 2 stood up (%s): %s; readings with that pilot on client 1 / 2: %d / %d" %
+                  (name, shown(clients[2], 'stood', 120), shown(c, 'free') if free else shown(c, 'free_try'), len(seen[0]), len(seen[1])))
+        else:
+            for k in PLAYERS:
+                c = clients[k]
+                asked, tried, after = last_answer(c, 'cross_ask'), last_answer(c, 'cross_try'), last_answer(c, 'cross_look')
+                _, name = Captain.person(tried)
+                refused = bool(asked) and 'answer=-' not in asked['text']
+                kept = bool(after) and bool(name) and rig.field(after['text'], 'name') != name
+                check('cross', refused and kept, "player %d on the other company's ship: X4's answer %s; its pilot after the call: %s" %
+                      (k, shown(c, 'cross_ask'), shown(c, 'cross_look')))
 
 
 # ---- a fleet ship trades -------------------------------------------------------------------------------------------
@@ -4363,7 +4565,10 @@ class Rooms:
     def options(s):
         s.add_argument('--station', default=Rooms.STATION, help='saved ID of the station to dock at')
         s.add_argument('--room', default='Security Office', help="the room to travel to (a name in the transporter's list)")
-        s.add_argument('--next-room', help="also check the receiving booth's prompt and click its button for a second trip")
+        s.add_argument('--next-room', help="also check the receiving booth's prompt and click its button for a second trip "
+                       "('@home': the row of the own ship's docking bay, picked by its ID; the heights after both trips)")
+        s.add_argument('--hold', action='store_true', help="every player's docked ship keeps no NPC pilot and no orders "
+                       "(MD ShipHold every FIND_EVERY ticks), so it stays docked while its player walks")
         s.add_argument('--pad', type=float, nargs=2, default=Rooms.PAD, metavar=('X', 'Z'),
                        help="the transporter pad to walk to, in the station's frame")
         s.add_argument('--look', action='store_true', help='a look round only: out of the ship, then a picture of both windows at each quarter turn')
@@ -4372,6 +4577,9 @@ class Rooms:
         s.add_argument('--pauses', help='with --repeat: the pauses before each trip in ticks, comma separated, used in turn '
                        '(default: 1-3 s, Rooms.PAUSES)')
         s.add_argument('--trip-wait', type=int, default=150, help='with --repeat: ticks after each press of "Travel to" before the next pause')
+        s.add_argument('--ship-stays', action='store_true',
+                       help="check 'shipstays': each player's docked ship, with the NPC pilot it came with (no --hold), stays docked "
+                            "with no Undock order for 600 ticks after its player got up (own companies, 18 Dec: it undocked)")
         s.add_argument('--stay', type=int, default=0, metavar='K',
                        help='with --repeat: player K makes only the first trip, then steps back off the arrival pad and stays in that '
                             'room (its booth free) while the other players repeat: their presses with player K in the room')
@@ -4418,8 +4626,8 @@ class Rooms:
     def chain(k, a):
         away = Rooms.leaves(k, a)
         again = getattr(a, 'next_room', None)
-        if again and (a.direct or a.calibrate or a.look):
-            raise ValueError('--next-room requires the first trip by the crosshair and menu')
+        if again and (a.calibrate or a.look):
+            raise ValueError('--next-room requires a first trip (no --calibrate, no --look)')
         first = [('away', 'op', 'goto_obj', a.away, 3000), ('arrived', 'poll', '^sector=cluster_08', 5, 600, 'place')] if away else                 [('hold', 'wait', 600)] if getattr(a, 'apart', False) else []
         return first + [
             ('dock', 'until', '^docked', 'ai_dock_station', a.away if away else a.station, 9000),
@@ -4464,18 +4672,44 @@ class Rooms:
             ('aim', 'until', '^aim', 'transporter_aim', 4200),
             ('aimed', 'op', 'foot_where'),
             ('travel', 'until', '^there', 'transporter_use', a.room, 900),
-        ]) + [
+        ]) + (Rooms.heights('h1') if again else []) + [
             ('travel_wait', 'wait', 300),
             ('room', 'op', 'foot_where'),
             ('targets_room', 'op', 'transport_list'),
         ] + ([
             # The transition preserves the player's pose relative to the booth. Read the prompt where the first
             # trip put us. A second aim from the dock's guide would point back to the old button.
+            ('h2_pre', 'op', 'body_at'),
+        ] + ([('travel_again', 'op', 'transport_named', again)] if a.direct else [
             ('prompt_room', 'op', 'crosshair_look'),
             ('travel_again', 'until', '^there', 'transporter_use', again, 900),
+        ]) + Rooms.heights('h2') + [
             ('again_wait', 'wait', 300),
             ('room_again', 'op', 'foot_where'),
+            ('targets_again', 'op', 'transport_list'),
         ] if again else []) + (Rooms.STEP_OFF if k == getattr(a, 'stay', 0) else Rooms.repeats(k, a)))
+
+    HEIGHTS, HEIGHT_EVERY = 19, 20
+
+    @staticmethod
+    def heights(t):
+        """The player's place in its container's frame (body_at off=) every HEIGHT_EVERY ticks from a trip's press: the
+        carry is one jump between two samples, a fall through the floor a run of falling ones."""
+        steps = []
+        for n in range(Rooms.HEIGHTS):
+            steps += [('%s_%d' % (t, n), 'op', 'body_at'), ('%s_%d_w' % (t, n), 'wait', Rooms.HEIGHT_EVERY)]
+        return steps
+
+    @staticmethod
+    def fell(c, t):
+        """(fell, the heights): fell when two samples in a row each dropped more than half a metre."""
+        ys = []
+        for n in range(Rooms.HEIGHTS):
+            row = last_answer(c, '%s_%d' % (t, n), 'body_at=')
+            m = row and re.search(r'off=(-?[\d.]+)/(-?[\d.]+)/(-?[\d.]+)', row['text'])
+            if m:
+                ys.append(float(m.group(2)))
+        return any(ys[i] - ys[i + 1] > 0.5 and ys[i + 1] - ys[i + 2] > 0.5 for i in range(len(ys) - 2)), ys
 
     # --stay K: the other players wait on their own pads so K can leave the arrival pad first.
     # Check K's room both after stepping away and at the end of the wait.
@@ -4537,12 +4771,24 @@ class Rooms:
     def watch(a):
         return [('ship_look', 1), ('ship_look', 2), ('figure_look',)]
 
+    STAYS = 900   # --ship-stays: the window after the get-up (the readings every WATCH_EVERY ticks; 600 ticks at least)
+
+    @staticmethod
+    def ship_looks(c, k, first, last):
+        """Slot k's ship readings of the watch (slot 1's, then slot 2's at each of its ticks) from `first` to `last`."""
+        by_tick = {}
+        for t, ok, text in sorted(c['ops'].get('ship_look', []), key=lambda r: r[0]):
+            if ok:
+                by_tick.setdefault(t, []).append(text)
+        return [(t, rows[k - 1]) for t, rows in sorted(by_tick.items()) if first <= t <= last and len(rows) >= k]
+
     @staticmethod
     def plan(a):
         kit = [(30, 'dock_kit', k) for k in PLAYERS]
         find = [(t, 'transporter_find', k) for t in range(1500, Rooms.LIMIT + 450 * (getattr(a, 'repeat', 0) or 0), Rooms.FIND_EVERY) for k in PLAYERS]
         limit = Rooms.LIMIT + 450 * (getattr(a, 'repeat', 0) or 0)
-        return [kit + find + [(60 + 30 * (k - 1), 'chain', limit, Rooms.chain(k, a))] for k in PLAYERS]
+        hold = [(t + 150, 'ship_hold', k) for t in range(1500, limit, Rooms.FIND_EVERY) for k in PLAYERS] if getattr(a, 'hold', False) else []
+        return [kit + find + hold + [(60 + 30 * (k - 1), 'chain', limit, Rooms.chain(k, a))] for k in PLAYERS]
 
     @staticmethod
     def report(check, clients, a):
@@ -4555,6 +4801,14 @@ class Rooms:
             check('docked', bool(docked), 'player %d at the station: %s' % (k, 'tick %d' % docked['tick'] if docked else shown(c, 'dock')))
             out = last_answer(c, 'out')
             check('out', bool(out) and 'docked=' in out['text'], 'player %d out of its ship: %s' % (k, out['text'][:200] if out else shown(c, 'out')))
+            if getattr(a, 'ship_stays', False):
+                up = last_answer(c, 'up')
+                looks = Rooms.ship_looks(c, k, up['tick'], up['tick'] + Rooms.STAYS) if up else []
+                left = [(t, text) for t, text in looks if rig.field(text, 'docked') != 'true' or 'Undock/' in text]
+                check('shipstays', len(looks) >= 2 and not left,
+                      'player %d: its ship after the get-up at %s: %d readings, %s' % (k, up['tick'] if up else None, len(looks),
+                      ('undocked or an Undock order at tick %d: %s' % (left[0][0], left[0][1][:220])) if left else
+                      (looks[-1][1][:220] if looks else 'no reading')))
             found = last_answer(c, 'found', 'points=')
             check.note('found', 'player %d: player transporters around it (X4\'s find): %s; where it stood: %s' %
                        (k, found['text'][:160] if found else shown(c, 'found'), shown(c, 'targets_out', 160)))
@@ -4574,7 +4828,7 @@ class Rooms:
                 check('menu', bool(opened), 'player %d: %s' % (k, opened['text'][:160] if opened else shown(c, 'travel', 160)))
             check('travelled', bool(r0 and r1 and r0 != r1 and to and r1 == to), 'player %d: room %s at the pad, room %s after "Travel to" %s (%s)' %
                   (k, r0, r1, a.room, went['text'][:120] if went else shown(c, 'travel', 160)))
-            if getattr(a, 'next_room', None):
+            if getattr(a, 'next_room', None) and not a.direct:
                 prompt = last_answer(c, 'prompt_room')
                 text = prompt['text'] if prompt else ''
                 check('prompt', bool(r1 and rig.field(text, 'comp') == r1 and 'name=Use Transporter Room ' in text
@@ -4583,11 +4837,25 @@ class Rooms:
                       'player %d in room %s: %s' % (k, r1, text or shown(c, 'prompt_room')))
                 opened = last_answer(c, 'travel_again', 'menu open')
                 check('menu2', bool(opened), 'player %d: %s' % (k, opened['text'] if opened else shown(c, 'travel_again')))
+            if getattr(a, 'next_room', None):
                 targets2, arrived = last_answer(c, 'targets_room'), last_answer(c, 'room_again')
-                offered2 = re.search(r'(\d+)/[a-z]+/[^/ ]+/' + re.escape(a.next_room), targets2['text']) if targets2 else None
                 r2 = rig.field(arrived['text'], 'room') if arrived else None
-                check('travel2', bool(r1 and r2 and r1 != r2 and offered2 and r2 == offered2.group(1)),
-                      'player %d from room %s to %s (%s): %s' % (k, r1, a.next_room, r2, shown(c, 'travel_again')))
+                if a.next_room == '@home':
+                    # the own ship's docking bay (its row picked by the bay's ID): the player arrives in the room of
+                    # that dock area and stands, as X4 does it for player 1 (0.27.1: player 2 fell ~50 m)
+                    bay = re.search(r'\^(\d+)/dockingbay/', targets2['text']) if targets2 else None
+                    check('travel2', bool(r1 and r2 and r1 != r2 and bay), 'player %d from room %s to its bay %s: room %s (%s)' % (
+                        k, r1, bay.group(1) if bay else '-', r2, shown(c, 'travel_again')))
+                    for t, what in (('h1', a.room), ('h2', 'its ship\'s bay')):
+                        fell, ys = Rooms.fell(c, t)
+                        check('stands_' + t, len(ys) == Rooms.HEIGHTS and not fell,
+                              'player %d after the trip to %s, y every %d ticks from the press: %s' % (
+                                  k, what, Rooms.HEIGHT_EVERY, ' '.join('%.1f' % y for y in ys) or shown(c, t + '_0')))
+                    check.note('home_list', 'player %d in its dock area: %s' % (k, shown(c, 'targets_again', 600)))
+                else:
+                    offered2 = re.search(r'(\d+)/[a-z]+/[^/ ]+/' + re.escape(a.next_room), targets2['text']) if targets2 else None
+                    check('travel2', bool(r1 and r2 and r1 != r2 and offered2 and r2 == offered2.group(1)),
+                          'player %d from room %s to %s (%s): %s' % (k, r1, a.next_room, r2, shown(c, 'travel_again')))
             if k == getattr(a, 'stay', 0):
                 expected = r2 if getattr(a, 'next_room', None) else r1
                 for step in ('stayed', 'still_here'):
@@ -5115,6 +5383,234 @@ class AimTarget:
                   "player %d: the other player's ship as its target: %s" % (k, peer['text'] if peer else shown(c, 'peer_look')))
             check('cleared', bool(after) and bool(re.search(r'target=0(?:ULL)?\b', after['text'])),
                   'player %d: no target at the end: %s' % (k, after['text'] if after else shown(c, 'after')))
+
+
+class AimSource:
+    """The guns aim where X4 aims them for the fire source (playtest 17 Dec: 'firing with my joystick it fires at the mouse
+    cursor; in vanilla a joystick fire clears that'). X4 aims at the cursor while the mouse is its input AND its fire-at-cursor
+    byte is set; its trigger handler clears the byte on a stick / pad / key fire press (FIRE_PRIMARY, state 0x18) and sets it
+    on a mouse button press (FIRE_PRIMARY_AT_CURSOR, 0x30). In a session those states ride the record and X4's handler never
+    runs: native_gate_pilot_aim_source restates its rule on the presser's PC (players/input/pilot_native/refusals.h). Each
+    actor in turn (the host, then client 2) flies 700 m in front of a Xenon fighter and targets it; the run loop's hook
+    (during) puts its window in front and its pointer well off the centre by window messages (ui_window_input), moving it
+    a little every 3 s. Its aim captures (PILOT_AIM_STATUS samples=all/manual/assist/failed) are read: with no press yet
+    (the control: manual ones rise, the cursor aims), after a stick press (fix: no manual ones, straight / the aim assist;
+    --expect bug, the released DLL: still manual) and after a mouse button press (manual again). The fix's own row,
+    source=on/cursor/straight presses/cursor presses/captures that differ from X4's answer, must follow. The census stays
+    equal (the aims are in the record).
+    --own AB (17 Dec, the owner: the aim assist per player; native_gate_pilot_aim_own_options): each player sets their own
+    options first, as X4's options menu does (op aim_option: the aim assist A for the host, B for client 2; 'shoot at the
+    cursor' off), so the two PCs differ all game. The actor's aim assist captures (samples' third field) follow its own
+    value in the stick dwell, then the swapped one after it turns its own over (swap); then with 'shoot at the cursor' on
+    (force) a stick press keeps the cursor (X4's rule). The answers' own= (pilot_stock: on/mode/other/force) show each
+    PC's values; the per-step check (settings=) stays equal."""
+    name = 'aim'
+    minutes = 6
+    marks = ('cur', 'stick', 'stick_dwell', 'mouse', 'mouse_dwell')
+    XENON = Orders2.XENON
+    TARGETS = {1: XENON[0], 2: XENON[1]}
+    sets = ('native_gate_battle_engage=false',)     # only the players' guns fire
+    LIMIT = 6000
+    STICK, MOUSE = 0x18, 0x30                       # FIRE_PRIMARY (a stick, pad or key) and its AT_CURSOR form (a mouse button)
+    CURSOR = (0.82, 0.27)                           # the pointer, fractions of the window: right and up, far off the crosshair
+    TURN = 1700                                     # ticks player 2 waits after its target: player 1's phases first
+    MIN_CAPTURES = 60                               # captures a dwell needs to count (its window in front for a while)
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--hold', type=int, default=150, help='ticks each press holds the trigger')
+        s.add_argument('--dwell', type=int, default=240, help='ticks of captures read after each press')
+        s.add_argument('--expect', choices=('fix', 'bug'), default='fix',
+                       help="fix: a stick press aims straight (native_gate_pilot_aim_source); bug: the released DLL's cursor aim")
+        s.add_argument('--actors', default='12', help='the players who press, in turn (12: the host, then client 2)')
+        s.add_argument('--own', default='', help="each player's own aim assist first, per player (01: host off, client 2 on); "
+                       "then swapped and 'shoot at the cursor' on (native_gate_pilot_aim_own_options)")
+
+    @staticmethod
+    def own_of(a, k):
+        """Player k's own aim assist value first (--own), None without --own."""
+        return int(a.own[k - 1]) if getattr(a, 'own', '') and len(a.own) >= k else None
+
+    @staticmethod
+    def own_phases(a, first):
+        """After the mouse checks: the actor's aim assist turned over (swap), then 'shoot at the cursor' on and a stick press."""
+        return [
+            ('swap', 'op', 'aim_option', 1 - first, 0),
+            ('swap_a', 'op', 'aim_status'),
+            ('swap_w', 'wait', a.dwell),
+            ('swap_dwell', 'op', 'aim_status'),
+            ('force', 'op', 'aim_option', 1 - first, 1),
+            ('fstick', 'op', 'input', 'state', AimSource.STICK, 1),
+            ('fstick_hold', 'wait', a.hold),
+            ('fstick_up', 'op', 'input', 'state', AimSource.STICK, 0),
+            ('fstick_settle', 'wait', 30),
+            ('fstick_a', 'op', 'aim_status'),
+            ('fstick_w', 'wait', a.dwell),
+            ('fstick_dwell', 'op', 'aim_status'),
+            ('unforce', 'op', 'aim_option', 1 - first, 0),
+        ]
+
+    @staticmethod
+    def phases(a, first=None):
+        own = AimSource.own_phases(a, first) if first is not None else []
+        return [
+            ('ready', 'op', 'aim_status'),                                    # the hook: this window in front, the pointer off
+            ('ready_w', 'wait', 300),
+            ('cur', 'op', 'aim_status'),                                      # the control: no press yet, the cursor aims
+            ('cur_look', 'op', 'aim_look'),
+            ('stick', 'op', 'input', 'state', AimSource.STICK, 1),            # a stick / pad / key fire press
+            ('stick_hold', 'wait', a.hold),
+            ('stick_up', 'op', 'input', 'state', AimSource.STICK, 0),
+            ('stick_settle', 'wait', 30),
+            ('stick_a', 'op', 'aim_status'),
+            ('stick_w', 'wait', a.dwell),
+            ('stick_dwell', 'op', 'aim_status'),
+            ('stick_look', 'op', 'aim_look'),
+            ('mouse', 'op', 'input', 'state', AimSource.MOUSE, 1),            # a mouse button fire press
+            ('mouse_hold', 'wait', a.hold),
+            ('mouse_up', 'op', 'input', 'state', AimSource.MOUSE, 0),
+            ('mouse_settle', 'wait', 30),
+            ('mouse_a', 'op', 'aim_status'),
+            ('mouse_w', 'wait', a.dwell),
+            ('mouse_dwell', 'op', 'aim_status'),
+            ('mouse_look', 'op', 'aim_look'),
+        ] + own + [
+            ('done', 'op', 'aim_status'),
+        ]
+
+    @staticmethod
+    def chain(k, a):
+        t = AimSource.TARGETS[k]
+        steps = [('to', 'op', 'goto_obj', t, [0, 0, 700]), ('placed', 'wait', 90), ('target', 'op', 'target_obj', t)]
+        first = AimSource.own_of(a, k)
+        if first is not None:
+            steps.append(('opt', 'op', 'aim_option', first, 0))         # this player's own options, as its menu sets them
+        actors = [int(x) for x in a.actors]
+        if k not in actors:
+            return steps + [('idle', 'wait', 30)]
+        if actors.index(k):
+            # a turn outlasts the actor before it: its phases' waits and steps, and room to spare
+            span = max(sum(s[2] for s in AimSource.phases(a, AimSource.own_of(a, j)) if s[1] == 'wait') + 400
+                       for j in PLAYERS)
+            steps.append(('turn', 'wait', max(AimSource.TURN, span) * actors.index(k)))
+        return steps + AimSource.phases(a, first)
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', 1), ('ship_look', 2)]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', AimSource.LIMIT, AimSource.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """The run loop's hook (every 3 s): the actor whose 'ready' answered (and not 'done') has its window in front
+        (ui_clicks.front: the capture takes no aim in a window without the focus) and its pointer off the centre by window
+        messages (ui_window_input: X4 reads the pointer and its foreground from them), moved by a pixel or so each call so
+        that X4 keeps the mouse as its input. Each call's outcome into <run>/aim-hook.txt."""
+        import ui_clicks
+        import ui_window_input as win
+        st = AimSource.state
+        actor = next((k for k in PLAYERS if clients[k]['steps'].get('ready') and not clients[k]['steps'].get('done')), None)
+        try:
+            log = open(run_dir / 'aim-hook.txt', 'a', encoding='utf-8')
+        except OSError:
+            return
+        with log:
+            if st.get('actor') and st['actor'] != actor and len(pids) >= st['actor']:
+                win.release(pids[st['actor'] - 1])
+                log.write('%.1f released player %d\n' % (time.time(), st['actor']))
+                st['actor'] = None
+            if actor is None or len(pids) < actor:
+                return
+            try:
+                m = win.mouse(pids[actor - 1])
+                front = False
+                for _ in range(4):          # the foreground lock refuses a take now and then (ba3 of 17 Dec): again
+                    front = ui_clicks.front(m.hwnd)
+                    if front:
+                        break
+                    time.sleep(0.3)
+                n = st['n'] = st.get('n', 0) + 1
+                fx, fy = AimSource.CURSOR
+                x, y = m.move(fx + (0.004 if n % 2 else 0.0), fy)
+                st['actor'] = actor
+                log.write('%.1f player %d front=%s foreground=%s pointer=%d,%d\n' % (
+                    time.time(), actor, front, ui_clicks.user32.GetForegroundWindow() == m.hwnd, x, y))
+            except (OSError, RuntimeError, ValueError, KeyError) as error:      # the check's control phase says it
+                log.write('%.1f player %d hook error %s\n' % (time.time(), actor, error))
+
+    @staticmethod
+    def counts(text):
+        """(samples, manual samples, aim assist samples) and the source=... field (or None) of an aim_status answer."""
+        s = re.search(r'\bsamples=(\d+)/(\d+)/(\d+)', text or '')
+        src = re.search(r'\bsource=(\d+)/(\d+)/(\d+)/(\d+)/(\d+)', text or '')
+        return tuple(int(x) for x in s.groups()) if s else None, tuple(int(x) for x in src.groups()) if src else None
+
+    STEPS = ('ready', 'cur', 'stick_a', 'stick_dwell', 'mouse_a', 'mouse_dwell')
+    OWN_STEPS = ('swap_a', 'swap_dwell', 'fstick_a', 'fstick_dwell')
+
+    @staticmethod
+    def judge(texts, expect, own=None):
+        """Per check (focus, stick, mouse[, source][, assist, swap, force]): (passed, words), from the actor's aim_status
+        answers by step name; own: the actor's own aim assist value first (--own)."""
+        c = {name: AimSource.counts(texts.get(name)) for name in AimSource.STEPS + AimSource.OWN_STEPS}
+
+        def delta(a, b):
+            if not (c[a][0] and c[b][0]):
+                return None
+            return tuple(y - x for x, y in zip(c[a][0], c[b][0]))
+
+        out = {}
+        d = delta('ready', 'cur')
+        out['focus'] = (bool(d) and d[0] > 0 and d[1] > 0,
+                        'before any press %s captures, %s at the cursor (the control: in front, the mouse its input)' % (d[:2] if d else ('no', 'no')))
+        d = delta('stick_a', 'stick_dwell')
+        # a dwell of 240 ticks takes ~240 captures in front; a few (the window lost the focus, ba3 of 17 Dec) prove nothing
+        straight = bool(d) and d[0] >= AimSource.MIN_CAPTURES and d[1] == 0
+        cursor = bool(d) and d[0] >= AimSource.MIN_CAPTURES and d[1] > 0
+        out['stick'] = (straight if expect == 'fix' else cursor,
+                        'after the stick press %s captures, %s at the cursor (want %s)' % (tuple(d[:2] if d else ('no', 'no')) + ('none' if expect == 'fix' else 'all: the bug',)))
+        d = delta('mouse_a', 'mouse_dwell')
+        out['mouse'] = (bool(d) and d[0] >= AimSource.MIN_CAPTURES and d[1] > 0, 'after the mouse press %s captures, %s at the cursor (want all)' % (d[:2] if d else ('no', 'no')))
+        if expect == 'fix':
+            s = [c[n][1] for n in ('cur', 'stick_a', 'stick_dwell', 'mouse_a')]
+            ok = all(s) and s[0][0] == 1 and s[1][1] == 0 and s[1][2] > s[0][2] and s[3][1] == 1 and s[3][3] > s[2][3] and s[2][4] > 0
+            out['source'] = (ok, 'source rows cur %s stick %s dwell %s mouse %s (on, straight after the stick, at the cursor after the mouse, '
+                             'captures differing from X4 > 0)' % tuple('/'.join(map(str, x)) if x else '-' for x in s))
+        if own is not None:
+            def follows(d, value):
+                return bool(d) and d[0] >= AimSource.MIN_CAPTURES and ((d[2] > 0) if value else d[2] == 0)
+            d = delta('stick_a', 'stick_dwell')
+            out['assist'] = (follows(d, own), 'own aim assist %d: the stick dwell %s captures, %s with the aim assist' % (
+                own, d[0] if d else 'no', d[2] if d else 'no'))
+            d = delta('swap_a', 'swap_dwell')
+            out['swap'] = (follows(d, 1 - own), 'turned over to %d: %s captures, %s with the aim assist' % (
+                1 - own, d[0] if d else 'no', d[2] if d else 'no'))
+            d = delta('fstick_a', 'fstick_dwell')
+            out['force'] = (bool(d) and d[0] >= AimSource.MIN_CAPTURES and d[1] > 0,
+                            "'shoot at the cursor' on, after a stick press %s captures, %s at the cursor (want all)" % (
+                                d[0] if d else 'no', d[1] if d else 'no'))
+        return out
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in [int(x) for x in a.actors]:
+            c = clients[k]
+            texts = {}
+            for name in AimSource.STEPS + AimSource.OWN_STEPS:
+                row = last_answer(c, name)
+                texts[name] = row['text'] if row else None
+            for what, (ok, words) in AimSource.judge(texts, a.expect, AimSource.own_of(a, k)).items():
+                check('%s%d' % (what, k), ok, 'player %d: %s' % (k, words))
+            for name in ('opt', 'swap', 'force') if AimSource.own_of(a, k) is not None else ():
+                look = last_answer(c, name)
+                check.note('own%d' % k, 'player %d %s: %s' % (k, name, look['text'][:160] if look else shown(c, name, 160)))
+            for name in ('cur_look', 'stick_look', 'mouse_look'):
+                look = last_answer(c, name)
+                check.note('look%d' % k, 'player %d %s: %s' % (k, name, look['text'][:120] if look else shown(c, name, 120)))
 
 
 # ---- players 2..N sit down again and aim from their seats ------------------------------------------------------------
@@ -7825,6 +8321,146 @@ class Explore:
             r = last_answer(c, 'look%s_%d' % (tag, k))
             check('known' + tag, bool(r) and ' known=true ' in r['text'] + ' ' and 'name=Unknown' not in r['text'],
                   "player %d's client after leg %s: the sector it is in is known and named: %s" % (k, tag, r['text'] if r else '-'))
+
+
+# ---- the owner's map-vision reports (bug-mapvision): what each player's map shows, by company ---------------------------
+def mapvis_field(text, key):
+    """A field of a mapvis_look / mapvis_sec / mapvis_obj answer: ' known=true' -> 'true'; 'ships=3/2/1' -> (3, 2, 1)."""
+    m = re.search(r'(?:^| )%s=(\S+)' % re.escape(key), text or '')
+    if not m:
+        return None
+    value = m.group(1)
+    return tuple(int(x) for x in value.split('/')) if re.fullmatch(r'\d+(/\d+)+', value) else value
+
+
+class MapVis:
+    """The owner's map-vision reports for own companies ('my scout i sent to a sector, is not revealing the sector';
+    'i see ships near player 2 with no sat coverage'). Player 1 stays in Argon Prime; player 2 is put into Ianamus Zura
+    IV (IZ4, cluster_15_sector001: no company knows it in save_009). Each client reads ITS map (scoped: mapvis_look of
+    each player's sector, mapvis_sec of a sector, mapvis_obj of a ship) and takes pictures of its own map:
+    a: at the start (player 2's surroundings without any asset of player 1's there; its own sector with its own ship);
+       player 2 launches a satellite in IZ4 (X4's own Deploy of the ship menu, from its stock);
+    c: player 2 is moved on to IZ7 (a test placement at a plan tick): what is live in IZ4 now comes from the satellite;
+    d: each player sends its scout (a fighter of its own company: the fleet fixture, own_slot for player 2) by X4's own
+       Fly-to order (MoveWait) into a sector nobody knows (player 1's to Hatikvah's Choice I, player 2's to the
+       sector behind Argon Prime's other gate); after both arrived: the two sectors as each map has them;
+    e: player 2 joins player 1 (goto_slot 1, 3 km): both ships near each other.
+    Own companies (--mode factions): a sector a company's scout reached is known on that company's map only; IZ4's
+    objects are live on player 2's map only; player 2's surroundings are not live on player 1's map and player 1's in
+    Argon Prime not on player 2's once player 2's scout has left. Coop: everything shared (X4's answer). The watch reads
+    the simulation's side (mapvis_sim, mapvis_secsim) on both clients at the same ticks: those rows must be equal."""
+    name = 'mapvis'
+    minutes = 9
+    SCOUTS = {1: '0000000000176a13', 2: '0000000000176a74'}      # Orders.SHIPS: Argon fighters with pilots beside the players
+    sets = ("native_gate_ui_replay_fleet={'%s','%s'}" % (SCOUTS[1], SCOUTS[2]), 'native_gate_battle_engage=false')
+    ARGON_PRIME, IZ4, IZ4_MACRO, IZ7_MACRO = '0000000000000729', '0000000000000975', 'cluster_15_sector001_macro', 'cluster_15_sector002_macro'
+    TARGET_IDS = {1: '0000000000000777', 2: '00000000000006e0'}  # Argon Prime's gates lead there (save_009); unknown to all
+    TARGET_MACROS = {1: 'cluster_29_sector001', 2: 'cluster_13_sector001'}
+    P2_STATION, P1_STATION = '00000000000130c9', '0000000000040c06'
+    SATELLITE = 'eq_arg_satellite_01_macro'
+    LEAVE = 2700          # plan tick: player 2 from IZ4 to IZ7 (after its satellite is out)
+    LIMIT = 16000
+    marks = tuple('%s_%s' % (tag, what) for tag in ('a', 'd', 'e') for what in ('own', 'oth')) + ('a_gal', 'c_sat', 'd_scout', 'd_oscout', 'd_gal', 'd_look1', 'c_secz')
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def looks(tag, extra=()):
+        steps = [('%s_look%d' % (tag, j), 'op', 'mapvis_look', j) for j in PLAYERS]
+        for what in extra:
+            if what == 'scouts':
+                steps += [('%s_scout%d' % (tag, j), 'op', 'mapvis_obj', MapVis.SCOUTS[j]) for j in PLAYERS]
+            elif what == 'targets':
+                steps += [('%s_sec%d' % (tag, j), 'op', 'mapvis_sec', MapVis.TARGET_IDS[j]) for j in PLAYERS]
+            elif what == 'iz4':
+                steps += [('%s_secz' % tag, 'op', 'mapvis_sec', MapVis.IZ4)]
+            elif what == 'radar':
+                steps += [('%s_radar' % tag, 'op', 'radar_look')]
+        return steps
+
+    @staticmethod
+    def pictures(tag, views):
+        """views: (name, METRES, slot or saved ID): this client's map centred there, a picture each (the marks)."""
+        steps = [(tag + '_map', 'op', 'menu_open', 'MapMenu'), (tag + '_mapw', 'wait', 90)]
+        for name, metres, on in views:
+            steps += [('%s_%s' % (tag, name), 'op', 'mapvis_zoom', metres, on), ('%s_%sw' % (tag, name), 'wait', 180)]
+        return steps + [(tag + '_close', 'op', 'menu_close', 'MapMenu'), (tag + '_closew', 'wait', 30)]
+
+    @staticmethod
+    def chain(k, a):
+        other = 2 if k == 1 else 1
+        steps = [('w0', 'wait', 600)] + MapVis.looks('a', ('scouts', 'targets', 'radar'))
+        if k == 2:      # the ship menu's Deploy of a satellite, from the ship's stock (plan: launch_stock)
+            steps += [('sat_held', 'op', 'deploy_count', 'Satellites'), ('sat', 'op', 'launch', 'satellite', MapVis.SATELLITE),
+                      ('sat_out', 'try', 'launched=1', 5, 300, 'deploy_count', 'Satellites')]
+        steps += MapVis.pictures('a', (('own', 30000, k), ('oth', 30000, other), ('gal', 3000000, k)))
+        # c: player 2 gone from IZ4 (plan tick LEAVE): IZ4 as each map has it now
+        steps += [('left', 'poll', '^slot=2 sector=' + MapVis.IZ7_MACRO, 10, MapVis.LEAVE + 600, 'mapvis_look', 2), ('c_settle', 'wait', 300)]
+        steps += MapVis.looks('c', ('iz4',)) + MapVis.pictures('c', (('sat', 30000, MapVis.P2_STATION),))
+        # d: the scouts, X4's own Fly-to order (the interact menu's orderMoveWait), into a sector nobody knows
+        steps += [('scout', 'op', 'order', MapVis.SCOUTS[k], 'MoveWait', (('destination', ('pos', MapVis.TARGET_IDS[k], 0, 0, 0)),), True),
+                  ('scout_q', 'poll', 'MoveWait/', 10, 300, 'ship_look', MapVis.SCOUTS[k]),
+                  ('arrived', 'poll', '^sector=' + MapVis.TARGET_MACROS[k], 30, 9000, 'mapvis_obj', MapVis.SCOUTS[k]),
+                  ('d_settle', 'wait', 300),
+                  ('other_arrived', 'poll', '^sector=' + MapVis.TARGET_MACROS[other], 30, 3000, 'mapvis_obj', MapVis.SCOUTS[other]),
+                  ('d_settle2', 'wait', 150)]
+        steps += MapVis.looks('d', ('scouts', 'targets')) + MapVis.pictures(
+            'd', (('scout', 30000, MapVis.SCOUTS[k]), ('oscout', 30000, MapVis.SCOUTS[other]), ('own', 30000, k), ('oth', 30000, other), ('gal', 3000000, k)))
+        # e: together
+        steps += [('e_meet', 'op', 'goto_slot', 1, 3000), ('e_w', 'wait', 450)] if k == 2 else [('e_w', 'wait', 452)]
+        return steps + MapVis.looks('e') + MapVis.pictures('e', (('own', 30000, k), ('oth', 30000, other))) + [('end', 'op', 'place')]
+
+    @staticmethod
+    def watch(a):
+        return [('mapvis_sim', 1), ('mapvis_sim', 2), ('mapvis_secsim', MapVis.IZ4)] + [('mapvis_secsim', MapVis.TARGET_IDS[j]) for j in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        warp = [(15, 'sector_warp', 2, MapVis.IZ4_MACRO, 12000, 2000, 12000), (30, 'launch_stock', 2, MapVis.SATELLITE, 1),
+                (MapVis.LEAVE, 'sector_warp', 2, MapVis.IZ7_MACRO, 12000, 2000, 12000)]
+        return [warp + [(60, 'chain', MapVis.LIMIT, MapVis.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        own = getattr(a, 'mode', 'coop') == 'factions'
+
+        def text(k, name):
+            r = last_answer(clients[k], name)
+            return r['text'] if r else ''
+
+        for k in PLAYERS:
+            for name in ('a_look1', 'a_look2', 'a_scout1', 'a_scout2', 'a_sec1', 'a_sec2', 'a_radar', 'sat_out', 'c_secz', 'arrived', 'other_arrived',
+                         'd_look1', 'd_look2', 'd_scout1', 'd_scout2', 'd_sec1', 'd_sec2', 'e_look1', 'e_look2'):
+                check.note('look', 'client%d %s %s' % (k, name, text(k, name) or '-'))
+        for k in PLAYERS:
+            check('scout%d_arrived' % k, text(k, 'arrived').startswith('sector=' + MapVis.TARGET_MACROS[k]),
+                  "player %d's scout reached %s: %s" % (k, MapVis.TARGET_MACROS[k], shown(clients[k], 'arrived')))
+            check('own_sight%d' % k, (mapvis_field(text(k, 'a_look%d' % k), 'ships') or (0, 0, 0))[2] > 0,
+                  "player %d's own map: ships live around its own ship: %s" % (k, text(k, 'a_look%d' % k) or '-'))
+        check('satellite', text(2, 'sat_out').find('launched=1') >= 0, "player 2's satellite is out: %s" % shown(clients[2], 'sat_out'))
+        # (i) the owner's first report: a scout reveals the sector it reached, for its own company (own) or for all (coop)
+        for k in PLAYERS:
+            other = 2 if k == 1 else 1
+            mine, theirs = mapvis_field(text(k, 'd_sec%d' % k), 'known'), mapvis_field(text(other, 'd_sec%d' % k), 'known')
+            check('reveals%d' % k, mine == 'true', "player %d's scout's sector %s on player %d's map: known=%s" % (k, MapVis.TARGET_MACROS[k], k, mine))
+            check('reveals%d_other' % k, theirs == ('false' if own else 'true'),
+                  "the same sector on player %d's map: known=%s (%s)" % (other, theirs, 'own companies: its own vision' if own else 'coop: shared'))
+        # (ii) the satellite: IZ4 live on player 2's map; on player 1's only in coop
+        z2, z1 = mapvis_field(text(2, 'c_secz'), 'ships') or (0, 0, 0), mapvis_field(text(1, 'c_secz'), 'ships') or (0, 0, 0)
+        s2, s1 = mapvis_field(text(2, 'c_secz'), 'stations') or (0, 0, 0), mapvis_field(text(1, 'c_secz'), 'stations') or (0, 0, 0)
+        check('sat_live', z2[2] + s2[2] > 0, "IZ4 by player 2's satellite on player 2's map: ships %s stations %s" % (z2, s2))
+        check('sat_other', (z1[2] + s1[2] == 0) if own else (z1[2] + s1[2] > 0),
+              "IZ4 on player 1's map: ships %s stations %s (%s)" % (z1, s1, 'none live: no asset of player 1 there' if own else 'coop: shared'))
+        # (iii) the owner's second report: player 2's surroundings on player 1's map; player 1's on player 2's (scout gone)
+        n1, n2 = mapvis_field(text(1, 'a_look2'), 'ships') or (0, 0, 0), mapvis_field(text(2, 'd_look1'), 'ships') or (0, 0, 0)
+        check('near_p2', (n1[2] == 0) if own else (n1[2] > 0), "ships near player 2 on player 1's map (start): %s live" % (n1,))
+        check('near_p1', (n2[2] == 0 and mapvis_field(text(2, 'd_look1'), 'other1_live') == 'false') if own else True,
+              "ships near player 1 on player 2's map (its scout gone): %s live, other1_live=%s" % (n2, mapvis_field(text(2, 'd_look1'), 'other1_live')))
+        for k in PLAYERS:
+            r = last_answer(clients[k], 'e_look1')
+            check('looked%d' % k, bool(r), 'client %d read its map view at the end: %s' % (k, shown(clients[k], 'e_look1')))
 
 
 # ---- the HUD's Ship Interactions -----------------------------------------------------------------------------------
@@ -13864,7 +14500,7 @@ class MapSway:
               "C: player 1's own head sways with its own flight (head %s, up to %.0f um / %.0f urad, changed in %d frames)" % (
                   ','.join(f['heads']), f['max_um'], f['max_urad'], f['moved']))
 
-SCENARIOS = {s.name: s for s in (SuitFloor, Alerts, Personnel, CommCancel, AttackAlert, ApXTalk, ApSteer, ApTargets, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, MapBudget, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, BigPlan, BulkAssign, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, MissionVoice, PerfChat)}
+SCENARIOS = {s.name: s for s in (SuitFloor, Alerts, Personnel, CommCancel, AttackAlert, ApXTalk, ApSteer, ApTargets, Bounty, Scene, Gates, GatesNear, Trade, Orders, Orders2, Crew, ShipBuy, Refit, RefitOrder, Repair, Wing, ShipSell, CrewMove, FleetTrade, Deploy, Pickup, Encounter, Rules, Systems, Settings, Storage, Exchange, Hostile, TradeLoop, LoopCollect, Claim, Board, BoardMission, BoardOwn, Mining, WingSet, Routines, DockPair, MapOpen, MapBudget, ConvMenu, MapDrag, Guidance, CourseOffers, CoursePos, AimTarget, AimSource, Interact, Reps, ItemTrader, Hack, Rooms, Apart, Accelerator, Modes, OtherShipMenus, Highway, LocalHighway, HudBoxes, GetsuFields, EffectViews, ZoneHop, NearTurn, NearCap, OwnSolver, MapTravel, Explore, MapVis, Provoke, Seta, Leave, HostLeft, Kick, Close, Radar, SeatSplit, SuitHud, SuitKit, BombThrow, SuitRepair, Research, EmpBomb, GetUpKey, ViewRead, Empire, Magnet, MagnetPair, DockFeed, HighwayLaps, Triggers, PerfFar, PerfHighway, SceneSplit, ScanMenu, LrsFull, MenuLat, StationBuild, BigPlan, BulkAssign, MapSlew, MapSway, PerfWharf, HostSlot, CommReply, AskWay, MissionVoice, PerfChat)}
 
 
 def ai_docks(plan):
@@ -14361,6 +14997,326 @@ class Odachi:
             check('alike', len(set(ends.values())) == 1, 'every client the same: %s' % ends)
 
 
+# ---- transfers between players (own companies) ---------------------------------------------------------------------
+class Give:
+    """Own companies (--mode factions): player 1 sends player 2 credits, then gives it a fleet ship; player 2 orders the
+    ship (applied: its company's now) while player 1's order to it is refused, and gives it back; player 1's gift of the
+    ship it sits in is refused (a player aboard). Judged in each player's own window (transfer_look: its money and ship
+    count as its menus read them) and by MD's answer on every client (TRANSFER_RESULT)."""
+    name = 'give'
+    minutes = 9
+    marks = ('company_money', 'company_got', 'given', 'got', 'look_ordered', 'back', 'company_end')   # pictures of both windows
+    SHIP = '00000000000a5722'       # an Argon police fighter of the sector, slot 1's company's by the fleet fixture
+    WHARF = '000000000001b5af'
+    CREDITS = 1000                 # within the start's balance (tr1 of 18 Dec: player 1 held 10,000 Cr)
+    OVER = 100000000000            # more than any test balance: refused (balance), the reason told
+    sets = ("native_gate_ui_replay_fleet={'%s'}" % SHIP,)
+    LIMIT = 15000
+    own_fleet = False
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2,
+                       help='players (clients) of the run: 3 = the gifts go to player 3 while player 2 watches')
+
+    @staticmethod
+    def to(a):
+        """The receiver: player 2, or player 3 in a three-player run."""
+        return 3 if getattr(a, 'clients', 2) == 3 else 2
+
+    @staticmethod
+    def chain(k, a):
+        ship, to = Give.SHIP, Give.to(a)
+        owner = 'owner=x4lan_player%d' % to                               # player 1's view of the receiver's company
+        # Each client sees its OWN company as 'player' and player 1's as 'x4lan_player<its slot>' (the faction view):
+        # the receiver's own = 'owner=player', player 1's = 'owner=x4lan_player<to>'; the onlooker (slot 2) sees
+        # player 3's as 'x4lan_player3' and player 1's as 'x4lan_player2' (tr1b, 18 Dec: polls on the giver's names
+        # matched at once on the receiver).
+        if to == 3 and k == 2:                                           # the onlooker: reads, never acts
+            return [
+                ('company_start', 'op', 'transfer_look'),
+                ('seen', 'poll', 'owner=x4lan_player3', 10, 1500, 'ship_look', ship),
+                ('seen_wait', 'wait', 60),
+                ('company_seen', 'op', 'transfer_look'),
+                ('seen_back', 'poll', 'owner=x4lan_player2', 10, 3000, 'ship_look', ship),
+                ('company_end', 'op', 'transfer_look'),
+            ]
+        if k == 1:
+            return [
+                ('company_start', 'op', 'transfer_look'),
+                ('look_start', 'op', 'ship_look', ship),
+                ('money_over', 'op', 'give_money', to, Give.OVER),         # more than player 1 holds: refused
+                ('money_over_wait', 'wait', 90),
+                ('money', 'op', 'give_money', to, Give.CREDITS),
+                ('money_wait', 'wait', 120),
+                ('company_money', 'op', 'transfer_look'),
+                ('give', 'op', 'give_ship', ship, to),
+                ('given', 'poll', owner, 10, 900, 'ship_look', ship),
+                ('given_wait', 'wait', 60),
+                ('company_given', 'op', 'transfer_look'),
+                ('p1_order', 'op', 'dock', ship, Give.WHARF),            # not its company's ship now: refused
+                ('back', 'poll', 'owner=player', 10, 3000, 'ship_look', ship),
+                ('company_back', 'op', 'transfer_look'),
+                ('aboard', 'op', 'give_ship', 'slot', to),               # the ship player 1 sits in: refused at the apply
+                ('aboard_wait', 'wait', 120),
+                ('company_end', 'op', 'transfer_look'),
+            ]
+        return [                                                         # the receiver's chain
+            ('company_start', 'op', 'transfer_look'),
+            ('got', 'poll', 'owner=player', 10, 1500, 'ship_look', ship),   # its own now (its view)
+            ('got_wait', 'wait', 60),
+            ('company_got', 'op', 'transfer_look'),
+            ('owners_got', 'op', 'owner_ships', 'x4lan_player%d' % to),
+            ('clear', 'op', 'clear', ship),
+            ('p2_order', 'op', 'dock', ship, Give.WHARF),                # its company's ship now: applied
+            ('p2_order_wait', 'wait', 150),
+            ('look_ordered', 'op', 'ship_look', ship),
+            ('company_held', 'op', 'transfer_look'),                       # the property list after the order
+            ('owners_held', 'op', 'owner_ships', 'x4lan_player%d' % to),
+            ('give_back', 'op', 'give_ship', ship, 1),
+            ('back', 'poll', owner, 10, 900, 'ship_look', ship),             # player 1's again (its view)
+            ('back_wait', 'wait', 60),
+            ('company_end', 'op', 'transfer_look'),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', Give.SHIP)]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', Give.LIMIT, Give.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        def look(c, name):
+            row = last_answer(c, name)
+            return row['text'] if row else ''
+
+        def num(text, key):
+            value = rig.field(text, key)
+            return float(value) if value not in (None, '') and re.fullmatch(r'-?\d+(\.\d+)?', value) else None
+        check('mode', getattr(a, 'mode', 'coop') == 'factions', 'the scenario needs --mode factions (own companies)')
+        rows = {n: clients[n].get('transfers', []) for n in clients}
+        check('alike', len({tuple(r) for r in rows.values()}) == 1, 'MD answered the same on every client: %s' % rows)
+        got = rows.get(1, [])
+        to = Give.to(a)
+        owner = r'owner=x4lan_player%d' % to
+        want = [('money', 1, to, 'applied', Give.CREDITS), ('ship', 1, to, 'applied', 0), ('ship', to, 1, 'applied', 0)]
+        for row in want:
+            check('applied_%s_%d' % (row[0], row[1]), row in got, 'MD applied %s from %d to %d: %s' % (row[0], row[1], row[2], got))
+        check('aboard', ('ship', 1, to, 'refused_player_aboard', 0) in got, 'the gift of the ship player 1 sits in refused: %s' % got)
+        check('balance', ('money', 1, to, 'refused_balance', Give.OVER) in got, 'more credits than player 1 holds refused: %s' % got)
+        c1, c2 = clients[1], clients[to]
+        m1 = [num(look(c1, n), 'money') for n in ('company_start', 'company_money')]
+        m2 = [num(look(c2, n), 'money') for n in ('company_start', 'company_got')]
+        check('money_giver', None not in m1 and abs(m1[0] - m1[1] - Give.CREDITS) < 1.5, "player 1's own window: %s" % m1)
+        check('money_receiver', None not in m2 and abs(m2[1] - m2[0] - Give.CREDITS) < 1.5, "player %d's own window: %s" % (to, m2))
+        s1 = [num(look(c1, n), 'ships') for n in ('company_start', 'company_given', 'company_back')]
+        s2 = [num(look(c2, n), 'ships') for n in ('company_start', 'company_got', 'company_end')]
+        check.note('receiver_lists', "player %d: company ships at got / held %s / %s; X4's own count of its faction at got / held: %s / %s"
+                   % (to, s2[1], num(look(c2, 'company_held'), 'ships'), look(c2, 'owners_got'), look(c2, 'owners_held')))
+        check('ships_giver', None not in s1 and s1[1] == s1[0] - 1 and s1[2] == s1[0], "player 1's property count: %s" % s1)
+        check('ships_receiver', None not in s2 and s2[1] == s2[0] + 1 and s2[2] == s2[0], "player %d's property count: %s" % (to, s2))
+        ordered = look(c2, 'look_ordered')
+        check('p2_commands', 'DockAndWait' in ordered, "player %d's order on the given ship: %s" % (to, ordered[:160]))
+        check.note('p1_order', "player 1's order after the gift: %s; the ship then: %s" % (shown(c1, 'p1_order'), ordered[:160]))
+        check('given', bool(held(c1, 'given', owner)), "player 1 sees the ship as player %d's: %s" % (to, shown(c1, 'given')))
+        check('got', bool(held(c2, 'got', r'owner=player\b')), 'player %d sees the ship as its own: %s' % (to, shown(c2, 'got')))
+        check('back', bool(held(c2, 'back', owner)), 'player %d sees it back with player 1: %s' % (to, shown(c2, 'back')))
+        if to == 3:                                                      # the onlooker: the same world, its own company untouched
+            c = clients[2]
+            check('onlooker_seen', bool(held(c, 'seen', r'owner=x4lan_player3')), "player 2 sees the ship as player 3's: %s" % shown(c, 'seen'))
+            check('onlooker_back', bool(held(c, 'seen_back', r'owner=x4lan_player2')), 'player 2 sees it back with player 1: %s' % shown(c, 'seen_back'))
+            o = [num(look(c, n), 'ships') for n in ('company_start', 'company_seen', 'company_end')]
+            check('onlooker_ships', None not in o and len(set(o)) == 1, "player 2's own ship count unchanged: %s" % o)
+            check.note('onlooker_money', "player 2's money: %s" % [num(look(c, n), 'money') for n in ('company_start', 'company_seen', 'company_end')])
+
+
+class GiveCrew:
+    """Own companies (--mode factions), crew between players (transfers v2): player 1 gives player 2 one of two fleet
+    capital ships (B), then asks to give crew of its other one (A) to B while they are apart (refused: range); both dock
+    at the same station (each player orders its own ship) and player 1 gives two of A's service crew / marines to B
+    (X4's crew transfer page's Confirm: the stamped request). Judged by MD's answer on every client (TRANSFER_RESULT) and
+    by both players' own reads of both ships' people (the moved seeds aboard B, gone from A; the counts)."""
+    name = 'give_crew'
+    minutes = 12
+    marks = ('far', 'docked_a', 'docked_b', 'crew', 'crew_b')   # pictures of both windows
+    A, B = Storage.HOSTS[1], Storage.HOSTS[2]
+    WHARF = Give.WHARF
+    COUNT = 2
+    sets = ("native_gate_ui_replay_fleet={'%s','%s'}" % (Storage.HOSTS[1], Storage.HOSTS[2]), 'native_gate_transfer_more=true')
+    LIMIT = 18000
+    own_fleet = False
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def chain(k, a):
+        A, B = GiveCrew.A, GiveCrew.B
+        if k == 1:
+            return [
+                ('look_a0', 'op', 'ship_look', A),
+                ('give_b', 'op', 'give_ship', B, 2),
+                ('given', 'poll', 'owner=x4lan_player2', 10, 900, 'ship_look', B),
+                ('far', 'op', 'give_crew', A, B, 2, GiveCrew.COUNT),          # apart: refused at the apply (range)
+                ('far_wait', 'wait', 120),
+                ('clear', 'op', 'clear', A),
+                ('dock_a', 'op', 'dock', A, GiveCrew.WHARF),
+                ('docked_a', 'poll', 'docked=true', 20, 9000, 'ship_look', A),
+                ('docked_b', 'poll', 'docked=true', 20, 9000, 'ship_look', B),
+                ('look_a1', 'op', 'ship_look', A),
+                ('look_b1', 'op', 'ship_look', B),
+                ('crew', 'op', 'give_crew', A, B, 2, GiveCrew.COUNT),
+                ('crew_wait', 'wait', 150),
+                ('look_a2', 'op', 'ship_look', A),
+                ('look_b2', 'op', 'ship_look', B),
+            ]
+        return [
+            ('got', 'poll', 'owner=player', 10, 1500, 'ship_look', B),        # its own now (its faction view)
+            ('clear', 'op', 'clear', B),
+            ('dock_b', 'op', 'dock', B, GiveCrew.WHARF),                      # its company's ship now
+            ('docked_b', 'poll', 'docked=true', 20, 9000, 'ship_look', B),
+            ('docked_a', 'poll', 'docked=true', 20, 9000, 'ship_look', A),
+            ('look_b1', 'op', 'ship_look', B),
+            ('crew_b_wait', 'wait', 600),                                     # player 1 gives once both are docked
+            ('crew_b', 'op', 'ship_look', B),
+            ('look_a2', 'op', 'ship_look', A),
+            ('look_b2', 'op', 'ship_look', B),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', GiveCrew.A), ('ship_look', GiveCrew.B)]
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', GiveCrew.LIMIT, GiveCrew.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def people(text):
+        """ship_look's people=N/CAP,role:seed,...: (N, {seeds})."""
+        value = rig.field(text, 'people') or ''
+        parts = value.split(',')
+        head = parts[0].split('/')[0]
+        return (int(head) if head.isdigit() else None), {p.split(':', 1)[1] for p in parts[1:] if ':' in p}
+
+    @staticmethod
+    def report(check, clients, a):
+        def look(c, name):
+            row = last_answer(c, name)
+            return row['text'] if row else ''
+        check('mode', getattr(a, 'mode', 'coop') == 'factions', 'the scenario needs --mode factions (own companies)')
+        rows = {n: clients[n].get('transfers', []) for n in clients}
+        check('alike', len({tuple(r) for r in rows.values()}) == 1, 'MD answered the same on every client: %s' % rows)
+        got = rows.get(1, [])
+        check('applied_ship', ('ship', 1, 2, 'applied', 0) in got, 'ship B given to player 2: %s' % got)
+        check('range', ('crew', 1, 2, 'refused_range', 0) in got, 'crew between ships apart refused (range): %s' % got)
+        check('applied_crew', ('crew', 1, 2, 'applied', 0) in got, 'crew given at the station: %s' % got)
+        sent = look(clients[1], 'crew')
+        moved = {p.split(':', 1)[1] for p in (rig.field(sent, 'people') or '').split(',') if ':' in p}
+        check('sent', sent.startswith('sent') and len(moved) == GiveCrew.COUNT, "player 1's Confirm: %s" % sent[:200])
+        for k in (1, 2):
+            c = clients[k]
+            a1, _ = GiveCrew.people(look(c, 'look_a1'))
+            b1, _ = GiveCrew.people(look(c, 'look_b1'))
+            a2, sa = GiveCrew.people(look(c, 'look_a2'))
+            b2, sb = GiveCrew.people(look(c, 'look_b2'))
+            check('counts_%d' % k, None not in (a1, b1, a2, b2) and a2 == a1 - GiveCrew.COUNT and b2 == b1 + GiveCrew.COUNT,
+                  "player %d's own reads: A %s -> %s, B %s -> %s" % (k, a1, a2, b1, b2))
+            check('seeds_%d' % k, bool(moved) and moved <= sb and not (moved & sa),
+                  "player %d: the moved people aboard B, gone from A: %s" % (k, sorted(moved)))
+
+
+class GiveStation:
+    """Own companies (--mode factions), a station between players (transfers v3): a standing station of player 1's
+    company with a manager and 2,000,000 Cr in its account is made below player 1's ship (fixture StationReady); player 1
+    gives it to player 2 (its account's money comes back to player 1 first, X4's way); a gift of player 1's headquarters
+    is refused (when its company has one). Judged by MD's answer on every client and in each player's own window
+    (transfer_look: its stations and money as its menus read them; station_look: the owner on both clients)."""
+    name = 'give_station'
+    minutes = 9
+    marks = ('company_made', 'given', 'company_given', 'company_got')   # pictures of both windows
+    LIMIT = 12000
+    MONEY = 2000000                 # the fixture's station account
+    sets = ('native_gate_transfer_more=true',)
+    own_fleet = False
+
+    @staticmethod
+    def options(s):
+        pass
+
+    @staticmethod
+    def chain(k, a):
+        if k == 1:
+            return [
+                ('company_start', 'op', 'transfer_look'),
+                ('made', 'op', 'station_ready', 1, 8000),
+                ('made_wait', 'wait', 240),
+                ('look_made', 'op', 'station_look'),
+                ('company_made', 'op', 'transfer_look'),
+                ('hq', 'op', 'give_station', 2, 'hq'),                       # refused at the apply (headquarters)
+                ('hq_wait', 'wait', 120),
+                ('give', 'op', 'give_station', 2, 'first'),
+                ('given', 'poll', 'owner=x4lan_player2', 10, 900, 'station_look'),
+                ('given_wait', 'wait', 120),
+                ('company_given', 'op', 'transfer_look'),
+                ('look_end', 'op', 'station_look'),
+            ]
+        return [
+            ('company_start', 'op', 'transfer_look'),
+            ('got', 'wait', 900),                                             # player 1 gives about 450 ticks in
+            ('company_got', 'op', 'transfer_look'),
+            ('look_end', 'op', 'station_look'),
+        ]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def plan(a):
+        return [[(60 + 30 * (k - 1), 'chain', GiveStation.LIMIT, GiveStation.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def report(check, clients, a):
+        def look(c, name):
+            row = last_answer(c, name)
+            return row['text'] if row else ''
+
+        def num(text, key):
+            value = rig.field(text, key)
+            return float(value) if value not in (None, '') and re.fullmatch(r'-?\d+(\.\d+)?', value) else None
+        check('mode', getattr(a, 'mode', 'coop') == 'factions', 'the scenario needs --mode factions (own companies)')
+        rows = {n: clients[n].get('transfers', []) for n in clients}
+        check('alike', len({tuple(r) for r in rows.values()}) == 1, 'MD answered the same on every client: %s' % rows)
+        got = rows.get(1, [])
+        check('applied_station', ('station', 1, 2, 'applied', 0) in got, 'MD gave the station: %s' % got)
+        hq = look(clients[1], 'hq')
+        if hq.startswith('sent'):
+            check('headquarters', ('station', 1, 2, 'refused_headquarters', 0) in got, 'the headquarters refused: %s' % got)
+        else:
+            check.note('headquarters', "player 1's company has no headquarters to try: %s" % hq[:80])
+        c1, c2 = clients[1], clients[2]
+        s1 = [num(look(c1, n), 'stations') for n in ('company_made', 'company_given')]
+        s2 = [num(look(c2, n), 'stations') for n in ('company_start', 'company_got')]
+        check('stations_giver', None not in s1 and s1[1] == s1[0] - 1, "player 1's own stations: %s" % s1)
+        check('stations_receiver', None not in s2 and s2[1] == s2[0] + 1, "player 2's own stations: %s" % s2)
+        m1 = [num(look(c1, n), 'money') for n in ('company_made', 'company_given')]
+        check('money_back', None not in m1 and m1[1] - m1[0] > GiveStation.MONEY / 4,
+              "player 1's money (the station's account back): %s" % m1)
+        code = rig.field(look(c1, 'give'), 'code') or '?'
+        # each client's own company reads as 'player' (no owner= on its rows): player 1 sees x4lan_player2, player 2 its own
+        rows = {k: re.findall(r'\b%s/[^ ]*' % re.escape(code), look(clients[k], 'look_end')) for k in (1, 2)}
+        check('owner_1', any('owner=x4lan_player2' in r for r in rows[1]), "player 1 reads the station %s as player 2's: %s" % (code, rows[1]))
+        check('owner_2', bool(rows[2]) and not any('owner=' in r for r in rows[2]), "player 2 reads the station %s as its own: %s" % (code, rows[2]))
+
+
+SCENARIOS[Give.name] = Give
+SCENARIOS[GiveCrew.name] = GiveCrew
+SCENARIOS[GiveStation.name] = GiveStation
 SCENARIOS[OrderPage.name] = OrderPage
 SCENARIOS[Odachi.name] = Odachi   # a Timelines reward's research (bug-research-1, 15 Dec)   # the map's orders page and "Remove all orders" (playtest of 7 Dec)
 
@@ -15108,6 +16064,132 @@ class CarrierDoor:
 
 
 SCENARIOS[CarrierDoor.name] = CarrierDoor
+
+
+class SuitDeath:
+    """A player's report (18 Dec): its ship destroyed next to an abandoned ship it meant to claim (on purpose: X4's way to
+    get out by the eject), and it was teleported across the map. The owner's rule: a death puts the player into its
+    spacesuit where it died, in that sector, alive; never elsewhere. One acting player (--actor), one way (--way):
+    'aboard' (its ship dies with it in the seat) or 'suit' (it is out in its spacesuit, the empty ship dies). An ownerless
+    scout (abandon) 300 m from its ship. Read on both clients (where_look with the scout's name): the actor's vehicle,
+    sector, place and distance to the scout before, 60 and 450 ticks after the death (450: past the 300-tick respawn);
+    then from the suit the claim (the repair laser on the scout's claim signal, X4's own claim) and the boarding (suit_dock
+    and dock_named): the scout is the player's (own companies: its company's) and its vehicle."""
+    name = 'suitdeath'
+    minutes = 7           # the chain's worst case (claim poll and boarding at their limits) ends by tick 8700
+    sets = ()
+    marks = ('stay60', 'stay450', 'claimed', 'boarded')
+    NAME = 'SD %d'
+    MACRO = 'ship_arg_s_scout_01_a_macro'   # what the abandon fixture makes
+    LIMIT = 24000
+    MARK_AT = 150
+    KILL_AT = {'aboard': 600, 'suit': 1200}
+    REWARPS = 40
+    REPAIR = 'weapon_gen_spacesuit_repairlaser_01_mk1'
+    LASER = 'spacesuit_gen_repairweapon_01_macro'
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--actor', type=int, default=2, help='the player whose ship dies (1 or 2)')
+        s.add_argument('--way', choices=('aboard', 'suit'), default='aboard', help="'aboard': its ship dies with it in the seat; "
+                                                                               "'suit': it is out in its spacesuit when its empty ship dies")
+        s.add_argument('--metres', type=int, default=300, help='how far from its ship the abandoned scout appears')
+
+    @staticmethod
+    def owner(k, a):
+        """The owner the claim gives the scout on the actor's client: its company in own companies (player 1's: player)."""
+        return 'x4lan_player%d' % k if getattr(a, 'mode', 'coop') == 'factions' and k != 1 else 'player'
+
+    @staticmethod
+    def chain(k, a):
+        name, own = SuitDeath.NAME % k, SuitDeath.owner(k, a)
+        out = [('stand', 'wait', 60), ('stand_up', 'op', 'input', 'action', 0x115, 0), ('stand_wait', 'wait', 240),
+               ('suit', 'op', 'suit_out'), ('suit_wait', 'wait', 300), ('suited', 'op', 'where_look', k, name, own)] if a.way == 'suit' else []
+        kill = SuitDeath.KILL_AT[a.way]
+        start = 120 + sum(step[2] for step in out if step[1] == 'wait')
+        claim = [('settle', 'wait', kill + 480 - start),
+                 ('leak', 'op', 'leak_goto', name, 'ownerless', 4), ('leak_wait', 'wait', 30),
+                 ('untarget', 'op', 'target_none'), ('untarget_wait', 'wait', 30),
+                 # the repair laser in hand, as a person picks it in the suit's weapon menu (suitrepair's step; sd3b: the
+                 # death suit held it, but the active group was another: no beam, no claim)
+                 ('weapon', 'op', 'suit_weapon', SuitDeath.LASER, 1), ('weapon_wait', 'wait', 30),
+                 ('repair', 'op', 'aim_fire', 1, 0, 0, 4),
+                 ] + [step for i in range(SuitDeath.REWARPS) for step in (
+                     ('hold%d' % i, 'wait', 45), ('leak%d' % i, 'op', 'leak_goto', name, 'ownerless', 4))] + [
+                 ('claimed', 'poll', r'owner=(player|x4lan_player\d)', 30, 3600, 'friendly_look', name, own),
+                 ('repair_off', 'op', 'aim_fire', 0), ('repair_wait', 'wait', 30),
+                 ('near', 'op', 'suit_dock', name, own, 3), ('near_wait', 'wait', 30), ('ask', 'op', 'dock_named', name, own),
+                 ('boarded', 'try', 'vehicle=' + SuitDeath.MACRO, 30, 1800, 'where_look', k, name, own),
+                 ('done_wait', 'wait', 300)]
+        return out + claim
+
+    @staticmethod
+    def plan(a):
+        k, kill = a.actor, SuitDeath.KILL_AT[a.way]
+        name, own = SuitDeath.NAME % k, SuitDeath.owner(k, a)
+        # canonical, in every plan at the same tick: the scout, the actor's ship noted (before it leaves), its death
+        kit = [(60, 'abandon', k, name, a.metres), (SuitDeath.MARK_AT, 'slot_mark', k), (kill, 'slot_kill', k, 'marked')]
+        # A real session's start inventory (KIT_INVENTORY) gives players 2..N the repair laser; this test session has no
+        # kits, so the actor's comes by inv_seed (player 1's is the save's). Without it the death suit had no laser (sd3).
+        kit += [(45, 'inv_seed', k, SuitDeath.REPAIR, 1)] if k != 1 else []
+        looks = [(t, 'where_look', k, name, own) for t in (kill - 30, kill + 60, kill + 450, kill + 900)]
+        idle = [('idle', 'wait', 60)]   # the other player stays where it is (one chain per client)
+        return [kit + looks + [(120, 'chain', SuitDeath.LIMIT, SuitDeath.chain(k, a) if n == k else idle)] for n in PLAYERS]
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    @staticmethod
+    def report(check, clients, a):
+        k, kill = a.actor, SuitDeath.KILL_AT[a.way]
+
+        def at(n, tick):   # a plan's tick runs a little later in the game (the script's start, 40 ticks live)
+            rows = [text for t, ok, text in clients[n]['ops'].get('where_look', []) if 0 <= t - tick < 60 and ok]
+            return rows[-1] if rows else ''
+
+        def fields(text):
+            return {f.split('=', 1)[0]: f.split('=', 1)[1] for f in text.split() if '=' in f}
+
+        before, after60, after450 = (fields(at(k, kill + d)) for d in (-30, 60, 450))
+        check.note('before', 'player %d before the death: %s' % (k, at(k, kill - 30)))
+        for mark, row, d in (('stay60', after60, 60), ('stay450', after450, 450)):
+            suit = 'spacesuit' in row.get('vehicle', '')
+            same = row.get('sector') == before.get('sector') and row.get('sector') not in (None, 'none')
+            near = row.get('dist', 'none').isdigit() and int(row['dist']) < 3000
+            check(mark, suit and same and near, 'player %d %d ticks after its ship died: %s (%s)' % (
+                k, d, at(k, kill + d), 'in its suit where it died' if suit and same and near else
+                'MOVED: ' + ('not in a suit' if not suit else 'another sector' if not same else 'far from the scout')))
+        # one world: both clients read the same sector, place and vehicle at every look
+        for d in (-30, 60, 450, 900):
+            rows = [fields(at(n, kill + d)) for n in PLAYERS]
+            keys = ('sector', 'at', 'vehicle')
+            check('same%d' % d, all(tuple(r.get(x) for x in keys) == tuple(rows[0].get(x) for x in keys) for r in rows),
+                  'tick %d: %s' % (kill + d, ' | '.join(at(n, kill + d) for n in PLAYERS)))
+        for n in PLAYERS:
+            kinds = [x for x in clients[n].get('death_kinds', []) if x[1] == k]
+            check.note('kinds%d' % n, 'client %d, slot %d: %s' % (n, k, ' '.join('%d:%s' % (t, kind) for t, _, kind in kinds) or 'none'))
+            if n != k:
+                continue
+            check('no_respawn', not any(kind in ('create',) for _, _, kind in kinds), 'client %d: no new ship made for slot %d (%s)' % (
+                n, k, ','.join(kind for _, _, kind in kinds)))
+        if k != 1:     # the death suit's kit (X4's eject's: the player's own suit wares), on every client
+            equips = [[e for e in clients[n].get('suit_equip', []) if e[0] == k] for n in PLAYERS]
+            armed = all(rows and rows[-1][2] > 0 and 'repair' in rows[-1][3] for rows in equips)
+            check('kit', armed, 'slot %d suit: %s' % (k, ' | '.join('wares=%s weapons=%d %s' % rows[-1][1:] if rows else 'none'
+                                                                  for rows in equips)))
+        c = clients[k]
+        check.note('weapon', 'player %d: the repair laser picked: %s' % (k, shown(c, 'weapon', 120).strip()))
+        row = held(c, 'claimed', r'owner=(player|x4lan_player\d)')
+        check('claimed', bool(row), 'player %d: %s' % (k, 'the scout claimed by tick %d (%s)' % (row['tick'], row['text'].strip()) if row
+                                                       else 'not claimed (%s)' % shown(c, 'claimed', 160).strip()))
+        row = held(c, 'boarded', 'vehicle=' + SuitDeath.MACRO)
+        check('boarded', bool(row), 'player %d: %s' % (k, 'aboard the scout by tick %d' % row['tick'] if row else
+                                                       'not aboard (%s; suit_dock %s; ask %s)' % (shown(c, 'boarded', 160), shown(c, 'near', 80), shown(c, 'ask', 80))))
+        check.note('after', 'player %d at the last look: %s' % (k, at(k, kill + 900)))
+
+
+SCENARIOS[SuitDeath.name] = SuitDeath
 
 
 class CarrierBoard:
@@ -16414,9 +17496,71 @@ class ShiftD:
                             "or out in the spacesuit and back aboard from space (the presser never docks)")
         s.add_argument('--fix', choices=('on', 'off'), default='on',
                        help='native_gate_head_own_teleport: on (the default) the tele counters are checked; off: the control')
+        s.add_argument('--suit-from', choices=('space', 'docked'), default='space',
+                       help="--way suit: the presser's ship in space (the default) or docked at --station first")
         s.add_argument('--ext', choices=('on', 'off'), default='off',
                        help="the other player (--other fly) watches in X4's external view (its own key, input_local) from "
                             "before the press to the end: slot 114's camera loads (the ext counters) are checked")
+        s.add_argument('--early-f1', choices=('on', 'off'), default='off',
+                       help="the presser's cockpit-view key (F1, input_local) right after its own return aboard, before it "
+                            "walks and sits (does X4's view action on the mover's PC put its later views right)")
+        s.add_argument('--resit', choices=('on', 'off'), default='off',
+                       help="after the presser sits: its cockpit-view key (F1, input_local), then it gets up, sits again "
+                            "and F1 again; the presser's OWN window is pictured at every step (the 0.27.1 hand test: player "
+                            "2's view after its return + sitting was wrong until F1) and its ship's place is read before/after")
+        s.add_argument('--then', choices=('sit', 'transporter'), default='sit',
+                       help="after the return aboard: sit down (the default), or (the owner's order of 18 Dec, 0.27.1 hand "
+                            "test: 'can't click on the teleporter menu' until F3 then F1) walk out again to the dock's "
+                            "transporter, open its menu by a click and travel by MOUSE clicks in the presser's own window "
+                            "(window messages, tools/dev/ui_window_input.py), then click a person near the arrival")
+        s.add_argument('--room', default='Security', help="--then transporter: the destination row, by a part of its name")
+        s.add_argument('--metres', type=float, default=10.0, help='--then transporter: how near a person must be for the talk click')
+
+    # --then transporter: the chain's steps whose rows the run loop answers with window messages (TransporterClicks)
+    TM_LIMIT = 21000
+
+    @staticmethod
+    def transporter(k, a):
+        """--then transporter: from the presser's own ship (after its Shift+D) out again backwards, onto the dock's
+        transporter pad (the guided walk of onfoottalk), the crosshair on the booth's button (transporter_aim); then the
+        run loop's clicks: the centre of its window opens X4's TransporterMenu (the state click 0x82 of this client
+        only if the window's click opened nothing: tm_open2), the destination row, the travel button; the room
+        change; a person near the arrival aimed at and clicked (optional: a blocked walk is a note)."""
+        pat = re.sub(r'[^A-Za-z0-9]', '.', a.room.replace(' ', '_'))
+        menu = ('transporter_menu', a.room)
+        # the return puts the player in its cockpit facing anywhere (v1j, 18 Dec: 200 ticks backwards left it inside):
+        # it sits down (the seat's menu), gets up again (facing the cockpit's front) and leaves backwards as at the start
+        return TeleportMore.sit('tsat') + [
+                ('t_up', 'op', 'input', 'action', ShiftD.GET_UP, 0), ('t_up_wait', 'wait', 150), ('t_stood', 'op', 'foot_where'),
+                ('t_back_on', 'op', 'input', 'state', ShiftD.BACK, 1), ('t_back', 'wait', 200),
+                ('t_back_off', 'op', 'input', 'state', ShiftD.BACK, 0), ('t_out', 'op', 'foot_where'),
+                ('found', 'try', 'points=[1-9]', 30, 900, 'transporter_look'), ('guide', 'op', 'avatar_guide', True),
+                ('walk', 'until', '^there', 'walk_trail', 0.5, 5400), ('unguide', 'op', 'avatar_guide', False),
+                ('at_pad', 'op', 'foot_where'), ('mark', 'op', 'room_mark'), ('targets', 'op', 'transport_list'),
+                ('tm_aim', 'until', '^aim', 'transporter_aim', 4200), ('tm_aimed', 'op', 'foot_where'),
+                ('tm_open', 'try', '^open', 10, 450) + menu, ('tm_open2', 'try', '^open', 10, 300) + menu + ('press',),
+                ('tm_sel', 'try', 'sel=[^ ]*' + pat, 10, 600) + menu, ('tm_trip', 'try', '^closed', 10, 600) + menu,
+                ('arrive', 'try', '^room_changed', 10, 600, 'room_changed'), ('room', 'op', 'foot_where'),
+                ('tm_after', 'wait', 150), ('room_b', 'op', 'foot_where'),
+                ('near', 'op', 'person_look', a.metres),
+                ('talk', 'until', '^talk_[af][ia][mi]', 'person_talk', a.metres, 3000, 'aim'), ('talk_wait', 'wait', 300),
+                ('talked', 'op', 'conversation_look'), ('bye', 'op', 'conv_cancel'), ('bye_wait', 'wait', 60)]
+
+    @staticmethod
+    def early(a):
+        """--early-f1 on: the presser's F1 at once after its return aboard."""
+        return ([('f1k', 'op', 'input_local', 'action', ShiftD.COCKPIT_VIEW, 0), ('f1k_w', 'wait', 60)]
+                if a.early_f1 == 'on' else [])
+
+    @staticmethod
+    def resit(k):
+        """The presser's own view after it sat: held, its F1, up and down again, F1 again (pictures by `during`)."""
+        f1 = ('op', 'input_local', 'action', ShiftD.COCKPIT_VIEW, 0)
+        return ([('v_sat', 'wait', 300), ('ship_c', 'op', 'ship_look', k), ('f1', ) + f1, ('f1_w', 'wait', 300),
+                 ('ship_d', 'op', 'ship_look', k), ('up2', 'op', 'input', 'action', ShiftD.GET_UP, 0), ('up2_w', 'wait', 240),
+                 ('stood2', 'op', 'foot_where')] + TeleportMore.sit('sat2') +
+                [('v_sat2', 'wait', 300), ('ship_e', 'op', 'ship_look', k), ('f1b', ) + f1, ('f1b_w', 'wait', 300),
+                 ('ship_f', 'op', 'ship_look', k)])
 
     @staticmethod
     def walk(tag):
@@ -16436,13 +17580,17 @@ class ShiftD:
 
     @staticmethod
     def suit(k, a):
-        """The presser's spacesuit trip from its own ship in space and back aboard (the game's own docking)."""
-        return [('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k), ('hold', 'wait', a.hold),
+        """The presser's spacesuit trip from its own ship in space (or docked at the station: --suit-from) and back
+        aboard (the game's own docking)."""
+        docked = [('dock', 'until', '^docked', 'dock_station', a.station, 9000), ('settle', 'wait', 240)]
+        return (docked if getattr(a, 'suit_from', 'space') == 'docked' else []) + [
+                ('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k), ('hold', 'wait', a.hold),
                 ('up', 'op', 'input', 'action', ShiftD.GET_UP, 0), ('up_wait', 'wait', 240),
                 ('pre', 'op', 'foot_where'), ('key', 'op', 'suit_out'), ('suit_wait', 'wait', 300),
                 ('mid', 'op', 'foot_where'), ('home', 'op', 'suit_home', 1500), ('home_wait', 'wait', 240),
                 ('post', 'op', 'foot_where'), ('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k)] + \
-            ShiftD.walk('pw') + TeleportMore.sit('sat') + [('late', 'wait', 600), ('end', 'op', 'foot_where')]
+            ShiftD.early(a) + ShiftD.walk('pw') + TeleportMore.sit('sat') + (ShiftD.resit(k) if a.resit == 'on' else []) + \
+            [('late', 'wait', 600), ('end', 'op', 'foot_where')]
 
     @staticmethod
     def chain(k, a):
@@ -16456,9 +17604,11 @@ class ShiftD:
                        ('menu', 'try', '^shown=true', 5, 120, 'menu_look', 'PlatformUndockMenu')]) if a.way == 'key' else
                      [('key', 'op', 'goto_ship', k), ('key_w', 'wait', 60),
                       ('menu', 'poll', 'result=sent', 10, 600, 'goto_ship', k)]) +
-                    [('key_wait', 'wait', 300), ('post', 'op', 'foot_where'),
-                     ('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k)] +
-                    ShiftD.walk('pw') + TeleportMore.sit('sat') + [('late', 'wait', 600), ('end', 'op', 'foot_where')])
+                    [('key_wait', 'wait', 300), ('post', 'op', 'foot_where')] + ShiftD.early(a) +
+                    [('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k)] +
+                    ShiftD.walk('pw') + (ShiftD.transporter(k, a) if getattr(a, 'then', 'sit') == 'transporter' else
+                                         TeleportMore.sit('sat') + (ShiftD.resit(k) if a.resit == 'on' else [])) +
+                    [('late', 'wait', 600), ('end', 'op', 'foot_where')])
         if a.other == 'fly':
             steps = [('out', 'op', 'foot_where'), ('own_a', 'op', 'ship_look', k), ('oth_a', 'op', 'ship_look', 3 - k),
                      ('fly_on', 'op', 'input', 'state', ACCELERATE, 1), ('fly', 'wait', 120),
@@ -16467,7 +17617,8 @@ class ShiftD:
                 steps += [('ext_on', 'op', 'input_local', 'action', ShiftD.EXT_VIEW, 0), ('ext_w', 'wait', 60)]
         else:
             steps = ShiftD.out(k, a) + ShiftD.walk('cw')
-        for i in range((a.hold + (3600 if a.way == 'suit' else 1500)) // 150):
+        for i in range((a.hold + (3600 if a.way == 'suit' else 1500) + (2700 if a.resit == 'on' else 0) +
+                        (4500 if a.ext == 'on' else 0)) // 150):    # the watcher stays external past the key
             steps += [('o%d_w' % i, 'wait', 150), ('o%d' % i, 'op', 'foot_where'), ('m%d' % i, 'op', 'menu_look', 'PlatformUndockMenu')]
         steps += [('own_b', 'op', 'ship_look', k), ('oth_b', 'op', 'ship_look', 3 - k), ('ob', 'op', 'body_at')]
         if a.other == 'fly':
@@ -16485,9 +17636,11 @@ class ShiftD:
     def during(a, pids, clients, run_dir):
         """The run loop's hook (every 3 s): from the presser's 'pre' reading on, pictures of BOTH clients' windows (what
         each player sees around the key: whose view moves), at most 24 rounds (60 for the spacesuit's trip)."""
+        if getattr(a, 'then', 'sit') == 'transporter' and pids:
+            ShiftD.tm_clicks(a, pids, clients, run_dir)
         steps = clients[a.presser]['steps']
         n = ShiftD.state.get('n', 0)
-        if not pids or n >= (60 if a.way == 'suit' else 24) or not steps.get('pre'):
+        if not pids or n >= (60 if a.way == 'suit' or a.resit == 'on' else 24) or not steps.get('pre'):
             return
         (run_dir / 'shots').mkdir(exist_ok=True)
         tick = steps['pre'][-1].get('tick') if steps['pre'] else None
@@ -16505,13 +17658,149 @@ class ShiftD:
         ShiftD.state['n'] = n + 1
 
     @staticmethod
+    def picture_change(one, two):
+        """How much two BMPs of one window differ: the mean of |difference| (0..255) over a 64 x 36 grid of pixels of
+        both (None when either is not a 24/32-bit BMP of the same size). A menu drawn over the on-foot view: tens."""
+        def load(path):
+            data = Path(path).read_bytes()
+            start, width, height, bits = (int.from_bytes(data[10:14], 'little'), int.from_bytes(data[18:22], 'little', signed=True),
+                                          int.from_bytes(data[22:26], 'little', signed=True), int.from_bytes(data[28:30], 'little'))
+            if data[:2] != b'BM' or bits not in (24, 32) or width <= 0 or height == 0:
+                return None
+            return data, start, width, height, bits // 8
+        try:
+            a, b = load(one), load(two)
+        except OSError:
+            return None
+        if not a or not b or a[2:] != b[2:]:
+            return None
+        width, height, step = a[2], a[3], a[4]
+        rows, stride, total, n = abs(height), (width * step + 3) & ~3, 0, 0
+        for gy in range(36):
+            for gx in range(64):
+                x, y = int((gx + 0.5) * width / 64), int((gy + 0.5) * rows / 36)
+                at = a[1] + y * stride + x * step
+                total += sum(abs(a[0][at + i] - b[0][at + i]) for i in range(3))
+                n += 3
+        return total / n if n else None
+
+    @staticmethod
+    def tm_clicks(a, pids, clients, run_dir):
+        """--then transporter, the run loop's hook: the presser's clicks by window messages in its OWN window as its
+        chain's rows ask for them, each with pictures of both windows before and after (shots/tm-*-c*.bmp) and a line in
+        clicks.txt: 'open' the window's centre (the crosshair on the booth's button: X4's click on foot), 'row' the
+        destination row of the open TransporterMenu, 'go' its travel button (a double click on the row, then Enter, when
+        the menu stays open: 'go2', 'go3'), 'talk' the centre again with a person under the crosshair."""
+        import ui_window_input as win
+        k = a.presser
+        if len(pids) < k:
+            return
+        steps, st, pid = clients[k]['steps'], ShiftD.state, pids[k - 1]
+        shots = run_dir / 'shots'
+        shots.mkdir(exist_ok=True)
+        now = time.time()
+
+        def last(step):
+            rows = steps.get(step) or []
+            return rows[-1]['text'] if rows else ''
+
+        def pictures(tag):
+            for c, p in enumerate(pids[:2], 1):
+                try:
+                    rig.window_shot(p, shots / ('tm-%s-c%d.bmp' % (tag, c)))
+                except (OSError, rig.ctypes_error) as error:      # a picture is extra; the rows judge
+                    print('no picture of client %d: %s' % (c, error))
+
+        def click(name, action, why):
+            pictures(name + '-before')
+            try:
+                line = win.act(pid, action)
+            except Exception as error:          # said in the row: the click is the test
+                line = 'click failed: %s' % error
+            time.sleep(1.5)
+            pictures(name + '-after')
+            change = ShiftD.picture_change(shots / ('tm-%s-before-c%d.bmp' % (name, k)), shots / ('tm-%s-after-c%d.bmp' % (name, k)))
+            text = 'player %d %s: %s | %s | own window change %s' % (k, name, why[:300], line, '%.1f' % change if change is not None else '-')
+            st[('tm', name)] = now
+            st.setdefault('lines', []).append(text)
+            print(text, flush=True)
+            with open(run_dir / 'clicks.txt', 'a', encoding='utf-8') as f:
+                f.write(time.strftime('%H:%M:%S ') + text + '\n')
+
+        def at(text, x, y):
+            v = dict(re.findall(r' (%s|%s|vw|vh)=(-?[\d.]+)' % (x, y), ' ' + text))
+            if len(v) == 4 and float(v['vw']) > 0 and float(v['vh']) > 0:
+                return float(v[x]) / float(v['vw']), float(v[y]) / float(v['vh'])
+            return None
+
+        def row_at(text):
+            got = at(text, 'rx', 'ry')
+            r = re.search(r' want_row=(\d+)', text)
+            if got or not r or not re.search(r' vw=1280\.0 vh=720\.0', text):
+                return got
+            # no geometry from the menu's frames: X4's TransporterMenu as drawn in a 1280 x 720 window (v1j2's picture
+            # tm-menu-c2, 18 Dec): its rows 16 px apart from row 3 at y=232, centred at x=640
+            return 0.5, (232 + 16 * (int(r.group(1)) - 3)) / 720.0
+
+        def button_at(text):
+            got = at(text, 'bx', 'by')
+            if got or not re.search(r' vw=1280\.0 vh=720\.0', text):
+                return got
+            return 722 / 1280.0, 523 / 720.0        # its "Travel to" button in that picture
+
+        aim = last('tm_aim')
+        if aim.startswith('aimed') and ('tm', 'open') not in st:
+            click('open', ('click', 0.5, 0.5), aim)
+            return
+        menu = next((t for t in (last('tm_open2'), last('tm_open')) if t.startswith('open')), '')
+        if menu and ('tm', 'row') not in st:
+            pictures('menu')            # the menu as drawn in the presser's own window (no pointer moved yet)
+            row = row_at(menu)
+            if row:
+                click('row', ('click', row[0], row[1]), menu)
+            else:
+                st[('tm', 'row')] = now
+                print('player %d: no row %s in the menu: %s' % (k, a.room, menu[:300]), flush=True)
+            return
+        sel = last('tm_sel')
+        if ('tm', 'row') in st and ('tm', 'go') not in st and re.search(r'^open .*sel=\S*' + re.escape(a.room.split()[0]), sel):
+            button = button_at(sel)
+            if button:
+                click('go', ('click', button[0], button[1]), sel)
+            else:
+                st[('tm', 'go')] = now
+            return
+        trip = last('tm_trip')
+        row = row_at(menu or last('tm_open'))
+        if ('tm', 'go') in st and not trip.startswith('closed') and not last('arrive').startswith('room_changed') and row:
+            for name, action in (('go2', ('click', row[0], row[1], 'double')), ('go3', ('key', 0x0D))):
+                if (name, ) not in st and now - max(v for key, v in st.items() if key[0] == 'tm') > 12:
+                    st[(name, )] = True
+                    click(name, action, 'the menu still open after the travel button: ' + (trip or sel)[:200])
+                    return
+        if last('arrive').startswith('room_changed') and ('tm', 'arrived') not in st:
+            st[('tm', 'arrived')] = now
+            pictures('arrived')         # on foot in the new room: the crosshair, the eye height
+            win.release(pid)            # X4's own pointer again for the walk to a person
+            return
+        talk = last('talk')
+        if talk.startswith('talk_aimed') and ('tm', 'talk') not in st:
+            click('talk', ('click', 0.5, 0.5), talk)
+            win.release(pid)
+
+    @staticmethod
     def watch(a):
         return [('ship_look', k) for k in PLAYERS]
 
     @staticmethod
     def plan(a):
         kit = [(30, 'dock_kit', 1), (30, 'dock_kit', 2)]
-        return [kit + [(60 + 30 * (k - 1), 'chain', ShiftD.LIMIT, ShiftD.chain(k, a))] for k in PLAYERS]
+        limit = ShiftD.LIMIT
+        if getattr(a, 'then', 'sit') == 'transporter':
+            # the transporters around the presser (MD, canonical: in every client's plan at the same ticks), as onfoottalk
+            limit = ShiftD.TM_LIMIT
+            kit = kit + [(t, 'transporter_find', a.presser) for t in range(1500, limit, Rooms.FIND_EVERY)]
+        return [kit + [(60 + 30 * (k - 1), 'chain', limit, ShiftD.chain(k, a))] for k in PLAYERS]
 
     @staticmethod
     def report(check, clients, a):
@@ -16558,6 +17847,25 @@ class ShiftD:
             o, p, len(menus), menus[0]['text'][:120] if menus else ''))
         if a.way == 'suit':
             check.note('suit', 'player %d out: %s; back: %s' % (p, shown(cp, 'mid', 160), shown(cp, 'home', 160)))
+            # The 17 Dec owner's report: the suit's hatch stayed shut; the suit left at 2 m/s and one tick later crawled
+            # at 0.1-0.2 m/s against the hull. As X4 does for player 1 the speed holds (~1.9 m/s): two ticks after the
+            # exit's first row above 1.5 m/s, on the mover's own client (the rows are simulation: the other's agree).
+            rows = sorted(r for r in cp.get('suitv', []) if r[1] == p)
+            first = rows[0][0] if rows else None
+            later = [r[2] for r in rows if r[0] == first + 2] if rows else []
+            check('suit_speed', bool(later) and later[0] > 1.5,
+                  "player %d's suit two ticks after the exit: %s m/s (its first rows: %s)" % (
+                      p, later[0] if later else '-', ' '.join('%d:%.2f' % (r[0], r[2]) for r in rows[:6]) or 'none'))
+            same = sorted(r for r in co.get('suitv', []) if r[1] == p)
+            check.note('suit_rows', "client %d's rows of player %d's suit %s the mover's" % (o, p, 'equal' if same == rows else 'DIFFER from'))
+            steps = cp.get('suit_exit', [])
+            exits = cp.get('exit')
+            if p >= 2:
+                check('hatch', bool(exits) and exits[0] >= 1 and any(r[1] == p and r[2] in ('hatch', 'nohatch') for r in steps),
+                      "player %d's exit took X4's later steps on its client (given/hatches/none: %s; events %s)" % (
+                          p, '/'.join(map(str, exits)) if exits else 'no row', steps[:6]))
+            check.note('pictures', "judge the mover's own window (client %d: shots/c%d-*.bmp from its 'pre' reading on): open "
+                                   "space past the opened hatch, not the hull's inside" % (p, p))
         tele = {k: clients[k].get('tele') for k in PLAYERS}
         shown_tele = '; '.join('client %d tele=%s' % (k, '/'.join(map(str, tele[k])) if tele[k] else 'no row') for k in PLAYERS)
         if a.fix == 'off':
@@ -16567,15 +17875,198 @@ class ShiftD:
             check('tele', bool(tele[o] and tele[p]) and tele[o][0] == 1 and tele[o][1] >= 1 and tele[p][2] >= 1,
                   "player %d's teleport: the watching client %d skipped its reset, the mover's client %d kept its own "
                   '(installed/skipped/kept/why: %s)' % (p, o, p, shown_tele))
+            views = {k: clients[k].get('own_view') for k in PLAYERS}
+            if all(v is not None for v in views.values()):    # a DLL without the row: no check
+                kept = tele[p][2] if tele[p] else 0
+                check('own_view', views[o] == 0 and (views[p] >= kept >= 1 if p >= 2 else views[p] == 0),
+                      "the mover's own view: client %d (player %d) pressed its cockpit view after each of its own kept "
+                      'resets (slots 2..N only), the watcher none (own_view: %s; kept %d; pictures: the mover\'s window '
+                      'after it sits shows its cockpit)' % (p, p, views, kept))
         if a.ext == 'on':
             ext = {k: clients[k].get('ext') for k in PLAYERS}
             shown_ext = '; '.join('client %d ext=%s' % (k, '/'.join(map(str, ext[k])) if ext[k] else 'no row') for k in PLAYERS)
             check('ext', a.other == 'fly' and bool(ext[o]) and (ext[o][0] >= 1) == (a.fix == 'on'),
                   "player %d watches in the external view: its client skipped slot 114's camera for player %d's move "
                   '(fix on) or kept X4\'s (fix off) (skipped/kept: %s)' % (o, p, shown_ext))
+        if getattr(a, 'then', 'sit') == 'transporter':
+            ShiftD.tm_report(check, cp, p, a)
+
+    @staticmethod
+    def tm_report(check, c, p, a):
+        """--then transporter: each step on the presser's own client, by its rows and the run loop's clicks."""
+        def text(step):
+            rows = answers(c, step)
+            return rows[-1]['text'] if rows else ''
+        lines = ShiftD.state.get('lines', [])
+
+        def clicked(name):
+            return next((x for x in lines if (' %s: ' % name) in x), '')
+        check.note('left', 'player %d sat, stood up and left its ship again: %s / %s' % (p, shown(c, 'tsat', 120), shown(c, 't_out', 160)))
+        walked = last_answer(c, 'walk', 'there')
+        check('at_pad', bool(walked), 'player %d on the transporter pad after its return aboard: %s' % (
+            p, walked['text'][:200] if walked else shown(c, 'walk', 300)))
+        check('aimed', text('tm_aim').startswith('aimed'), "player %d's crosshair on the booth's button: %s" % (p, text('tm_aim')[:200] or shown(c, 'tm_aim', 200)))
+        by_mouse, by_state = text('tm_open').startswith('open'), text('tm_open2').startswith('open') and not text('tm_open').startswith('open')
+        check('menu_open', by_mouse or by_state,
+              "player %d's TransporterMenu open on its own client %s: %s | click %s" % (
+                  p, 'by the window click at the crosshair' if by_mouse else "by the client's own state click (the window's click opened nothing)"
+                  if by_state else '(never)', (text('tm_open2') or text('tm_open'))[:240], clicked('open')[:200] or 'none'))
+        check.note('menu_drawn', "player %d's own window before / with the menu: shots/tm-open-before-c%d, tm-open-after-c%d, tm-menu-c%d "
+                                 "(the change of its window by the click: %s)" % (p, p, p, p, clicked('open').rsplit('change ', 1)[-1] or '-'))
+        first = re.search(r' sel=(\S+)', text('tm_open2') if by_state else text('tm_open'))
+        sel = text('tm_sel')
+        check('row_click', bool(clicked('row')) and bool(re.search(r'sel=\S*' + re.escape(a.room.split()[0]), sel)),
+              "player %d's mouse click on the row %s selected it (selection at the menu's opening %s): %s | click %s" % (
+                  p, a.room, first.group(1) if first else '-', sel[:200] or shown(c, 'tm_sel', 200), clicked('row')[:200] or 'none'))
+        go = [x for x in lines if re.search(r' go\d?: ', x)]
+        arrive = text('arrive')
+        check('trip', arrive.startswith('room_changed') and text('tm_trip').startswith('closed'),
+              "player %d travelled by its own clicks (menu closed: %s; %s); clicks: %s" % (
+                  p, text('tm_trip')[:80] or '-', arrive[:120] or shown(c, 'arrive', 120), ' / '.join(x.split(': ', 1)[0] + ' ' + x.split('|')[1].strip()[:60] for x in go) or 'none'))
+        check.note('arrival', "player %d after the trip: %s (pictures shots/tm-arrived-c%d)" % (p, text('room_b')[:200], p))
+        talk, talked = text('talk'), text('talked')
+        if talk.startswith('talk_aimed') and clicked('talk'):
+            talks = c.get('talks', [])
+            check('talk', bool(talks), "player %d's mouse click on a person near the arrival: X4's talk asked (%s); %s" % (
+                p, talks[-1][:160] if talks else 'no UI_TALK row', talked[:160]))
+        else:
+            check.note('talk', 'player %d: no person clicked (not tested): %s' % (p, talk[:200] or shown(c, 'talk', 200)))
 
 
 SCENARIOS[ShiftD.name] = ShiftD
+
+
+# ---- a second dock at the same station: the transporter's list and its arrival (bug-fall, 17 Dec) ----------------------
+class Redock:
+    """0.27.1 report (own companies, player 2): after undocking and docking AGAIN at the same station, the transporter's
+    list had lost the trader corners and the trip to 'where my ship is' fell about 50 m through the floor (every row
+    shared by both clients). Here the mover (--movers) docks, gets up, walks out of the ship's rear to the nearest
+    transporter, travels to a trader corner (--room) and from there to the transporter entry of the station part its
+    own ship is docked at ('@home': the target whose component holds the ship), reads where it stands for 120 ticks,
+    goes back aboard (Go to Ship), sits, undocks, flies off and does it all a second time. Wanted, as X4 does it for
+    player 1: both rounds stand (no fall) and round 2's list holds every room round 1's did."""
+    name = 'redock'
+    sets = ()
+    minutes = 16
+    marks = ('d1_out', 'd1_home', 'd2_out', 'd2_home')
+    LIMIT = 30000
+    GET_UP, BACK = 0x115, 27
+    FALL = 3.0           # metres: a drop below the arrival's height that counts as a fall
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--station', default=Rooms.STATION, help='saved ID of the station to dock at twice')
+        s.add_argument('--movers', default='2', help='the players who dock twice, comma separated (the others wait in their ships)')
+        s.add_argument('--room', default='Trader', help="the first trip's target (a part of its name in the transporter's list)")
+        s.add_argument('--fly', type=int, default=300, help='ticks of full throttle between the undock and the second dock')
+        s.add_argument('--home', default='Dock Area', help="the own ship's dock area: a part of its row in the transporter's menu")
+
+    @staticmethod
+    def movers(a):
+        return [int(x) for x in str(a.movers).split(',') if x.strip()]
+
+    @staticmethod
+    def trip(t, to, after):
+        """One trip by the transporter as a person, from the booth the player stands at (its crosshair, X4's
+        TransporterMenu, the row holding `to`), then the place every 30 ticks for 120 ticks."""
+        steps = [(t + 'prompt', 'op', 'crosshair_look'), (t + 'trip', 'until', '^there', 'transporter_use', to, 900),
+                 (t + 'trip_wait', 'wait', after)]
+        for n in range(5):
+            steps += [(t + '%d' % n, 'op', 'body_at'), (t + '%d_w' % n, 'wait', 30)]
+        return steps + [(t + 'where', 'op', 'foot_where'), (t + 'list', 'op', 'transport_list')]
+
+    @staticmethod
+    def round(r, k, a):
+        t = 'd%d_' % r
+        steps = [(t + 'dock', 'until', '^docked', 'dock_station', a.station, 9000), (t + 'settle', 'wait', 240),
+                 (t + 'seat', 'op', 'foot_where'), (t + 'up', 'op', 'input', 'action', Redock.GET_UP, 0), (t + 'up_wait', 'wait', 150),
+                 (t + 'back_on', 'op', 'input', 'state', Redock.BACK, 1), (t + 'back', 'wait', 200),
+                 (t + 'back_off', 'op', 'input', 'state', Redock.BACK, 0), (t + 'out', 'op', 'foot_where'),
+                 (t + 'ship', 'op', 'ship_look', k),
+                 (t + 'found', 'try', 'points=[1-9]', 30, 900, 'transporter_look'), (t + 'list', 'op', 'transport_list'),
+                 (t + 'guide', 'op', 'avatar_guide', True), (t + 'walk', 'until', '^there', 'walk_trail', 0.5, 5400),
+                 (t + 'unguide', 'op', 'avatar_guide', False), (t + 'at_pad', 'op', 'foot_where'),
+                 (t + 'list_pad', 'op', 'transport_list'),
+                 (t + 'aim', 'until', '^aim', 'transporter_aim', 4200)]
+        # to a trader corner (--room), from there to the own ship's dock area (--home: its row in the menu), from
+        # there to the trader corner again (a room that stands, the control)
+        steps += Redock.trip(t + 'c', a.room, 300) + Redock.trip(t + 'h', a.home, 150)
+        steps += [(t + 'aboard', 'op', 'goto_ship', k), (t + 'aboard_w', 'wait', 60),
+                  (t + 'aboard_sent', 'poll', 'result=sent', 10, 600, 'goto_ship', k), (t + 'aboard_wait', 'wait', 300),
+                  (t + 'in', 'op', 'foot_where')] + TeleportMore.sit(t + 'sat')
+        return steps
+
+    @staticmethod
+    def chain(k, a):
+        if k not in Redock.movers(a):
+            return [('w0', 'wait', 600), ('w0_at', 'op', 'foot_where')]
+        return Redock.round(1, k, a) + [
+            ('undock_ready', 'poll', '^granted', 10, 900, 'undock_check'), ('undock', 'op', 'undock'),
+            ('undocked', 'poll', 'docked=false', 30, 1800, 'foot_where'),
+            ('fly_on', 'op', 'input', 'state', ACCELERATE, 1), ('fly', 'wait', a.fly),
+            ('fly_off', 'op', 'input', 'state', ACCELERATE, 0), ('away', 'op', 'ship_look', k)] + Redock.round(2, k, a) + [
+            ('end', 'op', 'foot_where')]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]
+
+    @staticmethod
+    def plan(a):
+        kit = [(30, 'dock_kit', k) for k in PLAYERS]
+        find = [(t, 'transporter_find', k) for t in range(1500, Redock.LIMIT, Rooms.FIND_EVERY) for k in Redock.movers(a)]
+        return [kit + find + [(60 + 30 * (k - 1), 'chain', Redock.LIMIT, Redock.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def targets(text):
+        """A transport_list answer as {component: (class, name, home)} (home: the target holds the own ship)."""
+        out = {}
+        for m in re.finditer(r'\b\d+:(\^?)(\d+)/([^/ ]*)/([^/ ]*)/(.*?)(?= \d+:\^?\d+/|$)', text or ''):
+            out[m.group(2)] = (m.group(3), m.group(5).strip(), bool(m.group(1)))
+        return out
+
+    @staticmethod
+    def heights(c, r, h='h'):
+        ys = []
+        for n in range(5):
+            row = last_answer(c, 'd%d_%s%d' % (r, h, n), 'body_at=')
+            m = row and re.search(r'off=(-?[\d.]+)/(-?[\d.]+)/(-?[\d.]+)', row['text'])
+            if m:
+                ys.append(float(m.group(2)))
+        return ys
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in Redock.movers(a):
+            c = clients[k]
+            for r in (1, 2):
+                t = 'd%d_' % r
+                docked = last_answer(c, t + 'dock', 'docked')
+                check(t + 'docked', bool(docked), 'player %d, dock %d: %s' % (k, r, 'tick %d' % docked['tick'] if docked else shown(c, t + 'dock')))
+                out = last_answer(c, t + 'out')
+                check.note(t + 'out', 'player %d, dock %d, out of its ship: %s' % (k, r, out['text'][:220] if out else shown(c, t + 'out')))
+                for name in ('list', 'list_pad', 'clist', 'hlist'):
+                    check.note(t + name, 'player %d, dock %d: %s' % (k, r, shown(c, t + name, 900)))
+                for h, what in (('c', 'the trader corner (--room)'), ('h', "its ship's dock area (--home)")):
+                    check.note(t + h + 'trip', 'player %d, dock %d, to %s: %s; then %s' % (
+                        k, r, what, shown(c, t + h + 'trip', 200), shown(c, t + h + 'where', 260)))
+                    ys = Redock.heights(c, r, h)
+                    drop = (ys[0] - min(ys)) if ys else None
+                    check(t + h + 'stands', len(ys) == 5 and drop < Redock.FALL,
+                          'player %d, dock %d: the height over 120 ticks after the trip to %s: %s (drop %s m)' % (
+                              k, r, what, ' '.join('%.2f' % y for y in ys) or shown(c, t + h + '0'),
+                              '%.2f' % drop if drop is not None else '-'))
+            l1 = Redock.targets((last_answer(c, 'd1_list', 'from=') or {}).get('text'))
+            l2 = Redock.targets((last_answer(c, 'd2_list', 'from=') or {}).get('text'))   # both: where the ship's rear leads
+            names1 = sorted(set(v[1] for v in l1.values()))
+            names2 = set(v[1] for v in l2.values())
+            lost = [n for n in names1 if n not in names2]
+            check('list_kept', bool(l1) and bool(l2) and not lost,
+                  'player %d: the transporter list at dock 2 (%d targets) holds every name of dock 1 (%d targets); lost: %s' % (
+                      k, len(l2), len(l1), ', '.join(lost) or '-'))
+
+
+SCENARIOS[Redock.name] = Redock
 
 
 class LiveStream:
@@ -16596,7 +18087,7 @@ class LiveStream:
     def options(s):
         s.add_argument('--presser', type=int, choices=(1, 2), default=2, help='the player who opens the live stream')
         s.add_argument('--hold', type=int, default=600, help='ticks of the live stream before the cockpit view key')
-        s.set_defaults(way='stream')
+        s.set_defaults(way='stream', resit='off', ext='off', early_f1='off')   # shiftd's during() reads these
 
     @staticmethod
     def chain(k, a):
@@ -17286,6 +18777,475 @@ class NotifyHail:
 
 
 SCENARIOS[NotifyHail.name] = NotifyHail
+
+
+# ---- a generic mission offer accepted the player's way: in that player's mission list ----------------------------------
+class OfferAccept:
+    """Player 1 and then player 2 each accept two generic offers of its own menus' lists the way a person does: the map's
+    offer context menu's Accept (MapMenu.buttonMissionOfferAccept) and the briefing menu's Accept
+    (MissionBriefingMenu.buttonAccept): the stock handlers, whose own SignalObject(actor, 'accept', offer) is the capture.
+    After each accept the mission manager is opened (both windows pictured) and the player's own list is read as the
+    stock menus read it (rc_look: own=[...]). Then both abort what they took. The owner's report of 17 Dec (0.27.0):
+    "I select them and accept them, but they don't show up on my list". Checked: each accept is replayed on both clients
+    for its slot (UI_REPLAY_APPLIED SignalObject(...,accept) claim=true), each accept adds one mission to the accepter's
+    own list, and the other player's list is unchanged by it (personal missions)."""
+    name = 'offeraccept'
+    minutes = 8
+    marks = ('seen_map', 'seen_brief', 'look_after')
+    sets = ()
+    START = 900
+    GAP = 1500        # player 2 starts that many ticks after player 1
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--fresh', action='store_true',
+                       help="accept only offers made in the game (X4's own generic generation for each slot at GEN after "
+                            "each client's offers_mark), not the save's")
+        s.add_argument('--click', action='store_true',
+                       help="the map's Accept is CLICKED as a person clicks it (window messages to that client's window, "
+                            "tools/dev/ui_window_input.py) in the offer's context menu, opened on the Mission Offers tab; "
+                            "pictures before and after each click in RUN/shots")
+        s.add_argument('--rowclick', action='store_true',
+                       help="with --click: the offer's context menu is opened as a person opens it, by a click on the offer's "
+                            "row in the Mission Offers tab (the stock list's onRowChanged), not by the test op; then Accept is clicked")
+        s.add_argument('--save', metavar='NAME',
+                       help="player 1 saves the game as NAME (the session page's Save game) after both players' accepts and "
+                            "before the aborts: a save of a session (--session) for x4ls continue")
+        s.add_argument('--talk', action='store_true',
+                       help="first an offer taken in a conversation with its client, as on a station or after an NPC's call: "
+                            "the offer's interaction (offer_interact), then the briefing that conversation opens, its Accept")
+        s.add_argument('--clients', type=int, choices=(2, 3), default=2, help='players (clients) of the run: 3 for player 3 too')
+        s.add_argument('--viewbreak', action='store_true',
+                       help="player 2 first walks out at --station, presses Shift+D and sits down (0.27.1's dark view without "
+                            "HUD until F1), then takes its offers in that state")
+        s.add_argument('--station', default=ShiftD.STATION, help='with --viewbreak: saved ID of the station player 2 docks at')
+
+    CLICKS = ('ctx_click', 'st1', 'st2')      # the steps whose answer is followed by a click on the Accept button
+    LADDER = (0.0, -0.6, 0.6)                 # the click's height against the estimate, in bottom-table lines, per try
+    state = {}
+
+    @staticmethod
+    def accept_point(text, tries):
+        """The Accept button's place as fractions of the window from an offer_ctx row (the context frame's top, its
+        bottom table's offset and height in view pixels; Accept is the left button of the table's last counted line)."""
+        v = dict(re.findall(r' (vw|vh|x|y|w|fy|by|bh|bl)=(-?[\d.]+)', ' ' + text))
+        if not all(k in v for k in ('vw', 'vh', 'x', 'y', 'w', 'by', 'bh', 'bl')) or float(v['vw']) <= 0 or float(v['bl']) <= 0:
+            return None
+        line = float(v['bh']) / float(v['bl'])
+        top = float(v['fy']) if float(v.get('fy', -1)) >= 0 else float(v['y'])
+        y = top + float(v['by']) + float(v['bh']) - line / 2 + OfferAccept.LADDER[min(tries, 2)] * line
+        return float(v['x']) + float(v['w']) * 0.25, y, float(v['vw']), float(v['vh'])
+
+    @staticmethod
+    def button_in_picture(path, fx, fy):
+        """The height (a fraction of the window) of the middle of the first run of the highlighted Accept button's blue
+        at least 8 pixels tall in the picture's column fx, from fy down (a reward that wraps makes the bottom table
+        taller than its lines say: live bm6b, 17 Dec); None when there is none. Reads the BMP rig.window_shot writes."""
+        data = Path(path).read_bytes()
+        start, width, height, bits = (int.from_bytes(data[10:14], 'little'), int.from_bytes(data[18:22], 'little', signed=True),
+                                      int.from_bytes(data[22:26], 'little', signed=True), int.from_bytes(data[28:30], 'little'))
+        if data[:2] != b'BM' or bits not in (24, 32) or width <= 0 or height == 0:
+            return None
+        rows, step = abs(height), bits // 8
+        stride = (width * step + 3) & ~3
+        x = min(width - 1, max(0, int(fx * width)))
+        run = 0
+        for y in range(max(0, int(fy * rows)), rows):
+            at = start + (rows - 1 - y if height > 0 else y) * stride + x * step
+            b, g, r = data[at], data[at + 1], data[at + 2]
+            run = run + 1 if (b >= 200 and g >= 120 and r <= 90) else 0
+            if run >= 8:
+                end = y
+                while end + 1 < rows:
+                    at = start + (rows - 2 - end if height > 0 else end + 1) * stride + x * step
+                    if not (data[at] >= 200 and data[at + 1] >= 120 and data[at + 2] <= 90):
+                        break
+                    end += 1
+                return (y - run + 1 + end) / 2 / rows
+        return None
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """--click: after a player's offer_ctx (or a state row that finds the context menu open or opened again), the
+        picture of both windows, a left click on that player's Accept button by window messages, a picture again."""
+        if not getattr(a, 'click', False):
+            return
+        import ui_window_input as win
+        for k in PLAYERS:
+            if len(pids) < k:
+                continue
+            rows = clients[k]['steps'].get('row_click') or []
+            if rows and (k, 'row_click') not in OfferAccept.state:
+                OfferAccept.state[(k, 'row_click')] = True
+                v = dict(re.findall(r' (rx|ry|vw|vh)=(-?[\d.]+)', ' ' + rows[-1]['text']))
+                line = 'player %d row_click: %s' % (k, rows[-1]['text'][:300])
+                if len(v) == 4 and float(v['vw']) > 0 and float(v['vh']) > 0:
+                    try:
+                        line += ' | ' + win.act(pids[k - 1], ('click', float(v['rx']) / float(v['vw']), float(v['ry']) / float(v['vh'])))
+                    except Exception as error:          # said in the row: the click is the test
+                        line += ' | click failed: %s' % error
+                else:
+                    line += ' | no row to click'
+                print(line, flush=True)
+                with open(run_dir / 'clicks.txt', 'a', encoding='utf-8') as f:
+                    f.write(time.strftime('%H:%M:%S ') + line + '\n')
+            for n, step in enumerate(OfferAccept.CLICKS):
+                rows = clients[k]['steps'].get(step) or []
+                if (k, step) in OfferAccept.state or not rows:
+                    continue
+                OfferAccept.state[(k, step)] = True
+                text = rows[-1]['text']
+                if step != 'ctx_click' and not (text.startswith('state=open') or ' reopened ' in text):
+                    continue
+                if ' vw=' not in text:            # a state row of the same menu: the context row's geometry
+                    text = rows[-1]['text'] + ' ' + (clients[k]['steps'].get('ctx_click') or [{'text': ''}])[-1]['text']
+                at = OfferAccept.accept_point(text, n)
+                (run_dir / 'shots').mkdir(exist_ok=True)
+                line = 'player %d %s: %s' % (k, step, text[:400])
+                if at:
+                    fx, fy = at[0] / at[2], at[1] / at[3]
+                    for c, pid in enumerate(pids, 1):
+                        shot = run_dir / 'shots' / ('p%d-%s-before-client%d.bmp' % (k, step, c))
+                        try:
+                            rig.window_shot(pid, shot)
+                            v = dict(re.findall(r' (vh|fy|by)=(-?[\d.]+)', ' ' + text))
+                            seen = OfferAccept.button_in_picture(shot, fx, (float(v['fy']) + float(v['by'])) / float(v['vh'])) \
+                                if c == k and len(v) == 3 and shot.exists() else None
+                            if seen is not None:
+                                line += ' | button seen at %.4f (estimate %.4f)' % (seen, fy)
+                                fy = seen
+                        except (OSError, rig.ctypes_error, ValueError, IndexError) as error:
+                            print('no picture of client %d: %s' % (c, error))
+                    try:
+                        line += ' | ' + win.act(pids[k - 1], ('click', fx, fy))
+                    except Exception as error:          # said in the row: the click is the test
+                        line += ' | click failed: %s' % error
+                    time.sleep(1.5)
+                    for c, pid in enumerate(pids, 1):
+                        try:
+                            rig.window_shot(pid, run_dir / 'shots' / ('p%d-%s-after-client%d.bmp' % (k, step, c)))
+                        except (OSError, rig.ctypes_error) as error:
+                            print('no picture of client %d: %s' % (c, error))
+                else:
+                    line += ' | no place to click'
+                print(line, flush=True)
+                with open(run_dir / 'clicks.txt', 'a', encoding='utf-8') as f:
+                    f.write(time.strftime('%H:%M:%S ') + line + '\n')
+
+    @staticmethod
+    def watch(a):
+        return []
+
+    GEN = 600
+
+    @staticmethod
+    def takes(a=None):
+        new = ('new',) if a is not None and getattr(a, 'fresh', False) else ()
+        steps = []
+        if a is not None and getattr(a, 'click', False):
+            # the map's Accept by a click (OfferAccept.during): the Mission Offers tab, the offer's context menu, then
+            # up to three clicks (each after a row that finds the menu open or opens it again), the offer's state after each
+            steps += [('mm0_map', 'op', 'rc_mm', 'open'), ('mm0_map_w', 'wait', 60), ('tab_click', 'op', 'offer_tab'), ('tab_click_w', 'wait', 90), ('map_probe', 'op', 'offer_map_probe'), ('map_probe_w', 'wait', 30),
+                      *((('row_click', 'op', 'offer_row'), ('row_click_w', 'wait', 450), ('ctx_click', 'op', 'offer_row_state'))
+                        if getattr(a, 'rowclick', False) else (('ctx_click', 'op', 'offer_ctx') + new,)),
+                      ('ctx_click_w', 'wait', 300),
+                      ('st1', 'op', 'offer_ctx_state', 'reopen'), ('st1_w', 'wait', 300), ('st2', 'op', 'offer_ctx_state', 'reopen'),
+                      ('st2_w', 'wait', 300), ('st3', 'op', 'offer_ctx_state'),
+                      ('new_map', 'op', 'mis_new'), ('look_map', 'op', 'rc_look'), ('mm_map_x', 'op', 'rc_mm', 'close'), ('mm_map_xw', 'wait', 60)]
+            ways = ('brief',)
+        else:
+            ways = ('map', 'brief')
+        if a is not None and getattr(a, 'talk', False):
+            # the offer taken in a conversation with its client (OfferAccept.options --talk), then the briefing's handler
+            steps += [('talk', 'op', 'offer_interact'), ('talk_w', 'wait', 240), ('talk_conv', 'op', 'conversation_look'),
+                      ('talk_menu', 'op', 'menu_look', 'MissionBriefingMenu'), ('acc_talk', 'op', 'offer_brief_accept'),
+                      ('acc_talk_w', 'wait', 150), ('talk_conv2', 'op', 'conversation_look'), ('new_talk', 'op', 'mis_new'),
+                      ('look_talk', 'op', 'rc_look'), ('talk_bye', 'op', 'conv_cancel'), ('talk_bye_w', 'wait', 120)]
+            ways = ('brief',)
+        for way in ways:
+            # the map's Accept works in the open map (the mission manager's map), the briefing's on its own
+            first = [('mm0_' + way, 'op', 'rc_mm', 'open'), ('mm0_%s_w' % way, 'wait', 60)] if way == 'map' else []
+            steps += first + [('acc_' + way, 'op', 'offer_accept_menu', 'map' if way == 'map' else 'briefing') + new, ('acc_%s_w' % way, 'wait', 150),
+                              ('new_' + way, 'op', 'mis_new'), ('look_' + way, 'op', 'rc_look'), ('mm_' + way, 'op', 'rc_mm', 'open'),
+                              ('mm_%s_w' % way, 'wait', 60), ('seen_' + way, 'op', 'rc_look'),
+                              ('seen_%s_hold' % way, 'wait', 300), ('mm_%s_x' % way, 'op', 'rc_mm', 'close'),
+                              ('mm_%s_xw' % way, 'wait', 60)]
+        return steps
+
+    @staticmethod
+    def plan(a):
+        g = OfferAccept.GAP
+        head = [('look_first', 'op', 'rc_look'), ('offers', 'op', 'offers_list'), ('offers_w', 'wait', 30), ('look0', 'op', 'rc_look'),
+                ('limit0', 'op', 'mis_limit'), ('shown0', 'op', 'offers_shown')]
+        tail = [('abort', 'op', 'mis_abort_new'), ('abort_w', 'wait', 120), ('look_end', 'op', 'rc_look')]
+        # --save NAME: player 1 saves the game as a person does (the session page's Save game) with every accepted mission
+        # still taken (player 2 holds its own until then), for x4ls continue: the same test in the continued game
+        name = getattr(a, 'save', None) if a is not None else None
+        saved = [('save', 'op', 'mp_save', name), ('save_w', 'wait', 600)] if name else []
+        held = [('save_hold', 'wait', 900)] if name else []
+        n = len(PLAYERS)
+        # --viewbreak: player 2 first walks out at a station, presses Shift+D (X4's fast travel back to its ship) and sits
+        # down: the 0.27.1 state where its window shows a dark view without HUD until F1 (bug-view); then takes its offers
+        brk = [] if a is None or not getattr(a, 'viewbreak', False) else \
+            ShiftD.out(2, a) + [('hold', 'wait', 300), ('key', 'op', 'input', 'action', ShiftD.UNDOCK, 0), ('key_wait', 'wait', 300),
+                                ('post', 'op', 'foot_where')] + TeleportMore.sit('sat') + [('sat_hold', 'wait', 300), ('broken', 'op', 'foot_where')]
+        chains = {1: head + OfferAccept.takes(a) + [('rest', 'wait', g * (n - 1)), ('look_after', 'op', 'rc_look')] + saved + tail}
+        for k in PLAYERS[1:]:
+            chains[k] = head[:1] + brk * (k == 2) + [('rest', 'wait', g * (k - 1) + (4000 if brk else 0))] + head[1:] + \
+                OfferAccept.takes(a) + [('look_after', 'op', 'rc_look'), ('rest2', 'wait', 60 + g * (n - k))] + held + tail
+        # --fresh: each client marks the offers it lists, then X4's own generic generation runs for every slot (canonical)
+        gen = [(OfferAccept.GEN - 100, 'offers_mark')] + [(OfferAccept.GEN + 10 * k, 'offers_gen', k) for k in PLAYERS] \
+            if a is not None and getattr(a, 'fresh', False) else []
+        span = 9000 + g * (n - 2) + (9000 if brk else 0)
+        return [gen + [(OfferAccept.START, 'chain', span, chains[k])] for k in PLAYERS]
+
+    @staticmethod
+    def own(row):
+        """The names in an rc_look row's own=[...] (this slot's listed missions), or None."""
+        m = re.search(r' own=\[([^\]]*)\]', row['text']) if row else None
+        return None if m is None else [x for x in m.group(1).split(',') if x]
+
+    @staticmethod
+    def report(check, clients, a):
+        for k in PLAYERS:
+            c = clients[k]
+            mine = {s: OfferAccept.own(last_answer(c, s)) for s in ('look_first', 'look0', 'look_map', 'look_brief', 'look_after', 'look_end')}
+            if getattr(a, 'click', False):
+                tab, ctx = last_answer(c, 'tab_click'), last_answer(c, 'ctx_click')
+                probe = last_answer(c, 'map_probe')
+                check.note('map probe', 'player %d: %s' % (k, probe['text'][:400] if probe else shown(c, 'map_probe')))
+                check.note('offers tab', 'player %d: %s; context: %s' % (k, tab['text'][:80] if tab else shown(c, 'tab_click'),
+                                                                        ctx['text'][:300] if ctx else shown(c, 'ctx_click')))
+                states = [(s, last_answer(c, s)) for s in ('st1', 'st2', 'st3')]
+                gone = [s for s, r in states if r and r['text'].startswith('state=gone')]
+                check('clicked', bool(gone), 'player %d: the offer after the clicks: %s' % (
+                    k, ' / '.join('%s %s' % (s, r['text'][:90] if r else '-') for s, r in states)))
+            seen0 = last_answer(c, 'shown0')
+            check.note('offers shown', 'player %d: %s' % (k, seen0['text'][:120] if seen0 else shown(c, 'shown0')))
+            ways = (('brief',) if getattr(a, 'click', False) else ('map', 'brief'))
+            if getattr(a, 'talk', False):
+                ways = ('talk', 'brief')
+                for s in ('talk', 'talk_conv', 'talk_menu', 'talk_conv2'):
+                    r = last_answer(c, s)
+                    check.note(s, 'player %d: %s' % (k, r['text'][:160] if r else shown(c, s)))
+                # the monitor's click on the offer opens X4's conversation with its briefing in this player's own window
+                brief = last_answer(c, 'talk_menu')
+                check('briefing', bool(brief) and brief['text'].startswith('shown=true'),
+                      "player %d's briefing after its click on the offer: %s" % (k, brief['text'][:120] if brief else shown(c, 'talk_menu')))
+            if getattr(a, 'viewbreak', False) and k == 2:
+                for s in ('post', 'sat', 'broken'):
+                    r = last_answer(c, s)
+                    check.note('view ' + s, 'player 2: %s' % (r['text'][:140] if r else shown(c, s)))
+            took = (1 if getattr(a, 'click', False) else 0)
+            for way in ways:
+                took += 1
+                acc = last_answer(c, 'acc_' + way)
+                new = last_answer(c, 'new_' + way)
+                check('accepted', bool(acc) and acc['text'].startswith('accepted'),
+                      'player %d by the %s: %s' % (k, way, acc['text'][:110] if acc else shown(c, 'acc_' + way)))
+                check('in list', bool(new) and new['text'].startswith('new=') and int(new['text'][4:].split()[0] or 0) >= took,
+                      "player %d after the %s's accept, its own list's new missions: %s" % (k, way, new['text'][:110] if new else shown(c, 'new_' + way)))
+            before, after = mine['look0'], mine['look_brief']
+            check('own list', before is not None and after is not None and len(after) == len(before) + took,
+                  'player %d: own missions %s -> %s' % (k, before, after))
+            o = 2 if k == 1 else 1     # the other players' accepts left this list alone
+            quiet = ('look_brief', 'look_after') if k == 1 else ('look_first', 'look0')
+            check('other', mine[quiet[0]] is not None and mine[quiet[0]] == mine[quiet[1]],
+                  "player %d's list while player %d accepted: %s -> %s" % (k, o, mine[quiet[0]], mine[quiet[1]]))
+            end = last_answer(c, 'abort')
+            check.note('abort', 'player %d: %s; own list at the end %s' % (k, end['text'][:80] if end else '-', mine['look_end']))
+
+    @staticmethod
+    def logs_report(check, logs, a):
+        for n, path in enumerate(logs, 1):
+            lines = rig.read_lines(Path(path))
+            accepts = [m for m in (re.search(r'UI_REPLAY_APPLIED tick=(\d+) slot=(\d) op=\d+ result=(\w+) what=SignalObject\((?:ID: )?\d+,accept\)( claim=\w+)?', x)
+                                   for x in lines) if m]
+            events = [m for m in (re.search(r'UI_REPLAY_APPLIED tick=(\d+) slot=(\d) op=\d+ result=(\w+) what=AddUITriggeredEvent\(MapMenu,'
+                                            r'(missionofferaccept|mission_context|missionoffer)\)', x) for x in lines) if m]
+            talked = [m for m in (re.search(r'UI_REPLAY_APPLIED tick=(\d+) slot=(\d) op=\d+ result=applied what=missionoffer\(\d+\)', x)
+                                  for x in lines) if m]
+            for k in PLAYERS:
+                if getattr(a, 'click', False):
+                    seen = [(m.group(1), m.group(4)) for m in events if m.group(2) == str(k)]
+                    check('clicked event', any(e == 'missionofferaccept' for _, e in seen),
+                          "client %d: player %d's map events (the Accept button's own event first): %s" % (n, k, seen[:8]))
+                if getattr(a, 'talk', False):
+                    # the click travels as the offer's interaction and every client raises it as player k (K.OFFER)
+                    talks = [m.group(1) for m in talked if m.group(2) == str(k)]
+                    check('offer raised', len(talks) == 1,
+                          "client %d: player %d's monitor click raised as its own: %s" % (n, k, talks[:4] or 'none'))
+                mine = [m for m in accepts if m.group(2) == str(k)]
+                check('replayed', len(mine) >= 2 and all(m.group(3) == 'applied' and m.group(4) == ' claim=true' for m in mine),
+                      "client %d: player %d's accepts replayed: %s" % (n, k, [(m.group(1), m.group(3), (m.group(4) or '').strip()) for m in mine][:4]))
+
+
+SCENARIOS[OfferAccept.name] = OfferAccept
+SCENARIOS[Captain.name] = Captain   # captains for every player (a player's report of 18 Dec)
+
+
+class ChatKey:
+    """The owner (18 Dec): 'people can't open the chat with / or \\'. The chat opens by the CHARACTER '/' or '\\' as the
+    player's layout types it (Shift / AltGr included), by F11, and by Open chat on the Esc menu's Multiplayer session
+    page. Both windows start on the US layout (a layout-switch message to each X4 window: nothing of Windows' own
+    settings changes); each client presses '/', '\\' (its real layout's key, gate.ui_char_key) and F11 by the chat's
+    stand-in key state (op chat_char / chat_vk: the second PC's console is locked, so no real key reaches X4 there).
+    Client 2 is then switched to the German layout and presses '/' (Shift+7), '7' alone (must not open), '\\' (AltGr)
+    and types a line (window messages WM_CHAR + Enter; the chat's ops if the box took no characters). Client 1 (the
+    host) gets the session page at step PAGE (native_gate_mp_menu_test) and its Open chat is clicked by a window
+    message at the place named in RUN/click-c1.txt ('FX FY', from the page's picture), then it types a line. With the
+    chat closed F11 goes to both windows as a key message: the chat stays closed and the stock capture records nothing."""
+    name = 'chatkey'
+    minutes = 8
+    marks = ('d_slash', 'page_look', 'a_after', 'b_slash', 'b_back', 'b_seen', 'a_seen')
+    PAGE = 2400
+    LIMIT = 9000
+    LINES = {1: 'ur1-host-line', 2: 'ur1-de-line'}
+    LAYOUTS = {'us': '00000409', 'de': '00000407'}
+    WM_CHAR, WM_INPUTLANGCHANGEREQUEST, F11 = 0x102, 0x50, 0x7a
+    sets = ("native_gate_mp_menu_test={slot='p1',tick=%d}" % PAGE,)
+    state = {}
+
+    @staticmethod
+    def options(s):
+        s.add_argument('--click-wait', type=int, default=2700, help='ticks the session page waits for its click')
+
+    @staticmethod
+    def us_checks():
+        return [('d_slash', 'op', 'chat_char', 0x2f), ('d_close1', 'op', 'chat_close'),
+                ('d_back', 'op', 'chat_char', 0x5c), ('d_close2', 'op', 'chat_close'),
+                ('c_f11', 'op', 'chat_vk', ChatKey.F11), ('c_close', 'op', 'chat_close'),
+                ('e_ctrl', 'op', 'chat_vk', 0x2bf), ('e_ctrl_close', 'op', 'chat_close')]
+
+    @staticmethod
+    def chain(k, a):
+        steps = [('w0', 'wait', 600)] + ChatKey.us_checks()
+        if k == 1:
+            return steps + [
+                ('e_pre', 'op', 'chat_look'), ('e_w', 'wait', 450), ('e_look', 'op', 'chat_look'),
+                ('page_w0', 'wait', ChatKey.PAGE - 1000), ('b_seen', 'op', 'chat_look'), ('page_look', 'op', 'chat_look'),
+                ('page_w', 'wait', a.click_wait), ('a_after', 'op', 'chat_look'), ('a_w', 'wait', 450),
+                ('a_fb_type', 'op', 'chat_type', ChatKey.LINES[1]), ('a_fb_send', 'op', 'chat_send'),
+                ('end_w', 'wait', 1200), ('end', 'op', 'chat_look')]
+        return steps + [
+            ('e_pre', 'op', 'chat_look'), ('e_w', 'wait', 450), ('e_look', 'op', 'chat_look'),
+            ('de_ask', 'op', 'chat_look'), ('de_w', 'wait', 600),
+            ('b_slash', 'op', 'chat_char', 0x2f), ('b_close1', 'op', 'chat_close'),
+            ('b_neg7', 'op', 'chat_vk', 0x37), ('b_close2', 'op', 'chat_close'),
+            ('b_back', 'op', 'chat_char', 0x5c), ('b_w', 'wait', 450),
+            ('b_fb_type', 'op', 'chat_type', ChatKey.LINES[2]), ('b_fb_send', 'op', 'chat_send'),
+            ('b_f11', 'op', 'chat_vk', ChatKey.F11), ('b_close3', 'op', 'chat_close'),
+            ('us_ask', 'op', 'chat_look'), ('us_w', 'wait', 300),
+            ('a_seen_w', 'wait', ChatKey.PAGE + a.click_wait + 900 - 2400), ('a_seen', 'op', 'chat_look'),
+            ('end_w', 'wait', 900), ('end', 'op', 'chat_look')]
+
+    @staticmethod
+    def watch(a):
+        return [('ship_look', k) for k in PLAYERS]     # each player's ship every 10 s: no key moved it
+
+    @staticmethod
+    def plan(a):
+        return [[(60, 'chain', ChatKey.LIMIT, ChatKey.chain(k, a))] for k in PLAYERS]
+
+    @staticmethod
+    def layout(pid, name):
+        """That X4 window's keyboard layout by WM_INPUTLANGCHANGEREQUEST (its own thread takes it; the layout is loaded
+        for this process only, KLF_NOTELLSHELL; no Windows setting is written)."""
+        import ctypes
+        from ctypes import wintypes
+        import ui_window_input as win
+        u = ctypes.windll.user32
+        u.LoadKeyboardLayoutW.restype = ctypes.c_void_p
+        u.LoadKeyboardLayoutW.argtypes = [wintypes.LPCWSTR, wintypes.UINT]
+        hkl = u.LoadKeyboardLayoutW(ChatKey.LAYOUTS[name], 0x80) or 0
+        ok = u.PostMessageW(win.window_of(pid), ChatKey.WM_INPUTLANGCHANGEREQUEST, 0, hkl)
+        return 'layout %s hkl=%x posted=%s' % (name, hkl, bool(ok))
+
+    @staticmethod
+    def type_line(pid, text):
+        import ui_window_input as win
+        hwnd = win.mouse(pid).hwnd
+        for ch in text:
+            win.u.PostMessageW(hwnd, ChatKey.WM_CHAR, ord(ch), 1)
+            time.sleep(0.05)
+        time.sleep(0.3)
+        win.act(pid, ('key', 0x0D))
+        return 'typed %d chars + Enter window=%x' % (len(text), hwnd)
+
+    @staticmethod
+    def during(a, pids, clients, run_dir):
+        """The run loop's hook (every 3 s): the layouts, the page's click, the typed lines and F11 by key messages."""
+        st = ChatKey.state
+        if len(pids) < 2:
+            return
+
+        def once(key, fn):
+            if key in st:
+                return
+            try:
+                st[key] = fn()
+            except Exception as error:        # an input of the rig: its failure is a row, never the run's end
+                st[key] = 'failed: %s' % error
+            print('chatkey %s: %s' % (key, st[key]), flush=True)
+            with open(run_dir / 'chatkey-rig.txt', 'a', encoding='utf-8') as f:
+                f.write('%.1f %s %s\n' % (time.time(), key, st[key]))
+
+        def got(k, step, pattern=None):
+            return any(r['ok'] and (pattern is None or re.search(pattern, r['text'])) for r in clients[k]['steps'].get(step, []))
+
+        once('us', lambda: ' | '.join(ChatKey.layout(pid, 'us') for pid in pids[:2]))
+        if got(1, 'e_pre') and got(2, 'e_pre'):
+            import ui_window_input as win
+            once('e_f11', lambda: ' | '.join(win.act(pid, ('key', ChatKey.F11)) for pid in pids[:2]))
+        if got(2, 'de_ask'):
+            once('de', lambda: ChatKey.layout(pids[1], 'de'))
+        def shots(label):
+            (run_dir / 'shots').mkdir(exist_ok=True)
+            return [rig.window_shot(pid, run_dir / 'shots' / ('%s-client%d.png' % (label, c))) for c, pid in enumerate(pids[:2], 1)]
+
+        if got(2, 'b_back', r'^opened'):
+            once('b_type', lambda: (time.sleep(1.0), ChatKey.type_line(pids[1], ChatKey.LINES[2]))[1])
+            once('b_shot', lambda: (time.sleep(3.0), shots('b-sent'))[1])
+        if got(2, 'us_ask'):
+            once('us2', lambda: ChatKey.layout(pids[1], 'us'))
+        click = run_dir / 'click-c1.txt'
+        if got(1, 'page_look') and click.exists() and 'click' not in st:
+            fx, fy = (float(x) for x in click.read_text(encoding='utf-8').split()[:2])
+            import ui_window_input as win
+            once('click', lambda: win.act(pids[0], ('click', fx, fy)))
+            once('a_shot', lambda: (time.sleep(1.5), shots('a-opened'))[1])
+        if got(1, 'a_after', r'input=true'):
+            once('a_type', lambda: ChatKey.type_line(pids[0], ChatKey.LINES[1]))
+            once('a_shot2', lambda: (time.sleep(3.0), shots('a-sent'))[1])
+
+    @staticmethod
+    def report(check, clients, a):
+        def ans(k, step, starts=None):
+            r = last_answer(clients[k], step, starts)
+            return r['text'] if r else shown(clients[k], step)
+
+        for k in PLAYERS:
+            check('us_keys', ans(k, 'd_slash').startswith('opened key=0x00bf') and ans(k, 'd_back').startswith('opened key=0x00dc'),
+                  "client %d, US layout: '/' %s; '\\' %s" % (k, ans(k, 'd_slash')[:60], ans(k, 'd_back')[:60]))
+            check('f11', ans(k, 'c_f11').startswith('opened key=0x007a'), 'client %d: F11 %s' % (k, ans(k, 'c_f11')[:60]))
+            check('ctrl_no', ans(k, 'e_ctrl').startswith('not_opened'), "client %d: Ctrl+'/' %s" % (k, ans(k, 'e_ctrl')[:60]))
+            pre, post = ans(k, 'e_pre'), ans(k, 'e_look')
+            check('f11_closed', 'input=false' in post and rig.field(pre, 'recorded') == rig.field(post, 'recorded'),
+                  'client %d: F11 key message with the chat closed: before %s / after %s' % (
+                      k, ' '.join(re.findall(r'(?:input|menus|recorded)=\S+', pre)), ' '.join(re.findall(r'(?:input|menus|recorded)=\S+', post))))
+        check('de_slash', ans(2, 'b_slash').startswith('opened key=0x0137'), "client 2, German: '/' (Shift+7) %s" % ans(2, 'b_slash')[:60])
+        check('de_7', ans(2, 'b_neg7').startswith('not_opened'), "client 2, German: '7' alone %s" % ans(2, 'b_neg7')[:60])
+        check('de_back', ans(2, 'b_back').startswith('opened key=0x06db'), "client 2, German: '\\' (AltGr) %s" % ans(2, 'b_back')[:60])
+        check('de_f11', ans(2, 'b_f11').startswith('opened key=0x007a'), 'client 2, German: F11 %s' % ans(2, 'b_f11')[:60])
+        check('page', 'input=true' in ans(1, 'a_after'), 'client 1 after Open chat: %s' % ans(1, 'a_after')[:120])
+        check('host_line', ChatKey.LINES[1] in ans(2, 'a_seen'), "client 2 shows the host's line: %s" % ans(2, 'a_seen')[-60:])
+        check('de_line', ChatKey.LINES[2] in ans(1, 'b_seen') or ChatKey.LINES[2] in ans(1, 'end'),
+              "client 1 shows client 2's line: %s" % ans(1, 'b_seen')[-60:])
+        check.note('typed', 'which way each line went: a_fb_send / b_fb_send = closed (the typed messages sent it) or sent '
+                   '(the op sent it): %s / %s' % (ans(1, 'a_fb_send')[:20], ans(2, 'b_fb_send')[:20]))
+
+
+SCENARIOS[ChatKey.name] = ChatKey
 
 
 if __name__ == '__main__':

@@ -627,11 +627,11 @@ def install():
     original_view = game.create_view
     original_command = session.client_command
 
-    def create_view(game_folder, view, junction=symlink_folder, leave_out=()):
+    def create_view(game_folder, view, junction=symlink_folder, leave_out=(), log=print):
         real_link = os.link
         os.link = _hard_or_soft(real_link)   # a view's files: hard links, symbolic ones across disks
         try:
-            return original_view(game_folder, view, junction=junction, leave_out=leave_out)
+            return original_view(game_folder, view, junction=junction, leave_out=leave_out, log=log)
         finally:
             os.link = real_link
 

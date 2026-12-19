@@ -143,7 +143,16 @@ def lobby_config(files, show=False, server=False, netplay=False, single=False, p
             + (', netplay = true' if netplay else '') + (', single = true' if single else '')
             + (f", pipe = '{pipe}', preview = true" if pipe else '')
             # a test of the privacy notice (X4LS_TEST_PRIVACY_OK=1): the page presses X4's own OK of the notice
-            + (', privacy_ok = true' if os.environ.get('X4LS_TEST_PRIVACY_OK') == '1' else '') + '}\n')
+            + (', privacy_ok = true' if os.environ.get('X4LS_TEST_PRIVACY_OK') == '1' else '')
+            # a test of the page's own rows (X4LS_TEST_PAGE_PICKS=card=NAME;rule=creative;..): each dropdown's own confirm
+            # handler takes its pick once, as a person's choice (native_gate_lobby.lua lobby.take_pick)
+            + (f", picks = {lua_list(test_page_picks())}" if test_page_picks() else '') + '}\n')
+
+
+def test_page_picks(environ=None):
+    """['KEY=CHOICE', ..] of X4LS_TEST_PAGE_PICKS (a test only): keys card, rule, budget, relations."""
+    text = (os.environ if environ is None else environ).get('X4LS_TEST_PAGE_PICKS', '')
+    return [p.strip() for p in text.split(';') if re.fullmatch(r'(card|rule|budget|relations)=[^;|\'\\]{1,64}', p.strip())]
 
 
 def session_config(overlay, files, slot, port, token, clients, profile_id, arm_at, relay_host, adaptive=None, window=None,
@@ -1005,7 +1014,7 @@ def lobby_run(o: LobbyOptions, log=print):
     game_id, slot = '', 0   # a server's game: the salt of its token (the server files this launcher's logs under it)
     drop_in = False         # ... and whether it takes more players while it runs
     try:
-        game.create_view(install, view, leave_out=leave)
+        game.create_view(install, view, leave_out=leave, log=log)
         target, files = install_lobby(o.overlay, view / 'extensions', clients, profile_id, o.show, bool(server))
         box = target / 'lobby'
 

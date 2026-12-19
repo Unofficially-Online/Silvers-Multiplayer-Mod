@@ -119,3 +119,46 @@ owned by a player's own faction other than X4's player faction has its zone, sec
 faction by X4's own SetKnown (slot 758, as 0x6df090 does). That faction knows what X4's player faction would. Not
 covered: a pool faction's NPC ships (their scripts' set_known names the player faction), the gates X4 reveals near X4's
 own player only (Gate slot 703).
+
+## The UI's player faction (18 Dec 2026)
+
+Measured on player 2's own client in own companies (two games, in sync): its diplomacy screen showed its own relation
+numbers and enemy flags but player 1's range words and colours ('Hostile (+25)' in red). X4's relation names and
+statuses (GetUIRelationName, GetFactionData, the relation status of objects) replace a side that is X4's player
+faction by the owner of the universe's player object (a cover's owner when covered); the exchange moves the tree and
+g_PlayerFaction to the slot's faction, not that owner. Here (native_gate_faction_ui_owner, a default) the tail jump
+of that function goes through the slots' near page to fpres_ui_owner: inside client k's scope on the UI thread the
+true player faction answers as the slot's own; a cover's owner stays. Status: ui_owner= (ours) and owner= (answers)
+in the FACTION_PRESENT row. Not covered: player 1's company is missing from player 2's diplomacy list (the list is
+the player object's encyclopedia, which never lists its own faction).
+
+
+## The relation colours (18 Dec 2026)
+
+Measured on player 2's own client after the fix above (one game, in sync): Teladi read 'Ally (+25)' but its row stayed
+red. The diplomacy list colours a row by X4's UI hostility test of the faction toward the player object (also the
+relation status of objects on the map and the target monitor); that test reads the object's owner through its own
+slots and the object's own relations, never the UI player faction. Its only callers are those UI functions. Here its
+entry (same switch) goes through the slots' near page to fpres_hostile: inside client k's scope on the UI thread,
+while the player object's true owner is the true player faction, the test runs with the slot's own faction in that
+field and X4's owner back after (the scope's exchange holds the faction tree the same way); a cover's owner and every
+other object stay. Status: ui_hostile= (ours) and hostile= (tests) in the FACTION_PRESENT row.
+
+Measured (diplo-c, 5ab117e3d, own companies, in sync 28,841 ticks): the entry was ours (ui_hostile=1) but answered
+nothing (hostile=0) and the row stayed red: X4 asks the test while it draws the rows (a colour is a function the
+widgets call), outside client k's scope, where the universe's player is player 1's. The wrapper now opens the scope
+for the call when none is open (pilot_present's local entry, as other modules' own calls do; hostile_scoped= counts
+them) and also reads a cover that holds the true player faction as the slot's own.
+
+
+## The target monitor's relation value (18 Dec 2026)
+
+The owner's report: after a relation change the map and the relations screen showed the new value, the ship's target
+monitor (a station of that faction selected) kept the old one. Reading: the monitor asks X4's relation answer of the
+selected object on every update; its value, LED and boost read the owner of the universe's player object through its
+slot directly (not the UI player faction) and the monitor asks outside client k's scope, so player 2+ saw the
+station's relation to player 1's company, which its own company's change never moved. The answer's entry
+(ui_player.relation_of_component; faction present's own near page, the slots' page has no room left) goes to
+fpres_target: on the UI thread inside client k's scope (opened for the call), the player object's owner and cover
+fields that hold the simulation's player faction hold the slot's own faction for the call (as fpres_hostile). Same
+switch. Status: ui_target= (ours) and target= (answers asked with the slot's own) in the FACTION_PRESENT row.

@@ -80,7 +80,7 @@ static void test_created_reset(void) {
     created_frames = created_assigned = created_retired = created_transient = created_other =
             created_excluded = 0;
     created_foreign_main = created_foreign_other = created_orphans = created_macro_unknown = created_rehash =
-            created_imported = created_duplicate = 0;
+            created_connected = created_imported = created_duplicate = 0;
     created_calls = created_noted = created_unreadable = created_pending_overflow = created_failures = 0;
     created_row_cursor = 0;
     created_digest = 0xcbf29ce484222325ULL;
@@ -253,6 +253,60 @@ static void test_created_hook(void) {
     test_created_reset();
     puts("created identity hook: original once with argument/result/LastError, recording gate, thread class, overflow and tick-range refusals verified");
 }
+/* A connection record as X4 lays it out: its ID, then its name as an MSVC string held inline. */
+typedef struct {
+    uint64_t vtable, id;
+    char name[16];
+    uint64_t size, capacity;
+} test_created_record;
+/* `o` hangs on the parent connection `record` named `name`. */
+static void test_created_connection(test_created_object *o, test_created_record *record, const char *name) {
+    size_t length = strlen(name);
+    assert(length < sizeof(record->name));
+    memset(record, 0, sizeof(*record));
+    memcpy(record->name, name, length);
+    record->size = length;
+    record->capacity = sizeof(record->name) - 1;
+    memcpy(o->object + X4_OFF_COMPONENT_PARENT_CONNECTION, &record, sizeof(record));
+}
+/* One client's frame 31: a ship and two turrets of one macro, noted in `swap` order, on named
+ * connections or not. */
+static void test_created_connected_client(uint64_t base, int swap, int named, uint64_t out[2]) {
+    static test_created_object sector, ship, t1, t2;
+    static test_created_record first, second;
+    test_created_reset();
+    test_created_object_init(&sector, TEST_CREATED_VT_ZONE, base, "cluster_02_sector001_macro", NULL);
+    assert(world_identity_record(base, 0x3fc));
+    test_created_object_init(&ship, TEST_CREATED_VT_SHIP, base + 1, "ship_arg_l_destroyer_01_a_macro",
+                             &sector);
+    test_created_object_init(&t1, TEST_CREATED_VT_WEAPON, base + 2, "turret_arg_l_laser_01_mk1_macro", &ship);
+    test_created_object_init(&t2, TEST_CREATED_VT_WEAPON, base + 3, "turret_arg_l_laser_01_mk1_macro", &ship);
+    if (named) {
+        test_created_connection(&t1, &first, "con_turret_01");
+        test_created_connection(&t2, &second, "con_turret_02");
+    }
+    created_note_with(ship.object, CREATED_MOVEWORKER);
+    created_note_with((swap ? &t2 : &t1)->object, CREATED_MOVEWORKER);
+    created_note_with((swap ? &t1 : &t2)->object, CREATED_MOVEWORKER);
+    assert(created_frame_with(31, test_created_find, test_created_map) && created_assigned == 3 &&
+           !created_failures);
+    out[0] = created_find_runtime(base + 2);
+    out[1] = created_find_runtime(base + 3);
+}
+/* Siblings of one macro made in another order (a station module's turrets and shield generators): keyed
+ * by their parent connection they keep their IDs; without one the order decides and the two swap. */
+static void test_created_connected(void) {
+    uint64_t a[2], b[2], c[2], d[2];
+    created_armed = 1;
+    test_created_connected_client(0xb000, 0, 1, a);
+    test_created_connected_client(0xb100, 1, 1, b);
+    assert(a[0] && a[1] && a[0] != a[1] && a[0] == b[0] && a[1] == b[1]);
+    test_created_connected_client(0xb200, 0, 0, c);
+    test_created_connected_client(0xb300, 1, 0, d);
+    assert(c[0] && c[1] && c[0] == d[1] && c[1] == d[0] && c[0] != a[0] && c[1] != a[1]);
+    created_armed = 0;
+    puts("created identity frames: siblings of one macro keep their IDs by parent connection in any order");
+}
 static void test_created_frames(void) {
     const unsigned zone[] = {22, 77, 109}, ship[] = {22, 35, 36, 73, 77, 91, 112, 117},
                    weapon[] = {22, 36, 77, 107}, effect[] = {22, 42, 77};
@@ -405,6 +459,7 @@ static void test_created_frames(void) {
     char status[1024];
     assert(created_status(status, sizeof(status)) && strstr(status, "assigned=1 ") &&
            strstr(status, "orphans=1 "));
+    test_created_connected();
     created_recording = 0;
     created_rows_armed = 0;
     test_created_reset();

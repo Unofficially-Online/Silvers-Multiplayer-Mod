@@ -110,3 +110,13 @@ pass read X4's per-PC view cache: one PC composed the wreck from the render's po
 and the game split 7 ticks after the death (every replay within four deaths; 'all' alone split too). 'all+outside'
 composes those calls from live transforms at the thread's game time: replay dd11a4 stayed in sync to its cap through
 8 deaths, 5 with a re-target, counters equal on both PCs (outside_composed_view=112116, failures=0).
+
+## 2026-12-18: the route calculator's two calls
+Two splits of the 0.27.2 candidate (After the Fall with own companies at tick 6469, and the same world continued at
+9367) were each one ice miner of player 2's sector (M solid miner, MiningCollect, flight behaviour 'pickup') whose
+motion parted in its last bits within one step, while it collected an ice fragment (lineardeceleration, keepangular:
+spinning) and every other ship stayed equal. The route calculator's job reads its components and obstacles through
+the hierarchy transform at 0xec13db and 0xec1ebd on its own thread, that is from each PC's published view cache, and
+no module routed those calls. They are sites 5 and 6 now: a chain holding an object without an Agent (a drifting
+wreck or fragment) is composed from live transforms at the pass's game time, every other call stays X4's (ships keep
+their bits). The calculator runs at the spline phase's points, where every client has the same pass.

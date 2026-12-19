@@ -14,6 +14,16 @@ enum {
     PSAVE_SAVED,
     PSAVE_HASHING
 };
+/* psave_quit's answer: nothing armed or hashing, the save and its jobs done, the armed save not made (the
+ * row says why), a job still running at PSAVE_QUIT_WAIT_MS. */
+enum {
+    PSAVE_QUIT_NONE,
+    PSAVE_QUIT_WRITTEN,
+    PSAVE_QUIT_CANCELLED,
+    PSAVE_QUIT_UNFINISHED
+};
+#define PSAVE_QUIT_WAIT_MS 8000u /* the quit's longest wait for the save jobs (X4's own save: about 5 s) */
+#define PSAVE_QUIT_POLL_MS 20u /* the quit's sleep between two looks at the jobs */
 typedef struct {
     int state, raw, level, gzip;
     uint64_t tick, drop, save_us;

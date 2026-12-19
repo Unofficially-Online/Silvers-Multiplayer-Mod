@@ -412,8 +412,8 @@ def steam_build(install):
 
 def x4_facts(install):
     """The X4 installation: its X4.exe build (the builds the gate accepts, or its size), Steam build, DLCs and other
-    extensions (names and versions only; not its folder)."""
-    from . import game
+    extensions (names and versions only; not its folder), its language."""
+    from . import game, savetext
     if not install or not Path(install).is_dir():
         return {'found': False}
     install = Path(install)
@@ -424,7 +424,9 @@ def x4_facts(install):
              'exe_size': safe(lambda: exe.stat().st_size),
              'exe_sha256': build.get('sha256') if build and build.get('sha256') else safe(sha256_file, exe),
              'steam_build': safe(steam_build, install),
-             'dlcs': safe(game.installed_dlcs, install, default={}), 'extensions': []}
+             'dlcs': safe(game.installed_dlcs, install, default={}), 'extensions': [],
+             # X4's language: the installation's lang.dat (Steam's language setting; X4 writes it into no log)
+             'language': safe(savetext.own_language, install)}
     extensions = install / 'extensions'
     for folder in sorted(extensions.iterdir()) if extensions.is_dir() else []:
         if not folder.is_dir() or folder.name.startswith(game.DLC_PREFIX):
@@ -803,7 +805,7 @@ def report_files(sources, meta, scrubber=None, now=None):
     log_found = safe(log_facts, path, default={}) if path is not None else {}
     x4 = machine['x4'] = dict(machine.get('x4') or {})
     x4['log'] = {name: log_found.get(name) for name in ('x4_build', 'x4_version', 'gamestart', 'worker_layout', 'render')}
-    x4['language'] = log_found.get('language')
+    x4['language'] = log_found.get('language') or x4.get('language')
     if isinstance(hardware.get('cpu'), dict) and log_found.get('worker_layout'):
         hardware['cpu'] = {**hardware['cpu'], 'x4_native_workers': log_found['worker_layout']['native_workers']}
     mod = machine['mod'] = dict(machine.get('mod') or {})

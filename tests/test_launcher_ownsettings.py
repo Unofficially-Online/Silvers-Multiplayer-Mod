@@ -101,8 +101,10 @@ class OwnSettingsTest(unittest.TestCase):
         self.assertEqual(got['autosave'], 'false')
         self.assertEqual(got['uisafemode'], 'false')
         self.assertEqual(got['lodfactor'], '0.25')                 # drawn detail only: the player's own
-        for key in ('effectdistance', 'trafficdensity', 'autoroll', 'aimassist', 'nosound', 'gamespeed', 'configversion'):
+        self.assertEqual(got['aimassist'], '0')                    # each player's own since 17 Dec (pstk_own_option)
+        for key in ('effectdistance', 'trafficdensity', 'autoroll', 'nosound', 'gamespeed', 'configversion'):
             self.assertNotIn(key, got, key)
+        self.assertTrue({'aimassist', 'forceshootatcursor'}.isdisjoint(ownsettings.SESSION_CONFIG))
         self.assertTrue(ownsettings.SESSION_CONFIG.isdisjoint({'res_width', 'fullscreen', 'fov', 'hudscale'}))
 
     def test_client_config_still_wins(self):

@@ -368,9 +368,13 @@ the other client's tint and sounds left out).
 
 ### Chat (built 27 Nov)
 
-Press `/` or `\` to open chat. Press **Enter** to send a line or **Esc** to close the box.
-The defaults use the keys left of right Shift and above or beside Enter on a US keyboard. The hint shows the
-characters on your keyboard, for example `-` and `#` in German or `!` and `*` in French.
+Type `/` or `\` to open chat, on any keyboard layout: the chat asks Windows which key types the character on
+your layout and takes the Shift or AltGr it needs there (German `/` = Shift+7, `\` = AltGr+ß; French `/` = Shift+`:`,
+`\` = AltGr+8). **F11** opens it too (the same key on every keyboard; X4 binds it only to a debug action). With the
+mouse: **Esc** menu > **Multiplayer session** > **Open chat**. Press **Enter** to send a line or **Esc** to close the box.
+(18 Dec: before this, the defaults were the US keys of `/` and `\` by position, so on German, French, Nordic and
+other layouts typing `/` or `\` did nothing, and any key needing AltGr was refused. A gate DLL from before 18 Dec
+keeps that: the US keys by position.)
 
 Use `/chatkey` to see your chat keys, `/chatkey ] F7` to choose two, or `/chatkey default` to reset them.
 You can also set **Chat key** on the Multiplayer page or pass `--chat-key` to `x4ls lobby`.

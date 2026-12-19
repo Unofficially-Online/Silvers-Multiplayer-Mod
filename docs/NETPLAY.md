@@ -841,7 +841,8 @@ overlay build, X4 starting again with the session), `hosting`, `joining`, `waiti
 this phase, as before), `restart` (the Steam helper), `error` (lines say why; Cancel goes back). A kit with a server
 keeps its own `starting`, `joined` and `playing`. Fields: `lines`, `code` (the join code; a LAN game's long invite code,
 also as `invite` for the older page), `public`, `host`, `can_start`, `network` {mode, mapping, public_ip_known,
-ping_ms}, `players` [{slot, ready, host}], `games` (at most 20: id, name, players, max, state, compatible, mode), `lan`
+ping_ms}, `p2p_paths` [{pair '2-3', way 'direct' | 'via host'}] (the host's in-game page of a peer-to-peer game,
+X4LS_P2P: its relay's NATIVE_GATE P2P row, netplay.p2p_paths; the host's own pairs left out), `players` [{slot, ready, host}], `games` (at most 20: id, name, players, max, state, compatible, mode), `lan`
 (at most 10: index, name, players, max, compatible), `progress` {what = session|download|overlay, done (a number)},
 `slot`, `arm_at`. The state keeps being written during the session (players, code, network), and the pump reads the
 page's COPY and LEAVE from the log then.
@@ -1096,6 +1097,30 @@ game's own start.
   `--milestone`: a continued game keeps its start); `x4ls lobby --base-start` sets the default the page marks.
 - **Ready-made:** `make_release_kit.py --prebuild-sessions 2,3,4 --prebuild-starts discover,terran1,split2,fight`.
 
+### Your own custom start (17 Dec, in work: command line only)
+
+Every player may bring a start made in X4's own Custom Game Start editor. The editor's Save writes it into that player's
+profile as `customgamestart/<name>.xml` (X4's gamestart schema). `customstarts.py` cuts it to a **start card**: the
+place (sector, position), money, the ship with its loadout, equipment mods and crew reference, the inventory and the
+blueprints, and the player's own faction relations (the editor's relations page: the rows between the player and another
+faction). Known space, the relations between other factions, stories, stations, research and the universe settings are
+the host's universe: left out and listed in the card. **Relations:** with own companies (`--mode factions`) a player's
+card sets the relations of that player's company, as its editor set them (the stock kit step at the session's creation,
+the same on every PC; the host as player 1 plays X4's own New Game of its card). With one shared company the host's start
+decides them: a joiner's card that sets relations gets the notice "faction relations are the host's in a shared-company
+game" and its ship, money and place still apply. The host may also turn own relations off (Host form "Own start
+relations", `--no-card-relations`), and a budgeted card's relations cost the budgeted editor's relation points
+(`--card-relation-points N`). A card is data (at most 64 KiB, checked field by field against a whitelist on both PCs,
+never run); it is refused, with a notice naming the player and the item, when it names a macro or ware the session's game
+data lacks (a mod's ship without that mod: base, DLCs and the session's mods are read at run time), or when the host
+allows no cards, no creative cards, or less than its worth (money + X4's average ware prices).
+The host's session makes that player's slot from the card by the stock per-player path: the card becomes a start of
+the catalog (`card<K>_<sha>`), taken as `--start K=<it> --omit K=world`; one save, loaded by every PC.
+- **Command line:** `x4ls new-session --base-start custom_creative --card 2=<file> [--card-budget CR]
+  [--no-creative-cards] [--no-card-relations] [--card-relation-points N]` (the file: an editor save or a card JSON). The lobby's own list ("My custom starts") and the
+  card's way through the lobby are on by default (proven live 18 Dec); `X4LS_CUSTOM_CARDS=0` turns them off. A master
+  without the 'card' field: the joiner readies without its card and plays the host's start.
+
 ## Restarts (25 Nov)
 
 From X4's Multiplayer button to being in the game, the player's X4 restarts once from a Steam-started X4 (its profile
@@ -1349,6 +1374,11 @@ X4's main thread, so the relay cannot tell such a step from a crash by its own d
   `play`) says `NGALIVE|5|<token>|<slot>|1` to the relay every 2 s, from its own thread and socket, while its X4 process
   lives, its gate has not stopped, its session has not ended and its crash note has no new `CRASH` line.
   `X4LS_ALIVE=0` turns it off (a rig's stand-in for an older launcher).
+  When its X4 exits with neither the gate's stop row nor the session's end (End task, taskkill, a crash, a hung quit
+  ended from outside: the gate sent no `NGLEAVE`), it says `NGALIVE|5|<token>|<slot>|0` three times: the relay counts
+  that slot as left (`NATIVE_GATE LEFT slot=S reason=0 why=process_gone`) and drops it at once, the host too
+  (`HOST_LEFT` at once instead of after the 15 s stall bound; 18 Dec ch1b). The word is taken only with the session's
+  token, for a slot of the session, from the IP address of that slot's reports (during the load by the token alone).
   A test option, `X4LS_HANG_STACKS=1` (or `=dump`), makes it take evidence when the relay says a client is `BUSY`:
   that client's `x4lan-crash.txt` as it is then and every thread's stack of its X4 (`hangstacks.py`, read-only; with
   `dump` a minidump too) into `RUN/client<k>/`. A busy X4 that never comes back leaves nothing in its own log otherwise
@@ -1506,7 +1536,9 @@ alone. Since then:
   time from the joiner's own saves.
 - **Factions**: Take on another player's company asks once more on the taker's page; the host's page shows "X sits in
   Y's company" with **Allow** (`ALLOW|K`), and Start waits until the host allows it or removes the player. Coop: no
-  confirmation (the row says "This was Y's player.").
+  confirmation (the row says "This was Y's player."). The round after the host's Resync asks nobody who is back in the
+  slot it sat in when the resync began under the same lobby name (or nameless in both): its company is its own again
+  and the continued game starts by itself (rejoin info `seated`; nethost.resync_back; 18 Dec).
 - **Master and older builds:** nothing new on the wire: the deployed master's fields and `/slot` carry all of it. A
   0.26.5 player in such a game is named by its /name only and never takes its slot back by itself.
 
@@ -1564,6 +1596,10 @@ mode (the master's relay, direct, LAN). `src/lockstep/launcher/rejoin.py`; the f
 player, or a pause inside the running session) is "Full resync" on the resync branch.
 The host's prepare (the continue's reference scan and one-player copy) runs by spans: `X4MP_SCAN_SPANS` and
 `X4MP_COPY_RUNS` are on by default (17 Dec, after the live OFF / ON pair; the same bytes as line by line); `=0` turns each off.
+A resync in place checks this PC's free memory (3 GB) once X4 is at its start menu, its game unloaded
+(`X4MP_INPLACE_FREE_AFTER_MENU`, on; `=0`: before the leave, as before 18 Dec): only a PC still short there restarts X4.
+Each step of a resync writes `resync: <step> <ms>` (ms since the press / since the joiner heard of it) into
+launcher.log, up to `resync: load_step` (the continued game's first step); `X4MP_RESYNC_ROWS=0` writes none.
 
 - **Manual by default (9 Dec, the owner's choice: restarts only when the host presses a button).** A split restarts
   nothing: no save-and-restart, no fall-back to an earlier save, no session end; the game goes on. Every player is told

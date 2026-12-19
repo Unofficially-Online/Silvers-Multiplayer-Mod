@@ -11,8 +11,27 @@
      In a session the answer is now raised to the UI as X4LAN_AskWay<k>, k the asking player (the player the conversation's
      frame runs for: slot k's scope makes X4's player player k's), and the client of player k alone sets it as its Plot
      course is set (SetGuidance, local: tools/dev/native_gate_probe.lua). Without the gate (no player list) it is the stock
-     line. Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk. -->
+     line. Our own lines only; the stock script is patched in memory by X4's own diff loading, never on disk.
+
+     Own companies: a person assigned to a post of a company ship (a crew member made its captain, a hire, a crew
+     transfer) belongs to the company of that ship. X4's confirm (AssignHiredActor) only posts an event; the stock cue
+     that handles it (NPCAssigned, its transfer a cue signalled later) runs in the simulation outside every scope, where
+     the player faction is player 1's company: it made player 2's new captain player 1's person (a crew member who
+     waits in the stock template list is instanced as one; an instanced one is handed to it), and the ship followed its
+     captain into player 1's company (cap2b, 18 Dec: player 2's ship read as player 1's from the assignment on, on both
+     clients, and player 2's next captain change on it was refused as not owned). Now the person's company is the
+     ship's when that ship belongs to a player slot's company (the slot factions the identity step listed,
+     md.X4LAN_PlayerIdentity.State.$isPool), else the player faction as in stock (coop, player 1, a game without the
+     gate: the same lines as before). -->
 <diff>
+ <add sel="/mdscript/cues/cue[@name='NPCAssigned']/cues/cue[@name='NPCAssigned_Transfer']/actions/set_value[@name='$Perform']" pos="before">
+  <set_value name="$X4LAN_Company" exact="if @md.X4LAN_PlayerIdentity.State.$isPool.{'$' + @$selectedobject.owner.id} then $selectedobject.owner else faction.player"/>
+  <debug_text text="'[X4LAN] CREW_COMPANY object=%s company=%s time=%s'.[@$selectedobject.idcode, $X4LAN_Company.id, player.age]" chance="if $X4LAN_Company == faction.player then 0 else 100"/>
+ </add>
+ <replace sel="/mdscript/cues/cue[@name='NPCAssigned']/cues/cue[@name='NPCAssigned_Transfer']/actions/do_if[3]/do_if[3]/do_if[2]/do_if[2]/do_if[2]/create_npc_from_template/@owner">$X4LAN_Company</replace>
+ <replace sel="/mdscript/cues/cue[@name='NPCAssigned']/cues/cue[@name='NPCAssigned_Transfer']/actions/do_if[3]/do_if[4]/do_else/do_if[1]/do_if[1]/@value">if $X4LAN_Company == faction.player then not $actor.isplayerowned else $actor.owner != $X4LAN_Company</replace>
+ <replace sel="/mdscript/cues/cue[@name='NPCAssigned']/cues/cue[@name='NPCAssigned_Transfer']/actions/do_if[3]/do_if[4]/do_else/do_if[1]/do_if[1]/set_owner/@faction">$X4LAN_Company</replace>
+ <replace sel="/mdscript/cues/cue[@name='NPCAssigned']/cues/cue[@name='NPCAssigned_Transfer']/actions/do_if[3]/do_if[4]/do_else/do_elseif[1]/create_npc_from_template/@owner">$X4LAN_Company</replace>
  <replace sel="/mdscript/cues/cue[@name='AskForWayFinishedHandler']/actions/do_if/signal_cue_instantly[@cue='md.Guidance.NewTarget']">
   <do_if value="@global.$X4LAN_Players.indexof.{player.entity} gt 0">
    <raise_lua_event name="'X4LAN_AskWay%s'.[global.$X4LAN_Players.indexof.{player.entity}]" param="event.param2.{1}"/>

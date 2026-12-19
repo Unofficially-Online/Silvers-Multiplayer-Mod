@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Transfers between players (own companies), the simulation's half (config native_gate_transfer; Lua:
+     native_gate_transfer.lua, native_gate_transfer_core.lua). Every client gets the same stamped request at the same
+     apply tick (the events family runs the giver's AddUITriggeredEvent in its scope; native_gate_ui_replay_core.lua stamps
+     the giver's slot and both companies from the session plan). Here every rule is checked again against the world, then
+     applied with X4's own actions: money moves account to account (transfer_money), a ship changes owner through X4's
+     own library for it (crew and pilot go with it) with its wing, its order queue cleared to a default order as X4's
+     boarding does. One TRANSFER_APPLIED line and one result to Lua per request. -->
+<mdscript name="X4LAN_Transfer" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+ <cues>
+  <cue name="State">
+   <actions>
+    <set_value name="$byId" exact="table[]"/>
+    <set_value name="$ready" exact="false"/>
+   </actions>
+  </cue>
+  <cue name="Give" instantiate="true">
+   <conditions><event_ui_triggered screen="'X4LAN_Transfer'" control="'Give'"/></conditions>
+   <actions>
+    <set_value name="$a" exact="event.param3"/>
+    <set_value name="$result" exact="'applied'"/>
+    <set_value name="$label" exact="''"/>
+    <set_value name="$detail" exact="'-'"/>
+    <set_value name="$want" exact="0Cr"/>
+    <do_if value="not State.$ready">
+     <do_all exact="lookup.faction.count" counter="$i">
+      <set_value name="State.$byId.{'$' + lookup.faction.{$i}.id}" exact="lookup.faction.{$i}"/>
+     </do_all>
+     <set_value name="State.$ready" exact="true"/>
+    </do_if>
+    <set_value name="$giver" exact="if typeof $a == datatype.table then @State.$byId.{'$' + $a.$giver} else null"/>
+    <set_value name="$receiver" exact="if typeof $a == datatype.table then @State.$byId.{'$' + $a.$receiver} else null"/>
+    <do_if value="typeof $a != datatype.table or typeof $giver != datatype.faction or typeof $receiver != datatype.faction">
+     <set_value name="$result" exact="'refused_request'"/>
+    </do_if>
+    <do_elseif value="$giver == $receiver">
+     <set_value name="$result" exact="'refused_same_company'"/>
+    </do_elseif>
+    <do_elseif value="$a.$kind == 'money'">
+     <!-- Lua numbers arrive as floats: whole credits come in two parts, each exact (as the identity's wallet step). -->
+     <do_if value="$a.$mega ge 0 and $a.$mega le 1000000 and $a.$units ge 0 and $a.$units lt 1000000">
+      <set_value name="$want" exact="($a.$mega)i * 1000000Cr + ($a.$units)i * 1Cr"/>
+     </do_if>
+     <do_if value="$want le 0Cr or $want gt 1000000Cr * 1000000">
+      <set_value name="$result" exact="'refused_credits'"/>
+     </do_if>
+     <do_elseif value="not $giver.hasownaccount or not $receiver.hasownaccount">
+      <set_value name="$result" exact="'refused_account'"/>
+     </do_elseif>
+     <do_elseif value="$giver.money lt $want">
+      <set_value name="$result" exact="'refused_balance'"/>
+     </do_elseif>
+     <do_else>
+      <set_value name="$g0" exact="$giver.money"/>
+      <set_value name="$r0" exact="$receiver.money"/>
+      <transfer_money from="$giver" to="$receiver" amount="$want" result="$moved"/>
+      <set_value name="$detail" exact="'giver=%s/%s receiver=%s/%s'.[($g0 / 1Cr)L, ($giver.money / 1Cr)L, ($r0 / 1Cr)L, ($receiver.money / 1Cr)L]"/>
+      <do_if value="$giver.money != $g0 - $want or $receiver.money != $r0 + $want">
+       <set_value name="$result" exact="'refused_readback'"/>
+      </do_if>
+     </do_else>
+    </do_elseif>
+    <do_elseif value="$a.$kind == 'ship'">
+     <set_value name="$ship" exact="@$a.$ship"/>
+     <do_if value="not @$ship.exists or not $ship.isclass.ship or $ship.isclass.spacesuit">
+      <set_value name="$result" exact="'refused_ship'"/>
+     </do_if>
+     <do_else>
+      <set_value name="$label" exact="'%s (%s)'.[$ship.knownname, $ship.idcode]"/>
+      <!-- the ship and its wing: every ship under its command, at any depth (X4's allsubordinates) -->
+      <set_value name="$all" exact="[$ship]"/>
+      <do_for_each name="$sub" in="$ship.allsubordinates">
+       <append_to_list name="$all" exact="$sub"/>
+      </do_for_each>
+      <set_value name="$aboard" exact="false"/>
+      <do_if value="global.$X4LAN_Players?">
+       <do_for_each name="$e" in="global.$X4LAN_Players">
+        <do_for_each name="$one" in="$all">
+         <do_if value="@$e.exists and ($e.hascontext.{$one} or $e.ship == $one)">
+          <set_value name="$aboard" exact="true"/>
+         </do_if>
+        </do_for_each>
+       </do_for_each>
+      </do_if>
+      <do_if value="player.entity.hascontext.{$ship}">
+       <set_value name="$aboard" exact="true"/>
+      </do_if>
+      <do_if value="$ship.trueowner != $giver">
+       <set_value name="$result" exact="'refused_not_owner'"/>
+      </do_if>
+      <do_elseif value="not $ship.isoperational or $ship.iswreck">
+       <set_value name="$result" exact="'refused_not_operational'"/>
+      </do_elseif>
+      <do_elseif value="$ship.ismission">
+       <set_value name="$result" exact="'refused_mission'"/>
+      </do_elseif>
+      <do_elseif value="$aboard">
+       <set_value name="$result" exact="'refused_player_aboard'"/>
+      </do_elseif>
+      <do_else>
+       <!-- X4's own owner change, the ship first: off its commander (a fleet of the giver it is in), its wing kept under
+            it; then the wing, each with its commander link (it stays the given ship's wing). Crew go with each ship. -->
+       <set_value name="$moved" exact="0"/>
+       <do_for_each name="$one" in="$all">
+        <do_if value="$one.trueowner == $giver">
+         <run_actions ref="md.LIB_Generic.TransferShipOwnership">
+          <param name="Ship" value="$one"/>
+          <param name="Faction" value="$receiver"/>
+          <param name="ReleaseSubordinates" value="false"/>
+          <param name="RemoveCommander" value="$one == $ship"/>
+         </run_actions>
+         <set_value name="$moved" operation="add"/>
+        </do_if>
+       </do_for_each>
+       <!-- the given ship's queue as X4's boarding leaves one: cleared (trades in flight cancelled with it), a default wait -->
+       <cancel_all_orders object="$ship"/>
+       <create_order id="'Wait'" object="$ship" default="true">
+        <param name="allowdocked" value="not $ship.iscapitalship"/>
+       </create_order>
+       <set_value name="$detail" exact="'ships=%s'.[$moved]"/>
+       <do_if value="$ship.trueowner != $receiver">
+        <set_value name="$result" exact="'refused_readback'"/>
+       </do_if>
+      </do_else>
+     </do_else>
+    </do_elseif>
+    <do_elseif value="$a.$kind == 'crew'">
+     <!-- Crew (v2): service crew and marines from the giver's ship to the receiver's ship, as X4's own direct crew
+          exchange moves them when the two ships share a container (docked at the same station, or one aboard the
+          other): the people are found aboard by name and role, then moved with X4's transfer action. Nobody comes
+          back; no captain moves. -->
+     <set_value name="$src" exact="@$a.$ship"/>
+     <set_value name="$dst" exact="@$a.$target"/>
+     <set_value name="$chosen" exact="[]"/>
+     <do_if value="not @$src.exists or not $src.isclass.ship or $src.isclass.spacesuit">
+      <set_value name="$result" exact="'refused_ship'"/>
+     </do_if>
+     <do_elseif value="not @$dst.exists or not $dst.isclass.ship or $dst.isclass.spacesuit or $dst == $src">
+      <set_value name="$result" exact="'refused_target'"/>
+     </do_elseif>
+     <do_else>
+      <set_value name="$label" exact="'crew to %s (%s)'.[$dst.knownname, $dst.idcode]"/>
+      <set_value name="$cc" exact="@$src.commoncontext.{$dst}"/>
+      <set_value name="$near" exact="$src.hascontext.{$dst} or $dst.hascontext.{$src}"/>
+      <do_if value="$cc and $cc.isclass.container">
+       <set_value name="$near" exact="true"/>
+      </do_if>
+      <set_value name="$n" exact="if typeof $a.$n == datatype.integer or typeof $a.$n == datatype.float then ($a.$n)i else 0"/>
+      <do_if value="$src.trueowner != $giver">
+       <set_value name="$result" exact="'refused_not_owner'"/>
+      </do_if>
+      <do_elseif value="$dst.trueowner != $receiver">
+       <set_value name="$result" exact="'refused_target'"/>
+      </do_elseif>
+      <do_elseif value="not $src.isoperational or not $dst.isoperational or $src.iswreck or $dst.iswreck">
+       <set_value name="$result" exact="'refused_not_operational'"/>
+      </do_elseif>
+      <do_elseif value="not $near">
+       <set_value name="$result" exact="'refused_range'"/>
+      </do_elseif>
+      <do_elseif value="$n lt 1 or $n gt 40">
+       <set_value name="$result" exact="'refused_person'"/>
+      </do_elseif>
+      <do_else>
+       <!-- each chosen person: the first one aboard of that name and role not chosen yet and not already moving -->
+       <do_all exact="$n" counter="$i">
+        <set_value name="$want_name" exact="@$a.{'$name' + $i}"/>
+        <set_value name="$want_role" exact="null"/>
+        <do_if value="@$a.{'$role' + $i} == 'service'">
+         <set_value name="$want_role" exact="entityrole.service"/>
+        </do_if>
+        <do_elseif value="@$a.{'$role' + $i} == 'marine'">
+         <set_value name="$want_role" exact="entityrole.marine"/>
+        </do_elseif>
+        <set_value name="$found" exact="null"/>
+        <do_if value="$want_role and $want_name">
+         <do_for_each name="$p" in="$src.people.list">
+          <do_if value="not $found and $src.people.{$p}.role == $want_role and $src.people.{$p}.name == $want_name and not $chosen.indexof.{$p} and not $src.people.{$p}.istransferscheduled">
+           <set_value name="$found" exact="$p"/>
+          </do_if>
+         </do_for_each>
+        </do_if>
+        <do_if value="$found">
+         <append_to_list name="$chosen" exact="$found"/>
+        </do_if>
+       </do_all>
+       <do_if value="$chosen.count != $n">
+        <set_value name="$result" exact="'refused_person'"/>
+       </do_if>
+       <do_elseif value="$dst.people.free lt $n">
+        <set_value name="$result" exact="'refused_room'"/>
+       </do_elseif>
+       <do_else>
+        <set_value name="$s0" exact="$src.people.count"/>
+        <set_value name="$d0" exact="$dst.people.count"/>
+        <transfer_people object="$dst" otherobject="$src" result="$moved" force="true">
+         <existing_people people="$chosen"/>
+        </transfer_people>
+        <set_value name="$label" exact="'%s crew to %s (%s)'.[@$moved.count, $dst.knownname, $dst.idcode]"/>
+        <set_value name="$detail" exact="'people=%s giver_ship=%s/%s receiver_ship=%s/%s'.[@$moved.count, $s0, $src.people.count, $d0, $dst.people.count]"/>
+        <do_if value="@$moved.count != $n">
+         <set_value name="$result" exact="'refused_readback'"/>
+        </do_if>
+       </do_else>
+      </do_else>
+     </do_else>
+    </do_elseif>
+    <do_elseif value="$a.$kind == 'station'">
+     <!-- Station (v3): X4's own station owner change (lib_generic TransferStationOwnership) step by step with one
+          difference: the station's subordinates (its traders, miners, defenders) go WITH it as a ship's wing does,
+          not released; one that carries a player stays the giver's (released as X4 releases them, with its own
+          wing). As X4 does: the station's account and its build storage's money go back to the giver first; then the
+          owner change (manager, workforce, crew and wares stay with the station), the control entities re-initialised.
+          Blueprints are not added (X4 adds them for the player faction only): the station works for the receiver;
+          changing its modules needs the receiver's own blueprints. Refused: the headquarters, a mission's station,
+          a build in progress, a player aboard or docked at it. -->
+     <set_value name="$st" exact="@$a.$station"/>
+     <do_if value="not @$st.exists or not $st.isclass.station">
+      <set_value name="$result" exact="'refused_station'"/>
+     </do_if>
+     <do_else>
+      <set_value name="$label" exact="'%s (%s)'.[$st.knownname, $st.idcode]"/>
+      <set_value name="$aboard" exact="player.entity.hascontext.{$st}"/>
+      <set_value name="$carriers" exact="[]"/>
+      <do_if value="global.$X4LAN_Players?">
+       <do_for_each name="$e" in="global.$X4LAN_Players">
+        <do_if value="@$e.exists and $e.hascontext.{$st}">
+         <set_value name="$aboard" exact="true"/>
+        </do_if>
+       </do_for_each>
+      </do_if>
+      <!-- the subordinates at any depth; one carrying a player (and its own wing) stays the giver's -->
+      <set_value name="$subs" exact="$st.allsubordinates"/>
+      <do_for_each name="$sub" in="$subs">
+       <set_value name="$held" exact="player.entity.hascontext.{$sub}"/>
+       <do_if value="global.$X4LAN_Players?">
+        <do_for_each name="$e" in="global.$X4LAN_Players">
+         <do_if value="@$e.exists and ($e.hascontext.{$sub} or $e.ship == $sub)">
+          <set_value name="$held" exact="true"/>
+         </do_if>
+        </do_for_each>
+       </do_if>
+       <do_if value="$held">
+        <append_to_list name="$carriers" exact="$sub"/>
+       </do_if>
+      </do_for_each>
+      <set_value name="$building" exact="@$st.buildingmodule.isbuilding or $st.hasstagedconstruction or @$st.buildstorage.builds.queued.count gt 0 or $st.isconstruction"/>
+      <do_if value="$st.trueowner != $giver">
+       <set_value name="$result" exact="'refused_not_owner'"/>
+      </do_if>
+      <do_elseif value="$st.isheadquarters">
+       <set_value name="$result" exact="'refused_headquarters'"/>
+      </do_elseif>
+      <do_elseif value="$st.ismission">
+       <set_value name="$result" exact="'refused_mission'"/>
+      </do_elseif>
+      <do_elseif value="not $st.isoperational or $st.iswreck">
+       <set_value name="$result" exact="'refused_not_operational'"/>
+      </do_elseif>
+      <do_elseif value="$building">
+       <set_value name="$result" exact="'refused_building'"/>
+      </do_elseif>
+      <do_elseif value="$aboard">
+       <set_value name="$result" exact="'refused_player_aboard'"/>
+      </do_elseif>
+      <do_else>
+       <!-- the ships that go with it: every subordinate not under (or being) a player's carrier -->
+       <set_value name="$give" exact="[]"/>
+       <do_for_each name="$sub" in="$subs">
+        <set_value name="$stay" exact="$carriers.indexof.{$sub} gt 0"/>
+        <do_for_each name="$c" in="$carriers">
+         <do_if value="$c.allsubordinates.indexof.{$sub} gt 0">
+          <set_value name="$stay" exact="true"/>
+         </do_if>
+        </do_for_each>
+        <do_if value="not $stay and $sub.trueowner == $giver">
+         <append_to_list name="$give" exact="$sub"/>
+        </do_if>
+       </do_for_each>
+       <!-- a player's carrier leaves the station's command as X4 releases subordinates -->
+       <do_for_each name="$c" in="$carriers">
+        <do_if value="$c.commander == $st">
+         <create_order object="$c" id="'AssignCommander'" immediate="true">
+          <param name="commander" value="null"/>
+         </create_order>
+        </do_if>
+       </do_for_each>
+       <!-- X4's way: the station's and its build storage's money back to the owner before the change -->
+       <set_value name="$back" exact="0Cr"/>
+       <do_if value="$st.money gt 0Cr">
+        <set_value name="$back" exact="$back + $st.money"/>
+        <transfer_money from="$st" to="$giver" amount="$st.money"/>
+       </do_if>
+       <do_if value="@$st.buildstorage.money gt 0Cr">
+        <set_value name="$back" exact="$back + $st.buildstorage.money"/>
+        <transfer_money from="$st.buildstorage" to="$giver" amount="$st.buildstorage.money"/>
+       </do_if>
+       <set_owner object="$st" faction="$receiver"/>
+       <set_known object="$st" known="true"/>
+       <do_if value="@$st.buildstorage.exists and $st.buildstorage.owner != $receiver">
+        <set_owner object="$st.buildstorage" faction="$receiver"/>
+       </do_if>
+       <get_control_entities object="$st" groupname="$ControlEntities"/>
+       <set_value name="$HasManager" exact="false"/>
+       <set_value name="$HasShiptrader" exact="false"/>
+       <do_for_each name="$ce" in="$ControlEntities">
+        <do_if value="$ce.controlpost == controlpost.manager">
+         <set_value name="$HasManager" exact="true"/>
+        </do_if>
+        <do_elseif value="$ce.controlpost == controlpost.shiptrader">
+         <set_value name="$HasShiptrader" exact="true"/>
+        </do_elseif>
+       </do_for_each>
+       <reinitialise_control_entities object="$st"/>
+       <do_if value="not $HasManager or not $HasShiptrader">
+        <signal_objects object="player.galaxy" param="'init station'" param2="$st" param3="false"/>
+       </do_if>
+       <!-- the wing: each ship by X4's ship library, its commander link kept (it stays the station's) -->
+       <set_value name="$moved" exact="0"/>
+       <do_for_each name="$one" in="$give">
+        <run_actions ref="md.LIB_Generic.TransferShipOwnership">
+         <param name="Ship" value="$one"/>
+         <param name="Faction" value="$receiver"/>
+         <param name="ReleaseSubordinates" value="false"/>
+         <param name="RemoveCommander" value="false"/>
+        </run_actions>
+        <set_value name="$moved" operation="add"/>
+       </do_for_each>
+       <set_value name="$detail" exact="'ships=%s kept=%s money_back=%s'.[$moved, $carriers.count, ($back / 1Cr)L]"/>
+       <do_if value="$st.trueowner != $receiver">
+        <set_value name="$result" exact="'refused_readback'"/>
+       </do_if>
+      </do_else>
+     </do_else>
+    </do_elseif>
+    <do_else>
+     <set_value name="$result" exact="'refused_request'"/>
+    </do_else>
+    <set_value name="$credits" exact="if $a.$kind == 'money' then ($want / 1Cr)L else 0L"/>
+    <debug_text text="'[X4LAN] TRANSFER_APPLIED kind=%s from=%s to=%s result=%s credits=%s %s time=%s'.[@$a.$kind, @$a.$from, @$a.$to, $result, $credits, $detail, player.age]"/>
+    <raise_lua_event name="'X4LAN_Transfer.Result'" param="'%s|%s|%s|%s|%s|%s'.[@$a.$kind, $result, (@$a.$from)i, (@$a.$to)i, $credits, $label]"/>
+   </actions>
+  </cue>
+ </cues>
+</mdscript>

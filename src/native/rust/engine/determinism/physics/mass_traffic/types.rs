@@ -21,6 +21,22 @@ pub const BEFORE: u64 = 6;
 pub const AFTER: u64 = 2;
 /// Maximum slice of the main thread's shutdown wait.
 pub const QUIT_MS: u32 = 16;
+/// The shutdown's endless wait: one row this often (ms) while the MoveWorker lives.
+pub const NOTE_MS: u64 = 5000;
+/// The shutdown's endless wait ends X4 itself after this long (ms), a row first.
+pub const GIVE_UP_MS: u64 = 30000;
+/// The quit wait's act: wait a slice (MT_QUIT_WAIT).
+pub const ACT_WAIT: i32 = 0;
+/// The quit wait's act: the armed save with the world held, then the owed pass (MT_QUIT_SAVE_HELD).
+pub const ACT_SAVE_HELD: i32 = 1;
+/// The quit wait's act: the armed save cancelled (the world going) and its jobs waited for (MT_QUIT_SAVE_GOING).
+pub const ACT_SAVE_GOING: i32 = 2;
+/// The quit wait's act: the owed pass alone (MT_QUIT_PAY).
+pub const ACT_PAY: i32 = 3;
+/// The quit wait's act: the long-wait row (MT_QUIT_NOTE).
+pub const ACT_NOTE: i32 = 4;
+/// The quit wait's act: the end of X4 (MT_QUIT_GIVE_UP).
+pub const ACT_GIVE_UP: i32 = 5;
 
 /// One pass, shared with the test program and the render and session modules.
 #[repr(C)]

@@ -239,6 +239,16 @@ def canonical(value):
     return value.isdecimal() and value.isascii() and str(int(value)) == value
 
 
+def relay_cut_parse(text, clients):
+    """--p2p-relay-cut 'SLOT@S' (test only): (slot, seconds after the start), or None when malformed."""
+    slot, at, seconds = text.partition('@')
+    try:
+        slot, seconds = int(slot), float(seconds)
+    except ValueError:
+        return None
+    return (slot, seconds) if at and 1 <= slot <= clients and 0 < seconds < 86400 else None
+
+
 def wall_text(seconds):
     """UTC wall-clock seconds as 2026-12-04T11:32:05.123Z: the at= of the relay's STALL and DROP notices (the gate's
     STEP_HANG lines in a client's crash note and log use the same form, diagnostics/watches/step_watch.h)."""
@@ -1833,6 +1843,19 @@ def main():
                           help='forward the proposal of every report to the other clients at once (NGFWD): clients run up to W-k ticks '
                           'past their permits on them, and the plan covers the slowest pair of players instead of the round '
                           'trip of each (docs/LOCKSTEP-NSLOT-WIRE.txt FORWARDING); no --adaptive-changes with it')
+    adaptive.add_argument('--adaptive-p2p', action='store_true',
+                          help='with --adaptive-forward: peer-to-peer input paths (docs/LOCKSTEP-NSLOT-WIRE.txt P2P): tell every client '
+                          "the others' addresses (NGP2PADDR), take their direct round trips (NGP2PRTT) and size the delay from each "
+                          "pair's best path; the clients send each proposal direct as well; the relay stays the one authority")
+    adaptive.add_argument('--p2p-pair-ms', type=str, default='', metavar='I-J=MS[,...]',
+                          help='test only, with --adaptive-p2p and every client on one PC: an emulated direct link of this round trip '
+                          'for each pair named (a proxy on loopback); the other pairs get no candidate and stay relayed')
+    adaptive.add_argument('--p2p-cut-at-s', type=float, default=0, metavar='S',
+                          help="test only, with --p2p-pair-ms: the emulated direct links drop every datagram from S seconds after the "
+                          "relay's start (the direct path lost in the middle of a game); the control file's 'p2pcut' does it at once")
+    adaptive.add_argument('--p2p-relay-cut', type=str, default='', metavar='SLOT@S',
+                          help='test only, with --p2p-pair-ms: from S seconds after the start the relay hears nothing from SLOT and '
+                          'sends it nothing (its link to the relay alone lost; its emulated direct links live on): a drop with harvest')
     adaptive.add_argument('--stall-report-ms', type=float, default=1000, metavar='MS',
                           help='report a client the others have waited for this long (default 1000)')
     adaptive.add_argument('--stall-drop-ms', type=float, default=0, metavar='MS',
@@ -2021,6 +2044,14 @@ def main():
         if args.live_inputs: p.error('--adaptive needs protocol 5; --live-inputs needs protocol 2')
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from native_gate_adaptive import AdaptiveBarrier, JournalReplayBarrier
+        from native_gate_p2p import PairProxy, parse_pairs
+        if args.adaptive_p2p and not args.adaptive_forward: p.error('--adaptive-p2p needs --adaptive-forward')
+        if (args.p2p_pair_ms or args.p2p_cut_at_s) and not args.adaptive_p2p: p.error('--p2p-pair-ms and --p2p-cut-at-s need --adaptive-p2p')
+        try: p2p_pairs = parse_pairs(args.p2p_pair_ms, args.clients)
+        except ValueError as error: p.error(f'--p2p-pair-ms: {error} is not I-J=MS with two slots 1..clients and 0..2000 ms')
+        if args.p2p_cut_at_s and not p2p_pairs: p.error('--p2p-cut-at-s needs --p2p-pair-ms')
+        if args.p2p_relay_cut and (not p2p_pairs or not relay_cut_parse(args.p2p_relay_cut, args.clients)):
+            p.error('--p2p-relay-cut needs --p2p-pair-ms and SLOT@S (a slot of the session, S > 0)')
         replay = {}
         if args.replay_journal:
             from native_gate_join import load_journal
@@ -2073,8 +2104,16 @@ def main():
                                       grace_ms=args.stall_grace_ms if args.stall_drop_ms else 0.0,
                                       **({'load_alive_drop_ms': args.load_alive_drop_ms}
                                          if args.load_alive_drop_ms is not None else {}),
-                                      **({'stand_in': stand_in} if stand_in else {}))
+                                      **({'stand_in': stand_in} if stand_in else {}),
+                                      **({'p2p': True, 'p2p_pairs': p2p_pairs} if args.adaptive_p2p and not replay else {}))
         except ValueError as error: p.error(f'--adaptive: {error}')
+        if args.adaptive_p2p and replay:
+            print('NATIVE_GATE RELAY REPLAY p2p=off (a replay serves the journal: no direct copies)', flush=True)
+        elif p2p_pairs:
+            barrier.p2p.proxy = PairProxy(p2p_pairs)
+            barrier.p2p.proxy.start()
+            print('NATIVE_GATE RELAY P2P_TEST pairs=' + ','.join(f'{i}-{j}={ms:g}' for (i, j), ms in sorted(p2p_pairs.items()))
+                  + (f' cut_at_s={args.p2p_cut_at_s:g}' if args.p2p_cut_at_s else ''), flush=True)
         if stand_in:
             print(f'NATIVE_GATE RELAY STAND_IN slots={",".join(map(str, barrier.stand_in))} from=0 '
                   f'played={",".join(map(str, barrier.active()))} protocol=5', flush=True)
@@ -2264,6 +2303,9 @@ def main():
             if len(words) == 2 and words[0] == 'kick' and words[1].isdigit() and hasattr(barrier, 'kick'):
                 print(f'NATIVE_GATE RELAY CONTROL kick slot={words[1]}', flush=True)
                 out += barrier.kick(int(words[1]), now)
+            elif words == ['p2pcut'] and getattr(getattr(barrier, 'p2p', None), 'proxy', None) is not None:
+                print('NATIVE_GATE RELAY CONTROL p2pcut', flush=True)   # test only: the emulated direct links go quiet
+                barrier.p2p.proxy.cut()
             elif len(words) == 2 and words[0] == 'resync' and RESYNC_WORD.fullmatch(words[1]) and hasattr(barrier, 'resync_word'):
                 # (every barrier with the word: protocol 5's and the drop-in relay's JoinBarrier, 10 Dec: a game with
                 # drop-in slots refused the host's resync here)
@@ -2289,6 +2331,8 @@ def main():
             return
         order += 1
         heapq.heappush(outbound, (time.perf_counter()+delay(time.perf_counter(), dest), order, packet, dest))
+    started_at = time.perf_counter()   # --p2p-cut-at-s counts from here
+    relay_cut = set()                  # test only (--p2p-relay-cut): the cut slot's addresses, once cut
     try:
         while True:
             timing.loop(time.perf_counter())
@@ -2342,6 +2386,16 @@ def main():
                 if wire.failure and not barrier.failed:
                     barrier.failed = wire.failure
                     print(f'NATIVE_GATE WIRE_CRYPTO failure={wire.failure}', flush=True)
+            proxy = getattr(getattr(barrier, 'p2p', None), 'proxy', None)
+            if proxy is not None and args.p2p_cut_at_s and proxy.cut_at is None and time.perf_counter()-started_at >= args.p2p_cut_at_s:
+                print(f'NATIVE_GATE RELAY P2P_TEST cut at_s={args.p2p_cut_at_s:g}', flush=True)   # test only (--p2p-cut-at-s)
+                proxy.cut()
+            if args.p2p_relay_cut and not relay_cut and time.perf_counter()-started_at >= relay_cut_parse(args.p2p_relay_cut, args.clients)[1]:
+                cut_slot = relay_cut_parse(args.p2p_relay_cut, args.clients)[0]   # test only (--p2p-relay-cut)
+                relay_cut.update(['cut']+[a for a in (barrier.peers.get(cut_slot), (barrier.p2p.seen.get(cut_slot) or (None,))[0]) if a])
+                print(f'NATIVE_GATE RELAY P2P_TEST relay_cut slot={cut_slot} addresses={len(relay_cut)-1}', flush=True)
+            if relay_cut and data is not None and address in relay_cut:
+                data = None
             if args.control_file and time.perf_counter() >= control['next']:   # the host's word (kick K), once a second
                 control['next'] = time.perf_counter()+1
                 replies += read_control(time.perf_counter())
@@ -2398,6 +2452,8 @@ def main():
                 replies = [(dest, sealed) for dest, sealed in ((dest, wire.outbound(dest, packet)) for dest, packet in replies)
                            if sealed is not None]+direct
                 wire.prune(barrier.released)
+            if relay_cut:
+                replies = [(dest, packet) for dest, packet in replies if dest not in relay_cut]
             for dest, packet in replies:
                 # A departed peer must not prevent the other peer's STOP or retry (deliver
                 # ignores its reset). Missing reports still cannot advance the gate.

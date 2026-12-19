@@ -76,8 +76,8 @@ def copy_unproven(gamestarts, rec):
     ship = rec['player'].get('ship', {})
     if hasattr(gamestarts, 'sector_centre') and gamestarts.sector_centre(loc):
         return 'location without a zone (a sector centre: not offered for hosted games yet)'
-    if ship.get('loadout_ref') or ship.get('mods') or ship.get('people'):
-        return "its ship's library loadout, mods or crew (parts the hosted games' reader does not know yet)"
+    if ship.get('loadout_ref') or ship.get('mods'):
+        return "its ship's library loadout or mods (parts the hosted games' reader does not know yet)"
     return None
 
 
@@ -210,6 +210,16 @@ def table(cat, names=None, mode='coop', log=print):
             continue
         ref = name_ref(cat.starts[sid].get('name'))
         row = {'id': sid, 'label': labels[sid], 'story': False, 'galaxy': True, 'mod': origins[sid]}
+        if sid not in universe:   # the default galaxy as the mod made it: the others start in its known safe space
+            near = near_rows(cat, sid, rows)
+            if near:
+                row['near'] = near
+            players_why = players_refusal(cat, sid, mode, gamestarts, session_start)
+            if players_why:   # listed for the host; for the other players greyed with the reason
+                row['players_why'] = players_why
+            else:   # every player may take it: each gets its own copy (COPIES)
+                row['players'] = True
+                row['copies'] = copies_text(cat.record(sid), gamestarts)
         if sid in universe:   # the session's galaxy follows this start; its other players take a start of that galaxy
             row['universe'] = universe[sid]
             row['others'] = sid in slot_ok
@@ -220,6 +230,37 @@ def table(cat, names=None, mode='coop', log=print):
         rows.remove(row)
         refused[row['id']] = f"no start of its galaxy {row['universe']} the other players can take"
     return Table(rows, refused, labels, [sid for sid in order if not hasattr(cat, 'in_menu') or cat.in_menu(sid)])
+
+
+SECTOR = re.compile(r'cluster_\d+_sector\d+_macro')
+
+
+def sector_of(cat, sid):
+    """The sector a start places the player in (its location's sector, or the sector of its zone), or None."""
+    try:
+        loc = cat.record(sid)['player'].get('location') or {}
+    except Exception:
+        return None
+    m = SECTOR.search(str(loc.get('sector') or loc.get('zone') or ''))
+    return m.group(0) if m else None
+
+
+def near_rows(cat, sid, rows):
+    """The base game rows (ids) of a galaxy start's own sector, then of the sectors of its player's known space, in that
+    order: a mod that changes the default galaxy (After the Fall: the Xenon hold most of it) makes its own start where
+    a player is safe and lists the space that player knows; the stock DEFAULT's sector may be the Xenon's there
+    (17 Dec: player 2 killed three times in the Discover start's sector of After the Fall's galaxy)."""
+    start = (getattr(cat, 'starts', None) or {}).get(sid)
+    known = [sector_of(cat, sid)]
+    if start is not None and hasattr(start, 'iter'):
+        for space in start.iter('knownspace'):
+            known += [s.get('sector') for s in space if s.get('sector')]
+    base = [r for r in rows if not r.get('galaxy') and not r.get('universe')]
+    places = {r['id']: sector_of(cat, r['id']) for r in base}
+    out = []
+    for sector in [k for k in known if k]:
+        out += [r['id'] for r in base if places[r['id']] == sector and r['id'] not in out]
+    return out
 
 
 def galaxy_refusal(cat, sid, rows, mode, gamestarts, session_start, others=()):
@@ -249,6 +290,52 @@ def galaxy_refusal(cat, sid, rows, mode, gamestarts, session_start, others=()):
     return why
 
 
+def players_refusal(cat, sid, mode, gamestarts, session_start):
+    """Why another player than the host cannot take a game mod's own start of the default galaxy (its copy: the start's
+    ship, kit, stations and further ships for that player), or None. The check is the session tools' own: a session of
+    this start with player 2 in its copy."""
+    try:
+        rec = cat.record(sid)
+        # a sector-centre place is the form the custom starts' slots take (proven live with After the Fall's galaxy,
+        # atf-combo games A and B): copy_unproven's sector-centre rule is for the base game's starts' list only
+        why = gamestarts.per_player_refusal(rec, world=True, galaxy=default_galaxy(gamestarts))
+        ship = rec['player'].get('ship', {})
+        if not why and (ship.get('loadout_ref') or ship.get('mods')):
+            why = "its ship's library loadout or mods (parts the hosted games' reader does not know yet)"
+        if not why:
+            gamestarts.template(cat, sid, world=True, galaxy=default_galaxy(gamestarts))
+            session_start.build_spec(cat, sid, CHECK_PLAYERS, mode, {2: sid}, {2: 'world'})
+    except (session_start.SessionError, gamestarts.CatalogError) as error:
+        why = f'its copy for another player cannot be made: {error}'
+    except Exception as error:   # a shape the session tools do not know: listed with the reason
+        why = f'its copy for another player cannot be made: {type(error).__name__}: {error}'
+    return why[:200] if why else None
+
+
+PLAIN = (('known objects', 'the objects it shows on the map'), ('universe stories', 'its story states'),
+         ('universe factions', 'its faction settings'), ('relation ', 'relations between other factions'))
+
+
+def copies_text(rec, gamestarts):
+    """The page's words for what a player who takes this start gets as its own copy, and what it does not."""
+    prop = rec['player'].get('property') or {}
+    ships = sum(s['count'] for s in prop.get('ships', ()))
+    stations = len(prop.get('stations', ()))
+    got = ['its ship and crew'] + ([f'{ships} further ship' + ('s' if ships != 1 else '')] if ships else []) \
+        + ([f'{stations} station' + ('s' if stations != 1 else '')] if stations else []) + ['its money and kit']
+    if rec['player'].get('known_space'):
+        got.append('its known space')
+    rest = []
+    for part in (gamestarts.not_copied(rec) if hasattr(gamestarts, 'not_copied') else ()):
+        plain = next((words for key, words in PLAIN if part.startswith(key)), part)
+        if plain not in rest:
+            rest.append(plain)
+    if prop:   # the copies' pilots and station managers are the game's own people (the start's skill settings not read)
+        rest.append("its pilots' and managers' skill settings")
+    text = 'Every player who takes this start gets their own copy: ' + ', '.join(got)
+    return text + ('. Not copied (the host\'s alone): ' + ', '.join(rest) if rest else '') + '.'
+
+
 def default_galaxy(gamestarts):
     """The galaxy of a session whose host start names no other (native_gate_gamestarts.MAIN_GALAXY)."""
     return getattr(gamestarts, 'MAIN_GALAXY', 'xu_ep2_universe_macro')
@@ -275,25 +362,30 @@ def slot_refusal(cat, sid, rec, where, gamestarts):
 
 def others_rows(rows, row):
     """The rows the other players of a host start (row) may take: a start of the default galaxy -> every row of the
-    base game (no game mod's own start: those are the host's alone); a start of another galaxy -> the rows of that same
+    base game and every game mod's start marked 'players' (a copy each); a start of another galaxy -> the rows of that same
     galaxy marked 'others' (their ship-only form fits there). Every other row is of another galaxy than the host's."""
     where = (row or {}).get('universe')
     if where:
         return [r for r in rows or () if r.get('universe') == where and r.get('others')]
-    return [r for r in rows or () if not r.get('galaxy') and not r.get('universe')]
+    return [r for r in rows or () if (not r.get('galaxy') or r.get('players')) and not r.get('universe')]
 
-# A GALAXY START (a game mod's own start, docs/MODS.md "The mod's own starts"): the host's start decides the galaxy. Slot 1
-# is that start exactly as X4 makes it in single player (the capture runs X4's own new game with it: its fleets, stations,
-# crews, known space and story parts are X4's, in the save every client loads), and slots 2..N do not copy it: each takes
-# a start of the base game that only places a player (a row without 'galaxy': its ship, place and kit beside the galaxy,
-# new-session --start K=<it> --omit K=world). So a galaxy start's parts this launcher cannot copy (crews, fleets, owned
-# stations, a sector without a zone) never need copying.
+# A GALAXY START (a game mod's own start, docs/MODS.md "The mod's own starts"): slot 1 is that start exactly as X4 makes it
+# in single player (the capture runs X4's own new game with it: its fleets, stations, crews, known space and story parts
+# are X4's, in the save every client loads). Slots 2..N take the start of the Other players row: a start of the base
+# game, or a game mod's start of the default galaxy marked 'players' (players_refusal None): then each such slot gets its
+# own COPY of it (new-session --start K=<it> --omit K=world: its ship, kit and known space, and its stations and further
+# ships made by the capture for that slot's company, native_gate_session_start copies). A start whose copy cannot be read
+# is the host's alone ('players_why').
 
 def players_default(rows, row=None):
     """The other players' start of a galaxy start (row; None: one of the default galaxy) when the host names none: in
-    the default galaxy DEFAULT, else the first row that is no galaxy start; in another galaxy the host's own start when
-    its ship-only form fits, else the first of others_rows; or None."""
+    the default galaxy the first of the row's 'near' starts (near_rows: a base game start placed in the host start's
+    own sector or its known space), else DEFAULT, else the first row that is no galaxy start; in another galaxy the
+    host's own start when its ship-only form fits, else the first of others_rows; or None."""
     own = others_rows(rows, row)
+    for sid in (row or {}).get('near') or ():   # a mod's galaxy: a start in the host start's own or known space first
+        if find(own, sid):
+            return find(own, sid)
     if row is not None and row.get('universe'):
         return find(own, row['id']) or (own[0] if own else None)
     return find(own, DEFAULT) or (own[0] if own else None)
@@ -304,7 +396,17 @@ def players_start(rows, start, others=''):
     host's choice, else players_default). None for the start's row when the table lacks it; ValueError when others names
     no start the other players may take."""
     row = find(rows, start)
-    if row is None or not row.get('galaxy'):
+    if row is not None and not row.get('galaxy'):
+        # a base game start: its other players play it too, unless the host names a game mod's start they may take
+        # (row 'players': each of them gets its own copy of that start)
+        named = find(rows, others) if others and others != row['id'] else None
+        if named is None or not named.get('galaxy'):   # none, or a base start: as before (the host's start for all)
+            return row, None
+        if not named.get('players') or not find(others_rows(rows, row), others):
+            raise ValueError(f"the other players cannot start with {others} "
+                             f"({named.get('players_why') or 'not a start the other players can take'})")
+        return row, named
+    if row is None:
         return row, None
     own = others_rows(rows, row)
     chosen = find(own, others) if others else players_default(rows, row)
@@ -314,6 +416,30 @@ def players_start(rows, start, others=''):
         raise ValueError(f"the other players cannot start with {others or 'any start of this PC'}{why} "
                          f'({where} that places a player)')
     return row, chosen
+
+
+def slot_starts(rows, row, text, others_named=False):
+    """{slot: gamestart id} of the Host form's own start per slot (HOST's slots=<k>:<id>,...; 'host': the host's own
+    start): each must be one of others_rows(rows, row) (a base game start, a game mod's start with its copy: each slot its
+    own copy). 'host' for a base game start whose other players play it anyway (no others start named) is no entry.
+    ValueError names a start the other players cannot take."""
+    out = {}
+    own = others_rows(rows, row)
+    for item in filter(None, (part.strip() for part in (text or '').split(','))):
+        k, _, sid = item.partition(':')
+        if not k.isdigit() or not 2 <= int(k) <= 8:
+            raise ValueError(f'{item!r} is not <slot 2..8>:<start>')
+        if sid == 'host':
+            if not row.get('galaxy') and not others_named:
+                continue   # the host's base game start: what player k plays anyway
+            sid = row['id']
+        named = find(own, sid)
+        if named is None:
+            other = find(rows, sid)
+            raise ValueError(f'player {k} cannot start with {sid} '
+                             f"({(other or {}).get('players_why') or 'not a start the other players can take with this host start'})")
+        out[int(k)] = sid
+    return out
 
 
 def load(game_dir=None, cache=None, mode='coop', log=print):

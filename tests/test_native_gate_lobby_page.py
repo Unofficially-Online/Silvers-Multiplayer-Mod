@@ -140,7 +140,7 @@ Menus = {{name = 'MapMenu'}}
 """
 
 START_ROWS = ['header', 'x4lan_lobby_public', 'x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company', 'x4lan_lobby_relations', 'x4lan_lobby_seta',
-              'x4lan_lobby_name',
+              'x4lan_lobby_p2p', 'x4lan_lobby_name',
               'x4lan_lobby_host', 'header', 'x4lan_lobby_code', 'x4lan_lobby_joincode', 'x4lan_lobby_join',
               'header', 'x4lan_lobby_browse', 'x4lan_lobby_game_none', 'header', 'x4lan_lobby_lan_none']
 LINES = ['header'] * 6 + ['line']
@@ -339,6 +339,24 @@ class Page(unittest.TestCase):
         self.open(g)
         self.assertNotIn('x4lan_lobby_single', self.ids(g))
         self.assertFalse(any('ERROR' in t for t in self.logs(g)), self.logs(g))
+
+    def test_a_steam_started_x4_offers_the_multiplayer_profile_in_one_click(self):
+        # host-norestart: the helper's steam_view says mp_profile (X4 runs in the player's own profile): one button,
+        # MPPROFILE. No such button without mp_profile.
+        lua, g = self.start("{pipe = 'x4mp-page', netplay = true}")
+        self.frames(g, 40)
+        g.helper_state = ("return {stamp = 2, phase = 'idle', lines = {}, "
+                          "steam_play = {on = false, pending = false, steam_running = true}}")
+        self.frames(g, 40)
+        self.open(g)
+        self.assertNotIn('x4lan_lobby_mpprofile', self.ids(g))
+        g.helper_state = ("return {stamp = 3, phase = 'idle', lines = {}, "
+                          "steam_play = {on = false, pending = false, steam_running = true, mp_profile = true}}")
+        self.frames(g, 40)
+        self.open(g)
+        self.assertIn('x4lan_lobby_mpprofile', self.ids(g))
+        self.row(g, 'x4lan_lobby_mpprofile').callback()
+        self.assertEqual(self.helper_requests(g)[-1], 'MPPROFILE')
 
     def test_a_blocked_firewall_offers_one_click(self):
         # the router opened the ports but a firewall on the PC blocked them (the live runs of 23 Nov): FIREWALL
@@ -964,12 +982,13 @@ end
         self.state(lua, "{stamp = 1, phase = 'idle', lines = {}}")
         self.open(g)
         self.assertEqual(self.ids(g), LINES + [i for i in START_ROWS if i not in ('x4lan_lobby_players', 'x4lan_lobby_dropin', 'x4lan_lobby_company',
-                                                                             'x4lan_lobby_relations', 'x4lan_lobby_seta')]
+                                                                             'x4lan_lobby_relations', 'x4lan_lobby_seta', 'x4lan_lobby_p2p')]
                          + REPORT_ROWS)
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_players' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_dropin' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_company' in t for t in self.logs(g)))
         self.assertTrue(any('DRAW_ERROR x4lan_lobby_seta' in t for t in self.logs(g)))
+        self.assertTrue(any('DRAW_ERROR x4lan_lobby_p2p' in t for t in self.logs(g)))
         # a state that breaks the rows: the lines are drawn
         lua.execute("X4LAN_LOBBY.state = setmetatable({phase = 'idle'}, {__index = function(_, key) error('bad state ' .. key) end})")
         self.open(g)

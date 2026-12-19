@@ -1277,7 +1277,7 @@ class HudTests(unittest.TestCase):
         x.update(3)
         texts = x.plain()
         self.assertEqual(len(texts), 1)
-        self.assertEqual(texts[0], 'Press / or \\ to chat with the other players.')   # no keyboard map: US labels
+        self.assertEqual(texts[0], 'Press /, \\ or F11 to chat with the other players.')   # no keyboard map: US labels
 
     def test_menus_that_need_the_whole_view_and_another_owner_of_the_layer(self):
         x = FakeX4(self)
@@ -1563,7 +1563,7 @@ class ChatKeyTests(unittest.TestCase):
 
     def test_both_default_keys_open_the_box_and_type_inside_it(self):
         x = self.x4()
-        self.assertEqual(items(x.M.chat_keys), [0xbf, 0xdc])        # '/' and '\' on a US keyboard
+        self.assertEqual(items(x.M.chat_keys), [0xbf, 0xdc, 0x7a])  # '/', '\' and F11 on a US keyboard
         x.update()                                                  # the first read primes both keys
         self.press(x, 0xdc)
         self.assertTrue(x.M.input)
@@ -1577,7 +1577,7 @@ class ChatKeyTests(unittest.TestCase):
         x.M.close_input('esc')
         self.press(x, 0xbf)
         self.assertTrue(x.M.input)
-        self.assertTrue(any('keys=0xbf,0xdc names=%2F%20or%20%5C' in line for line in x.logs()))
+        self.assertTrue(any('keys=0xbf,0xdc,0x7a names=%2F%2C%20%5C%20or%20F11' in line for line in x.logs()))
 
     def test_the_chosen_key_and_the_old_single_key_setting(self):
         x = self.x4({'keys': ['rbracket', 'F7']})
@@ -1597,8 +1597,8 @@ class ChatKeyTests(unittest.TestCase):
         x = self.x4()
         x.update()
         self.assertEqual(x.lua.eval("{X4LAN_CHAT.submit('/chatkey')}")[1], True)
-        self.assertEqual(chat_texts(x)[-1], 'The chat opens with / or \\. /chatkey <key> [<key>] to change it, '
-                                            '/chatkey default for / and \\.')
+        self.assertEqual(chat_texts(x)[-1], 'The chat opens with /, \\ or F11. /chatkey <key> [<key>] to change it, '
+                                            '/chatkey default for /, \\ and F11.')
         x.lua.eval("X4LAN_CHAT.submit('/chatkey ] F8')")
         self.assertEqual(items(x.M.chat_keys), [0xdd, 0x77])
         self.assertEqual(x.g.X4LAN_CHAT_SAVED['keys'], 'rbracket f8')   # X4's key names (chatkeys.py reads them)
@@ -1610,7 +1610,7 @@ class ChatKeyTests(unittest.TestCase):
         self.assertEqual(x.lua.eval("{X4LAN_CHAT.submit('/chatkey nokey')}")[1], False)
         self.assertEqual(items(x.M.chat_keys), [0xdd, 0x77])
         x.lua.eval("X4LAN_CHAT.submit('/chatkey default')")
-        self.assertEqual((items(x.M.chat_keys), x.g.X4LAN_CHAT_SAVED['keys']), ([0xbf, 0xdc], None))
+        self.assertEqual((items(x.M.chat_keys), x.g.X4LAN_CHAT_SAVED['keys']), ([0xbf, 0xdc, 0x7a], None))
         # a later start of this profile without the launcher's keys takes the kept choice
         y = self.x4(saved='F8')
         self.assertEqual(items(y.M.chat_keys), [0x77])
@@ -1640,7 +1640,7 @@ class ChatKeyTests(unittest.TestCase):
         x = FakeX4(self, cfg={'native_gate_tick_hz': 30})
         x.apply(1, ['', '', ''])
         x.update(3)
-        self.assertEqual(chat_texts(x), ['Press / or \\ to chat with the other players.'])
+        self.assertEqual(chat_texts(x), ['Press /, \\ or F11 to chat with the other players.'])
 
     def test_key_names_on_other_layouts(self):
         names = {}
@@ -1650,10 +1650,10 @@ class ChatKeyTests(unittest.TestCase):
                              ('slash', 'backslash', 'rbracket', 'lbracket', 'semicolon', 'apostrophe', 'equals', 'minus')}
             names[layout]['hint'] = x.M.keys_text()
         self.assertEqual(names['us'], {'slash': '/', 'backslash': '\\', 'rbracket': ']', 'lbracket': '[', 'semicolon': ';',
-                                       'apostrophe': "'", 'equals': '=', 'minus': '-', 'hint': '/ or \\'})
+                                       'apostrophe': "'", 'equals': '=', 'minus': '-', 'hint': '/, \\ or F11'})
         self.assertEqual(names['de'], {'slash': '-', 'backslash': '#', 'rbracket': '+', 'lbracket': 'ü', 'semicolon': 'ö',
-                                       'apostrophe': 'ä', 'equals': '´', 'minus': 'ß', 'hint': '- or #'})
-        self.assertEqual(names['fr']['hint'], '! or *')
+                                       'apostrophe': 'ä', 'equals': '´', 'minus': 'ß', 'hint': '-, # or F11'})
+        self.assertEqual(names['fr']['hint'], '!, * or F11')
         # /chatkey # on the German board keeps the key's name: the launcher checks it against the player's controls
         x = self.x4(layout='de')
         x.lua.eval("X4LAN_CHAT.submit('/chatkey #')")
@@ -1661,9 +1661,91 @@ class ChatKeyTests(unittest.TestCase):
         self.assertEqual((names['fr']['lbracket'], names['fr']['semicolon']), ('^', 'm'))
         # the German board: the default keys are its own virtual keys, and they open the box
         x = self.x4(layout='de')
-        self.assertEqual(items(x.M.chat_keys), [0xbd, 0xbf])
+        self.assertEqual(items(x.M.chat_keys), [0xbd, 0xbf, 0x7a])
         x.update()
         self.press(x, 0xbf)
+        self.assertTrue(x.M.input)
+
+    # VkKeyScanW's answers on four layouts (vk + 256 * modifiers: 1 Shift, 6 AltGr = Ctrl+Alt): the gate's
+    # gate.ui_char_key. Synthetic: Windows' tables as documented, not a live keyboard.
+    CHAR_KEYS = {'us': {0x2f: 0x00bf, 0x5c: 0x00dc}, 'uk': {0x2f: 0x00bf, 0x5c: 0x00dc},
+                 'de': {0x2f: 0x0137, 0x5c: 0x06db}, 'fr': {0x2f: 0x01bf, 0x5c: 0x0638}}
+
+    def typed_x4(self, layout, chat=None):
+        x = FakeX4(self, cfg={'native_gate_tick_hz': 30, 'native_gate_chat': dict({'hint': False}, **(chat or {}))})
+        chars = ','.join(f'[{cp}]={v}' for cp, v in self.CHAR_KEYS[layout].items())
+        x.run(f'''chars={{{chars}}}
+          gate.ui_key=function(vk) return keystate[vk] or 0 end
+          gate.ui_key_map=function(code,map) return 0 end
+          gate.ui_char_key=function(cp) return chars[cp] end
+          X4LAN_CHAT.started=false section=X4LAN_CHAT.start{{cfg=cfg,gate=gate,slot=2,clients=3}}''')
+        x.update()                                                  # the first read primes the keys
+        return x
+
+    def chord(self, x, vk, *mods):
+        for m in mods:
+            x.g.keystate[m] = -32768
+        self.press(x, vk)
+        for m in mods:
+            x.g.keystate[m] = 0
+
+    def test_the_typed_character_opens_the_chat_on_every_layout(self):
+        shift, ctrl, alt = 0x10, 0x11, 0x12
+        for layout, slash, backslash in (('us', (0xbf,), (0xdc,)), ('uk', (0xbf,), (0xdc,)),
+                                         ('de', (0x37, shift), (0xdb, ctrl, alt)),
+                                         ('fr', (0xbf, shift), (0x38, ctrl, alt))):
+            with self.subTest(layout=layout):
+                for keys in (slash, backslash, (0x7a,)):
+                    x = self.typed_x4(layout)
+                    self.chord(x, *keys)
+                    self.assertTrue(x.M.input, keys)
+                self.assertEqual(x.M.keys_text(), '/, \\ or F11')     # the hint names the characters on every board
+
+    def test_the_character_key_wants_its_own_modifiers(self):
+        shift, ctrl, alt = 0x10, 0x11, 0x12
+        x = self.typed_x4('de')
+        self.assertEqual(items(x.M.chat_keys), [0x137, 0x6db, 0x7a])
+        for keys in ((0x37,), (0xdb,), (0xdb, shift), (0x37, ctrl), (0x37, shift, alt), (0xbd,), (0x7a, ctrl)):
+            self.chord(x, *keys)                                    # '7', 'ß', '?', Ctrl+7, Shift+Alt+7, '-', Ctrl+F11
+            self.assertFalse(x.M.input, keys)
+        self.chord(x, 0xdb, ctrl, alt)                              # AltGr+ß: '\'
+        self.assertTrue(x.M.input)
+        self.assertTrue(any('keys=0x0137,0x06db,0x7a names=%2F%2C%20%5C%20or%20F11' in line for line in x.logs()))
+        # the matcher itself: a plain key takes Shift (as before), never Ctrl or Alt
+        m = x.M.key_match
+        self.assertEqual([m(0xbf, 0), m(0xbf, 1), m(0xbf, 2), m(0xbf, 6), m(0x137, 1), m(0x137, 0), m(0x6db, 6),
+                          m(0x6db, 7), m(0x6db, 2)], [True, True, False, False, True, False, True, False, False])
+        # no key types it, or only with Ctrl alone: not a chat key; a chosen character with AltGr ('/chatkey @')
+        x = self.typed_x4('de')
+        x.run('gate.ui_char_key=function(cp) if cp==0x40 then return 0x0651 end if cp==0x7c then return 0x0251 end '
+              'return -1 end')
+        self.assertEqual((x.M.key_code('@'), x.M.key_name(x.M.key_code('@'))), (0x651, '@'))
+        self.assertIsNone(x.M.char_key(0x7c))
+        self.assertIsNone(x.M.char_key(0x2f))
+
+    def test_a_layout_switched_in_the_game_moves_the_keys_and_the_test_op_presses_a_character(self):
+        x = self.typed_x4('us')
+        self.assertEqual(items(x.M.chat_keys), [0xbf, 0xdc, 0x7a])
+        x.run('chars={[0x2f]=0x0137,[0x5c]=0x06db}')                 # Win+Space: now German
+        x.update(x.M.LAYOUT_FRAMES)
+        self.assertEqual(items(x.M.chat_keys), [0x137, 0x6db, 0x7a])
+        self.assertTrue(any('CHAT_KEYS_LAYOUT was=0xbf,0xdc,0x7a keys=0x0137,0x06db,0x7a' in line for line in x.logs()))
+        self.assertEqual(x.lua.eval("X4LAN_CHAT.press_char(0x5c)"), 'opened key=0x06db keys=0x0137,0x06db,0x7a')
+        self.assertTrue(x.M.input)
+        x.M.close_input('esc')
+        self.assertEqual(x.lua.eval("X4LAN_CHAT.press_char(0x40)"), 'no_key')
+        # chat_vk: '7' without Shift and '\' with Shift added open nothing; F11 opens
+        self.assertEqual(x.lua.eval("X4LAN_CHAT.press_key(0x37)"), 'not_opened key=0x0037 keys=0x0137,0x06db,0x7a')
+        self.assertEqual(x.lua.eval("X4LAN_CHAT.press_key(0x7db)"), 'not_opened key=0x07db keys=0x0137,0x06db,0x7a')
+        self.assertFalse(x.M.input)
+        self.assertEqual(x.lua.eval("X4LAN_CHAT.press_key(0x7a)"), 'opened key=0x007a keys=0x0137,0x06db,0x7a')
+        self.assertTrue(x.M.input)
+
+    def test_an_older_gate_without_the_character_export_keeps_the_us_keys(self):
+        x = self.x4(layout='us')
+        self.assertEqual(items(x.M.chat_keys), [0xbf, 0xdc, 0x7a])
+        x.update()
+        self.chord(x, 0xbf, 0x10)                                   # Shift+/ as before: opens
         self.assertTrue(x.M.input)
 
 

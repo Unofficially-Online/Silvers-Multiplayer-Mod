@@ -241,8 +241,11 @@ class ChainTests(unittest.TestCase):
         a.next_room = None
         self.assertIn(('walk', 'until', '^there', 'walk_trail', 0.5, 5400), action_tests.Rooms.chain(2, a))
         a.next_room = "Traders' Corner"
-        self.assertEqual(chain[-4:-2], [('prompt_room', 'op', 'crosshair_look'),
-                                         ('travel_again', 'until', '^there', 'transporter_use', a.next_room, 900)])
+        at = chain.index(('prompt_room', 'op', 'crosshair_look'))
+        self.assertEqual(chain[at + 1], ('travel_again', 'until', '^there', 'transporter_use', a.next_room, 900))
+        # the heights from the press (a fall through the floor after the trip), then the arrival
+        self.assertEqual(chain[at + 2], ('h2_0', 'op', 'body_at'))
+        self.assertEqual(chain[-2:], [('room_again', 'op', 'foot_where'), ('targets_again', 'op', 'transport_list')])
         lua, g = self.client()
         lua.execute('''
           tools.env.GetActionInfo=function() return 'Use Transporter Room',false end
@@ -1097,6 +1100,78 @@ class ChainTests(unittest.TestCase):
         self.assertNotRegex('armed=1 why=- owner=0 since=3 left_idle=1 manager=4.1 taken=1', action_tests.ConvMenu.TALKING)
         self.assertFalse(hasattr(action_tests.ConvMenu, 'during'))
 
+    def test_aim_presses_stick_then_mouse_for_the_host_then_client_2(self):
+        s = argparse.ArgumentParser()
+        A = action_tests.AimSource
+        A.options(s)
+        a = s.parse_args([])
+        self.assertIs(action_tests.SCENARIOS['aim'], A)
+        plan = A.plan(a)
+        chains = {k: plan[k - 1][0][3] for k in action_tests.PLAYERS}
+        for k, chain in chains.items():
+            names = [step[0] for step in chain]
+            steps = dict((step[0], step) for step in chain)
+            self.assertEqual(steps['stick'], ('stick', 'op', 'input', 'state', 0x18, 1))    # FIRE_PRIMARY: a stick, pad or key
+            self.assertEqual(steps['mouse'], ('mouse', 'op', 'input', 'state', 0x30, 1))    # its AT_CURSOR form: a mouse button
+            self.assertEqual(steps['stick_up'][4:], (0x18, 0))
+            for x, y in (('target', 'ready'), ('ready', 'cur'), ('cur', 'stick'), ('stick_up', 'stick_a'), ('stick_a', 'stick_dwell'),
+                         ('stick_dwell', 'mouse'), ('mouse_up', 'mouse_a'), ('mouse_a', 'mouse_dwell'), ('mouse_dwell', 'done')):
+                self.assertLess(names.index(x), names.index(y), (k, x, y))
+        # client 2's phases start after the host's have ended (only one window has the focus)
+        span = sum(step[2] for step in A.phases(a) if step[1] == 'wait') + len(A.phases(a))
+        self.assertNotIn('turn', [step[0] for step in chains[1]])
+        self.assertGreater(dict((step[0], step) for step in chains[2])['turn'][2], span + 300)
+        # --actors 2: only client 2 presses
+        two = A.plan(s.parse_args(['--actors', '2']))
+        self.assertNotIn('stick', [step[0] for step in two[0][0][3]])
+        self.assertNotIn('turn', [step[0] for step in two[1][0][3]])
+
+        def row(samples, manual, source=None):
+            return 'armed=1 samples=%d/%d/0/0 no_scope=0%s' % (samples, manual, ' source=%s' % source if source else '')
+        fix = {'ready': row(10, 2, '1/1/0/0/0'), 'cur': row(100, 92, '1/1/0/0/0'), 'stick_a': row(160, 95, '1/0/1/0/3'),
+               'stick_dwell': row(400, 95, '1/0/1/0/240'), 'mouse_a': row(460, 120, '1/1/1/1/240'), 'mouse_dwell': row(700, 360, '1/1/1/1/240')}
+        self.assertEqual({k: v[0] for k, v in A.judge(fix, 'fix').items()}, {'focus': True, 'stick': True, 'mouse': True, 'source': True})
+        bug = {'ready': row(10, 2), 'cur': row(100, 92), 'stick_a': row(160, 152), 'stick_dwell': row(400, 392),
+               'mouse_a': row(460, 452), 'mouse_dwell': row(700, 692)}
+        self.assertEqual({k: v[0] for k, v in A.judge(bug, 'bug').items()}, {'focus': True, 'stick': True, 'mouse': True})
+        verdict = A.judge(bug, 'fix')
+        self.assertFalse(verdict['stick'][0])     # the released DLL under the fix's checks: the stick still aims at the cursor
+        self.assertFalse(verdict['source'][0])    # ...and no source row
+        # an unfocused window takes no aim: the control says so, nothing passes for want of captures
+        flat = {name: row(5, 0, '1/1/0/0/0') for name in fix}
+        self.assertEqual({k: v[0] for k, v in A.judge(flat, 'fix').items()}, {'focus': False, 'stick': False, 'mouse': False, 'source': False})
+        # a few captures in the stick's dwell (the window lost the focus) do not count as straight
+        few = dict(fix, stick_dwell=row(163, 95, '1/0/1/0/5'))
+        self.assertFalse(A.judge(few, 'fix')['stick'][0])
+        # --own 01: each player's own aim assist first (host off, client 2 on), then turned over, then 'shoot at the cursor'
+        own = s.parse_args(['--own', '01'])
+        plan = A.plan(own)
+        for k, first in ((1, 0), (2, 1)):
+            chain = plan[k - 1][0][3]
+            names = [step[0] for step in chain]
+            steps = dict((step[0], step) for step in chain)
+            self.assertEqual(steps['opt'][2:], ('aim_option', first, 0))
+            self.assertEqual(steps['swap'][2:], ('aim_option', 1 - first, 0))
+            self.assertEqual(steps['force'][2:], ('aim_option', 1 - first, 1))
+            self.assertEqual(steps['fstick'][2:], ('input', 'state', 0x18, 1))
+            for x, y in (('opt', 'ready'), ('mouse_dwell', 'swap'), ('swap', 'swap_a'), ('swap_a', 'swap_dwell'),
+                         ('swap_dwell', 'force'), ('force', 'fstick'), ('fstick_a', 'fstick_dwell'), ('fstick_dwell', 'done')):
+                self.assertLess(names.index(x), names.index(y), (k, x, y))
+        span = sum(step[2] for step in A.phases(own, 0) if step[1] == 'wait') + len(A.phases(own, 0))
+        self.assertGreater(dict((step[0], step) for step in plan[1][0][3])['turn'][2], span + 300)
+        self.assertNotIn('opt', [step[0] for step in A.plan(a)[0][0][3]])     # without --own: the session's as before
+
+        def arow(samples, manual, assist):
+            return 'armed=1 samples=%d/%d/%d/0 no_scope=0' % (samples, manual, assist)
+        texts = dict(fix, stick_a=arow(160, 95, 0), stick_dwell=arow(400, 95, 0), swap_a=arow(700, 360, 0),
+                     swap_dwell=arow(940, 600, 240), fstick_a=arow(1100, 700, 400), fstick_dwell=arow(1340, 940, 640))
+        verdict = A.judge(texts, 'fix', 0)
+        self.assertEqual({k: verdict[k][0] for k in ('assist', 'swap', 'force')}, {'assist': True, 'swap': True, 'force': True})
+        self.assertFalse(A.judge(texts, 'fix', 1)['assist'][0])                # an assist that ignored the player's own value
+        stuck = dict(texts, fstick_dwell=arow(1340, 700, 640))                  # the stick press left the cursor: not X4's rule
+        self.assertFalse(A.judge(stuck, 'fix', 0)['force'][0])
+        self.assertNotIn('assist', A.judge(texts, 'fix'))
+
     def test_lrsfull_holds_one_charge_past_full_and_releases_the_lost_charge(self):
         s = argparse.ArgumentParser()
         action_tests.LrsFull.options(s)
@@ -1225,6 +1300,54 @@ class ChainTests(unittest.TestCase):
                      'order:idaa:Patrol:false', 'param:3:1:luas1', 'enable:3', 'order:idaa:Patrol:true', 'param:planneddefault:1:luas1', 'resetloop',
                      'planned:false', 'lua:luaaa:MoveWait'):
             self.assertIn(call, made)
+
+    def test_the_captain_ops_assign_promote_and_read_the_pilot(self):
+        """crew_assign, personnel_promote, pilot_look (scenario captain): synthetic stand-ins, no X4."""
+        lua, g = self.client()
+        lua.execute('''
+          ffi.cdef('typedef uint64_t NPCSeed; typedef uint64_t UniverseID; typedef struct { UniverseID entity; UniverseID personcontrollable; NPCSeed personseed; } GenericActor;')
+          made={}
+          PEOPLE={{seed=11ULL,role='service'},{seed=12ULL,role='marine'}}
+          tools.ship_id=function(ref) return ref=='bb' and 600ULL or 500ULL end
+          tools.ship_people=function(ref,role) local out={};for _,x in ipairs(PEOPLE) do if not role or x.role==role then out[#out+1]=x end end;return out end
+          tools.C.GetPersonName=function(seed,ship) return ffi.new('char[16]','Ann Lee') end
+          tools.C.AssignHiredActor=function(actor,ship,post,role,check) made[#made+1]='assign:'..tostring(actor.personcontrollable)..':'..tostring(actor.personseed)..':'..tostring(ship)..':'..post..':'..tostring(check);return ffi.new('char[4]','') end
+          tools.env.GetComponentData=function(id,key) if key=='assignedpilot' then return id=='lua600' and 0 or 'pilot77' end;if key=='name' then return 'Old Pilot' end end
+          tools.env.ConvertIDTo64Bit=function(x) return 77ULL end
+          tools.env.ConvertStringToLuaID=function(s) return 'lua'..s end
+          MENU={buttonPersonnelReplacePilot=function(ship,old,person) made[#made+1]='replace:'..tostring(ship)..':'..tostring(old)..':'..tostring(person);return true end}
+          tools.menu=function(name) return name=='PlayerInfoMenu' and MENU or nil end
+          rows=run({{0,'pilot_look','aa'},{1,'pilot_look','bb'},{2,'crew_assign','aa','bb','marine'},{3,'crew_assign','aa','bb','service',true},
+            {4,'personnel_promote','aa'},{5,'personnel_promote','bb'},{6,'crew_assign','aa','bb','pilot'},{7,'pilot_look','bb',true},
+            {8,'pilot_look','aa',true},{9,'crew_assign','aa','bb','*'},{10,'personnel_promote','aa','*'}},11)''')
+        rows = values(g.rows)
+        self.assertEqual(rows[0], '0 pilot_look true ship=500 pilot=77 name=Old_Pilot')
+        self.assertEqual(rows[1], '1 pilot_look true ship=600 pilot=0 name=-')
+        self.assertEqual(rows[2], '2 crew_assign true assigned=12 role=marine name=Ann_Lee answer=-')
+        self.assertEqual(rows[3], '3 crew_assign true check=11 role=service name=Ann_Lee answer=-')
+        self.assertEqual(rows[4], '4 personnel_promote true promoted=11 role=service name=Ann_Lee answer=true')
+        self.assertEqual(rows[5], '5 personnel_promote true no_pilot')
+        self.assertEqual(rows[6], '6 crew_assign true nobody')
+        self.assertEqual(rows[7], '7 pilot_look true ship=600 pilot=0 name=- same=false')     # the assigned person is not there yet
+        self.assertEqual(rows[8], '8 pilot_look true ship=500 pilot=77 name=Old_Pilot same=false')
+        self.assertEqual(rows[9], '9 crew_assign true assigned=11 role=service name=Ann_Lee answer=-')   # '*': any role
+        self.assertEqual(rows[10], '10 personnel_promote true promoted=11 role=service name=Ann_Lee answer=true')
+        self.assertEqual(values(g.made), ['assign:500ULL:12ULL:600ULL:aipilot:false', 'assign:500ULL:11ULL:600ULL:aipilot:true',
+                                          'replace:500ULL:77ULL:11ULL', 'assign:500ULL:11ULL:600ULL:aipilot:false',
+                                          'replace:500ULL:77ULL:11ULL'])
+
+    def test_the_captain_chain_assigns_before_the_transfer(self):
+        """cap1: player 2's B was full after the transfer and X4 answered 'nofreespace' to (a): (a) runs first, the
+        transfer goes B -> A (A has room after (a)), the promote takes B's first crew member of any role."""
+        for mode in ('coop', 'factions'):
+            for k in (1, 2):
+                steps = action_tests.Captain.chain(k, SimpleNamespace(mode=mode))
+                names = [s[0] for s in steps]
+                self.assertLess(names.index('assign'), names.index('move'))
+                self.assertLess(names.index('move'), names.index('promote'))
+                a, b = action_tests.Captain.FROM[k], action_tests.Captain.TO[k]
+                self.assertEqual(steps[names.index('move')][2:], ('crew_move', b, a, 'service'))
+                self.assertEqual(steps[names.index('promote')][2:], ('personnel_promote', b, '*'))
 
     def test_the_fleet_ops_make_the_wing_sale_and_transfer_calls_of_the_menus(self):
         lua, g = self.client()
@@ -3459,6 +3582,33 @@ class SuitRepairTests(unittest.TestCase):
                 self.assertEqual([m for m, ok, _ in check.results if not ok], failed, (bad, check.results))
 
 
+class SuitDeathTests(unittest.TestCase):
+    """action_tests.py suitdeath: the actor's repair laser in every plan (slot 2..N only) and the death suit's kit row."""
+
+    def test_the_actor_2_gets_the_repair_laser_in_every_plan_and_player_1_keeps_the_saves(self):
+        action_tests.set_players(2)
+        S = action_tests.SuitDeath
+        for k, want in ((2, [(45, 'inv_seed', 2, S.REPAIR, 1)]), (1, [])):
+            plans = S.plan(SimpleNamespace(actor=k, way='aboard', metres=300, mode='coop'))
+            seeds = [[e for e in plan if e[1] == 'inv_seed'] for plan in plans]
+            self.assertEqual(seeds, [want, want])
+            self.assertTrue(all(e[0] < S.KILL_AT['aboard'] for e in want))
+            chain = [e for e in plans[k - 1] if e[1] == 'chain'][0][3]
+            names = [step[0] for step in chain]
+            self.assertLess(names.index('weapon'), names.index('repair'))     # the repair laser in hand before the beam
+            self.assertEqual(chain[names.index('weapon')][2:], ('suit_weapon', S.LASER, 1))
+
+    def test_the_kit_row_is_read_and_counts_the_death_suits_weapons(self):
+        rows = ['[X4LAN] PILOT_RESPAWN_SUIT_EQUIP slot=2 wares=1/1 loadout=loadout weapons=0 macros= engine=e range=0 time=1',
+                '[X4LAN] PILOT_RESPAWN_SUIT_EQUIP slot=2 wares=2/2 loadout=loadout weapons=1 '
+                'macros=spacesuit_gen_repairweapon_01_macro engine=e range=9 time=2']
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp)/'c.log'
+            log.write_text('\n'.join(rows))
+            c = action_tests.parse(log)
+        self.assertEqual(c['suit_equip'], [(2, '1/1', 0, ''), (2, '2/2', 1, 'spacesuit_gen_repairweapon_01_macro')])
+
+
 class SyncVerdictTests(unittest.TestCase):
     """The rig's own verdicts: readings of clients in two languages (speechlang), and the 'in sync' row against the relay's."""
     class Check:
@@ -4416,3 +4566,240 @@ class BenchRoomTests(unittest.TestCase):
     def test_one_room_for_everyone(self):
         a = argparse.Namespace(room='Ship Dealership')
         self.assertEqual([action_tests.Bench.room(k, a) for k in (1, 2, 3)], ['Ship Dealership'] * 3)
+
+
+class OfferAcceptTest(unittest.TestCase):
+    """The offeraccept scenario (owner's report of 17 Dec: accepted generic offers missing from the list): its plan and
+    its verdict on rows (a synthetic test: the game itself is not run here)."""
+
+    def test_plan_accepts_by_both_menus_and_fresh_offers_are_canonical(self):
+        plans = action_tests.OfferAccept.plan(SimpleNamespace(fresh=True))
+        self.assertEqual(plans[0][:3], plans[1][:3])        # offers_mark + one generation per slot, every client alike
+        self.assertEqual([e[1] for e in plans[0][:3]], ['offers_mark', 'offers_gen', 'offers_gen'])
+        for plan in plans:
+            steps = plan[-1][3]
+            accepts = [s[3:] for s in steps if s[0].startswith('acc_') and s[1] == 'op']
+            self.assertEqual(accepts, [('map', 'new'), ('briefing', 'new')])
+            self.assertLess([s[0] for s in steps].index('mm0_map'), [s[0] for s in steps].index('acc_map'))
+        self.assertEqual(len(action_tests.OfferAccept.plan(None)[0]), 1)
+
+    def test_plan_talk_three_players_and_view_break(self):
+        a = SimpleNamespace(talk=True, viewbreak=True, station='00000000000434b1', clients=3)
+        action_tests.set_players(3)
+        try:
+            plans = action_tests.OfferAccept.plan(a)
+        finally:
+            action_tests.set_players(2)
+        self.assertEqual(len(plans), 3)
+        chains = [p[-1][3] for p in plans]
+        for steps in chains:
+            names = [s[0] for s in steps]
+            # the conversation's offer first, then the briefing's accept; the offers each list shows, read
+            self.assertLess(names.index('talk'), names.index('acc_talk'))
+            self.assertLess(names.index('acc_talk'), names.index('acc_brief'))
+            self.assertIn('shown0', names)
+        rest = [dict((s[0], s[2]) for s in steps if s[1] == 'wait')['rest'] for steps in chains]
+        self.assertLess(rest[0], rest[2])                     # player 1 waits for players 2 and 3 before its last look
+        self.assertIn('sat', [s[0] for s in chains[1]])       # only player 2 breaks its view first
+        self.assertNotIn('sat', [s[0] for s in chains[2]])
+        self.assertEqual(len({p[-1][2] for p in plans}), 1)   # one chain window for every client
+
+    def rows(self, k, lists):
+        own = lambda names: 'slot=%d listed=%d[] own=[%s] menus=-' % (k, len(names), ','.join(names))
+        steps = {'acc_map': 'accepted generic/deliver a A by=map', 'acc_brief': 'accepted generic/destroy b B by=briefing',
+                 'new_map': 'new=1 A', 'new_brief': 'new=2 A B', 'abort': 'aborted=2'}
+        steps.update({name: own(names) for name, names in lists.items()})
+        return {'steps': {name: [{'ok': True, 'text': text}] for name, text in steps.items()}}
+
+    def verdict(self, clients):
+        check = action_tests.Checks()
+        with mock.patch('builtins.print'):
+            action_tests.OfferAccept.report(check, clients, None)
+        return check.failed
+
+    def test_each_accept_in_its_own_list_only(self):
+        p1 = {'look_first': [], 'look0': [], 'look_map': ['A'], 'look_brief': ['A', 'B'], 'look_after': ['A', 'B'], 'look_end': []}
+        p2 = {'look_first': [], 'look0': [], 'look_map': ['C'], 'look_brief': ['C', 'D'], 'look_after': ['C', 'D'], 'look_end': []}
+        self.assertEqual(self.verdict({1: self.rows(1, p1), 2: self.rows(2, p2)}), 0)
+        # the owner's report: accepted, but the accepter's own list stays empty
+        lost = dict(p2, look_map=[], look_brief=[])
+        self.assertGreater(self.verdict({1: self.rows(1, p1), 2: self.rows(2, lost)}), 0)
+        # player 1's accepts landing in player 2's list
+        crossed = dict(p2, look0=['A'])
+        self.assertGreater(self.verdict({1: self.rows(1, p1), 2: self.rows(2, crossed)}), 0)
+
+    def test_logs_need_every_accept_replayed_and_claimed_on_every_client(self):
+        good = ['[X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=%d slot=%d op=71 result=applied what=SignalObject(ID: 40%d,accept) claim=true'
+                % (t, k, t) for t, k in ((1044, 1), (1323, 1), (2246, 2), (2524, 2))]
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for n, lines in enumerate((good, good[:3] + [good[3].replace('claim=true', 'claim=false')]), 1):
+                p = Path(d) / ('c%d.log' % n)
+                p.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+                paths.append(p)
+            check = action_tests.Checks()
+            with mock.patch('builtins.print'):
+                action_tests.OfferAccept.logs_report(check, paths[:1], None)
+            self.assertEqual(check.failed, 0)
+            check = action_tests.Checks()
+            with mock.patch('builtins.print'):
+                action_tests.OfferAccept.logs_report(check, paths[1:], None)
+            self.assertEqual(check.failed, 1)
+
+    def test_click_plan_opens_the_offer_tab_and_context_then_reads_the_offer_after_each_click(self):
+        a = SimpleNamespace(fresh=False, click=True)
+        for plan in action_tests.OfferAccept.plan(a):
+            names = [s[0] for s in plan[-1][3]]
+            for earlier, later in (('mm0_map', 'tab_click'), ('tab_click', 'ctx_click'), ('ctx_click', 'st1'), ('st2', 'st3'),
+                                   ('st3', 'new_map'), ('new_map', 'acc_brief')):
+                self.assertLess(names.index(earlier), names.index(later))
+            self.assertNotIn('acc_map', names)                     # the map's Accept is the click, not the handler
+
+    def test_rowclick_opens_the_context_by_the_offer_row_then_clicks_accept(self):
+        a = SimpleNamespace(fresh=False, click=True, rowclick=True)
+        for plan in action_tests.OfferAccept.plan(a):
+            steps = {s[0]: s for s in plan[-1][3]}
+            names = [s[0] for s in plan[-1][3]]
+            self.assertEqual(steps['row_click'][2], 'offer_row')
+            self.assertEqual(steps['ctx_click'][2], 'offer_row_state')    # the context the row's click opened
+            for earlier, later in (('tab_click', 'row_click'), ('row_click', 'ctx_click'), ('ctx_click', 'st1')):
+                self.assertLess(names.index(earlier), names.index(later))
+        plain = SimpleNamespace(fresh=False, click=True)
+        for plan in action_tests.OfferAccept.plan(plain):
+            self.assertNotIn('row_click', [s[0] for s in plan[-1][3]])
+
+    def test_rowclick_clicks_the_rows_middle_once(self):
+        acts = []
+        fake = SimpleNamespace(act=lambda pid, what: acts.append((pid, what)) or 'clicked')
+        clients = {1: {'steps': {'row_click': [{'text': 'row=4 top=1 id=7 kind=generic/x rx=200.0 ry=300.0 vw=1280.0 vh=720.0'}]}},
+                   2: {'steps': {}}}
+        a = SimpleNamespace(click=True)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {'ui_window_input': fake}):
+            action_tests.OfferAccept.state = {}
+            for _ in range(2):
+                action_tests.OfferAccept.during(a, [11, 12], clients, Path(d))
+            self.assertIn('row_click', (Path(d) / 'clicks.txt').read_text(encoding='utf-8'))
+        action_tests.OfferAccept.state = {}
+        self.assertEqual(acts, [(11, ('click', 200.0 / 1280.0, 300.0 / 720.0))])
+
+    def test_accept_point_is_the_left_button_of_the_last_bottom_line(self):
+        row = 'ctx id=5 mode=mission offer=true vw=1280.0 vh=720.0 x=400.0 y=100.0 w=400.0 h=300.0 fx=-1.0 fy=100.0 by=200.0 bh=100.0 bl=4'
+        x, y, vw, vh = action_tests.OfferAccept.accept_point(row, 0)
+        self.assertEqual((x, y, vw, vh), (500.0, 387.5, 1280.0, 720.0))
+        self.assertLess(action_tests.OfferAccept.accept_point(row, 1)[1], y)
+        self.assertGreater(action_tests.OfferAccept.accept_point(row, 2)[1], y)
+        self.assertIsNone(action_tests.OfferAccept.accept_point('map_closed', 0))
+
+    def test_the_accept_button_is_found_in_the_picture(self):
+        import struct
+        width, height = 40, 100
+        rows = []
+        for y in range(height):                     # top-down rows: the button's blue from row 60 to 79 at every x
+            pixel = bytes((240, 160, 20, 0)) if 60 <= y < 80 else bytes((30, 30, 30, 0))
+            rows.append(pixel * width)
+        header = struct.pack('<IiiHHIIiiII', 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+        raw = b''.join(rows)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'shot.bmp'
+            path.write_bytes(b'BM' + struct.pack('<IHHI', 54 + len(raw), 0, 0, 54) + header + raw)
+            self.assertAlmostEqual(action_tests.OfferAccept.button_in_picture(path, 0.5, 0.2), 69.5 / 100)
+            self.assertIsNone(action_tests.OfferAccept.button_in_picture(path, 0.5, 0.85))
+
+    def test_click_verdict_needs_the_offer_taken_and_the_buttons_own_event(self):
+        a = SimpleNamespace(click=True)
+        p = {'look_first': [], 'look0': [], 'look_brief': ['A', 'B'], 'look_after': ['A', 'B'], 'look_end': []}
+        clients = {}
+        for k in PLAYERS_OF_TEST:
+            c = self.rows(k, p)
+            c['steps'].update({'st1': [{'ok': True, 'text': 'state=gone missions=3->4'}]})
+            clients[k] = c
+        check = action_tests.Checks()
+        with mock.patch('builtins.print'):
+            action_tests.OfferAccept.report(check, clients, a)
+        self.assertEqual(check.failed, 0)
+        clients[2]['steps']['st1'] = [{'ok': True, 'text': 'state=open missions=3->3 id=5'}]   # clicked, nothing taken
+        check = action_tests.Checks()
+        with mock.patch('builtins.print'):
+            action_tests.OfferAccept.report(check, clients, a)
+        self.assertEqual(check.failed, 1)
+        row = '[X4LAN] NATIVE_GATE UI_REPLAY_APPLIED tick=%d slot=%d op=71 result=applied what=%s'
+        good = [row % (t, k, w) for t, k in ((1044, 1), (2246, 2)) for w in
+                ('AddUITriggeredEvent(MapMenu,missionofferaccept)', 'SignalObject(ID: 401,accept) claim=true',
+                 'SignalObject(ID: 402,accept) claim=true')]
+        with tempfile.TemporaryDirectory() as d:
+            for lines, failed in ((good, 0), ([x for x in good if 'missionofferaccept' not in x or 'slot=2' not in x], 1)):
+                path = Path(d) / 'c1.log'
+                path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+                check = action_tests.Checks()
+                with mock.patch('builtins.print'):
+                    action_tests.OfferAccept.logs_report(check, [path], a)
+                self.assertEqual(check.failed, failed)
+
+
+PLAYERS_OF_TEST = (1, 2)
+
+
+class ShiftDTransporterTests(unittest.TestCase):
+    """shiftd --then transporter (bug-view-9, 18 Dec): after the presser's Shift+D return aboard, its chain walks to the
+    dock's transporter and waits for the run loop's window clicks (open, row, travel button) by polls of the read-only
+    transporter_menu op; the plan has the MD's transporter finds for the presser."""
+
+    def args(self, *more):
+        s = argparse.ArgumentParser()
+        action_tests.ShiftD.options(s)
+        return s.parse_args(list(more))
+
+    def test_chain_and_plan(self):
+        a = self.args('--then', 'transporter')
+        chain = action_tests.ShiftD.chain(2, a)
+        names = [step[0] for step in chain]
+        for before, after in (('post', 'walk'), ('walk', 'tm_aim'), ('tm_aim', 'tm_open'), ('tm_open', 'tm_open2'),
+                              ('tm_open2', 'tm_sel'), ('tm_sel', 'tm_trip'), ('tm_trip', 'arrive'), ('arrive', 'talk')):
+            self.assertLess(names.index(before), names.index(after))
+        self.assertNotIn('sat', names)
+        self.assertIn(('tm_open2', 'try', '^open', 10, 300, 'transporter_menu', 'Security', 'press'), chain)
+        self.assertIn(('tm_sel', 'try', 'sel=[^ ]*Security', 10, 600, 'transporter_menu', 'Security'), chain)
+        plan = action_tests.ShiftD.plan(a)
+        finds = [e for e in plan[0] if e[1] == 'transporter_find']
+        self.assertTrue(finds and all(e[2] == 2 for e in finds))
+        self.assertEqual([e[2] for e in plan[1] if e[1] == 'chain'], [action_tests.ShiftD.TM_LIMIT])
+        self.assertIn('sat', [step[0] for step in action_tests.ShiftD.chain(2, self.args())])
+
+    def test_menu_op_gives_the_row_and_the_button_in_view_pixels(self):
+        from lupa.luajit21 import LuaRuntime
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua.execute(uirep.CORE)
+        lua.execute(r'''
+          ffi=require('ffi')
+          local K=X4LAN_UI_REPLAY_CORE
+          local function row(h,cells) cells=cells or {};cells.properties={};cells.getHeight=function() return h end;return cells end
+          local m={name='TransporterMenu',shown=false,defaulttable='t1',
+            rowDataMap={t1={[2]={target={name='Dock Area'}},[3]={target={name='Security Office'}}}},
+            currentselection={target={name='Dock Area'}}}
+          m.frame={properties={x=100,y=50},content={
+            {type='table',id='t1',properties={x=0,y=10,width=400},rows={row(20),row(20),row(20)}},
+            {type='table',id='t2',properties={x=0,y=200,width=200},rows={row(20,{{type='button',text={text='Travel to'}}})}}}}
+          PRESSES={}
+          local tools={env={Menus={m},Helper={viewWidth=1600,viewHeight=900,borderSize=2,standardContainerOffset=0}},
+            C={GetTransporterLocationName=function(t) return t.name end},
+            gate={pilot_stock_local=function(kind,id,v) PRESSES[#PRESSES+1]=kind..':'..id..'='..v;return 1 end}}
+          local by=K.script({{0,'transporter_menu','Security'},{1,'transporter_menu','Security','press'},
+                             {2,'transporter_menu','Security','press'},{3,'transporter_menu','Security'},{4,'transporter_menu','Security'}},0,tools)
+          A=by[0][1].call({});B=by[1][1].call({});C2=by[2][1].call({})
+          m.shown=true
+          D=by[3][1].call({})
+          local f=m.frame;m.frame=nil;m.show=function() return f end
+          E=by[4][1].call({})
+          m.show=nil;F=by[4][1].call({})''')
+        g = lua.globals()
+        self.assertEqual(g.A, 'closed')
+        self.assertEqual((g.B, g.C2), ('closed pressed=1 n=1', 'closed released'))
+        self.assertEqual(list(g.PRESSES.values()), ['state:130=1', 'state:130=0'])
+        self.assertTrue(g.D.startswith('open rows=2 sel=Dock_Area vw=1600.0 vh=900.0'), g.D)
+        self.assertIn(' row=3 name=Security_Office rx=300.0 ry=114.0', g.D)
+        self.assertIn(' bx=200.0 by=260.0 btext=Travel_to', g.D)
+        # the frame as an upvalue of the menu's function (TransporterMenu keeps none as a field: live v1j2)
+        self.assertIn(' row=3 name=Security_Office rx=300.0 ry=114.0', g.E)
+        # no frame at all: the wanted row's index for the test tool's layout, and the menu's table fields
+        self.assertIn(' want_row=3 norow=2:Dock_Area,3:Security_Office', g.F)
+        self.assertTrue(g.F.endswith(' frames=0'), g.F)

@@ -45,7 +45,10 @@ RETRY_KINDS = ('HOST', 'JOIN', 'JOINCODE', 'JOINGAME', 'JOINLAN')   # a failed o
 # Requests without fields. JOIN takes the code from the clipboard; HOST alone is the older page's Host (the kit's own
 # session, an invite code); JOIN<k> is a kit server's start picker (lobby.py, steamplay.py).
 SIMPLE_REQUESTS = ('BROWSE', 'START', 'READY', 'CANCEL', 'COPY', 'LEAVE', 'JOIN', 'HOST', 'FIREWALL', 'SINGLEPLAYER',
-                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART', 'OPENHOSTREPORTS', 'GETMODS')
+                   'STEAMRESTART', 'OPENLOG', 'COPYREPORT', 'REPORTNOTICE', 'RESTART', 'OPENHOSTREPORTS', 'GETMODS',
+                   'MPPROFILE')
+# MPPROFILE: the Steam-started X4's 'Restart in the multiplayer profile' (host-norestart): X4 starts again once, on the
+# Multiplayer page of its multiplayer profile, with no request: hosting and joining need no restart from there.
 # MODS|<folder>,<folder>: the Host form's mods (mods.py): the ones ticked, kept for the next games; MODS| none.
 # MOD|<folder>|on or MOD|<folder>|off: one mod turned on or off (the page's form: short, so that a spelled request of a
 # Steam-started X4, at most 200 bytes, carries it whatever the number of mods on).
@@ -86,6 +89,24 @@ SYNCVIEW_OUT = re.compile(r'SYNCVIEW_OUT first=(\d+)(?: compared=(\S+))?(?: mism
                           r'(?: digests=(\S+))?')
 # The host's own relay (direct and LAN games): its DESYNC notice in relay.log (session.monitor_play's relay_hook).
 RELAY_DESYNC = re.compile(r'NATIVE_GATE DESYNC tick=(\d+) .*?first=(\d+)')
+# Its peer-to-peer row (native_gate_p2p.py P2pBook.row, every change and 30 s): <i>-<j>=<direct ms or ->/<relayed ms>.
+RELAY_P2P_PAIR = re.compile(r' (\d+)-(\d+)=(-|\d+(?:\.\d+)?)/(-|\d+(?:\.\d+)?)(?= )')
+
+
+def p2p_paths(line, host=1):
+    """The relay's NATIVE_GATE P2P row as the page's one word per pair of players (the host's own pairs left out: its
+    relay is on its PC): [{'pair': '2-3', 'way': 'direct' | 'via host'}]; direct = a fresh direct path no longer than
+    the one through the host. None: not such a row."""
+    head = line.find('NATIVE_GATE P2P pairs=')
+    if head < 0:
+        return None
+    out = []
+    for i, j, direct, relayed in RELAY_P2P_PAIR.findall(line[head:].split(' first=')[0] + ' '):
+        if host in (int(i), int(j)):
+            continue
+        way = 'direct' if direct != '-' and (relayed == '-' or float(direct) <= float(relayed)) else 'via host'
+        out.append({'pair': f'{int(i)}-{int(j)}', 'way': way})
+    return out
 # The split rule's verdict in this client's X4 log (native_gate_syncview.lua M.note_split, 11 Dec): a split that matched
 # again ('healed': the game is in sync) or a real desync ('apart'). The desync report's part 2 (the whole X4 log and the
 # census after the split) waits for 'apart'; a healed split keeps part 1 only (the log window with the parts that differed).
@@ -139,7 +160,9 @@ class Request:
     mode: str = ''          # HOST|...: 'coop' (one shared company), 'factions' (every player's own); '' the launcher's default
     seta: str = ''          # HOST|...: SETA by vote, the session's rule ('all', 'majority', 'host', 'off'); '' the default (all)
     others: str = ''        # HOST|...: a galaxy start's other players' start (others=<gamestart>; hoststarts.py); '' its default
+    slots: str = ''         # HOST|...: each slot's own start (slots=<k>:<id|host>,...; hoststarts.slot_starts); '' as the others
     relations: str = ''     # HOST|...: own companies' relations ('friendly', 'neutral', 'hostile'); '' the default (friendly)
+    p2p: str = ''           # HOST|...: direct connections between players ('on', 'off'); '' the default (netkit.P2P_DEFAULT)
     text: str = ''          # JOINCODE: what was typed or pasted (a join code, an invite code, addresses)
     game_id: str = ''       # JOINGAME
     index: int = 0          # JOINLAN: the row of the state's lan list, from 1; RESTART: /restart -N's N (0: the newest)
@@ -177,18 +200,22 @@ COMPANY_FIELD = {mode: text for text, mode in COMPANY_FIELDS.items()}
 SETA_RULES = ('all', 'majority', 'host', 'off')   # HOST's seta=<rule>: who votes SETA in (session/seta.h, docs/SETA.md)
 SETA_FIELDS = {f'seta={rule}': rule for rule in SETA_RULES}
 OTHERS_FIELD = re.compile(r'others=([a-z0-9_]{1,64})')   # HOST's others=<gamestart>: a galaxy start's other players' start
+SLOTS_FIELD = re.compile(r'slots=([2-8]:(?:[a-z0-9_]{1,64})(?:,[2-8]:[a-z0-9_]{1,64}){0,6})')   # HOST's own start per slot
 RELATION_WORDS = ('friendly', 'neutral', 'hostile')   # HOST's relations=<word>: between the own companies (factions)
 RELATION_FIELDS = {f'relations={word}': word for word in RELATION_WORDS}
+P2P_WORDS = ('on', 'off')   # HOST's p2p=on|off: direct connections between players (netkit.session_with_p2p)
+P2P_FIELDS = {f'p2p={word}': word for word in P2P_WORDS}
 
 
 def parse_host(fields):
     """HOST|<public 0/1>|<players>[+<drop-in slots>]|<name>[|<start>][|company=shared|own][|seta=<rule>][|others=<start>]
-    without its kind (others: the other players' start of a galaxy start, a game mod's own: hoststarts.py);
+    [|relations=<word>][|p2p=on|off] without its kind (others: the other players' start of a galaxy start, a game mod's own: hoststarts.py);
     None when a field is wrong. company: one shared company for the players (coop) or a company of each player's own
     (factions mode: own money, ships, stations, research and relations); without it the launcher's default (coop).
     seta: SETA by vote, the session's rule (all players, a majority, the host alone, or off); without it all.
-    relations=friendly|neutral|hostile: between the players' own companies (with company=own; without it friendly). The
-    key fields may come in any order.
+    relations=friendly|neutral|hostile: between the players' own companies (with company=own; without it friendly).
+    p2p=on|off: direct connections between players (each player's inputs also go straight to the others; without it the
+    default, netkit.P2P_DEFAULT). The key fields may come in any order.
     Without drop-in slots players is 2..8; with them (1..7 more slots, joined while the game runs) the game may start
     with the host alone, and players + slots is at most 8. start: the gamestart every player starts in (hoststarts.py);
     a request without it (an older page's) hosts the launcher's default start. The page's names have no '|' (typed
@@ -197,8 +224,8 @@ def parse_host(fields):
     parts = fields.split('|', 2)
     if len(parts) != 3:
         return None
-    mode = seta = others = relations = ''
-    for _ in range(4):   # the key fields at the end, in any order
+    mode = seta = others = relations = slots = p2p = ''
+    for _ in range(6):   # the key fields at the end, in any order
         head, bar, last = parts[2].rpartition('|')
         if bar and last.strip() in COMPANY_FIELDS and not mode:
             mode, parts[2] = COMPANY_FIELDS[last.strip()], head
@@ -206,8 +233,12 @@ def parse_host(fields):
             seta, parts[2] = SETA_FIELDS[last.strip()], head
         elif bar and OTHERS_FIELD.fullmatch(last.strip()) and not others:
             others, parts[2] = OTHERS_FIELD.fullmatch(last.strip()).group(1), head
+        elif bar and SLOTS_FIELD.fullmatch(last.strip()) and not slots:
+            slots, parts[2] = SLOTS_FIELD.fullmatch(last.strip()).group(1), head
         elif bar and last.strip() in RELATION_FIELDS and not relations:
             relations, parts[2] = RELATION_FIELDS[last.strip()], head
+        elif bar and last.strip() in P2P_FIELDS and not p2p:
+            p2p, parts[2] = P2P_FIELDS[last.strip()], head
     if relations and mode != 'factions':
         return None   # relations between companies: own companies only
     named, bar, last = parts[2].rpartition('|')
@@ -222,7 +253,7 @@ def parse_host(fields):
     if not host_counts_valid(players, extra):
         return None
     return Request('HOST', public=public_text == '1', players=players, open=extra, name=clean_name(name), start=start, mode=mode,
-                   seta=seta, others=others, relations=relations)
+                   seta=seta, others=others, relations=relations, slots=slots, p2p=p2p)
 
 
 CONTINUE_KEYS = {'slot': re.compile(r'slot=([1-8])'), 'players': re.compile(r'players=([2-8])'),
@@ -320,6 +351,12 @@ def parse_request(text):
         return Request('NAME', text=text[5:])
     if text.startswith('CHATKEY|'):   # the page's "Chat key" (chatkeys.py): the keys kept for this install; empty: / and \
         return Request('CHATKEY', text=text[8:])
+    if text.startswith('CARD|'):   # the page's "My custom starts": the start this player brings (customstarts.py); empty: none
+        return Request('CARD', text=clean_name(text[5:]))
+    # the Host form's custom start rules; |on / |off: a player's own faction relations (own companies) allowed or not
+    rules = re.fullmatch(r'CARDRULES\|(off|budget|creative)\|(\d{0,12})(?:\|(on|off))?', text)
+    if rules:
+        return Request('CARDRULES', text=rules.group(1), slot=int(rules.group(2) or 0), relations=rules.group(3) or '')
     move = re.fullmatch(r'MOVE\|([1-8])\|([1-8])', text)   # the host's Move: the joiner of slot 1 into slot 2 (swap; slotui-1)
     if move:
         return Request('MOVE', slot=int(move.group(1)), to=int(move.group(2)))
@@ -398,7 +435,8 @@ def request_text(request):
         company = f'|{COMPANY_FIELD[request.mode]}' if request.mode in COMPANY_FIELD else ''
         seta = f'|seta={request.seta}' if request.seta in SETA_RULES else ''
         relations = f'|relations={request.relations}' if request.relations in RELATION_WORDS and request.mode == 'factions' else ''
-        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}{relations}'
+        p2p = f'|p2p={request.p2p}' if request.p2p in P2P_WORDS else ''
+        return f'HOST|{public}|{request.players}{extra}|{clean_name(request.name)}{start}{company}{seta}{relations}{p2p}'
     if request.kind == 'CONTINUE':
         slot = f'|slot={request.slot}' if request.slot else ''
         more = (f'|players={request.players}' if request.players else '') + (f'|start={request.start}' if request.start else '')
@@ -423,6 +461,10 @@ def request_text(request):
         return f'NAME|{request.text}'
     if request.kind == 'CHATKEY':
         return f'CHATKEY|{request.text}'
+    if request.kind == 'CARD':
+        return f'CARD|{request.text}'
+    if request.kind == 'CARDRULES':
+        return f'CARDRULES|{request.text}|{request.slot or ""}' + (f'|{request.relations}' if request.relations in ('on', 'off') else '')
     if request.kind == 'MODS':
         return f'MODS|{request.text}'
     if request.kind == 'MOD':
@@ -451,7 +493,9 @@ def describe(request):
         return (f'HOST players={request.players} drop-in={request.open} public={int(request.public)} '
                 f'start={request.start or "(default)"} company={request.mode or "(default)"} '
                 + (f'seta={request.seta} ' if request.seta else '') + (f'others={request.others} ' if request.others else '')
-                + (f'relations={request.relations} ' if request.relations else '') + f'name={request.name!r}')
+                + (f'relations={request.relations} ' if request.relations else '')
+                + (f'slots={request.slots} ' if request.slots else '')
+                + (f'p2p={request.p2p} ' if request.p2p else '') + f'name={request.name!r}')
     if request.kind == 'NAME':
         return 'NAME (the player\'s name, not logged)'
     if request.kind == 'CONTINUE':
@@ -803,6 +847,20 @@ def vlan_path(config, environ=None):
     return environ.get(VLAN_PATH_ENV, '').strip() not in ('0', 'off', 'no', 'false')
 
 
+RESYNC_NET_ENV = 'X4MP_RESYNC_NET'   # 0: a resync's next round redoes the host's whole network set-up, as before 18 Dec
+
+
+def resync_net(config=None, environ=None):
+    """True unless switched off (FlowConfig.resync_net False or RESYNC_NET_ENV=0): a resync keeps what the session's
+    network already has (resync-net, 18 Dec; on by default): the master's restart word off the restart's path
+    (netlobby.also_tell), the ended round's report beside the next round (netlobby.game_over), and the port mapping,
+    the master's probe and the pings of the round before reused by the next round after one cheap check (netkeep)."""
+    environ = os.environ if environ is None else environ
+    if getattr(config, 'resync_net', True) is False:
+        return False
+    return environ.get(RESYNC_NET_ENV, '').strip() not in ('0', 'off', 'no', 'false')
+
+
 def no_direct(environ=None):
     """A test switch (NO_DIRECT_ENV=1): this PC hosts a master game without asking the router or the master's probe,
     as a PC nobody reaches from outside; unlike relay only the master may still pick the virtual-LAN path."""
@@ -841,7 +899,7 @@ MODS_BY_X4_LINE = ("X4 fetches Workshop mods itself when it starts in your own p
 # restart_game, restart_cancel); Cancel keeps X4 (no restart), and the helper starts nothing. 2 s since 0.26.3 (5 s before:
 # the 7 Dec playtest found the 5 4 3 2 1 too long after a Host or Continue the player had just pressed).
 RESTART_COUNTDOWN_S = 2
-RESTART_KINDS = ('host', 'join', 'continue', 'alone')
+RESTART_KINDS = ('host', 'join', 'continue', 'alone', 'profile')
 
 # The common load (9 Dec: no "The game loads in 28 s" any more, the last three seconds only). A player is ready only
 # once its X4 shows the Multiplayer page (PAGE_UP_WAIT_S at most after its X4 reached the start menu; the page comes
@@ -1091,17 +1149,25 @@ class BrowseJob(Job):
         blocked = firewall_allowed() is False
         logged = None
         while True:
+            if master is None and master_note == MASTER_SILENT:   # asked again at every refresh: it may answer now
+                master, master_note = self.flow.master()
             games = self.public_games(master)
+            unreachable = games is None or master_note == MASTER_SILENT
+            games = games or []
             lan = self.lan_games()
             self.flow.listing = {'games': games, 'lan': lan}
-            listed = listing_line(games, lan, self.config.release)
+            listed = listing_line(games, lan, self.config.release) + (' (the lobby server cannot be reached)'
+                                                                       if unreachable else '')
             if listed != logged:   # what the page is given to draw, once per change (the page notes what it drew)
                 logged = listed
                 self.flow.log(listed)
-            lines = [f'{len(games)} public game(s), {len(lan)} on the local network.']
-            if master_note:
-                lines.append(master_note)
-            if not games and not lan:
+            if unreachable:   # 18 Dec: never '0 public games' when the list could not be asked at all
+                lines = [*UNREACHABLE_LINES, f'{len(lan)} game(s) on the local network.']
+            else:
+                lines = [f'{len(games)} public game(s), {len(lan)} on the local network.']
+                if master_note:
+                    lines.append(master_note)
+            if not games and not lan and not unreachable:
                 lines.append('Nobody is hosting right now. Host a game, or join with a code.')
             extra = {'firewall': 'blocked'} if blocked and not lan else {}
             self.show('browsing', *lines, games=[game_row(game, self.config.release) for game in games],
@@ -1109,13 +1175,14 @@ class BrowseJob(Job):
             self.command(BROWSE_REFRESH_S)   # BROWSE again asks at once; otherwise the list is asked again after a while
 
     def public_games(self, master):
+        """The master's public games; None when the master was asked and did not answer."""
         if master is None:
             return []
         try:
             games = master.games(self.config.release)
         except master_error_types(self.net) as error:
             self.flow.log(f'netplay: the public list failed: {error_why(error)}')
-            return []
+            return None
         return [game for game in games if isinstance(game, dict) and GAME_ID.fullmatch(str(game.get('game_id', '')))][:GAMES_SHOWN_MAX]
 
     def lan_games(self):
@@ -1128,6 +1195,12 @@ class BrowseJob(Job):
             self.flow.log(f'netplay: no LAN scan: {error}')
             return []
         return [entry for entry in found if isinstance(entry, dict)][:LAN_SHOWN_MAX]
+
+
+MASTER_SILENT = 'The master server does not answer: LAN games only.'   # Flow.master's note when it did not answer
+UNREACHABLE_LINES = ('The lobby server cannot be reached right now: public games cannot be shown (local network games can).',
+                     "Check this PC's internet connection. If the X4 Online icon works, a firewall blocks X4 Online's "
+                     'helper (pythonw.exe): allow it.')
 
 
 def listing_line(games, lan, release):
@@ -1285,6 +1358,9 @@ def player_rows(answer, fallback=()):
         step = clean_step(player.get('step'))
         if step is not None and not host:
             row['step'] = step
+        card = clean_name(player.get('card_name') or '') if isinstance(player.get('card_name'), str) else ''
+        if card:   # the custom start this player brings (a master since 17 Dec): every lobby row shows its name
+            row['card_name'] = card
         rows.append(row)
     rows.sort(key=lambda row: row['slot'])
     from . import playername   # names-1: one name twice in the lobby: "Name (2)", as the chat shows it
@@ -1585,7 +1661,49 @@ class Flow:
         self.idle()
         self.show_player_name()
         self.show_chat_keys()
+        self.show_my_cards()
         threading.Thread(target=self.show_saved_games, name='netplay-saved-games', daemon=True).start()
+
+    # the players' own custom starts (customstarts.py; switch X4LS_CUSTOM_CARDS): the page's "My custom starts" (state
+    # my_cards: this profile's editor saves, the chosen one, the host's rules), CARD|<name> and CARDRULES|<rule>|<budget>
+    def show_my_cards(self, profile=None):
+        from . import customstarts
+        if not customstarts.switch_on():   # no editor cards: the page still lists the game's starts to pick (PICK_PREFIX)
+            self.state.stick(my_cards=customstarts.page_view([], os.environ.get(customstarts.MY_CARD_ENV, ''),
+                                                             customstarts.host_rules()))
+            return
+        if profile is None:
+            from . import ownsettings
+            try:
+                profile = ownsettings.own_profile()
+            except (OSError, ValueError):
+                profile = None
+        try:
+            rows = customstarts.own_cards(profile) if profile is not None else []
+        except OSError as error:
+            self.log(f'netplay: the own custom starts could not be listed: {error}')
+            rows = []
+        self.state.stick(my_cards=customstarts.page_view(rows, os.environ.get(customstarts.MY_CARD_ENV, ''),
+                                                         customstarts.host_rules()))
+
+    def set_my_card(self, name, profile=None):
+        from . import customstarts
+        if name:
+            os.environ[customstarts.MY_CARD_ENV] = name
+        else:
+            os.environ.pop(customstarts.MY_CARD_ENV, None)
+        self.log('netplay: custom start ' + (f'{name!r} chosen' if name else 'none: the host\'s start'))
+        job = self.job if self.job is not None and self.job.alive() else None
+        if job is not None:   # a joiner waiting in the lobby says ready again with it (netjoin send_pick)
+            job.repick = True
+        self.show_my_cards(profile)
+
+    def set_card_rules(self, rule, budget, relations=''):
+        from . import customstarts
+        customstarts.set_host_rules(rule, budget, relations={'on': True, 'off': False}.get(relations))
+        self.log(f'netplay: the host\'s rules for the players\' own starts: {rule}' + (f', at most {budget:,} Cr' if budget else '')
+                 + ({'on': ', own faction relations allowed', 'off': ', own faction relations not allowed'}.get(relations, '')))
+        self.show_my_cards()
 
     # the player's name (playername.py, names-1): the page's "Your name" row and NAME|<text>
     def player_name(self):
@@ -1897,7 +2015,8 @@ class Flow:
         fields = {'progress': progress} if progress else {}
         if extra:   # the page draws these as a notice of their own (the second X4 of the background preparation)
             fields['background'] = list(extra)
-        self.state.set('idle', [*self.idle_lines(), *lines, *extra], **fields)
+        ended = tuple(getattr(self, 'end_lines', ()))   # how the last game ended, when it is worth a word (game_over)
+        self.state.set('idle', [*self.idle_lines(), *ended, *lines, *extra], **fields)
 
     def background(self, lines=(), progress=None):
         """What runs in the background (netprep.page_view: the first game being prepared): lines under the idle page's
@@ -1938,7 +2057,7 @@ class Flow:
         row = hoststarts.find(self.host_starts.rows, start)
         return (row or {}).get('label') or hoststarts.short(start)
 
-    def host_start(self, start='', others=''):
+    def host_start(self, start='', others='', slots=''):
         """(gamestart, story) of a HOST's start ('' the launcher's default): story True gives every slot 2..N its own
         copy of the start's story, None when this PC has no table of hostable starts (the session tool decides then).
         A galaxy start (a game mod's own, hoststarts.py: the host's alone): slots 2..N take others (a start of the base
@@ -1946,6 +2065,7 @@ class Flow:
         JobFailed when the start cannot be hosted (the page offers only those that can)."""
         from . import netkit
         netkit.set_players_start()
+        netkit.set_slot_starts({})
         wanted = start or self.default_start()
         starts = self.host_starts
         rows = starts.wait(HOST_STARTS_WAIT_S)
@@ -1961,9 +2081,16 @@ class Flow:
         if row is None:
             why = self.host_starts.refused.get(wanted) or "this PC's game has no such start (its DLC?)"
             raise JobFailed(f'A game cannot be hosted with the start {wanted}:', why[:LINE_MAX_CHARS])
+        try:   # each slot's own start (the Host form's Player k rows)
+            own_slots = hoststarts.slot_starts(rows, row, slots, others_named=own is not None)
+        except ValueError as error:
+            raise JobFailed(f'A game cannot be hosted with these players\' starts:', str(error)[:LINE_MAX_CHARS]) from None
+        if own_slots:
+            netkit.set_slot_starts(own_slots)
+            self.log('netplay: HOST: the players\' own starts: ' + ', '.join(f'player {k} {v}' for k, v in sorted(own_slots.items())))
         if own is not None:
             netkit.set_players_start(row['id'], own['id'])
-            self.log(f"netplay: HOST: {row['id']} is the mod {row.get('mod')}'s start, the host's alone: the other players "
+            self.log(f"netplay: HOST: {row['id']} (mod {row.get('mod') or own.get('mod') or '-'}): the other players "
                      f"start in {own['id']}")
             return row['id'], bool(own['story'])
         return row['id'], bool(row['story'])
@@ -1979,6 +2106,8 @@ class Flow:
         with self.lock:
             if request.kind in RETRY_KINDS:
                 self.retry_text = text.strip()
+            if request.kind in ('CARD', 'CARDRULES'):   # a test's page picks: the held first request waits for them
+                self.page_pick_at = time.monotonic()
             self.dispatch(request)
         return request
 
@@ -1992,6 +2121,12 @@ class Flow:
             return
         if request.kind == 'CHATKEY':   # any time: it counts from the next game on
             self.set_chat_keys(request.text)
+            return
+        if request.kind == 'CARD':   # any time: it goes with this player's next ready
+            self.set_my_card(request.text)
+            return
+        if request.kind == 'CARDRULES':   # the host's rules for the players' own starts: the next game hosted here
+            self.set_card_rules(request.text, request.slot, request.relations)
             return
         if request.kind == 'MODS':   # the Host form's mods: kept for the next game hosted here
             self.set_host_mods([name for name in request.text.split(',') if name])
@@ -2053,6 +2188,9 @@ class Flow:
         if request.kind in ('STEAMPLAY', 'STEAMRESTART', 'SINGLEPLAYER'):
             self.steam_request(request, job)
             return
+        if request.kind == 'MPPROFILE' and not self.backend.restart_for(request):
+            self.note('This X4 runs in its multiplayer profile already: hosting and joining need no restart here.')
+            return
         if request.kind == 'CANCEL' and job is not None and self.state.phase in ('loading', 'session'):
             # the start is out and the others load: this player leaves, the game is not taken away from them
             job.commands.put(Request('LEAVE'))
@@ -2113,7 +2251,11 @@ class Flow:
     def hand_over(self, request):
         """The Steam helper: the request is carried out by X4 started again in the disposable profile (x4ls lobby
         --request). A join is resolved here first (the clipboard, the LAN row), so that nothing it needs is lost."""
-        if request.kind in ('HOST', 'CONTINUE'):
+        if request.kind == 'MPPROFILE':   # no game: X4 opens on the Multiplayer page of its multiplayer profile
+            text = 'MPPROFILE'
+            what = 'It opens on the Multiplayer page there: hosting and joining need no restart from then on.'
+            kind = 'profile'
+        elif request.kind in ('HOST', 'CONTINUE'):
             text = request_text(request)
             what = 'It hosts the game there.'
             kind = 'host' if request.kind == 'HOST' else 'continue'
@@ -2385,6 +2527,11 @@ class Flow:
                 hook(line)
             except Exception as error:   # the join's service never stops the session's line reading
                 self.log(f'netplay: a drop-in join row was not handled: {error!r}')
+        if 'NATIVE_GATE P2P pairs=' in line:   # the page's 'direct' / 'via host' per pair (X4LS_P2P games only)
+            paths = p2p_paths(line)
+            if paths is not None:
+                self.state.update(p2p_paths=paths or None)
+            return
         if 'NATIVE_GATE DESYNC ' not in line:
             return
         found = RELAY_DESYNC.search(line)
@@ -2569,6 +2716,8 @@ class Flow:
                 self.others_seen(outcome.others)
             return {'state': 'sent', 'code': outcome.code, 'what': what,
                     'linked': bool((self.game_now or {}).get('game_id'))}
+        if outcome.state == 'kept':   # the server did not answer: in the queue, sent when it answers (report.keep_manual)
+            return {'state': 'kept', 'what': what, 'why': outcome.why}
         return {'state': 'saved', 'path': outcome.path, 'name': Path(outcome.path).name, 'what': what,
                 'why': outcome.why}
 
@@ -2674,6 +2823,8 @@ class Flow:
         meta = {'release': self.config.release, 'game': game.get('game_id') or '', 'slot': game.get('slot') or 0,
                 'kind': kind, 'note': '', 'phase': self.state.phase, 'desync_tick': self.desync_tick,
                 'others_reported': sorted(self.others_reported)}
+        if kind == 'ended' and getattr(self, 'end_why', ''):   # X4 ended from outside (game_over): the why line
+            meta['exit_why'] = self.end_why
         job = self.desync_job
         if job is not None and job.queued:   # the desync report's parts: not sent twice (the census, the log window)
             meta['follows'] = list(job.codes)
@@ -2705,6 +2856,14 @@ class Flow:
             if not job.idle.wait(self.DESYNC_FINAL_WAIT_S):
                 self.log('netplay: a part of the desync report is still being sent; the game-end report goes on')
         kind = report.game_end_kind(result, run_dir)
+        outside = report.outside_end_why(result, run_dir) if kind == 'ended' else {}
+        self.end_why = '; '.join(f'{client}: {why}' for client, why in sorted(outside.items()))
+        if outside:   # ended from outside (End task, taskkill): no crash; the page says so in plain words
+            self.log(f'netplay: the game ended from outside, not by a crash: {self.end_why}')
+            self.end_lines = report.OUTSIDE_END_LINES
+            with self.lock:
+                if self.state.phase == 'idle':
+                    self.idle()
         self.host_end(kind, run_dir)
         queued = self.auto_report(kind, wait=True)
         self.log(f'netplay: the game ended ({kind}): automatic report ' + ('queued' if queued else 'off'))
@@ -3180,6 +3339,7 @@ class Flow:
     def session_running(self, **info):
         """The backend: the session's config is written and it runs (the run folder, a reader of the relay's tick).
         Only now may the page hear 'session': it runs the config and the overlay's files on that phase."""
+        self.end_lines, self.end_why = (), ''   # the last game's end words belong to that game
         self.session_info.update(info)
         self.session_started.set()
 
@@ -3207,7 +3367,7 @@ class Flow:
             client.health()
         except master_error_types(self.net) as error:
             self.log(f'netplay: the master server does not answer: {error_why(error)}')
-            return None, 'The master server does not answer: LAN games only.'
+            return None, MASTER_SILENT
         return client, ''
 
     def master_ping(self, client):
@@ -3240,7 +3400,8 @@ def site_pings(client, net, log=print):
         return {}
     errors = (ValueError, TypeError, OSError) + master_error_types(net)
     try:
-        listed = (client.health() or {}).get('relay_sites') or []
+        seen = getattr(client, 'health_seen', None)   # the answer of the set-up's first /health (resync-net)
+        listed = ((seen() if callable(seen) and resync_net() else client.health()) or {}).get('relay_sites') or []
         base = client.echo_address() if callable(getattr(client, 'echo_address', None)) else None
     except errors:
         return {}

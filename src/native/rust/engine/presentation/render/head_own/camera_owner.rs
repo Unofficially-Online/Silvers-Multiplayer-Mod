@@ -135,6 +135,7 @@ pub fn frame() {
     if STATE.installed.is_set() {
         refresh();
         super::teleport_view::arm();
+        super::teleport_view::own_view();
     }
 }
 

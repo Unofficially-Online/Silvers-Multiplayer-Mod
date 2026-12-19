@@ -197,8 +197,10 @@ The map remembers how you want new orders to affect the queue. Your own `orderqu
 If you have never chosen an answer, the launcher uses `keep`. You can change it in the game.
 
 At startup, `chatkeys.py` checks the multiplayer profile's copy of `inputmap.xml`. It skips chat keys already
-bound to a game control either alone or with Shift. If both keys conflict, it tries the first free key in
-`/ \ ] [ ; ' = -`. The session records the resulting keys in `native_gate_chat_keys` and any conflicts in
+bound to a game control either alone or with Shift (X4's debug actions, `INPUT_ACTION_DEBUG_*`, do not count:
+every default map binds F11 to one). The defaults are `slash`, `backslash` and `f11`; in a game `slash` and
+`backslash` are the keys that type `/` and `\` on the player's layout. If all of them conflict, it tries the first
+free key in `/ \ ] [ ; ' = -`. The session records the resulting keys in `native_gate_chat_keys` and any conflicts in
 `native_gate_chat_switched`. Chat announces a change once when the session starts.
 
 A player's X4 runs in a launcher profile, so it used to start with X4's default window, graphics, sound and key
@@ -265,8 +267,11 @@ capture X4.
   `uisafemode` are then forced false): autosave and its interval, protected UI mode; `effectdistance`,
   `chardensity`, `trafficdensity`, `gamespeed` (what the simulation does); `nosound`, `speaktargetname` (speech
   timing); the flight and combat options the replayed control path or the death path reads: `autoroll`,
-  `stopshipinmenu`, `aimassist`, `collisionassist`, `toggleboost2`, `forceshootatcursor`, `emergencyeject`,
-  `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `fpusecameraforward`; `configversion`.
+  `stopshipinmenu`, `collisionassist`, `toggleboost2`, `emergencyeject`, `fpusecameraforward`; `configversion`.
+  Each player's own since 9 Dec: `togglemouselook`, `gamepadmode`, `improvedcontrollermode`, `orderqueue`; since
+  17 Dec `aimassist` and `forceshootatcursor`: each player's guns follow their own aim assist and "shoot at the
+  cursor" options (`native_gate_pilot_aim_own_options`: the gun aim is decided on the player's own PC and replayed
+  from the record's bits, so the options are neither held nor in the per-step check).
   The launcher removes `yaw_into_roll`, `invert_mouse_roll` and `invert_mouse_yaw` from the multiplayer copy of
   `inputmap*.xml`. These are the steering settings held by `ownsettings.SESSION_PARAMS`.
   In a running game the session script puts Character density, Traffic density and the Reduced speed mode factor
@@ -540,7 +545,17 @@ Overlays are frozen: a builder refuses to write into an existing directory, and
 relay-failed, or timeout; `played` for `x4ls play`). `x4ls play` adds `errors.log`
 (every row a test session fails on, with its client), `desyncs.log` (the relay's
 DESYNC, RESYNC, CLOCK_SPLIT, STALL and DROP notices) and `clientK/x4lan-crash.txt`
-after a crash. Every session client also keeps the census record of its last eight
+after a crash. When a client's X4 exits, the launcher's log has one row
+`client K: why: ...`, and `summary.json` has the same text in its `exit_why` field
+(`launcher/exitwhy.py`, built from the exit code and the crash note). The row says
+whether X4 ended itself (the gate's `EXIT_NOTE what=process_exit` row), crashed
+(a `CRASH` row or an exception code), or was ended from outside. Ended from outside
+means TerminateProcess, with no crash row and no exit row. Code 1 is what Task
+Manager's End task, the taskbar's End task and `taskkill /F` give; code 9 is what
+this launcher's own end gives. A game whose X4 was ended from outside with code 1
+is not a crash (`report.ended_outside`): its automatic report has kind `ended` and
+the why line in `exit_why`, and the page's idle lines say in plain words that X4 was
+closed from outside and the saves are kept, until the next session runs. Every session client also keeps the census record of its last eight
 world captures, `clientK/x4lan-census-<k>.txt` (`native_gate_world_record`): after a
 world split, `python tools/dev/census_record_diff.py RUN/client1 RUN/client2 --x4 X4.exe`
 names the objects that differ at the first differing capture and in which domains. A problem report made while the

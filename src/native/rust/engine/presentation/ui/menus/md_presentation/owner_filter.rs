@@ -36,6 +36,14 @@ fn menu_owner(cue: u32, event: u32, kind: Option<u32>) -> (u32, bool) {
     if cue == 0 && named { (event, true) } else { (cue, named) }
 }
 
+/// Whether the owner rule may skip action `i` on a node of `kind` in another player's cue. Never for the
+/// conversation's own menu (open_conversation_menu): X4's action marks the conversation manager (+0x1a5,
+fn owner_may_skip(i: usize, kind: Option<u32>) -> bool {
+    // simulation state) and the manager waits for the menu only where the mark was made, so it must run on every
+    // client; conversation_owner hides the menu itself on the clients that do not own the conversation.
+    !(i == OPEN_MENU && kind == Some(script_node::proposed::TYPE_CONVERSATION_MENU))
+}
+
 /// Count a skip of row `i`; false (the action does not run).
 fn skip(i: usize) -> bool {
     STATE.skips[i].fetch_add(1, Ordering::SeqCst);
@@ -70,7 +78,10 @@ pub fn keep(i: usize, node: Address) -> bool {
         }
     }
     if foreign() {
-        return skip(i);
+        let kind = if i == OPEN_MENU { node.offset(script_node::proposed::TYPE).read() } else { None };
+        if owner_may_skip(i, kind) {
+            return skip(i);
+        }
     }
     if (i <= HELP_LAST || i == FADE)
         && STATE.help_on.get() != 0
@@ -98,5 +109,15 @@ mod tests {
         assert_eq!(menu_owner(1, 2, Some(0x123)), (1, true));
         assert_eq!(menu_owner(0, 2, Some(conversation)), (0, false));
         assert_eq!(menu_owner(0, 2, None), (0, false));
+    }
+
+    /// The conversation's own menu runs in another player's cue too (the taxi mission's ship menu, 18 Dec).
+    #[test]
+    fn the_conversation_menu_is_never_skipped_by_the_owner_rule() {
+        let conversation = script_node::proposed::TYPE_CONVERSATION_MENU;
+        assert!(!owner_may_skip(OPEN_MENU, Some(conversation)));
+        assert!(owner_may_skip(OPEN_MENU, Some(0x123)));
+        assert!(owner_may_skip(OPEN_MENU, None));
+        assert!(owner_may_skip(OPEN_MENU + 1, Some(conversation)));
     }
 }

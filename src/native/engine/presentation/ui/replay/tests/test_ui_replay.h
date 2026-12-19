@@ -480,6 +480,22 @@ static void test_ui_replay(void) {
         assert(!strcmp(uirep_spec_of(UIREP_H_CINE_LIVESTREAM)->spec, "-C") &&
                !strcmp(uirep_spec_of(UIREP_H_CINE_DEACTIVATE)->spec, "-b"));
     }
+    /* A view switch's deactivate outside the UI and outside a replay (X4 moving this client's camera alone) is
+     * not raised; the same call replayed, and the cutscene start's or the key handler's, still run. */
+    {
+        const unsigned long saved_thread = ui_thread;
+        const LONG saved_replaying = uirep_replaying;
+        ui_thread = 0; /* no thread has id 0: not this client's UI */
+        uirep_replaying = 0;
+        assert(uirep_cine_view_local(0x9fa36du) && uirep_cine_view_local(0x9fa8e4u) &&
+               uirep_cine_view_local(0x9fafcdu) && uirep_cine_view_local(0x9fb642u));
+        assert(!uirep_cine_view_local(0x9fa368u) && !uirep_cine_view_local(0x10f135bu) &&
+               !uirep_cine_view_local(0x10f257du) && !uirep_cine_view_local(0x10d2f89u));
+        uirep_replaying = 1;
+        assert(!uirep_cine_view_local(0x9fa36du) && !uirep_cine_view_local(0x9fb642u));
+        uirep_replaying = saved_replaying;
+        ui_thread = saved_thread;
+    }
     unsigned char *saved_base = pnat_base;
     uirep_fns saved_fn = uirep_fn;
     DWORD saved_ui = ui_thread;

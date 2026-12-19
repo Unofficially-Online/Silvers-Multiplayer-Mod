@@ -175,8 +175,17 @@ static void *ptf_call_core(unsigned site, void *a, float *out, void *b, uint64_t
     /* 'all+outside': a call outside a pass is composed at the thread's own game time (the time a client that
      * does not view the objects composes them at) */
     double outside_time = NAN;
-    if (!ptf_on() || !stats.active || boot_phase != 3 || cls != PATH_THREAD_PASS || !tls ||
-        !read_local(tls + PTF_TLS_VIEW, &view, 4) || view) {
+    /* The route calculator's calls (its own thread, at the spline phase's points): at the pass's time */
+    const int route = site == PTF_SITE_ROUTE || site == PTF_SITE_ROUTE + 1u;
+    if (route) {
+        if (!ptf_on() || !stats.active || boot_phase != 3 || !manager ||
+            !read_local(manager + PTF_PASS_TIME, &outside_time, 8) || !isfinite(outside_time)) {
+            *outcome = PTF_OUT_OUTSIDE;
+            InterlockedIncrement64(&ptf_outside);
+            return native(a, out, b, flag);
+        }
+    } else if (!ptf_on() || !stats.active || boot_phase != 3 || cls != PATH_THREAD_PASS || !tls ||
+               !read_local(tls + PTF_TLS_VIEW, &view, 4) || view) {
         if (ptf_mode != PTF_ALL_OUTSIDE || site >= PTF_SITE_DOCK || !ptf_on() || !stats.active ||
             boot_phase != 3 || !tls || !read_local(tls + X4_OFF_THREAD_STATE_GAME_TIME, &outside_time, 8) ||
             !isfinite(outside_time)) {
@@ -202,6 +211,13 @@ static void *ptf_call_core(unsigned site, void *a, float *out, void *b, uint64_t
         if (ptf_published_differs(a) || ptf_published_differs(b)) {
             InterlockedIncrement64(&ptf_parent_differs);
         }
+    }
+    /* A route keeps X4's call unless the chain up to its space holds an object without an Agent (a drifting
+     * wreck or fragment, whose published pose each client wrote at its own frame time). */
+    if (route && (chain <= 0 || !object)) {
+        *outcome = chain < 0 ? PTF_OUT_NAV : !chain ? PTF_OUT_NOT_ANCESTOR : PTF_OUT_SPACES;
+        InterlockedIncrement64(chain < 0 ? &ptf_nav : !chain ? &ptf_not_ancestor : &ptf_spaces);
+        return native(a, out, b, flag);
     }
     if (site >= PTF_SITE_DOCK && chain && (chain > 0 || ptf_is_ancestor(a, b))) {
         return ptf_dock_core(site, a, out, b, flag, native, object, ctrl_vt, chain < 0, manager, outcome);

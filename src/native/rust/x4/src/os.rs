@@ -348,11 +348,12 @@ unsafe extern "system" {
     fn GetWindowThreadProcessId(window: *mut c_void, process: *mut u32) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn MapVirtualKeyW(code: u32, map: u32) -> u32;
+    fn VkKeyScanW(ch: u16) -> i16;
 }
 #[cfg(not(windows))]
 use crate::platform::win32::{
     GetAsyncKeyState, GetCurrentProcessId, GetForegroundWindow, GetModuleHandleA, GetProcAddress,
-    GetWindowThreadProcessId, LoadLibraryW, MapVirtualKeyW,
+    GetWindowThreadProcessId, LoadLibraryW, MapVirtualKeyW, VkKeyScanW,
 };
 
 /// The CPU's time-stamp counter (rdtsc).
@@ -387,6 +388,14 @@ pub fn foreground_window_is_ours() -> bool {
 pub fn map_virtual_key(code: u32, map: u32) -> u32 {
     // SAFETY: value arguments.
     unsafe { MapVirtualKeyW(code, map) }
+}
+
+/// VkKeyScanW(ch): the virtual key that types the UTF-16 unit on the calling thread's keyboard layout (low byte) and
+/// the Shift / Ctrl / Alt it needs (high byte: 1 / 2 / 4); -1 when no key types it.
+#[inline]
+pub fn vk_key_scan(ch: u16) -> i16 {
+    // SAFETY: a value argument.
+    unsafe { VkKeyScanW(ch) }
 }
 
 const PAGE_NOACCESS: u32 = 0x01;

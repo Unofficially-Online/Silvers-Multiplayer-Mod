@@ -1,14 +1,18 @@
 /* Gravidar, part: the fixture actors' contact sets and unit times, and their registration. */
 
+/* A non-NULL contact vector's begin, end and capacity; 0 when unreadable or malformed. */
+static int gravidar_vector_bounds(const void *vector, uintptr_t bounds[3]) {
+    return read_local(vector, bounds, 3 * sizeof(uintptr_t)) && bounds[1] >= bounds[0] &&
+           bounds[2] >= bounds[1] && !(bounds[0] & 7) && !((bounds[1] - bounds[0]) & 7) &&
+           !((bounds[2] - bounds[0]) & 7) && (bounds[0] || (!bounds[1] && !bounds[2]));
+}
 static int gravidar_read_contacts(const void *vector, gravidar_contacts *out) {
     uintptr_t bounds[3];
     memset(out, 0, sizeof(*out));
     if (!vector) {
         return 1; /* Optional secondary vector is absent. */
     }
-    if (!read_local(vector, bounds, sizeof(bounds)) || bounds[1] < bounds[0] || bounds[2] < bounds[1] ||
-        (bounds[0] & 7) || ((bounds[1] - bounds[0]) & 7) || ((bounds[2] - bounds[0]) & 7) ||
-        (!bounds[0] && (bounds[1] || bounds[2]))) {
+    if (!gravidar_vector_bounds(vector, bounds)) {
         return 0;
     }
     /* Rows of a watched unit: a crowded one is shown truncated, it does not stop the gate. */
@@ -27,6 +31,23 @@ static int gravidar_read_contacts(const void *vector, gravidar_contacts *out) {
     }
     out->present = 1;
     out->count = count;
+    return 1;
+}
+/* The contact vector in place, no copy: its first ID and count; 0 when empty, malformed, or its first or
+ * last ID unreadable or 0 (sorted ascending: a 0 would be first). The caller holds the unit's lock. */
+static int gravidar_contact_span(const void *vector, const uint64_t **ids, size_t *count) {
+    uintptr_t bounds[3];
+    uint64_t low = 0, high = 0;
+    if (!gravidar_vector_bounds(vector, bounds) || bounds[1] == bounds[0]) {
+        return 0;
+    }
+    size_t n = (bounds[1] - bounds[0]) / 8;
+    if (!read_local((void *)bounds[0], &low, 8) || !read_local((void *)(bounds[1] - 8), &high, 8) || !low ||
+        !high) {
+        return 0;
+    }
+    *ids = (const uint64_t *)bounds[0];
+    *count = n;
     return 1;
 }
 static int gravidar_snapshot_contacts(gravidar_sample *s, void *unit, void *result, int after) {

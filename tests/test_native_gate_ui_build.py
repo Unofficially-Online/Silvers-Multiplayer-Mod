@@ -202,7 +202,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(uirep.values(g.build_added)), 1)   # the fleet ship's only
         self.assertFalse(lua.eval("X4LAN_UI_BUILD_CORE.other_ship({env=env,slot_ships=function() return {['5001']=1} end},make_id('5001'),1)"))   # the own one
         self.assertTrue(any('op=SetComponentName why=other_slot_ship' in line for line in uirep.values(g.logs)))
-        self.assertEqual(len(uirep.values(g.notices)), 1)
+        self.assertEqual(uirep.values(g.notices), ["Multiplayer: that ship is another player's, or another player is at its controls - nothing happened."])
         lua.execute(r'''
           hex=assert(X4LAN_UI_REPLAY_CORE.encode_call({make_id('300'),'Renamed'},2,R.ctx))
           PARTS={aa=1}
